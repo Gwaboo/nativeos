@@ -6,6 +6,7 @@ static unsigned hw_cores(void){return speed_pages[2]?4:1;}
 static unsigned hw_load(unsigned index){return loads[index];}
 static PciInfo hw_pci(unsigned i){
     const Device *d=devices+i;
+    XHost *hc=xhost_for(d);
     PciInfo p={.id=d->id,.address=d->key,.cls=d->class_rev>>8,.revision=d->class_rev&255,
                .msi=d->msi,.msix=d->msix};
     if(d->key==nic_key&&bar){
@@ -14,19 +15,27 @@ static PciInfo hw_pci(unsigned i){
     }else if(d->key==nv.pci&&d->id==nv.id){
         p.driver="Native NVMe";p.irq=nv_irq_mode;
         p.status=nv.stage==20?DEVICE_READY:DEVICE_FAILED;
-    }else if(xc.dev==d){
-        p.driver="Native xHCI";p.irq=xc.mode;p.ports=xc.ports;
-        p.status=xc.state==10?DEVICE_RUNNING:DEVICE_STOPPED;
+    }else if(hc){
+        p.driver="Native xHCI";p.irq=hc->mode;p.ports=hc->ports;
+        p.status=hc->state==10?DEVICE_RUNNING:DEVICE_STOPPED;
     }
     return p;
 }
 static const char *usb_format(unsigned);
-static unsigned hw_usb_count(void){return xc.used;}
+static unsigned hw_usb_count(void){
+    unsigned n=0;
+    for(unsigned i=0;i<xhost_count;i++)n+=xhosts[i].used;
+    return n;
+}
 static UsbInfo hw_usb(unsigned i){
-    if(i>=xc.used)return (UsbInfo){0};
-    const XSlot *s=xc.slots_used[i];
+    const XSlot *s=NULL;
+    for(unsigned j=0;j<xhost_count;j++){
+        const XHost *hc=xhosts+j;
+        if(i<hc->used){s=hc->slots_used[i];break;}
+        i-=hc->used;
+    }
     if(!s||!s->port||s->retiring)return (UsbInfo){0};
-    UsbInfo u={.port=s->port,.route=s->route,.vid=s->vid,.pid=s->pid,.cls=s->cls,
+    UsbInfo u={.controller=s->host->dev-devices,.port=s->port,.route=s->route,.vid=s->vid,.pid=s->pid,.cls=s->cls,
         .protocol=s->protocol,.ready=s->ready,.ejected=s->ejected,.capacity=s->capacity,
         .ports=s->ports,.speed=s->speed,.diag=s->diag};
     if(s->mouse){u.interval_us=s->mouse->interval_us;u.report_rate=s->mouse->rate;}

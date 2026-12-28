@@ -22,8 +22,8 @@ static int ui_keys(char *out){
         "Num /","Num *","Num -","Num +","Num Enter","Num 1","Num 2","Num 3","Num 4","Num 5","Num 6","Num 7",
         "Num 8","Num 9","Num 0","Num .","ISO","Menu","Power","Num ="};
     char buf[180]={0},*p=buf;
-    for(unsigned i=0;i<xc.used;i++){
-        XSlot *s=xc.slots_used[i];
+    for(unsigned k=0;k<xhost_count;k++)for(unsigned i=0;i<xhosts[k].used;i++){
+        XSlot *s=xhosts[k].slots_used[i];
         if(!s)continue;
         if(!s->ready||s->retiring||s->cls!=3||!(s->protocol&1))continue;
         BootKeyboard *kb=&s->keyboard;
@@ -41,7 +41,11 @@ static int ui_keys(char *out){
     if(same_text(out,buf))return 0;
     copy_text(out,sizeof buf,buf);return 1;
 }
-static int ui_media(void){return xc.attached+xc.removed+xc.changes;}
+static int ui_media(void){
+    unsigned revision=0;
+    for(unsigned i=0;i<xhost_count;i++)revision+=xhosts[i].attached+xhosts[i].removed+xhosts[i].changes;
+    return revision;
+}
 static int ui_frequency(unsigned target){
     unsigned values[4]={0};
     if(!lab_frequency(target,values))return 0;

@@ -47,6 +47,10 @@ static void power_cases(void){
     pad.dirty=0;win_action(APP_NOTEPAD,WIN_CLOSE);
     puts("PASS Start menu Restart and Shut down, mouse, keyboard, cancellation, transfer and unsaved edits");
 }
+static uint64_t fixture_key(UsbInfo u){
+    if(!u.controller)u.controller=2;
+    return port_key(u);
+}
 static void manager_cases(void){
     fixture_machine();
     char text[96];processor_name(text);assert(same_text(text,"Intel Core i5-6500T"));
@@ -58,7 +62,7 @@ static void manager_cases(void){
     assert(pci_reads==mock_count&&usb_reads==hw_usb_count());
     select_section(SEC_SYSTEM);nav_request(9);device_sync();
     assert(pci_reads==mock_count&&usb_reads==hw_usb_count());
-    assert(port_info(port_key(mock_usb[2])).port==17&&usb_reads==hw_usb_count()+1);
+    assert(port_info(fixture_key(mock_usb[2])).port==17&&usb_reads==hw_usb_count()+1);
     puts("PASS one PCI and USB inventory pass, no rebuild on restore, one selected USB slot read");
     key_event(HID_LEFT,0);assert(t->visible==1);
     key_event(HID_RIGHT,0);key_event(HID_RIGHT,0);assert(tree_value(t)==HW_CPU);
@@ -73,27 +77,27 @@ static void manager_cases(void){
     key_event(HID_PAGE_UP,0);assert(t->selected==t->visible-1-device_scroll(b).rows);
     key_event(HID_HOME,0);assert(tree_value(t)==HW_ROOT&&!t->offset);
     app_wheel(APP_SETTINGS,-1,area.x+9);assert(t->offset==3);
-    unsigned target=port_key(mock_usb[2]);tree_index(t,target);
+    uint64_t target=fixture_key(mock_usb[2]);tree_index(t,target);
     mock_usb[3]=(UsbInfo){.port=4,.cls=9,.ready=1};
     mock_usb[4]=(UsbInfo){.port=4,.route=1,.cls=3,.protocol=2,.ready=1};
     media++;apps_media_changed();
     assert(manager.usb==5&&tree_value(t)==target);
-    unsigned child=port_key(mock_usb[4]);tree_index(t,child);
+    uint64_t child=fixture_key(mock_usb[4]);tree_index(t,child);
     assert(tree_value(t)==child&&t->nodes[t->rows[t->selected]].depth==4);
-    key_event(HID_LEFT,0);assert(tree_value(t)==port_key(mock_usb[3]));
+    key_event(HID_LEFT,0);assert(tree_value(t)==fixture_key(mock_usb[3]));
     key_event(HID_LEFT,0);assert(!t->nodes[t->rows[t->selected]].open);
     // A nested path cannot collide with its sibling or the same route on another root.
     mock_usb[5]=(UsbInfo){.port=4,.route=2,.cls=9,.ready=1};
     mock_usb[6]=(UsbInfo){.port=4,.route=0x12,.cls=3,.protocol=2,.ready=1};
     mock_usb[7]=(UsbInfo){.port=5,.cls=3,.protocol=2,.ready=1};
-    unsigned nested=port_key(mock_usb[6]);
-    assert(nested!=child&&nested!=port_key(mock_usb[7]));
+    uint64_t nested=fixture_key(mock_usb[6]);
+    assert(nested!=child&&nested!=fixture_key(mock_usb[7]));
     media++;apps_media_changed();
-    assert(tree_value(t)==port_key(mock_usb[3])&&!t->nodes[t->rows[t->selected]].open);
+    assert(tree_value(t)==fixture_key(mock_usb[3])&&!t->nodes[t->rows[t->selected]].open);
     key_event(HID_RIGHT,0);tree_index(t,nested);
     assert(tree_value(t)==nested&&t->nodes[t->rows[t->selected]].depth==5);
     device_port(text,mock_usb[6]);assert(same_text(text,"Port 4.2.1"));
-    key_event(HID_LEFT,0);assert(tree_value(t)==port_key(mock_usb[5]));
+    key_event(HID_LEFT,0);assert(tree_value(t)==fixture_key(mock_usb[5]));
     mock_usb[5]=mock_usb[6]=mock_usb[7]=(UsbInfo){0};
     media++;apps_media_changed();
     // Moving a device to a different internal slot preserves its USB port identity.
@@ -107,6 +111,16 @@ static void manager_cases(void){
     for(unsigned i=0;i<HW_PCI_LIMIT;i++)mock_pci[i].address=i<<8;
     mock_count=HW_PCI_LIMIT;hardware.count=MODULE_LIMIT;
     device_refresh();assert(t->count==HW_PCI_LIMIT+4+MODULE_LIMIT+4+HW_SYSTEM);
+    mock_pci[100]=(PciInfo){.cls=0x0c0330,.ports=4,.address=0x1a000};
+    mock_usb[6]=(UsbInfo){.controller=100,.port=4,.cls=9,.ready=1};
+    mock_usb[7]=(UsbInfo){.controller=100,.port=4,.route=1,.cls=3,.ready=1};
+    device_refresh();
+    uint64_t other=fixture_key(mock_usb[7]);
+    assert(manager.usb==6&&other!=child&&port_info(other).controller==100);
+    tree_index(t,other);assert(tree_value(t)==other);
+    key_event(HID_LEFT,0);assert(tree_value(t)==fixture_key(mock_usb[6]));
+    key_event(HID_LEFT,0);assert(!t->nodes[t->rows[t->selected]].open);
+    key_event(HID_LEFT,0);assert(tree_value(t)==HW_PCI+100);
     mock_slots=HW_USB_LIMIT;
     for(unsigned i=0;i<mock_slots;i++)mock_usb[i]=(UsbInfo){.port=i+1,.cls=3,.ready=1};
     device_refresh();assert(manager.usb==mock_slots);

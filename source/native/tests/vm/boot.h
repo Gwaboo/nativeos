@@ -35,22 +35,32 @@ static void vm_check(void){
     if(!pci_device(nv.pci)||nv.pci!=0x80003800)stop("PCI location");
     UINT8 us[1024]={0};
     lab_board(11,us,1023);
-    if(!xc.cap||!cache_mmio((UINTN)xc.cap,4096))stop("VM xHCI policy");
-    unsigned keyboard=0,disk=0;
-    for(unsigned i=0;i<xc.used;i++){
-        XSlot *u=xc.slots_used[i];
+    if(xhost_count!=10||!usb_disk[0]||!usb_disk[1])stop("VM controller count or disks");
+    XHost *primary=usb_disk[0]->host,*peer=xhost_for(pci_device(0x80008000));
+    if(!peer||peer==primary||usb_disk[1]->host==primary||
+       usb_disk[0]->port!=usb_disk[1]->port)stop("VM shared USB port IDs");
+    for(unsigned h=0;h<xhost_count;h++){
+        XHost *c=xhosts+h;
+        if(c->state!=10||!c->mode||!c->cap||!cache_mmio((UINTN)c->cap,4096))
+            stop("VM xHCI policy");
+        if(!c->used||!c->slots_used[0]||c->slots_used[0]->host!=c)stop("VM host binding");
+        for(unsigned j=0;j<h;j++)
+            if(c->events==xhosts[j].events||c->dcbaa==xhosts[j].dcbaa)stop("VM shared USB rings");
+    }
+    unsigned keyboard=0;
+    for(unsigned i=0;i<primary->used;i++){
+        XSlot *u=primary->slots_used[i];
         if(!u)continue;
         if(u->ready&&u->cls==3&&u->protocol==1)keyboard++;
-        if(u->ready&&u->cls==8&&u->capacity==32*1024*1024)disk++;
     }
-    if(!keyboard||!disk)stop((const char*)us);
-    if(!xc.mode)stop("No USB vector");
+    if(!keyboard||!usb_disk[1]->ready||usb_disk[1]->capacity!=32*1024*1024)stop((const char*)us);
+    if(!primary->mode)stop("No USB vector");
     UINT64 hub_end=ticks()+3*hz;
     for(;;){
         usb_service();
         unsigned mouse=0;
-        for(unsigned j=0;j<xc.used;j++){
-            XSlot *u=xc.slots_used[j];
+        for(unsigned j=0;j<primary->used;j++){
+            XSlot *u=primary->slots_used[j];
             if(!u)continue;
             if(u->route==0x15432&&u->ready&&u->cls==3&&u->protocol==2)mouse++;
         }
@@ -65,7 +75,7 @@ static void vm_check(void){
     unsigned initial_devices=manager.usb;
     int children=0;
     for(int j=0;j<manager.tree.count;j++)if(manager.tree.nodes[j].depth==8)children++;
-    if(initial_devices!=10||!children||desk.errors)stop("Device Manager USB hierarchy");
+    if(initial_devices!=19||!children||desk.errors)stop("Device Manager USB hierarchy");
     UINT64 free_usb=available;
     for(unsigned test=0;test<22;test++){
         unsigned op=(test==0||test==21)?0:(test&1)?1:2;
@@ -75,8 +85,8 @@ static void vm_check(void){
         for(;;){
             usb_service();
             int key=0,ready=0;
-            for(unsigned i=0;i<xc.used;i++){
-                XSlot *u=xc.slots_used[i];
+            for(unsigned i=0;i<primary->used;i++){
+                XSlot *u=primary->slots_used[i];
                 if(!u)continue;
                 if(u->cls==3&&u->protocol==1&&u->ready){key+=u->keys;ready++;}
             }
@@ -94,7 +104,7 @@ static void vm_check(void){
         if(op==1&&available!=free_usb+5)stop("USB slot not released");
         if(op==2&&available!=free_usb)stop("USB DMA leak");
     }
-    if(xc.removed!=10||xc.quarantined||xc.attached!=20)stop("Slot counts");
+    if(primary->removed!=10||primary->quarantined||primary->attached!=19)stop("Slot counts");
     win_action(APP_SETTINGS,WIN_CLOSE);select_section(SEC_SYSTEM);
     __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'%'));
     UINT64 m_end=ticks()+3*hz;
@@ -171,10 +181,27 @@ static void vm_check(void){
         stop("USB second mount");
     if(ws_open("/usb/proof.txt",1,&uf))stop("USB initial open");
     unsigned hub_root=0;
-    for(unsigned i=0;i<xc.used;i++)if(xc.slots_used[i]&&xc.slots_used[i]->route==0x15432)
-        hub_root=xc.slots_used[i]->port;
-    XSlot *sibling=xfind(hub_root,1);
+    for(unsigned i=0;i<primary->used;i++)if(primary->slots_used[i]&&primary->slots_used[i]->route==0x15432)
+        hub_root=primary->slots_used[i]->port;
+    XSlot *sibling=xfind(primary,hub_root,1);
     if(!sibling||!sibling->ready)stop("USB sibling missing");
+    // Removing the same port on another controller must leave this tree intact.
+    if(!xfind(peer,hub_root,0))stop("Peer hub missing");
+    for(unsigned step=0;step<2;step++){
+        UINT64 end=ticks()+4*hz;
+        __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)(step?'$':'#')));
+        for(;;){
+            usb_service();
+            XSlot *root=xfind(peer,hub_root,0);
+            if(xfind(primary,hub_root,1)!=sibling||!sibling->ready)stop("Cross-controller removal");
+            if(step?(root&&root->ready):!root)break;
+            UINT64 now=ticks();
+            if(now>=end)stop("Peer USB hotplug");
+            UINT64 wait=usb_delay(now,end-now);
+            if(wait){clock_arm(wait);clock_wait(1);clock_arm(0);}
+        }
+    }
+    if(available!=free_usb||peer->removed!=1||peer->quarantined)stop("Peer DMA reuse");
     for(unsigned phase=0;phase<4;phase++){
         UINT8 mark=(const UINT8[]){'~','^','<','>'}[phase];
         __asm__ volatile("outb %0,$0xe9"::"a"(mark));
@@ -182,14 +209,14 @@ static void vm_check(void){
         for(;;){
             usb_service();
             int mouse=0;
-            for(unsigned i=0;i<xc.used;i++){
-                XSlot *u=xc.slots_used[i];
+            for(unsigned i=0;i<primary->used;i++){
+                XSlot *u=primary->slots_used[i];
                 if(!u)continue;
                 if(u->route==0x15432&&u->ready&&u->cls==3&&u->protocol==2)mouse++;
             }
-            if(xfind(hub_root,1)!=sibling||!sibling->ready)stop("USB sibling detached");
-            if(phase==0&&!mouse&&!panel.pointer&&!xfind(hub_root,2)){
-                if(available!=free_usb+25||xc.quarantined)stop("USB branch leak");
+            if(xfind(primary,hub_root,1)!=sibling||!sibling->ready)stop("USB sibling detached");
+            if(phase==0&&!mouse&&!panel.pointer&&!xfind(primary,hub_root,2)){
+                if(available!=free_usb+25||primary->quarantined)stop("USB branch leak");
                 break;
             }
             if(phase==1&&mouse){
@@ -209,7 +236,7 @@ static void vm_check(void){
     if(!ws_io(uf,0,0,ub,7,&ud)||!ws_close(uf))stop("Stale USB file handle");
     if(ws_open("/usb/proof.txt",1,&uf)||ws_io(uf,0,0,ub,7,&ud)||
        ud!=7||!eq(ub,(const UINT8*)"NVMEOK",7)||ws_close(uf)||
-       xc.quarantined||usb_volume_type(0)!=5)stop("USB NTFS remount");
+       primary->quarantined||usb_volume_type(0)!=5)stop("USB NTFS remount");
     if(ws_open("/usb/retained.bin",26,&uf)||ws_io(uf,1,0,ub,7,&ud)||ud!=7||
        ws_close(uf))stop("USB NTFS write");
     extern int ws_next(unsigned,char*,unsigned*);

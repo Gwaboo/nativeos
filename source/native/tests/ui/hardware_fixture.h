@@ -27,7 +27,7 @@ static unsigned hw_load(unsigned i){return 7+i;}
 static PciInfo hw_pci(unsigned i){assert(i<mock_count);pci_reads++;return mock_pci[i];}
 static unsigned mock_slots=8;
 static unsigned hw_usb_count(void){return mock_slots;}
-static UsbInfo hw_usb(unsigned i){assert(i<HW_USB_LIMIT);usb_reads++;return mock_usb[i];}
+static UsbInfo hw_usb(unsigned i){assert(i<HW_USB_LIMIT);usb_reads++;UsbInfo u=mock_usb[i];if(!u.controller)u.controller=2;return u;}
 static void fixture_machine(void){
     strcpy(model_name,"OptiPlex 3050");strcpy(manufacturer,"Dell Inc.");
     strcpy(hardware.processor,"Intel(R) Core(TM) i5-6500T CPU @ 2.50GHz");

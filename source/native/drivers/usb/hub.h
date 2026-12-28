@@ -17,15 +17,16 @@ static int hub_status(XSlot *h,unsigned port,UINT32 *status){
 // interrupt may arrive before its timer. Never shorten debounce or recovery.
 enum { HUB_IDLE,HUB_DEBOUNCE,HUB_RESET,HUB_RECOVER };
 static void hub_port(XSlot *h,unsigned j,UINT32 st){
+    XHost *hc=h->host;
     HubPort *p=hub_ports(h)+j;
     unsigned route=usb_child(h->route,j),bit=1u<<j;
     if(!route)return;
-    XSlot *child=xfind(h->port,route);
+    XSlot *child=xfind(hc,h->port,route);
     if((st&0x10000)||!(st&1)||(st&8)||(child&&!(st&2))){
-        if(child)retire_branch(h->port,route);
-        if(xc.address_hub==h&&xc.address_port==j)xc.address_hub=NULL;
+        if(child)retire_branch(h->host,h->port,route);
+        if(hc->address_hub==h&&hc->address_port==j)hc->address_hub=NULL;
         *p=(HubPort){0};h->waiting&=~bit;
-        if(st&0x10000){xc.changes++;xc.last_port=h->port;xc.last_connected=st&1;}
+        if(st&0x10000){hc->changes++;hc->last_port=h->port;hc->last_connected=st&1;}
         if(!(st&1)||(st&8))return;
         child=NULL;
     }
@@ -39,7 +40,7 @@ static void hub_port(XSlot *h,unsigned j,UINT32 st){
     if(p->phase==HUB_RESET){
         if((st&18)!=2){
             if(now<p->due)return;
-            if(++p->tries>=20){xc.address_hub=NULL;*p=(HubPort){0};return;}
+            if(++p->tries>=20){hc->address_hub=NULL;*p=(HubPort){0};return;}
             p->due=now+hz/100;return;
         }
         p->phase=HUB_RECOVER;p->due=now+hz/100;
@@ -48,14 +49,14 @@ static void hub_port(XSlot *h,unsigned j,UINT32 st){
     // USB devices share address zero from reset through Address Device.
     // Debounce all ports concurrently but allow only one reset at a time.
     // xbind completes synchronously on the controller's event thread.
-    if(p->phase==HUB_DEBOUNCE&&xc.address_hub)return;
-    if(p->phase==HUB_RECOVER)xc.address_hub=NULL;
-    unsigned index=xfree_index();
-    if(index>=xc.slots){h->waiting|=bit;*p=(HubPort){0};return;}
+    if(p->phase==HUB_DEBOUNCE&&hc->address_hub)return;
+    if(p->phase==HUB_RECOVER)hc->address_hub=NULL;
+    unsigned index=xfree_index(hc);
+    if(index>=hc->slots){h->waiting|=bit;*p=(HubPort){0};return;}
     if(p->phase==HUB_DEBOUNCE){
         *p=(HubPort){0};
         if(xctrl(h,0x323,4,j,0)&&!h->retiring){
-            xc.address_hub=h;xc.address_port=j;
+            hc->address_hub=h;hc->address_port=j;
             p->phase=HUB_RESET;p->due=ticks()+hz/100;
         }
         return;
@@ -64,7 +65,7 @@ static void hub_port(XSlot *h,unsigned j,UINT32 st){
     if(h->retiring||(st&19)!=3)return;
     unsigned speed=h->speed>=4?4:(st&512)?2:(st&1024)?3:1;
     unsigned tt=usb_translator(h->tt,h->slot,h->speed,j,speed);
-    xbind(index,h->port,route,speed,tt);
+    xbind(hc,index,h->port,route,speed,tt);
 }
 static void xhub_service(XSlot *h){
     HubPort *ports=hub_ports(h);
@@ -89,5 +90,5 @@ static void xhub_service(XSlot *h){
     return;
 failed:
     // A failed status endpoint cannot tell us which children are still live.
-    retire_branch(h->port,h->route);
+    retire_branch(h->host,h->port,h->route);
 }

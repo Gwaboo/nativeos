@@ -6,11 +6,29 @@ static UINT32 doorbell[4];
 static XTrb rx[256],keys[256];
 static UINT8 page[4096] __attribute__((aligned(4096)));
 
+static void host_deadlines(void){
+    static XHost hosts[MAX_DEVICES];
+    xhosts=hosts;xhost_count=MAX_DEVICES;
+    assert(usb_delay(100,500)==500);
+    // Unavailable and failed hosts must not hide a later host's wake.
+    hosts[0].state=1;
+    XHost *a=hosts+1,*b=hosts+MAX_DEVICES-1;
+    a->state=b->state=10;a->mode=2;b->mode=1;
+    a->due=500;b->due=120;
+    assert(usb_delay(100,500)==20);
+    b->due=0;assert(usb_delay(100,500)==400);
+    b->seen=1;assert(!usb_delay(100,500));
+    b->seen=0;b->mode=0;a->due=0;
+    assert(usb_delay(100,hz)==hz/1000);
+    xhosts=NULL;xhost_count=0;
+    puts("PASS xHCI deadlines across full PCI inventory, failed hosts, shared IRQ and polling");
+}
 int main(void){
+    XHost xc={0};xhosts=&xc;xhost_count=1;
     xc.db=(UINT8 *)doorbell;xc.used=1;
     screen.width=desktop_view.w=1600;screen.height=desktop_view.h=900;
     hz=3000000000ULL;
-    XSlot slot={0},*s=&slot;xc.slots_used=&s;
+    XSlot slot={.host=&xc},*s=&slot;xc.slots_used=&s;
     s->cls=3;s->protocol=3;s->slot=1;s->ready=1;
     s->data=page;s->mouse=(void *)(page+MOUSE_STATE);
     s->rx=(XRing){rx,0,1};s->tx=(XRing){keys,0,1};
@@ -28,18 +46,19 @@ int main(void){
         assert(rx[i%255][0]==(UINT32)(UINTN)(page+64*j));
         assert(rx[i%255][2]==64);
         page[64*j+1]=(i&1)?255:1;
-        xinput_event(p,1,13,61);
+        xinput_event(&xc,p,1,13,61);
         assert(m->posted[j]!=p&&s->pending==kb);
     }
     mouse_rates(m->sample+hz);
     assert(m->rate==8000&&m->reports==8000&&!m->rejected);
     assert(panel.mx==800&&panel.my==450&&!desk.drops);
     mouse_rates(m->sample+hz);assert(!m->rate);
-    xinput_event(m->posted[0],1,13,62);assert(m->rejected==1);
+    xinput_event(&xc,m->posted[0],1,13,62);assert(m->rejected==1);
     page[KEY_DATA+2]=HID_A;
-    xinput_event(kb,1,1,0);assert(s->keys==1&&s->pending!=kb);
+    xinput_event(&xc,kb,1,1,0);assert(s->keys==1&&s->pending!=kb);
     s->retiring=1;
-    UINT64 last=m->posted[1];xinput_event(last,1,1,0);
+    UINT64 last=m->posted[1];xinput_event(&xc,last,1,1,0);
     assert(m->posted[1]==last&&m->reports==8000);
+    host_deadlines();
     puts("PASS 8000 simulated mouse completions, ring wrap, separate keyboard DMA, rate and disconnect");
 }

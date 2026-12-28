@@ -19,7 +19,7 @@ static void processor_name(char *out){
     }
     if(p==out)append_text(out,"Unknown");else *p=0;
 }
-static void device_properties(Bounds b,unsigned key){
+static void device_properties(Bounds b,uint64_t key){
     char v[96],*p;
     device_label(key,v,sizeof v);
     label(b.x,b.y+20,b.x+b.w,19,FG,v);

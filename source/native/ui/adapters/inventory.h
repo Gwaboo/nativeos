@@ -8,7 +8,7 @@ typedef struct {
     const char *driver;
 } PciInfo;
 typedef struct {
-    unsigned port,route,vid,pid,cls,protocol,ready,ejected,ports,speed,diag,mount,writable;
+    unsigned controller,port,route,vid,pid,cls,protocol,ready,ejected,ports,speed,diag,mount,writable;
     uint64_t capacity;
     unsigned interval_us,report_rate;
     const char *format;

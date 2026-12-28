@@ -30,7 +30,7 @@ static int xhid(XSlot *s,const UsbConfig *cfg,unsigned value){
     xcontext(s,mouse.in,key.in);
     if(mouse.in)xendpoint(s,&s->rx,mouse.in,7,mouse.bytes,mouse.interval);
     if(key.in)xendpoint(s,kr,key.in,7,key.bytes,key.interval);
-    if(!xcmd(12,s->slot,(UINTN)s->input,NULL)||s->retiring)return 0;
+    if(!xcmd(s->host,12,s->slot,(UINTN)s->input,NULL)||s->retiring)return 0;
     s->protocol=(key.in?1:0)|(mouse.in?2:0);
     if(mouse.in){s->mouse=m;mouse_start(s,mouse);}
     if(key.in){

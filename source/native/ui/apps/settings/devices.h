@@ -7,7 +7,9 @@ static const char *const device_groups[]={"","Computer","Processors","Memory","D
     "Network adapters","Storage controllers","USB controllers","Audio","System devices"};
 static struct {
     Tree tree;
-    unsigned media,usb,counts[HW_SYSTEM+1],slot_key[HW_USB_LIMIT];
+    unsigned media,usb,counts[HW_SYSTEM+1],cached,overflow;
+    uint64_t slot_key[HW_USB_LIMIT];
+    uint16_t slot_index[HW_USB_LIMIT];
 } manager;
 static int hardware_group(unsigned cls){
     if((cls>>8)==0x0c03)return HW_USB;
@@ -19,12 +21,14 @@ static int hardware_group(unsigned cls){
     default:return HW_SYSTEM;
     }
 }
-static unsigned port_key(UsbInfo u){return (u.port<<20)|u.route;}
+// The PCI inventory is stable for this boot. Port and route are only
+// unique within their owning controller, including when slot IDs repeat.
+static uint64_t port_key(UsbInfo u){return ((uint64_t)u.controller<<28)|(u.port<<20)|u.route;}
 // Look up just the requested slot. Verify its path again before display
 // in case a device disappeared between the USB event and the next UI tick.
-static UsbInfo port_info(unsigned key){
-    for(unsigned i=0;i<hw_usb_count();i++)if(manager.slot_key[i]==key){
-        UsbInfo u=hw_usb(i);
+static UsbInfo port_info(uint64_t key){
+    for(unsigned i=0;i<manager.cached;i++)if(manager.slot_key[i]==key){
+        UsbInfo u=hw_usb(manager.slot_index[i]);
         if(u.port&&port_key(u)==key)return u;
     }
     return (UsbInfo){0};
@@ -36,21 +40,28 @@ static Bounds device_area(Bounds b){
 static Scroll device_scroll(Bounds b){return tree_scroll(&manager.tree,device_area(b));}
 static void device_children(Tree *t,unsigned root,unsigned parent,unsigned depth){
     if(depth>USB_HOPS)return;
-    for(unsigned i=0;i<hw_usb_count();i++){
-        unsigned key=manager.slot_key[i],route=key&0xfffff;
+    for(unsigned i=0;i<manager.cached;i++){
+        uint64_t key=manager.slot_key[i];unsigned route=key&0xfffff;
         if((key>>20)!=root||!route||usb_parent(route)!=parent)continue;
         tree_add(t,key,3+depth,1);manager.usb++;
         device_children(t,root,route,depth+1);
     }
 }
-static void device_usb(Tree *t){
-    for(unsigned i=0;i<hw_usb_count();i++){
+static void device_snapshot(void){
+    manager.cached=manager.overflow=0;
+    unsigned count=hw_usb_count();
+    for(unsigned i=0;i<count;i++){
         UsbInfo u=hw_usb(i);
-        manager.slot_key[i]=u.port?port_key(u):0;
+        if(!u.port)continue;
+        if(manager.cached==HW_USB_LIMIT){manager.overflow++;continue;}
+        manager.slot_index[manager.cached]=i;
+        manager.slot_key[manager.cached++]=port_key(u);
     }
-    for(unsigned i=0;i<hw_usb_count();i++){
-        unsigned key=manager.slot_key[i];
-        if(!key||(key&0xfffff))continue;
+}
+static void device_usb(Tree *t,unsigned controller){
+    for(unsigned i=0;i<manager.cached;i++){
+        uint64_t key=manager.slot_key[i];
+        if((key>>28)!=controller||(key&0xfffff))continue;
         tree_add(t,key,3,1);manager.usb++;
         device_children(t,key>>20,0,1);
     }
@@ -60,14 +71,14 @@ static void device_usb(Tree *t){
 static void device_refresh(void){
     Tree *t=&manager.tree;
     Tree old=*t;
-    unsigned selected=tree_value(&old);
+    uint64_t selected=tree_value(&old);
     manager.media=ui_media();manager.usb=0;t->count=0;
     unsigned char group[HW_PCI_LIMIT];
-    unsigned total=hw_pci_count(),controller=HW_PCI_LIMIT;
+    unsigned total=hw_pci_count();
+    device_snapshot();
     for(unsigned i=0;i<total;i++){
         PciInfo p=hw_pci(i);
         group[i]=hardware_group(p.cls);
-        if(group[i]==HW_USB&&p.ports)controller=i;
     }
     tree_add(t,HW_ROOT,0,1);
     for(int g=HW_CPU;g<=HW_SYSTEM;g++){
@@ -80,7 +91,7 @@ static void device_refresh(void){
         }else for(unsigned i=0;i<total;i++){
             if(group[i]!=g)continue;
             tree_add(t,HW_PCI+i,2,1);
-            if(i==controller)device_usb(t);
+            if(g==HW_USB)device_usb(t,i);
         }
         manager.counts[g]=t->count-start-1;
         if(!manager.counts[g]&&g!=HW_RAM)t->count--;
@@ -98,9 +109,9 @@ static char *hw_hex(char *p,unsigned value,int digits){
 static char *hw_pair(char *p,unsigned a,unsigned b){
     p=hw_hex(p,a,4);*p++=':';return hw_hex(p,b,4);
 }
-static void hw_address(char *s,unsigned a){
+static char *hw_address(char *s,unsigned a){
     char *p=hw_hex(s,a>>16,2);*p++=':';p=hw_hex(p,a>>11&31,2);
-    *p++='.';number(p,a>>8&7);
+    *p++='.';return number(p,a>>8&7);
 }
 static const char *device_model(void){return *model_name?model_name:"Computer";}
 static const char *device_pci_type(PciInfo p){
@@ -109,7 +120,7 @@ static const char *device_pci_type(PciInfo p){
     if(p.id==0x19128086)return "Intel Graphics";
     return pci_class_name(p.cls,0);
 }
-static unsigned device_label(unsigned key,char *out,unsigned cap){
+static unsigned device_label(uint64_t key,char *out,unsigned cap){
     char buf[80],*p=buf;
     unsigned color=FG;
     if(key==HW_ROOT)copy_text(p,sizeof buf,device_model());
@@ -123,7 +134,7 @@ static unsigned device_label(unsigned key,char *out,unsigned cap){
         const char *name=device_pci_type(d);
         p=append_text(p,name);
         if(same_text(name,"PCI device"))hw_pair(append_text(p,"  "),d.id,d.id>>16);
-        if((d.cls>>8)==0x0604)hw_address(append_text(p,"  "),d.address);
+        if((d.cls>>8)==0x0604||d.cls==0x0c0330)hw_address(append_text(p,"  "),d.address);
         color=d.driver?GREEN:DESK_DIM;
     }else{
         UsbInfo u=port_info(key);
@@ -148,5 +159,5 @@ static void draw_devices(Bounds b){
     emit_op(dx(split),dy(area.y),clamp_value(px(1),1,4),dy(area.y+area.h)-dy(area.y),FILL,0,display_color(DESK_EDGE));
     begin_layer();
     device_properties((Bounds){split+18,area.y,end-split-18,area.h},tree_value(&manager.tree));
-    statusbar(b,"Up / Down  Select     Left / Right  Fold or expand     Tab  Settings");
+    statusbar(b,manager.overflow?"USB display limit reached (255 devices)":"Up / Down  Select     Left / Right  Fold or expand     Tab  Settings");
 }

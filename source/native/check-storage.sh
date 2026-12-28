@@ -59,13 +59,22 @@ dd if="$hd" of="$d/hd.img" bs=1M seek=1 conv=notrunc,sparse status=none
 gcc -Wall -Wextra -Werror -O2 -g -fsanitize=address,undefined -no-pie -I"$s" "$s/tests/vm/volume_test.c" -o "$d/voltest"
 "$d/voltest" "$d/hd.img" 512
 cp "$OVMF_VARS" "$d/vars.fd"
+# Nine peers have identical root hub paths. Put a second disk on the
+# same port number as the writable stick, owned by a different xHC.
+peers=()
+for i in {1..9};do
+  peers+=(-device "qemu-xhci,addr=$(printf '%x' $((7+i))),id=peer$i"
+          -device "usb-hub,id=leaf$i,bus=peer$i.0,port=3")
+done
 : >"$d/debug"
 {
 sent=0
-for i in $(seq 1 420);do
+for i in $(seq 1 720);do
 count=$(wc -c <"$d/debug")
 if [ "$count" -gt "$sent" ];then
   case "$(tail -c1 "$d/debug")" in
+    '#') echo "device_del leaf9";;
+    '$') echo "device_add usb-hub,id=leaf9,bus=peer9.0,port=3";;
     '~') echo "device_del hub2";;
     '^') echo "device_add usb-hub,id=hub2,bus=x.0,port=3.2"
          echo "device_add usb-hub,id=hub3,bus=x.0,port=3.2.3"
@@ -98,7 +107,7 @@ echo "screendump $d/screen.ppm"; sleep .3; echo quit
 -drive if=pflash,unit=1,format=raw,file="$d/vars.fd" \
 -drive if=none,format=raw,id=int,file="$d/hd.img" -device nvme,drive=int,serial=TestOnly,addr=7,bootindex=1 \
 -device qemu-xhci,addr=5,id=x -device usb-kbd,id=keyboard,bus=x.0,port=1 -drive if=none,file="$d/usb.img",id=stick,format=raw \
--drive if=none,file="$d/second.img",id=second,format=raw,readonly=on -device usb-storage,id=drive3,drive=second,bus=x.0,port=4 \
+-drive if=none,file="$d/second.img",id=second,format=raw,readonly=on "${peers[@]}" -device usb-storage,id=drive3,drive=second,bus=peer1.0,port=2 \
 -drive if=none,file="$d/next.img",id=next,format=raw -device usb-hub,id=hub,bus=x.0,port=3 \
 -device usb-hub,id=sibling,bus=x.0,port=3.1 -device usb-hub,id=hub2,bus=x.0,port=3.2 \
 -device usb-hub,id=hub3,bus=x.0,port=3.2.3 -device usb-hub,id=hub4,bus=x.0,port=3.2.3.4 \
@@ -109,7 +118,7 @@ python3 - <<'PY'
 from pathlib import Path
 import zlib,os
 b=Path("source/native/build/native.efi").read_bytes()
-n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>;:&[]=(_){").partition("!")[0].split()[:16]]
+n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>;:&[]=(_){#$").partition("!")[0].split()[:16]]
 print(n)
 assert len(n)==16 and n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
 print("PASS 64-bit worker startup, per-core SIMD validation, timers and dispatch",os.environ.get("NATIVE_VM_CPU","qemu64"))
@@ -117,7 +126,8 @@ print("PASS desktop offline, left/right Windows key, Win+D, Shift, Caps Lock, Le
 print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")
 print("PASS 10 keyboard disconnect/reconnect cycles with actual IRQ wakes and DMA reclamation")
 print("PASS Device Manager hierarchy, hub child and 10 live tree removal / insertion cycles")
-print("PASS five USB hub tiers, ten devices, branch removal, DMA release and re-enumeration")
+print("PASS ten independent xHCI controllers, overlapping ports, peer removal and disks on separate controllers")
+print("PASS five USB hub tiers, nineteen devices, branch removal, DMA release and re-enumeration")
 print("PASS USB mouse movement, visible cursor and About wheel")
 print("PASS two USB mounts, preserved open directory across replacement")
 print("PASS USB MBR exFAT and GPT NTFS read/write/flush, eject, read-only guard, replacement disk and stale handle rejection")

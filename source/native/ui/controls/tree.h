@@ -1,22 +1,22 @@
 // Preorder rows with stable application keys. Only visible indices scroll.
 // Text and properties stay with the application, never in the control.
 enum { TREE_CAP=416,TREE_PITCH=24,TREE_INDENT=18 };
-typedef struct {unsigned key;unsigned char depth,open;} TreeNode;
+typedef struct {uint64_t key;unsigned char depth,open;} TreeNode;
 typedef struct {
     TreeNode nodes[TREE_CAP];
     uint16_t rows[TREE_CAP];
     int count,visible,selected,offset;
 } Tree;
-static void tree_add(Tree *t,unsigned key,int depth,int open){
+static void tree_add(Tree *t,uint64_t key,int depth,int open){
     if(t->count<TREE_CAP)t->nodes[t->count++]=(TreeNode){key,depth,open};
 }
 static int tree_branch(const Tree *t,int i){
     return i+1<t->count&&t->nodes[i+1].depth>t->nodes[i].depth;
 }
-static unsigned tree_value(const Tree *t){
+static uint64_t tree_value(const Tree *t){
     return t->visible?t->nodes[t->rows[t->selected]].key:0;
 }
-static void tree_index(Tree *t,unsigned wanted){
+static void tree_index(Tree *t,uint64_t wanted){
     int depth=0;
     t->visible=t->selected=0;
     for(int i=0;i<t->count;i++){
@@ -38,8 +38,8 @@ static void tree_reveal(Tree *t,Bounds area){
 }
 // Restore expansion, selection and viewport by key after model changes.
 // A deliberate scroll away from the selected item should survive a refresh.
-static void tree_restore(Tree *t,const Tree *old,Bounds area,unsigned fallback){
-    unsigned selected=tree_value(old);
+static void tree_restore(Tree *t,const Tree *old,Bounds area,uint64_t fallback){
+    uint64_t selected=tree_value(old);
     for(int i=0;i<t->count;i++)if(tree_branch(t,i)){
         for(int j=0;j<old->count;j++)if(old->nodes[j].key==t->nodes[i].key){
             t->nodes[i].open=old->nodes[j].open;break;
@@ -94,7 +94,7 @@ static void tree_click(Tree *t,Bounds area,int x,int y){
     int left=tree_indent(area,n);
     if(x>=left-4&&x<left+17)tree_toggle(t,area);
 }
-typedef unsigned (*TreeLabel)(unsigned key,char *text,unsigned cap);
+typedef unsigned (*TreeLabel)(uint64_t key,char *text,unsigned cap);
 // A one-unit logical border can disappear at compact density. Inset the
 // square and center the sign in native framebuffer pixels instead.
 static void tree_marker(int x,int y,int open){

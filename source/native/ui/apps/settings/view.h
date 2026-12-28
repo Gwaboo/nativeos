@@ -81,9 +81,10 @@ static void draw_settings(Bounds b){
             UsbInfo u=hw_usb(i);
             if(!u.port)continue;
             if((int)(row+1)*32>body.h){
-                label(x,y+row*32,end,16,DESK_DIM,"See Device Manager for all USB devices");break;
+                label(x,y+row*32,end,16,DESK_DIM,"See Device Manager for more devices");break;
             }
-            char *p=append_text(device_port(v,u),"   /   ");
+            char *p=hw_address(v,hw_pci(u.controller).address);
+            p=append_text(device_port(append_text(p,"   "),u),"   /   ");
             p=append_text(p,device_usb_type(u));
             append_text(append_text(p,"   /   "),device_usb_status(u));
             label(x,y+row++*32,end,17,FG,v);

@@ -66,9 +66,14 @@ static void board_report(Report *r){
     SAY(" | NVMe ");if(nv.stage==20&&pci_device(nv.pci))bdf(r,pci_device(nv.pci));ENDL();
     SAY("NVMe ");SAY(nv_irq_mode==2?"MSI-X":nv_irq_mode?"MSI":"poll");
     SAY(" | IRQ ");DEC(nv_irqs);SAY(" | sleeps ");DEC(nv_sleeps);SAY(" | timeouts ");DEC(nv_timeouts);ENDL();
-    Device *d=pci_class(0x0c0330);
-    SAY("xHCI ");if(d)bdf(r,d);else SAY("absent");
-    d=pci_class(0x010601);SAY(" | AHCI ");if(d)bdf(r,d);else SAY("absent");ENDL();
+    SAY("xHCI ");
+    unsigned found=0;
+    for(unsigned i=0;i<device_count;i++)if((devices[i].class_rev>>8)==0x0c0330){
+        if(found++)SAY(", ");
+        bdf(r,devices+i);
+    }
+    if(!found)SAY("absent");
+    Device *d=pci_class(0x010601);SAY(" | AHCI ");if(d)bdf(r,d);else SAY("absent");ENDL();
 }
 #include "platform/sensors.h"
 #include "reports/desktop.h"
@@ -97,7 +102,11 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
         SAY(" (");SAY(display_request);SAY(")");ENDL();
         SAY("MMIO | Ethernet ");SAY(type_name(span_type(&policy,bar,256)));
         SAY(" | NVMe ");SAY(type_name(span_type(&policy,nv.mmio,8192)));
-        SAY(" | xHCI ");SAY(type_name(span_type(&policy,(UINTN)xc.cap,4096)));ENDL();
+        for(unsigned i=0;i<xhost_count;i++){
+            SAY(" | xHCI ");bdf(r,xhosts[i].dev);SAY(" ");
+            SAY(xhosts[i].cap?type_name(span_type(&policy,(UINTN)xhosts[i].cap,4096)):"unmapped");
+        }
+        ENDL();
         SAY("Cache line ");DEC(CACHE_LINE);SAY(" B | worker reply ");DEC(sizeof(Worker));SAY(" B");ENDL();break;
     case 5:rtc_report(r);break;
     case 6:board_report(r);break;
