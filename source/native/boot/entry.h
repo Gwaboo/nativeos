@@ -9,6 +9,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     if(EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,
         (canvas_bytes()+4095)/4096,&frames)))return EFI_OUT_OF_RESOURCES;
     canvas_init((UINT32 *)(UINTN)frames);
+    unsigned wall_pages=desktop_wallpaper(loaded);
     provisioned=read_keys(loaded);
     EFI_PHYSICAL_ADDRESS stack=0;
     if(provisioned && !EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,2048,&stack)))
@@ -26,7 +27,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     zero((UINT8 *)ring,sizeof(Area));
     // Explicit Native allocations only. Do not charge firmware reservations
     // or hardware address holes as RAM consumed by Native.
-    boot_pages=(canvas_bytes()+4095)/4096+sizeof(Area)/4096+
+    boot_pages=wall_pages+(canvas_bytes()+4095)/4096+sizeof(Area)/4096+
                (loaded?(loaded->ImageSize+4095)/4096:0)+(stack_top?2048:0)+
                (nv.dma?5:0)+(speed_pages[2]?3:0);
     EFI_MEMORY_DESCRIPTOR *map=NULL;

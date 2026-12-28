@@ -1,0 +1,97 @@
+// Local command interpreter. Share board, CPU and mount services without
+// running an SSH client or giving boot-variable access to a local keyboard.
+static struct {
+    char lines[96][77],input[74],previous[74];
+    int written,scroll;
+} term;
+static void terminal_line(const char *s){
+    char *row=term.lines[term.written%96];
+    copy_text(row,77,s);term.written=(term.written+1)%192;
+    if(!term.written)term.written=96;
+    term.scroll=0;
+}
+static void terminal_text(const char *s){
+    char tmp[77];
+    while(*s){
+        unsigned n=0;
+        while(*s&&*s!='\n'&&n<76){
+            if(*s!='\r')tmp[n++]=*s;
+            s++;
+        }
+        if(*s=='\n')s++;
+        tmp[n]=0;terminal_line(tmp);
+    }
+}
+static void terminal_report(unsigned code){
+    unsigned char buf[3072];
+    int n=ui_diagnostic(code,buf,sizeof buf-1);
+    if(n<0)n=-n;
+    if(!n||n>=(int)sizeof buf){terminal_line("Unavailable");return;}
+    buf[n]=0;terminal_text((char*)buf);
+}
+static void terminal_run(void){
+    char v[120],*p;
+    char *s=term.previous;
+    copy_text(s,sizeof term.previous,term.input);term.input[0]=0;
+    append_text(append_text(v,"> "),s);terminal_line(v);
+    if(!*s)return;
+    if(same_text(s,"clear"))term.written=0;
+    else if(same_text(s,"help")){
+        terminal_line("status   net   cpu   temp   freq [MHz|max]   mem   fs   ls [path]");
+        terminal_line("board    usb   pci   rtc    sensors    sata   watchdog");
+        terminal_line("files    monitor    settings    clear    exit");
+    }else if(same_text(s,"exit"))desk.windows[APP_CONSOLE].visible=0;
+    else if(same_text(s,"files"))show_app(APP_FILES);
+    else if(same_text(s,"monitor"))show_app(APP_MONITOR);
+    else if(same_text(s,"settings"))open_settings(0);
+    else if(same_text(s,"ls")||begins(s,"ls ")){
+        unsigned h,a[3];char name[257]={0};
+        if(!ws_idle()||ws_open(s[2]?s+3:"/",64,&h)){terminal_line("Folder unavailable or busy");return;}
+        for(unsigned i=0;i<64;i++){
+            if(ws_next(h,name,a))break;
+            terminal_line(name);
+            if(i==63)terminal_line("First 64 entries shown. Use Files for more.");
+        }
+        ws_close(h);
+    }else if(same_text(s,"net")||same_text(s,"status")){
+        if(s[0]=='s'){
+            terminal_line("Native " NATIVE_VERSION "   /   Bare metal   /   Boot services exited");
+            append_text(number(append_text(v,"Uptime "),desk.up)," s");terminal_line(v);
+        }
+        ui_ip(v);p=append_text(v+str_count(v),"   ");p=number(p,panel.mbps);
+        p=append_text(p," Mbps   RX ");p=number(p,desk.rx);number(append_text(p,"   TX "),desk.tx);terminal_line(v);
+    }else if(same_text(s,"fs")){
+        for(int i=0;i<4;i++)if(panel.total[i]){
+            p=append_text(v,i==0?"Workspace  ":i==1?"EFI  ":"USB  ");
+            p=capacity(p,panel.available[i],i==1);p=append_text(p," free / ");
+            capacity(p,panel.total[i],i==1);terminal_line(v);
+        }
+    }else if(same_text(s,"cpu")||same_text(s,"temp")||same_text(s,"freq")||begins(s,"freq ")){
+        if(begins(s,"freq ")){
+            unsigned mhz=0;const char *t=s+5;
+            if(same_text(t,"max"))mhz=3100;
+            else if(str_count(t)<=4)while(*t>='0'&&*t<='9')mhz=mhz*10+(*t++-'0');
+            if((*t&&!same_text(s+5,"max"))||mhz<800||mhz>3100||mhz%100||!ui_frequency(mhz)){
+                terminal_line("Use freq 800..3100 in 100 MHz steps. Hardware may limit requests.");return;
+            }
+        }
+        else if(!ui_frequency(0))desk.last_target=0;
+        p=number(append_text(v,"Core 0   "),panel.mhz);
+        p=number(append_text(p," MHz   /   "),panel.temperature);
+        p=number(append_text(p," C   /   Target "),desk.last_target);
+        append_text(p," MHz");terminal_line(v);
+    }else{
+        static const char *const keys[]={"pci","mem","rtc","board","sensors","watchdog","sata","usb"};
+        static const unsigned codes[]={1,3,5,6,7,8,9,10};
+        for(unsigned i=0;i<8;i++)if(same_text(s,keys[i])){terminal_report(codes[i]);return;}
+        terminal_line("Unknown command. Type help.");
+    }
+}
+static void terminal_key(int k,int mods){
+    if(k==40||k==88)terminal_run();
+    else if(k==82)copy_text(term.input,sizeof term.input,term.previous);
+    else if(k==81||k==41)term.input[0]=0;
+    else if(k==75||k==78)term.scroll=clamp_value(term.scroll+(k==75?5:-5),0,term.written>96?95:term.written?term.written-1:0);
+    else if((mods&17)&&k==15){term.written=0;term.scroll=0;}
+    else line_edit(term.input,sizeof term.input,k,mods);
+}

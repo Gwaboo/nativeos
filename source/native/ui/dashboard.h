@@ -2,6 +2,11 @@
 #define LAB_DASHBOARD_H
 extern int volume_space(unsigned index,uint64_t *total,uint64_t *available);
 static Panel panel;
+static void desktop_draw(void);
+static void desktop_tick(void);
+static void ui_metrics(void);
+static void desktop_start(void);
+static int desktop_charts(void);
 static void usb_panel(void);
 static uint64_t paint,chart_time,wait_ticks,busy_prev[4];
 static void sample_load(void){
@@ -26,7 +31,7 @@ static void sample_load(void){
     panel.ram[HISTORY-1]=ram_in_use();panel.ram_free=available;
     if(panel.points<HISTORY)panel.points++;
     wait_ticks=0;
-    panel_draw(&panel);
+    if(desktop_charts())desktop_draw();
 }
 static ActiveClock previous_clock;
 static uint32_t clock_ref;
@@ -44,22 +49,24 @@ static void dashboard_update(void){
         if(margin<v[0])panel.temperature=v[0]-margin;
     }
     usb_panel();
+    ui_metrics();
     for(unsigned i=0;i<2;i++){
         if(!volume_space(i,&panel.total[i],&panel.available[i]))
             panel.total[i]=panel.available[i]=0;
     }
-    panel_draw(&panel);
+    desktop_draw();
 }
 static void dashboard_first_frame(void){
+    desktop_start();
     panel.ram[HISTORY-1]=ram_in_use();panel.ram_free=available;
-    panel_draw(&panel);
+    desktop_draw();
 }
 static void dashboard_network(NetPhase phase,unsigned mbps){
     unsigned ip=phase==NET_ONLINE?addr:0;
     if(panel.phase==phase&&panel.ip==ip&&panel.mbps==mbps)return;
     if(phase!=NET_ONLINE)panel.ssh=panel.identify=0;
     panel.phase=phase;panel.ip=ip;panel.mbps=mbps;
-    panel_draw(&panel);
+    desktop_draw();
 }
 static void dashboard_tick(void){
     sample_load();

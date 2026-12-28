@@ -1,0 +1,125 @@
+// Logical coordinates are 1600 x 900. DrawOps use physical pixels.
+// Letter coverage and colors are sampled during strip composition.
+#ifndef LAB_RASTER_H
+#define LAB_RASTER_H
+#include "canvas.h"
+#include "font/glyphs.h"
+// A nested view records physical coordinates just like the root.
+static Damage viewport;
+static int dx(int x){return viewport.x+(int)((int64_t)x*(viewport.w?viewport.w:(int)screen.width)/1600);}
+static int dy(int y){return viewport.y+(int)((int64_t)y*(viewport.h?viewport.h:(int)screen.height)/900);}
+static int px(int n){int w=dx(n)-viewport.x,h=dy(n)-viewport.y;return w<h?w:h;}
+static void box(int x,int y,int w,int h,uint32_t c){
+    emit_op(dx(x),dy(y),dx(x+w)-dx(x),dy(y+h)-dy(y),FILL,0,display_color(c));
+}
+static void label(int x,int y,int end,int size,uint32_t c,const char *text){
+    int base=dy(y),em=px(size),limit=dx(end),pen=dx(x)*64;
+    if(em<=0||em>511){recording->failed=1;return;}
+    for(;*text;text++){
+        unsigned ch=(unsigned char)*text;
+        unsigned glyph=ch==176?95:ch>=32&&ch<=126?ch-32:31;
+        if(em>=11&&em<=14){
+            const Glyph *small=&glyphs[(em-10)*96+glyph];
+            int left=(pen+32)/64+small->left;
+            if(left+small->w>limit)break;
+            emit_op(left,base+small->top,small->w,small->h,LETTER,(em<<7)|glyph,display_color(c));
+            pen+=small->advance;
+            continue;
+        }
+        const Glyph *g=&glyphs[glyph];
+        int xx=(pen+g->left*em+32)/64,yy=base+(g->top*em-32)/64;
+        int w=(g->w*em+63)/64,h=(g->h*em+63)/64;
+        if(xx+w>limit)break;
+        emit_op(xx,yy,w,h,LETTER,(em<<7)|glyph,display_color(c));
+        pen+=g->advance*em;
+    }
+}
+static unsigned alpha(const Glyph *g,int x,int y){
+    return (unsigned)x<(unsigned)g->w && (unsigned)y<(unsigned)g->h?
+        coverage[g->at+y*g->w+x]:0;
+}
+static void letter_span(const DrawOp *op,int x,int y,int n,uint32_t *dst){
+    const Glyph *g=&glyphs[op->arg&127];
+    int em=op->arg>>7;
+    if(em>=11&&em<=14){
+        g+=(em-10)*96;
+        const unsigned char *row=coverage+g->at+(y-op->y)*g->w+(x-op->x);
+        for(int i=0;i<n;i++)if(row[i])dst[i]=tint(dst[i],op->ink,row[i]);
+        return;
+    }
+    int v=(2*(y-op->y)+1)*8192/em-128,b=v>>8,t=v&255;
+    for(int i=0;i<n;i++){
+        int u=(2*(x+i-op->x)+1)*8192/em-128,a=u>>8,s=u&255;
+        unsigned top=alpha(g,a,b)*(256-s)+alpha(g,a+1,b)*s;
+        unsigned bot=alpha(g,a,b+1)*(256-s)+alpha(g,a+1,b+1)*s;
+        unsigned m=(top*(256-t)+bot*t)>>16;
+        if(m)dst[i]=tint(dst[i],op->ink,m);
+    }
+}
+// Encode an entire chart in one instruction. Heights include the sample
+// before the first visible column only when it is part of the trace.
+static void plot(int x,int floor,int first,int last,const uint8_t *height,
+                 uint32_t line,uint32_t shade){
+    if(first<0||last<first||last>=SAMPLES||recording->nplots>=PLOTS){
+        recording->failed=1;return;
+    }
+    unsigned k=recording->nplots++;
+    Plot *p=recording->plots+k;
+    p->view=viewport;
+    p->x=x;p->floor=floor;p->first=first;p->last=last;p->shade=display_color(shade);
+    int peak=0;
+    for(int i=first;i<=last;i++){
+        p->height[i]=height[i];
+        if(height[i]>peak)peak=height[i];
+    }
+    emit_op(dx(x+first),dy(floor-peak-1),dx(x+last+1)-dx(x+first),
+            dy(floor+2)-dy(floor-peak-1),TRACE,k,display_color(line));
+}
+static void plot_span(const DrawOp *op,const Plot *p,int x,int y,int n,uint32_t *dst){
+    // Last logical coordinate mapping to each physical pixel. This also
+    // handles a viewport smaller than the design grid.
+    int width=p->view.w?p->view.w:(int)screen.width;
+    int height=p->view.h?p->view.h:(int)screen.height;
+    int row=p->floor-((y-p->view.y+1)*900-1)/height;
+    for(int i=0;i<n;i++){
+        int at=((x+i-p->view.x+1)*1600-1)/width-p->x;
+        int h=p->height[at],prev=at>p->first?p->height[at-1]:h;
+        int lo=prev<h?prev:h,hi=prev>h?prev:h;
+        if(row>=lo-1&&row<=hi+1)dst[i]=op->ink;
+        else if(row>=0&&row<h)dst[i]=p->shade;
+    }
+}
+static void pointer_span(const DrawOp *op,int x,int y,int n,uint32_t *dst){
+    int j=y-op->y,edge=j*3/4;
+    for(int k=0;k<n;k++){
+        int i=x+k-op->x,head=j<16&&i<=edge;
+        if(head||(j>=12&&i>=j/2-2&&i<=j/2+2)){
+            int rim=head?(!i||i==edge||j==15):(i==j/2-2||i==j/2+2||j==20);
+            dst[k]=rim?display_color(0x020911):op->ink;
+        }
+    }
+}
+static void raster_span(const void *scene,unsigned x,unsigned y,unsigned n,uint32_t *row){
+    const SceneList *s=scene;
+    int start=x,end=x+n,line=y;
+    for(unsigned i=0;i<s->nlayers;i++){
+        const Layer *layer=s->layers+i;
+        Damage r=layer->bounds;
+        if(line<r.y||line>=r.y+r.h||start>=r.x+r.w||end<=r.x)continue;
+        for(unsigned j=0;j<layer->count;j++){
+            const DrawOp *op=s->ops+layer->first+j;
+            if(line<op->y||line>=op->y+op->h)continue;
+            int l=start>op->x?start:op->x;
+            int e=end<op->x+op->w?end:op->x+op->w;
+            if(l>=e)continue;
+            uint32_t *p=row+(l-start);
+            switch(op->kind){
+            case FILL:for(int k=0;k<e-l;k++)p[k]=op->ink;break;
+            case LETTER:letter_span(op,l,line,e-l,p);break;
+            case TRACE:plot_span(op,s->plots+op->arg,l,line,e-l,p);break;
+            case POINTER:pointer_span(op,l,line,e-l,p);break;
+            }
+        }
+    }
+}
+#endif

@@ -29,7 +29,7 @@ void lab_stats(UINT32 *s){
 void lab_display(UINT32 event){
     if(event<2)panel.ssh=event+1;
     if(event==2||event==3)panel.identify=event==2;
-    panel_draw(&panel);
+    desktop_draw();
 }
 void lab_fault(void) __attribute__((noreturn));
 void lab_fault(void){stop("Console stopped. Power cycle for Windows.");}
@@ -40,6 +40,7 @@ static void usb_online(void);
 static void usb_service(void);
 static void service_local(void){
     usb_service();
+    desktop_tick();
     dashboard_tick();
 }
 int lab_read(UINT8 *dst){
@@ -72,7 +73,7 @@ static void online_loop(void){
         for(int i=0;i<4;i++)((volatile UINT64 *)seed)[i]=0;
     }
     if(!session_ended){
-        panel.ssh=-1;panel_draw(&panel);
+        panel.ssh=-1;desktop_draw();
         while(lab_read(NULL)>=0)lab_wait(200000);
     }
     lab_listen(); // Forget the return hop, including on a lost link.

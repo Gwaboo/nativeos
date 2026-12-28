@@ -1,72 +1,108 @@
-// Dynamic content is finished in RAM before it reaches the screen. Track
-// the touched span of each row. No reads from the physical framebuffer.
+// Retain bounded drawing instructions, never a copy of display memory.
+// A layer is a contiguous set of commands with a stable position in the list.
+// Record empty layers too so hidden controls do not renumber later ones.
 #ifndef LAB_CANVAS_H
 #define LAB_CANVAS_H
-#include "frame.h"
-static uint32_t *canvas,*shown,*left_edge,*right_edge;
-static uint64_t canvas_bytes(void){return ((uint64_t)screen.width+1)*screen.height*8;}
+#include "strips.h"
+enum { MAX_LAYERS=64, MAX_OPS=5120, PLOTS=10, SAMPLES=425 };
+enum { FILL, LETTER, TRACE, POINTER };
+typedef struct {
+    int16_t x,y,w,h;
+    uint16_t kind,arg;
+    uint32_t ink;
+} DrawOp;
+typedef struct { Damage bounds; unsigned first,count; } Layer;
+typedef struct {
+    int x,floor,first,last;
+    Damage view;
+    uint32_t shade;
+    uint8_t height[SAMPLES];
+} Plot;
+typedef struct {
+    Layer layers[MAX_LAYERS];
+    DrawOp ops[MAX_OPS];
+    Plot plots[PLOTS];
+    unsigned used,nlayers,nplots;
+    int failed;
+} SceneList;
+typedef struct {
+    SceneList frames[2];
+    Strips strips;
+    Damage dirty[MAX_LAYERS*2];
+    const uint32_t *base;
+    unsigned front;
+    int valid;
+} Canvas;
+static Canvas *surface;
+static SceneList *recording;
+static uint64_t canvas_bytes(void){return sizeof(Canvas);}
 static void canvas_init(uint32_t *mem){
-    uint64_t pixels=(uint64_t)screen.width*screen.height;
-    canvas=mem;shown=canvas+pixels;left_edge=shown+pixels;right_edge=left_edge+screen.height;
+    surface=(Canvas *)mem;
+    surface->front=0;surface->valid=0;surface->base=0;
+}
+static inline void canvas_background(const uint32_t *pixels){
+    // The caller owns the read-only, tightly packed image. A null base
+    // is black. Re-submit after replacing its contents at the same address.
+    surface->base=pixels;surface->valid=0;
+}
+static void begin_layer(void){
+    if(recording->nlayers>=MAX_LAYERS){recording->failed=1;return;}
+    recording->layers[recording->nlayers++]=(Layer){.first=recording->used};
 }
 static void begin_frame(void){
-    for(unsigned y=0;y<screen.height;y++){left_edge[y]=screen.width;right_edge[y]=0;}
+    recording=&surface->frames[surface->front^1];
+    recording->used=recording->nlayers=recording->nplots=0;
+    recording->failed=0;
+    begin_layer();
 }
-static uint32_t *paint_row(unsigned y,unsigned x0,unsigned x1){
-    if(left_edge[y]>x0)left_edge[y]=x0;
-    if(right_edge[y]<x1)right_edge[y]=x1;
-    return canvas+(uint64_t)y*screen.width;
+static inline void emit_op(int x,int y,int w,int h,unsigned kind,unsigned arg,uint32_t ink){
+    if(w<=0||h<=0||x>=(int)screen.width||y>=(int)screen.height||
+       (int64_t)x+w<=0||(int64_t)y+h<=0)return;
+    if(recording->used>=MAX_OPS||w>32767||h>32767||x<-32768||y<-32768){
+        recording->failed=1;return;
+    }
+    recording->ops[recording->used++]=(DrawOp){x,y,w,h,kind,arg,ink};
+    Layer *l=recording->layers+recording->nlayers-1;
+    Damage *r=&l->bounds;
+    if(!l->count++)*r=(Damage){x,y,w,h};
+    else{
+        if(x<r->x){r->w+=r->x-x;r->x=x;}
+        if(y<r->y){r->h+=r->y-y;r->y=y;}
+        if(x+w>r->x+r->w)r->w=x+w-r->x;
+        if(y+h>r->y+r->h)r->h=y+h-r->y;
+    }
 }
-#ifdef PANEL_TEST
-static uint64_t writes;
-#define COUNT_PIXELS(n) (writes+=(n))
-#else
-#define COUNT_PIXELS(n) ((void)0)
-#endif
-static void present_frame(int all){
-    for(unsigned y=0;y<screen.height;y++){
-        unsigned x=left_edge[y],end=right_edge[y];
-        if(x>=end)continue;
-        uint64_t row=(uint64_t)y*screen.width;
-        uint32_t *dst=screen_at(0,y),*src=canvas+row,*old=shown+row;
-        while(x<end){
-            // Fully changed 64-byte blocks use the same aligned streaming
-            // stores as the menu. Mixed blocks only write changed pixels.
-            if(end-x>=16&&!((uintptr_t)(dst+x)&63)){
-                const __m128i *s=(const __m128i *)(src+x);
-                __m128i a=_mm_loadu_si128(s),b=_mm_loadu_si128(s+1);
-                __m128i c=_mm_loadu_si128(s+2),d=_mm_loadu_si128(s+3);
-                __m128i *o=(__m128i *)(old+x);
-                unsigned same=0;
-                if(!all){
-                    __m128i m0=_mm_cmpeq_epi32(a,_mm_loadu_si128(o));
-                    __m128i m1=_mm_cmpeq_epi32(b,_mm_loadu_si128(o+1));
-                    __m128i m2=_mm_cmpeq_epi32(c,_mm_loadu_si128(o+2));
-                    __m128i m3=_mm_cmpeq_epi32(d,_mm_loadu_si128(o+3));
-                    same=_mm_movemask_epi8(_mm_packs_epi16(_mm_packs_epi32(m0,m1),_mm_packs_epi32(m2,m3)));
-                }
-                if(!same){
-                    screen_tile(dst+x,a,b,c,d);
-                    _mm_storeu_si128(o,a);_mm_storeu_si128(o+1,b);
-                    _mm_storeu_si128(o+2,c);_mm_storeu_si128(o+3,d);
-                    COUNT_PIXELS(16);
-                }else if(same!=65535){
-                    for(unsigned diff=(~same)&65535;diff;diff&=diff-1){
-                        unsigned j=x+__builtin_ctz(diff);
-                        ((volatile uint32_t *)dst)[j]=old[j]=src[j];
-                        COUNT_PIXELS(1);
-                    }
-                }
-                x+=16;
-            }else{
-                if(all||old[x]!=src[x]){
-                    ((volatile uint32_t *)dst)[x]=old[x]=src[x];
-                    COUNT_PIXELS(1);
-                }
-                x++;
-            }
+static int layer_matches(const SceneList *a,const SceneList *b,unsigned i){
+    if(i>=a->nlayers||i>=b->nlayers)return 0;
+    const Layer *u=a->layers+i,*v=b->layers+i;
+    if(u->count!=v->count)return 0;
+    for(unsigned j=0;j<u->count;j++){
+        const DrawOp *p=a->ops+u->first+j,*q=b->ops+v->first+j;
+        if(p->kind!=q->kind||p->arg!=q->arg||p->ink!=q->ink||
+           p->x!=q->x||p->y!=q->y||p->w!=q->w||p->h!=q->h)return 0;
+        if(p->kind==TRACE){
+            const Plot *s=a->plots+p->arg,*t=b->plots+q->arg;
+            if(s->view.x!=t->view.x||s->view.y!=t->view.y||s->view.w!=t->view.w||s->view.h!=t->view.h||
+               s->x!=t->x||s->floor!=t->floor||s->shade!=t->shade||
+               s->first!=t->first||s->last!=t->last)return 0;
+            for(int k=s->first;k<=s->last;k++)if(s->height[k]!=t->height[k])return 0;
         }
     }
-    screen_finish();
+    return 1;
+}
+static int present_frame(int all,Layers paint){
+    if(recording->failed)return 0; // Never submit a partial frame.
+    const SceneList *old=&surface->frames[surface->front];
+    unsigned n=0;
+    if(!surface->valid||all)old=0;
+    if(old)for(unsigned i=0;i<old->nlayers||i<recording->nlayers;i++){
+        if(layer_matches(old,recording,i))continue;
+        const Layer *a=old->layers+i,*b=recording->layers+i;
+        if(i<old->nlayers&&a->count)surface->dirty[n++]=a->bounds;
+        if(i<recording->nlayers&&b->count)surface->dirty[n++]=b->bounds;
+    }
+    compose_strips(&surface->strips,surface->base,paint,old,recording,surface->dirty,n);
+    surface->front^=1;surface->valid=1;
+    return 1;
 }
 #endif

@@ -1,9 +1,10 @@
 #include <stdio.h>
 #include <assert.h>
+#include <stdlib.h>
 #include "../../menu/menu.c"
 static UINT32 pixels[W*H] __attribute__((aligned(64)));
 int main(void){
-    for(unsigned t=0;t<TILES;t++)dest[t]=pixels+16*t;
+    screen=(Display){pixels,W,H,W,0};
     palette[0]=0x04080e;
     unsigned source=0;
     assert(AUTO_FRAMES==240&&SELECT==120&&MANUAL+12==VIEWS);
@@ -19,6 +20,25 @@ int main(void){
         }
     }
     assert(source==MANUAL);
-    puts("PASS two-second selection, 60 frames per numeral, all motion deltas and fade");
+    // Prepared animation spans use the same bounded writer as live UI.
+    // Exercise the final tile on a padded framebuffer with reversed colors.
+    unsigned stride=W+7;
+    UINT32 *mem=calloc((H+2)*stride,sizeof(*mem));assert(mem);
+    screen=(Display){mem,W+3,H+2,stride,1};
+    origin_x=3;origin_y=1;
+    Tile tile={.slot=TILES-1};
+    for(int i=0;i<16;i++){
+        tile.px[i]=i;
+        palette[i]=display_color(0x123400+i);
+    }
+    views[MANUAL]=(View){&tile,1};
+    present(MANUAL);
+    for(unsigned y=0;y<H+2;y++)for(unsigned x=0;x<stride;x++){
+        unsigned want=0;
+        if(y==H&&x>=W+3-16&&x<W+3)want=0x3412|((x-(W+3-16))<<16);
+        assert(mem[y*stride+x]==want);
+    }
+    free(mem);
+    puts("PASS two-second countdown, motion sequencing, padded pitch and RGB tile output");
     return 0;
 }

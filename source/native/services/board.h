@@ -89,6 +89,7 @@ static void board_report(Report *r){
 int lab_board(unsigned code,unsigned char *dst,unsigned cap){
     Report out={dst,0,cap},*r=&out;
     switch(code){
+    case 30:case 31:case 32:case 33:case 34:case 35:return desktop_report(code-30,dst,cap);
     case 1:case 2:pci_report(r,code==2);break;
     case 3:case 4:
         if(code==4)SAY(memory_check()?"PASS regular + DMA32 allocation, write, read, free\r\n":"FAIL page test\r\n");

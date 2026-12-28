@@ -101,6 +101,7 @@ int ws_usb_eject(unsigned i){
     ws_usb_remove(i);
     return 1;
 }
+int ws_idle(void){return !fh&&!dh;}
 int ws_ready(void){return ready;}
 int ws_efi_ready(void){return efi_ready;}
 int ws_close(unsigned h){

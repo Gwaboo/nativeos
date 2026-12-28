@@ -1,9 +1,7 @@
 // Rolling Native allocation history, in 4 KiB pages. Use a local scale
 // with at least 128 KiB of range so small device allocations stay visible.
-static void draw_ram(const Panel *p,int all){
-    int dirty=all||p->ram_free!=previous.ram_free||p->points!=previous.points;
-    for(unsigned i=0;!dirty&&i<HISTORY;i++)dirty=p->ram[i]!=previous.ram[i];
-    if(!dirty)return;
+static void draw_ram(const Panel *p){
+    begin_layer();
     char val[48];
     box(75,692,460,193,BG);
     uint64_t now=p->ram[HISTORY-1];
@@ -23,25 +21,22 @@ static void draw_ram(const Panel *p,int all){
     int floor=854;
     for(int j=0;j<3;j++)box(80,floor-j*43,426,1,RULE);
     for(int j=0;j<5;j++)box(80+j*106,floor-86,1,86,0x172535);
-    int old=0;
-    for(unsigned i=first*424/60;i<=424;i++){
+    uint8_t trace[425];
+    unsigned start=first*424/60;
+    for(unsigned i=start;i<=424;i++){
         unsigned u=i*60/424,v=i*60%424;
         if(u<first){u=first;v=0;}
         unsigned k=u<60?u+1:u;
         uint64_t h=(p->ram[u]-lo)*(424-v)+(p->ram[k]-lo)*v;
-        int y=floor-(int)(h*86/((hi-lo)*424));
-        if(y<floor)box(80+i,y+1,1,floor-y,0x103138);
-        if(!old)old=y;
-        int top=y<old?y:old,bottom=y>old?y:old;
-        box(80+i,top-1,1,bottom-top+3,GREEN);old=y;
+        trace[i]=(uint8_t)(h*86/((hi-lo)*424));
     }
-    box(502,old-3,6,7,GREEN);
+    plot(80,floor,start,424,trace,GREEN,0x103138);
+    box(502,floor-trace[424]-3,6,7,GREEN);
 }
-static void draw_volumes(const Panel *p,int all){
+static void draw_volumes(const Panel *p){
     char val[56];
     for(unsigned i=0;i<4;i++){
-        if(!all&&previous.total[i]==p->total[i]&&previous.available[i]==p->available[i]&&
-            previous.drive[i]==p->drive[i]&&previous.state[i]==p->state[i])continue;
+        begin_layer();
         int y=731+46*i;
         uint64_t total=p->total[i],avail=p->available[i];
         box(591,y-32,933,42,BG);

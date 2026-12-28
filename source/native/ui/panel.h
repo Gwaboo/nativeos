@@ -17,9 +17,8 @@ typedef struct {
     int ssh,identify;
     int pointer,mx,my,buttons;
 } Panel;
-static Panel previous;
 static int panel_valid;
-#include "drivers/display/raster.h"
+#include "../../display/raster.h"
 static char *number(char *p,unsigned n){
     if(n>=10)p=number(p,n/10);
     *p++='0'+n%10;*p=0;return p;
@@ -48,22 +47,24 @@ static void header(void){
     label(430,71,900,25,MUTED,"Native " NATIVE_VERSION);
     box(80,103,1440,2,RULE);
 }
-static void note(const char *s){
+static inline void note(const char *s){
     begin_frame();
+    if(surface->valid){
+        *recording=surface->frames[surface->front];
+        begin_layer();
+    }
     box(80,839,1440,59,BG);
     label(80,878,1520,27,WARM,s);
-    present_frame(0);
+    panel_valid=present_frame(0,raster_span);
 }
 // 60 intervals at ~200 ms per sample. Only redraw the changed graphs.
-static void plot_core(const Panel *p,unsigned k,int all){
+static void plot_core(const Panel *p,unsigned k){
     int x=80+372*k;
     static const unsigned ink[]={BLUE,GREEN,0xb49aff,WARM};
     static const char *names[]={"Idle","Xorshift","FIR filter","Benchmark","Offline"};
     unsigned mode=p->job[k],col=ink[k];
     if(mode>4)mode=4;
-    int dirty=all||previous.points!=p->points||previous.job[k]!=p->job[k];
-    for(int i=0;!dirty&&i<HISTORY;i++)dirty=previous.trace[k][i]!=p->trace[k][i];
-    if(!dirty)return;
+    begin_layer();
     char v[24];
     box(x-3,425,332,189,BG);
     number(append_text(v,"Core "),k);
@@ -79,56 +80,21 @@ static void plot_core(const Panel *p,unsigned k,int all){
     if(mode==4||!p->points)return;
     unsigned first=HISTORY-p->points;
     unsigned shade=((col>>3)&0x1f1f1f)+0x08111c;
-    int old=0;
-    for(int i=(int)first*320/60;i<=320;i++){
+    uint8_t trace[321];
+    int start=(int)first*320/60;
+    for(int i=start;i<=320;i++){
         unsigned a=(unsigned)i*60/320,t=(unsigned)i*60%320;
         unsigned b=a<60?a+1:a;
         unsigned h=p->trace[k][a]*(320-t)+p->trace[k][b]*t;
-        int y=floor-(int)((h*88+16000)/32000);
-        if(y<floor)box(x+i,y+1,1,floor-y,shade);
-        if(!old)old=y;
-        int lo=old<y?old:y,hi=old>y?old:y;
-        box(x+i,lo-1,1,hi-lo+3,col);
-        old=y;
+        trace[i]=(uint8_t)((h*88+16000)/32000);
     }
-    box(x+318,old-3,6,7,col);
-}
-// The saved canvas stays cursor-free. Composite a small arrow for the
-// present pass, then restore only its backing pixels in RAM.
-static void panel_present(const Panel *p,int all){
-    enum {W=15,H=21};
-    uint32_t saved[H][W];
-    for(int pass=0;pass<2;pass++){
-        const Panel *m=pass?p:&previous;
-        if(!m->pointer)continue;
-        for(unsigned j=0;j<H&&m->my+j<screen.height;j++){
-            unsigned end=m->mx+W;
-            if(end>screen.width)end=screen.width;
-            uint32_t *row=paint_row(m->my+j,m->mx,end)+m->mx;
-            if(!pass)continue;
-            for(unsigned i=0;i<end-m->mx;i++){
-                saved[j][i]=row[i];
-                unsigned edge=j*3/4;
-                int head=j<16&&i<=edge;
-                int stem=j>=12&&i>=j/2-2&&i<=j/2+2;
-                if(head||stem){
-                    int rim=head?(!i||i==edge||j==15):(i==j/2-2||i==j/2+2||j==20);
-                    row[i]=color(rim?0x020911:m->buttons?GREEN:FG);
-                }
-            }
-        }
-    }
-    present_frame(all);
-    if(p->pointer)for(unsigned j=0;j<H&&p->my+j<screen.height;j++)
-        for(unsigned i=0;i<W&&p->mx+i<screen.width;i++)
-            canvas[(uint64_t)(p->my+j)*screen.width+p->mx+i]=saved[j][i];
+    plot(x,floor,start,320,trace,col,shade);
+    box(x+318,floor-trace[320]-3,6,7,col);
 }
 #include "resources.h"
-static void panel_draw(const Panel *p){
+static void panel_content(const Panel *p){
     char val[80],*q;
-    int all=!panel_valid;
-    begin_frame();
-    if(all){
+    {
         header();
         label(80,153,730,23,MUTED,"IP ADDRESS");
         label(780,153,1100,23,MUTED,"ETHERNET");
@@ -148,19 +114,21 @@ static void panel_draw(const Panel *p){
         label(1100,679,1300,23,MUTED,"FREE");
         label(1340,679,1520,23,MUTED,"TOTAL");
     }
-    int phase_changed=p->phase!=previous.phase;
     int online=p->phase==NET_ONLINE;
-    if(all||phase_changed||p->ssh!=previous.ssh||p->identify!=previous.identify){
+    begin_layer();
+    {
         static const char *const state[]={"Starting","No link","DHCP","DHCP","Retrying","Online","Offline"};
         box(970,16,550,85,BG);
         if(p->identify)label(980,70,1260,25,BLUE,"Identified");
         box(1290,50,18,18,online?GREEN:WARM);
         label(1325,69,1520,28,online?GREEN:WARM,
               online&&p->ssh==2?"Connected":state[p->phase]);
+        begin_layer();
         box(1150,167,375,82,BG);
         label(1160,227,1520,44,FG,!online?"--":p->ssh<0?"Unavailable":p->ssh?"Port 2222":"Starting");
     }
-    if(all||phase_changed||p->ip!=previous.ip||p->mbps!=previous.mbps){
+    begin_layer();
+    {
         static const char *const progress[]={"Starting","Waiting for link","Seeking offer","Requesting IP",
                                             "Retrying DHCP","","No adapter"};
         box(72,167,1050,82,BG);
@@ -170,20 +138,28 @@ static void panel_draw(const Panel *p){
         append_text(number(val,p->mbps)," Mbps");
         label(780,227,1120,44,FG,p->mbps==1000?"1 Gbps":p->mbps?val:"--");
     }
-    if(all||p->mhz!=previous.mhz){
+    begin_layer();
+    {
         box(770,325,360,73,BG);
         append_text(decimal(val,(p->mhz+5)/10)," GHz");
         label(780,376,1120,43,FG,p->mhz?val:"--");
     }
-    if(all||p->temperature!=previous.temperature){
+    begin_layer();
+    {
         box(1150,325,375,73,BG);
         append_text(number(val,p->temperature)," \260C");
         label(1160,376,1520,43,p->temperature>=85?WARM:FG,p->temperature?val:"--");
     }
-    draw_ram(p,all);
-    draw_volumes(p,all);
-    for(unsigned i=0;i<4;i++)plot_core(p,i,all);
-    panel_present(p,all);
-    previous=*p;panel_valid=1;
+    draw_ram(p);
+    draw_volumes(p);
+    for(unsigned i=0;i<4;i++)plot_core(p,i);
+}
+static void draw_pointer(const Panel *p){
+    begin_layer();
+    if(p->pointer)emit_op(p->mx,p->my,15,21,POINTER,0,display_color(p->buttons?GREEN:FG));
+}
+static inline void panel_draw(const Panel *p){
+    begin_frame();panel_content(p);draw_pointer(p);
+    panel_valid=present_frame(!panel_valid,raster_span);
 }
 #endif

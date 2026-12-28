@@ -67,6 +67,32 @@ static void vm_check(void){
         if(t>=m_end)stop("Mouse motion failed");
         clock_arm(m_end-t);clock_wait(1);clock_arm(0);usb_service();
     }
+    desktop_tick();
+    if(!panel.identify||desk.errors||desk.drops)stop("Desktop identification");
+    panel.identify=0;
+    for(unsigned phase=0;phase<3;phase++){
+        UINT8 marker=(UINT8[]){';',':','&'}[phase];
+        __asm__ volatile("outb %0,$0xe9"::"a"(marker));
+        UINT64 end=ticks()+6*hz;
+        for(;;){
+            usb_service();desktop_tick();
+            if((phase==0&&foreground()==APP_SETTINGS&&desktop_charts())||
+               (phase==1&&foreground()==APP_FILES&&browser.count)||
+               (phase==2&&desk.menu))break;
+            if(desk.errors)stop("Desktop frame overflow");
+            if(ticks()>=end)stop(phase==2&&desk.events<6?"No mouse button":phase==0?"No Settings key":phase==1?"No Files key":"No context menu");
+            clock_arm(hz/30);clock_wait(1);clock_arm(0);
+        }
+    }
+    desk.menu=0;file_go("/usb2");
+    for(int j=0;j<browser.count;j++)
+        if(same_text(browser.items[j].name,"second.txt")||same_text(browser.items[j].name,"SECOND.TXT"))browser.sel=j;
+    file_open();
+    if(browser.mode!=FILE_VIEW)stop(browser.status);
+    if(browser.mode!=FILE_VIEW||!same_text(browser.preview[0],"SECOND!"))
+        stop("Desktop file preview");
+    conceal();desktop_draw();
+    if(desk.errors||desk.drops||foreground()!=-1||!ws_idle())stop("Desktop cleanup");
     unsigned uf=0,ud=0;UINT8 ub[7]={0};
     cp(ub,(const UINT8*)"NVMEOK",7);
     if(!usb_disk[0]||usb_volume_type(0)!=4||ws_open("/usb/proof.txt",26,&uf)||

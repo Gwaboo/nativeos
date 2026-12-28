@@ -12,6 +12,8 @@ static int screen_open(unsigned min_width,unsigned min_height){
         m->VerticalResolution,m->PixelsPerScanLine,
         m->PixelFormat==PixelRedGreenBlueReserved8BitPerColor};
     if(s.width<min_width||s.height<min_height||s.pitch<s.width||
+       s.width>16384||s.height>16384||
+       ((uint64_t)(s.height-1)*s.pitch+s.width)*4>g->Mode->FrameBufferSize||
        m->PixelFormat>PixelBlueGreenRedReserved8BitPerColor||
        g->Mode->FrameBufferSize/4/s.pitch<s.height)return 0;
     screen=s;

@@ -1,8 +1,8 @@
 # OptiPlex Lab
 
-A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal Ethernet and display application after `ExitBootServices`.
+A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal desktop after `ExitBootServices`.
 
-[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v18.1) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v19.0) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
 
 ## Hardware discovery and portability
 
@@ -19,7 +19,7 @@ Native starts the first xHCI controller during link negotiation, before DHCP. `u
 
 The controller posts a port status event on connection changes. MSI or MSI-X wakes core 0. Native handles events outside the interrupt handler, allowing 100 ms for a new connection to settle. On unplug it invalidates USB file handles and waits for Disable Slot to finish before recycling the device's pages. An unconfirmed release quarantines those pages until restart. Without an interrupt vector the console loop checks the event ring. Setup and synchronous disk transfers still wait for command completion.
 
-- Boot keyboard F1 shows the identification banner. Esc clears it. A boot mouse moves a cursor that changes color when a button is down. The dashboard has no clickable controls.
+- Boot keyboard F1 shows the identification banner. Esc clears it. A USB boot mouse controls the desktop. The keyboard also works on its own.
 - Up to eight active slots share the controller, including hubs. One external hub tier and up to 15 downstream ports per hub are supported. The driver uses the first matching interface on a composite device. Devices requiring a vendor protocol, nested hubs and non-boot HID devices may remain unbound.
 - USB mass storage uses Bulk-Only Transport, LUN 0, 512-byte sectors and 32-bit LBAs. Native selects one data volume on each compatible disk, either directly or on a primary MBR or standard GPT partition. UAS, extended partitions and multiple simultaneous volumes on one device are unsupported. Only attach trusted media. Mount paths are reused after a drive leaves, so check `usb` and `ls /` before copying.
 - The dashboard marks writable volumes `RW` and protected volumes `RO`. The `usb` report includes write protection or failure reasons. Native checks MODE SENSE, then requires SYNCHRONIZE CACHE or an explicit caching page reporting write-through. A failed transfer or flush blocks further writes on that mount. Close files, finish the SFTP session and run `eject /usb` in SSH. Wait for `Safe to remove`. Reconnect to mount again. Power loss or removal during a write may require a filesystem check.
@@ -51,6 +51,7 @@ Boot **Bare Metal** and wait for **Port 2222** on the Dell. On the paired Window
 | `temp` | Boot core and package temperature, headroom to TjMax and current thermal status |
 | `irq` or `clocks` | Clock rate, timer interrupts per core, Ethernet interrupt delivery and sleep counters |
 | `jitter` | Sample boot processor timing for 100 ms and count SMIs |
+| `desktop` | Active window, wallpaper, input events and renderer status |
 | `net` | Link speed, DHCP, RX/TX counts, errors and ping replies |
 | `board` | Model, controllers, NVMe interrupts, sleeps and timeouts |
 | `pci` or `pci bars` | PCI functions, class, revision, interrupt capabilities or assigned resources |
@@ -101,17 +102,38 @@ Run `irq` twice to see deltas. The counts measure delivered interrupts, not tota
 
 Each other core runs one job at a time. The one-second benchmark arms a local timer and checks elapsed TSC time at block boundaries. Continuous jobs run without a periodic scheduler interrupt. There is no general-purpose task scheduler or hard real-time guarantee.
 
+## Desktop
+
+Native opens on the desktop. At 1080p Files opens at 558 × 378 pixels. The title bar is 21 pixels high and the taskbar is 25 pixels high. Click an icon or press Ctrl+Esc to open the launcher. Drag a title bar to move a window and its bottom-right corner to resize it. Double-click the title bar to maximize or restore. The taskbar shows the network address, SSH state, temperature and clock.
+
+| Key | Action |
+| --- | --- |
+| F2 | Files |
+| F3 | Local console. Type `help` for commands |
+| F4 | Monitor with one live graph per core |
+| F5 | Settings. Up and Down select System, Display, Network, Storage, Processor or USB |
+| F6 | Jump to Settings → System for the original dashboard |
+| F9 / F10 | Minimize / toggle maximize |
+| F12 or Win+D | Hide the current windows or restore them |
+| Alt+Tab / Alt+F4 | Switch / close |
+
+Files and Settings share navigation controls. In Files, double-click or press Enter to open, Backspace to go up, Left or Right for history and Page Up or Page Down to change pages. Ctrl+L edits the path and Ctrl+A clears the edit field. Ctrl+R refreshes. Ctrl+N makes a folder, Ctrl+E renames and Delete asks for permanent removal. Changes are limited to the workspace and writable USB folders. EFI is list-only in the local Files window. The local console is a built-in command interpreter. Neither app requires a network session.
+
+Over SSH, `desktop` reports the visible app, wallpaper, input counters and frame errors. Use `desktop files`, `desktop console`, `desktop monitor`, `desktop settings` or `desktop show` to queue a view change. The last command returns to the desktop.
+
+The release includes `EFI/OptiPlexLab/Alpine.bgrx`. Put it beside Native.efi for the 1920 × 1080 wallpaper. Each pixel takes four bytes in blue, green, red, unused order. If absent or invalid in length, Native starts with a solid background. Switching to Solid in Display keeps the image in memory for instant switching. Display preferences reset on reboot.
+
 ## Live display and frequency
 
-The dashboard renders before network setup. It shows link and DHCP progress in the address row. Charts, USB input and telemetry continue during link negotiation and retries. Unplugging Ethernet clears the old IP and ends any SSH or SFTP session. Once the cable is back, wait for a fresh address and Port 2222, then reconnect. An interrupted upload can leave a partial file. Verify the destination before using it.
+The desktop renders before network setup. The taskbar shows link and DHCP progress. Charts, USB input and telemetry continue during link negotiation and retries. Unplugging Ethernet clears the old IP and ends any SSH or SFTP session. Once the cable is back, wait for a fresh address and Port 2222, then reconnect. An interrupted upload can leave a partial file. Verify the destination before using it.
 
-The Dell displays its DHCP address, link speed and SSH/SFTP status at the top. The next row shows the boot core's active frequency and digital temperature sensor reading. The lower section shows Native RAM alongside the Workspace, EFI and USB volumes. Storage percentages, free space and totals use the filesystem's usable capacity after overhead. A detected USB disk that cannot be mounted appears with its port and status. If more than two external disks are connected, the external rows rotate every six seconds. `usb` reports raw capacity, filesystem type, mount name and usable space over SSH.
+Settings → System displays the DHCP address, link speed and SSH/SFTP status at the top. The next row shows the boot core's active frequency and digital temperature sensor reading. The lower section shows Native RAM alongside the Workspace, EFI and USB volumes. Storage percentages, free space and totals use the filesystem's usable capacity after overhead. A detected USB disk that cannot be mounted appears with its port and status. If more than two external disks are connected, the external rows rotate every six seconds. `usb` reports raw capacity, filesystem type, mount name and usable space over SSH.
 
 RAM and core graphs sample every 200 ms and keep twelve seconds of history. The RAM trace uses a local vertical scale. It counts memory reserved for the Native image, graphics buffers, console stack, processor and device pages, plus active allocations from the post-handoff pool. It excludes hardware address holes and firmware reservations. `mem` gives the allocation breakdown in KiB. The RAM free value counts unallocated pool pages.
 
 Core 0 reports time outside the empty receive wait. The worker graphs report the fraction spent running jobs. The state can change before the next percentage sample. Speed, temperature and storage refresh about once per second.
 
-The [shared C display code](source/display) handles graphics mode discovery and streaming writes. The boot menu sends prepared animation tiles directly. Native prepares text and traces in RAM and compares touched rows with the previous frame before presenting the differences. Unchanged pixels remain untouched. This removes visible clearing without requiring a GPU driver. There is no vertical blank synchronization. Active Clock averages the speed of core 0 while awake using the APERF and MPERF deltas between dashboard updates. The same reading is available in `status`. Insufficient samples appear as `--`. The load graph continues to include the time spent asleep. Read `freq` for the configured target.
+The [shared C renderer](source/display/README.md) writes horizontal spans for both the boot animation and live graphics. The menu sends prepared changes. Native records drawing instructions, reconstructs changed areas in two small strips and writes only pixels that differ. The renderer reserves 180 KiB plus 8,100 KiB for the optional wallpaper at 1080p. The CPU output backend has no vertical blank synchronization. Active Clock averages the speed of core 0 while awake using the APERF and MPERF deltas between dashboard updates. The same reading is available in `status`. Insufficient samples appear as `--`. The load graph continues to include the time spent asleep. Read `freq` for the configured target.
 
 Native enables Turbo Boost and requests the stock 31× target at startup on this Dell's i5-6500T. It checks the boot device, CPU identity and supported power controls first. It leaves the CPU's Turbo ratio table, PROCHOT, temperature and power limits intact. The Windows startup task runs separately.
 
@@ -141,7 +163,7 @@ Register references include the [Intel processor manuals](https://www.intel.com/
 
 ## SFTP storage and Native updates
 
-Native 18.1 exposes the following mounts to an authenticated client.
+Native 19.0 exposes the following mounts to an authenticated client.
 
 | SFTP path | Dell location |
 | --- | --- |
@@ -189,10 +211,10 @@ Use the identifiers reported by this Dell. BootNext is normally consumed by firm
 
 ## Boot and recovery
 
-- [Menu 09](source/menu) keeps the original 1.6-second reveal, gives the selection two seconds and fades out for 0.4 seconds. It applies the original animation deltas in order and draws its own countdown. The four-second animation target excludes firmware boot and file loading. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
+- [Menu 10](source/menu) keeps the original 1.6-second reveal, gives the selection two seconds and fades out for 0.4 seconds. It applies the original animation deltas in order and draws its own countdown. The four-second animation target excludes firmware boot and file loading. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
 - The menu loads `Motion.bin` from `\EFI\OptiPlexLab` on the NVMe EFI system partition. The 1280 × 720 animation is centered on the display. The 256-color frames update only changed parts of the framebuffer. An unsupported video mode or unavailable animation starts Windows.
-- [Native 18.1](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the dashboard and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
-- F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The preceding Native and menu builds were retained as `N173.bak` and `M08.bak` on the Dell EFI partition.
+- [Native 19.0](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the desktop and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
+- F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The preceding Native and menu builds were retained as `N181.bak` and `M09.bak` on the Dell EFI partition.
 
 ## Networking and key handling
 
@@ -209,6 +231,7 @@ The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [
 | --- | --- |
 | Menu 08 | 59.9 FPS over 300 frames at 1920 × 1080 output. Framebuffer update mean 7.39 ms, maximum 9.14 ms. Monitor synchronization was not measured. |
 | Native 11.1 | Boot processor initial APIC ID 0, framebuffer 1920 × 1080, 1 Gbps, DHCP 192.168.1.223 |
+| Native 19.0 and Menu 10 | The Dell booted the Alpine desktop automatically at 1920 × 1080. At four seconds it reported 18,684 KiB total Native RAM and 1 Gbps Ethernet. SSH opened all four windows and returned to Home with zero render errors. The workspace SFTP round trip matched all 198,113 bytes. Physical USB keyboard and exFAT drive enumerated. Mouse, HID shortcuts, offline startup, file preview and the Windows loader test stub were exercised in QEMU. |
 | Menu 09 | Both VM boot paths passed. Timer test checks the two 60-frame numerals and all motion deltas. The Dell booted Native automatically. |
 | Native 18.1 | Dell booted at 1920 × 1080 with 1 Gbps Ethernet. SSH, SFTP workspace round trip and exFAT reads across 4 GiB passed. The VM checked offline rendering. Host tests exercised 50 simulated DHCP reconnects and changes of client MAC. |
 | Native 17.8 | Dell exFAT write tests on 17.7 included SSH, SFTP, binary comparison after eject and reboot, mkdir, rename and cleanup. Added read-only exFAT allocation checks in 17.8. NTFS writes, protected media and flush failure use synthetic images. The VM checks exFAT and NTFS through the xHCI transport, independent of the SSH test harness. |
@@ -261,4 +284,4 @@ bash source/native/check-storage.sh
 unshare -n bash source/native/services/console/check-dual.sh
 ```
 
-Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-18.1.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
+Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-19.0.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.

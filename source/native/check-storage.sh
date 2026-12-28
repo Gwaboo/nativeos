@@ -53,6 +53,7 @@ hd="$d/fs.img"
 mmd -i "$hd" ::EFI ::EFI/BOOT ::EFI/OptiPlexLab
 mcopy -i "$hd" "$d/build/native.efi" ::EFI/BOOT/BOOTX64.EFI
 mcopy -i "$hd" source/menu/build/{Motion.bin,menu.efi} ::EFI/OptiPlexLab/
+if test -f "$s/build/Alpine.bgrx"; then mcopy -i "$hd" "$s/build/Alpine.bgrx" ::EFI/OptiPlexLab/; fi
 mcopy -i "$hd" "$s/build/native.efi" ::EFI/OptiPlexLab/Native.efi
 dd if="$hd" of="$d/hd.img" bs=1M seek=1 conv=notrunc,sparse status=none
 gcc -Wall -Wextra -Werror -O2 -g -fsanitize=address,undefined -no-pie -I"$s" "$s/tests/volume_test.c" -o "$d/voltest"
@@ -61,7 +62,7 @@ cp "$OVMF_VARS" "$d/vars.fd"
 : >"$d/debug"
 {
 sent=0
-for i in $(seq 1 260);do
+for i in $(seq 1 420);do
 count=$(wc -c <"$d/debug")
 if [ "$count" -gt "$sent" ];then
   case "$(tail -c1 "$d/debug")" in
@@ -71,6 +72,9 @@ if [ "$count" -gt "$sent" ];then
     '>') echo "device_add usb-storage,id=drive2,drive=next,bus=x.0,port=2";;
     '%') echo "mouse_move 20 10";;
     '?') echo "sendkey f1";;
+    ';') echo "sendkey f5";;
+    ':') echo "sendkey f2";;
+    '&') echo "mouse_button 2"; sleep .15; echo "mouse_button 0";;
     '@') echo "device_del keyboard";;
     '+') echo "device_add usb-kbd,id=keyboard,bus=x.0,port=1";;
   esac
@@ -90,10 +94,10 @@ python3 - <<'PY'
 from pathlib import Path
 import zlib,os
 b=Path("source/native/build/native.efi").read_bytes()
-n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>").partition("!")[0].split()[:16]]
+n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>;:&").partition("!")[0].split()[:16]]
 print(n)
 assert len(n)==16 and n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
-print("PASS dashboard sampling before Ethernet and without a cable")
+print("PASS desktop offline, HID F5 Settings, F2 Files, context menu and USB text preview")
 print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")
 print("PASS 10 keyboard disconnect/reconnect cycles with actual IRQ wakes and DMA reclamation")
 print("PASS external USB hub child enumeration and mouse unplug/reconnect")

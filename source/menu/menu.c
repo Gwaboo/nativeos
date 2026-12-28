@@ -1,5 +1,6 @@
 #include "windows.h"
 #include "../display/gop.h"
+#include "../display/span.h"
 #include "../display/metrics.h"
 
 #define W 1280u
@@ -12,7 +13,11 @@ typedef struct {const Tile *start;UINT32 length;} View;
 static View views[VIEWS];
 static UINT8 *data;
 static UINT32 palette[256];
-static UINT32 *dest[TILES];
+static unsigned origin_x,origin_y;
+// Each animation record already describes one changed span.
+static inline void motion_tile(unsigned slot,const UINT32 *px){
+    display_span(origin_x+slot%80*16,origin_y+slot/80,px,NULL,16);
+}
 
 #include "countdown.h"
 
@@ -22,11 +27,10 @@ static UINT64 counter(void){
     return ((UINT64)r<<32)|l;
 }
 static int init_screen(void){
-    if(!screen_open(W,H)||screen.red_first||screen.pitch%16||
-       ((UINTN)screen.pixels&63))return 0;
+    if(!screen_open(W,H))return 0;
     perf.w=screen.width;perf.h=screen.height;
-    UINT32 *origin=screen_at(((perf.w-W)/2)&~15u,(perf.h-H)/2);
-    for(UINTN i=0;i<TILES;i++)dest[i]=origin+(i/80)*screen.pitch+(i%80)*16;
+    origin_x=((perf.w-W)/2)&~15u;
+    origin_y=(perf.h-H)/2;
     perf.video=2;
     return 1;
 }
@@ -49,7 +53,7 @@ static int load_motion(void){
     f->Close(f);
     if(EFI_ERROR(rc)||got!=bytes||CompareMem(data,"DLMOTION",8))return 0;
     CopyMem(palette,data+8,sizeof(palette));
-    for(int i=0;i<256;i++)palette[i]&=0xffffff;
+    for(int i=0;i<256;i++)palette[i]=display_color(palette[i]&0xffffff);
     UINTN pos=1032;
     for(UINTN k=0;k<VIEWS;k++){
         if(got-pos<4)return 0;
@@ -61,18 +65,16 @@ static int load_motion(void){
     }
     return got==pos;
 }
-static inline __m128i four(const UINT8 *v){
-    return _mm_set_epi32(palette[v[3]],palette[v[2]],palette[v[1]],palette[v[0]]);
-}
 static void present(UINTN idx){
     const Tile *src=views[idx].start;
     for(UINT32 i=0;i<views[idx].length;i++){
         if(idx<MANUAL&&timer_tile(src[i].slot))continue;
         const UINT8 *p=src[i].px;
-        __m128i a=four(p),b=four(p+4),c=four(p+8),d=four(p+12);
-        screen_tile(dest[src[i].slot],a,b,c,d);
+        UINT32 row[16];
+        for(unsigned j=0;j<16;j++)row[j]=palette[p[j]];
+        motion_tile(src[i].slot,row);
     }
-    screen_finish();
+    display_finish();
 }
 static void pace(UINT64 target,UINT64 rate){
     UINT64 now=counter();
@@ -86,11 +88,12 @@ static int play(void){
     if(EFI_ERROR(BS->Stall(50000)))return 1;
     UINT64 rate=(counter()-t0)*20;
     if(rate<1000000||rate>20000000000ULL)return 1;
-    __m128i base=_mm_set1_epi32(palette[0]);
+    UINT32 base[16];
+    for(unsigned k=0;k<16;k++)base[k]=palette[0];
     for(UINTN i=0;i<TILES;i++){
-        screen_tile(dest[i],base,base,base,base);
+        motion_tile(i,base);
     }
-    screen_finish();
+    display_finish();
     UINT64 epoch=counter(),total=0,peak=0;
     int paused=0,cursor=0,step=0;
     UINTN i=0,source=0;
@@ -167,7 +170,7 @@ static EFI_STATUS native(void){
 EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     InitializeLib(image,sys);
     self=image;out=ST->ConOut;
-    Print(L"OptiPlex Lab 09\r\n");
+    Print(L"OptiPlex Lab 10\r\n");
     int choice=choose();
     if(choice<0)return EFI_SUCCESS;
     if(!choice){

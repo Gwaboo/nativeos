@@ -33,6 +33,7 @@ static void fence(void){__asm__ volatile("mfence":::"memory");}
 #include "filesystem/ntfs/native.h"
 #include "drivers/usb/xhci.h"
 #include "ui/usb.h"
+#include "ui/desktop/native.h"
 #include "services/board.h"
 #include "network/dhcp.h"
 #ifdef NATIVE_VM_TEST

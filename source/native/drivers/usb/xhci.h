@@ -14,6 +14,7 @@ typedef struct {
     UINT64 pending;
     unsigned retiring,packet,down,tt,ports,changes,waiting;
     UINT64 settle[16];
+    UINT8 held[6];
 } XSlot;
 static struct {
     Device *dev;
@@ -96,7 +97,9 @@ static void xinput_post(XSlot *s){
     s->pending=xpush(&s->rx,(UINTN)(s->data+(s->cls==9?3072:0)),s->packet,(1<<10)|32|4);
     xwr(xc.db,s->slot*4,s->in);
 }
-static void xmouse(XSlot *s){
+static void desktop_mouse(int,int,int,int);
+static void desktop_key(unsigned,unsigned);
+static void xmouse(XSlot *s,unsigned got){
     if(!panel.pointer){panel.mx=screen.width/2;panel.my=screen.height/2;}
     panel.pointer=1;
     panel.mx+=(int8_t)s->data[1];panel.my+=(int8_t)s->data[2];
@@ -105,7 +108,7 @@ static void xmouse(XSlot *s){
     if((unsigned)panel.mx>=screen.width)panel.mx=screen.width-1;
     if((unsigned)panel.my>=screen.height)panel.my=screen.height-1;
     panel.buttons=s->data[0]&7;
-    s->keys++;panel_draw(&panel);
+    s->keys++;desktop_mouse(panel.mx,panel.my,panel.buttons,got>=4?(int8_t)s->data[3]:0);
 }
 static void xinput_event(UINT64 ptr,unsigned slot,unsigned result,unsigned left){
     for(unsigned i=0;i<xc.used;i++){
@@ -119,11 +122,14 @@ static void xinput_event(UINT64 ptr,unsigned slot,unsigned result,unsigned left)
             xc.due=1;
             return; // Re-arm after class requests acknowledge all changes.
         }
-        if(s->protocol==2&&got>=3)xmouse(s);
-        // Only the local F1 (identify) and Escape (clear) actions are bound.
-        if(s->protocol==1&&got==8)for(unsigned j=2;j<8;j++){
-            if(s->data[j]==0x3a){lab_display(2);s->keys++;}
-            if(s->data[j]==0x29){lab_display(3);s->keys++;}
+        if(s->protocol==2&&got>=3)xmouse(s,got);
+        if(s->protocol==1&&got==8){
+            for(unsigned j=2;j<8;j++){
+                unsigned k=s->data[j],seen=0;
+                for(unsigned t=0;t<6;t++)if(k==s->held[t])seen=1;
+                if(k>=4&&!seen){desktop_key(k,s->data[0]);s->keys++;}
+            }
+            for(unsigned j=0;j<6;j++)s->held[j]=s->data[j+2];
         }
         zero(s->data,8);xinput_post(s);return;
     }
@@ -359,7 +365,7 @@ static void xattach(unsigned port){
 }
 static void xdetach(XSlot *s){
     unsigned id=s->slot;
-    if(s->cls==3&&s->protocol==2){panel.pointer=panel.buttons=0;panel_draw(&panel);}
+    if(s->cls==3&&s->protocol==2){panel.pointer=panel.buttons=0;desktop_mouse(panel.mx,panel.my,0,0);}
     for(unsigned i=0;i<X_SLOTS;i++)if(s==usb_disk[i]){
         ws_usb_remove(i);usb_disk[i]=NULL;
     }
