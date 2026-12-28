@@ -34,6 +34,10 @@ static void render(unsigned w,unsigned h,int output){
     }
     uint32_t *old=malloc(stride*h*4);assert(old);
     memcpy(old,buf,stride*h*4);
+    p.pointer=1;p.mx=w-1;p.my=h-1;panel_draw(&p);
+    p.mx=0;p.my=0;p.buttons=1;panel_draw(&p);
+    p.pointer=0;p.buttons=0;panel_draw(&p);
+    assert(!memcmp(buf,old,stride*h*4));writes=0;
     // Change only a chart. The total number of writes must equal exactly
     // the number of changed pixels. A clear followed by a redraw fails.
     p.trace[0][60]=87;

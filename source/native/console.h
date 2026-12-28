@@ -56,6 +56,7 @@ void lab_fault(void) __attribute__((noreturn));
 void lab_fault(void){stop("Console stopped. Power cycle for Windows.");}
 
 // Process ARP, ping and counters even while waiting for SSH client input.
+static void usb_online(void);
 static void usb_service(void);
 int lab_read(UINT8 *dst){
     usb_service();
@@ -85,6 +86,7 @@ static void online_loop(void){
     UINT64 seed[4]={0};
     lease_start=paint=ticks();
     dashboard_begin();report(3);
+    usb_online();
     if(provisioned && stack_top && new_seed(seed)){
         on_stack(addr,console_keys,seed,stack_top);
         for(int i=0;i<4;i++)((volatile UINT64 *)seed)[i]=0;

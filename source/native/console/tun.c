@@ -40,6 +40,8 @@ int main(void){
  struct ifreq ifr={.ifr_name="labtun",.ifr_flags=IFF_TUN|IFF_NO_PI};
  assert(fd>=0 && ioctl(fd,TUNSETIFF,&ifr)==0);
  if(getenv("LAB_TEST_WORKSPACE"))assert(ws_mount());
+ extern int ws_usb_mount(unsigned);
+ if(getenv("LAB_TEST_USB"))assert(ws_usb_mount(0)&&ws_usb_mount(1));
  console_run(0xc0000202,keys,seed);
  return 1;
 }
@@ -47,13 +49,16 @@ int main(void){
 // Optional regular-file images for isolated integration tests.
 static int test_blocks(const char *env,int wr,uint32_t rel,unsigned count,uint8_t *buf){
  const char *path=getenv(env);if(!path)return 0;
- int d=open(path,O_RDWR);if(d<0)return 0;
+ int d=open(path,wr?O_RDWR:O_RDONLY);if(d<0)return 0;
  off_t size=lseek(d,0,SEEK_END),off=(off_t)rel*512;
  size_t len=(size_t)count*512;
  int ok=count && off<=size && len<=(uint64_t)(size-off);
  if(ok)ok=(wr?pwrite(d,buf,len,off):pread(d,buf,len,off))==(ssize_t)len;
  if(ok&&wr)ok=fsync(d)==0;
  close(d);return ok;
+}
+int usb_blocks(unsigned i,uint32_t s,unsigned n,uint8_t *p){
+ return i<2&&test_blocks(i?"LAB_TEST_USB2":"LAB_TEST_USB",0,s,n,p);
 }
 int lab_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
  return test_blocks("LAB_TEST_WORKSPACE",wr,rel,count,buf);

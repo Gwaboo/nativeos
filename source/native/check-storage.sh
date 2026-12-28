@@ -32,17 +32,98 @@ s=p.read_text().replace('speed_init(0);','speed_init(1);').replace('    startnic
     unsigned keyboard=0,disk=0;
     for(unsigned i=0;i<xc.used;i++){
         XSlot *u=xc.slots_used+i;
-        if(u->ready&&u->cls==3)keyboard++;
+        if(u->ready&&u->cls==3&&u->protocol==1)keyboard++;
         if(u->ready&&u->cls==8&&u->capacity==32*1024*1024)disk++;
     }
     if(!keyboard||!disk)stop((const char*)us);
-    __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'?'));
-    UINT64 startkey=ticks();int hit=0;
-    while(!hit&&ticks()-startkey<3*hz){
+    if(!xc.mode)stop("No USB vector");
+    UINT64 hub_end=ticks()+3*hz;
+    for(;;){
         usb_service();
-        for(unsigned i=0;i<xc.used;i++)hit|=xc.slots_used[i].keys;
+        unsigned mouse=0;
+        for(unsigned j=0;j<xc.used;j++){
+            XSlot *u=xc.slots_used+j;
+            if(u->down==1&&u->ready&&u->cls==3&&u->protocol==2)mouse++;
+        }
+        if(mouse)break;
+        UINT64 t=ticks();
+        if(t>=hub_end){zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);}
+        UINT64 wait=usb_delay(t,hub_end-t);
+        if(wait){clock_arm(wait);clock_wait(1);clock_arm(0);}
     }
-    if(!hit)stop("USB keyboard event missing");
+    UINT64 free_usb=available;
+    for(unsigned test=0;test<22;test++){
+        unsigned op=(test==0||test==21)?0:(test&1)?1:2;
+        UINT8 mark=op==0?'?':op==1?'@':'+';
+        __asm__ volatile("outb %0,$0xe9"::"a"(mark));
+        UINT64 until=ticks()+3*hz,before=usb_irqs;
+        for(;;){
+            usb_service();
+            int key=0,ready=0;
+            for(unsigned i=0;i<xc.used;i++){
+                XSlot *u=xc.slots_used+i;
+                if(u->cls==3&&u->protocol==1&&u->ready){key+=u->keys;ready++;}
+            }
+            if((!op&&key)||(op==1&&!ready)||(op==2&&ready))break;
+            UINT64 t=ticks();
+            if(t>=until){
+                zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);
+            }
+            UINT64 wait=usb_delay(t,until-t);
+            if(wait){clock_arm(wait);clock_wait(1);clock_arm(0);}
+        }
+        if(usb_irqs==before)stop("No USB IRQ wake");
+        if(op==1&&available!=free_usb+5)stop("USB slot not released");
+        if(op==2&&available!=free_usb)stop("USB DMA leak");
+    }
+    if(xc.removed!=10||xc.quarantined||xc.attached!=15)stop("Slot counts");
+    __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'%'));
+    UINT64 m_end=ticks()+3*hz;
+    while(!panel.pointer||panel.mx==(int)screen.width/2){
+        UINT64 t=ticks();
+        if(t>=m_end)stop("Mouse motion failed");
+        clock_arm(m_end-t);clock_wait(1);clock_arm(0);usb_service();
+    }
+    unsigned uf=0,ud=0;UINT8 ub[7]={0};
+    if(!usb_disk[0]||ws_open("/usb/proof.txt",1,&uf)||
+       ws_io(uf,0,0,ub,7,&ud)||ud!=7||!eq(ub,(const UINT8*)"NVMEOK",7)||
+       ws_close(uf)||!ws_open("/usb/proof.txt",26,&uf))stop("USB FAT read or protection");
+    unsigned other=0;
+    if(!usb_disk[1]||ws_open("/usb2",64,&other)||!ws_open("/usb2/proof.txt",26,&uf))
+        stop("USB second mount");
+    if(ws_open("/usb/proof.txt",1,&uf))stop("USB initial open");
+    for(unsigned phase=0;phase<4;phase++){
+        UINT8 mark=(const UINT8[]){'~','^','<','>'}[phase];
+        __asm__ volatile("outb %0,$0xe9"::"a"(mark));
+        UINT64 deadline=ticks()+4*hz;
+        for(;;){
+            usb_service();
+            int mouse=0;
+            for(unsigned i=0;i<xc.used;i++){
+                XSlot *u=xc.slots_used+i;
+                if(u->down==1&&u->ready&&u->cls==3&&u->protocol==2)mouse++;
+            }
+            if(phase==0&&!mouse&&!panel.pointer)break;
+            if(phase==1&&mouse)break;
+            if(phase==2&&!usb_disk[0])break;
+            if(phase==3&&usb_disk[0])break;
+            UINT64 t=ticks();
+            if(t>=deadline){
+                zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);
+            }
+            UINT64 delay=usb_delay(t,deadline-t);
+            if(delay){clock_arm(delay);clock_wait(1);clock_arm(0);}
+        }
+    }
+    if(!ws_io(uf,0,0,ub,7,&ud)||!ws_close(uf))stop("Stale USB file handle");
+    if(ws_open("/usb/proof.txt",1,&uf)||ws_io(uf,0,0,ub,7,&ud)||
+       ud!=7||!eq(ub,(const UINT8*)"NVMEOK",7)||ws_close(uf)||
+       xc.quarantined||available!=free_usb)stop("USB remount");
+    extern int ws_next(unsigned,char*,unsigned*);
+    char uname[256];unsigned attrs[2];
+    if(ws_next(other,uname,attrs)||ws_close(other)||ws_open("/usb2/second.txt",1,&uf)||
+       ws_io(uf,0,0,ub,7,&ud)||ud!=7||!eq(ub,(const UINT8*)"SECOND!",7)||ws_close(uf))
+        stop("Other USB mount changed");
     usb_quiesce();
     if(!memory_check())stop("Memory test failed");
     if(!nv_irq_mode)stop("Missing vector");
@@ -110,6 +191,13 @@ p.write_text(s)
 PY
 bash "$d/build.sh" 2>"$d/buildlog" || { tail -14 "$d/buildlog";exit 1; }
 truncate -s 32M "$d/usb.img"
+mkfs.fat -F16 "$d/usb.img" >/dev/null
+printf 'NVMEOK\0' >"$d/fixture"
+mcopy -i "$d/usb.img" "$d/fixture" ::proof.txt
+cp "$d/usb.img" "$d/next.img"
+cp "$d/usb.img" "$d/second.img"
+printf 'SECOND!' >"$d/fixture"
+mcopy -i "$d/second.img" "$d/fixture" ::second.txt
 truncate -s 288M "$d/hd.img"
 sgdisk -o -n 1:2048:+260M -t 1:ef00 -u 1:8f9ce0f0-9a59-4cd9-8753-8f08b062098a "$d/hd.img" >"$d/sglog"
 truncate -s 260M "$d/fs.img"
@@ -126,25 +214,44 @@ cp "$OVMF_VARS" "$d/vars.fd"
 : >"$d/debug"
 {
 sent=0
-for i in $(seq 1 170);do
-if [ "$sent" = 0 ] && grep -q '?' "$d/debug";then echo "sendkey f1";sent=1;fi
-grep -q '[!A-Z]' "$d/debug" && break; sleep .15;done
+for i in $(seq 1 260);do
+count=$(wc -c <"$d/debug")
+if [ "$count" -gt "$sent" ];then
+  case "$(tail -c1 "$d/debug")" in
+    '~') echo "device_del mouse";;
+    '^') echo "device_add usb-mouse,id=mouse,bus=x.0,port=3.1";;
+    '<') echo "device_del drive1";;
+    '>') echo "device_add usb-storage,id=drive2,drive=next,bus=x.0,port=2";;
+    '%') echo "mouse_move 20 10";;
+    '?') echo "sendkey f1";;
+    '@') echo "device_del keyboard";;
+    '+') echo "device_add usb-kbd,id=keyboard,bus=x.0,port=1";;
+  esac
+  sent=$count
+fi
+grep -q '[!A-Z]' "$d/debug" && break; sleep .09;done
 echo "screendump $d/screen.ppm"; sleep .3; echo quit
 } | qemu-system-x86_64 -L "$QEMU_DATA" -machine q35 -smp 4,cores=4,threads=1,sockets=1 -accel tcg -m 384 -no-reboot -nic none \
 -drive if=pflash,unit=0,format=raw,readonly=on,file="$OVMF_CODE" \
 -drive if=pflash,unit=1,format=raw,file="$d/vars.fd" \
 -drive if=none,format=raw,id=int,file="$d/hd.img" -device nvme,drive=int,serial=TestOnly,addr=7,bootindex=1 \
--device qemu-xhci,addr=5,id=x -device usb-kbd,bus=x.0 -drive if=none,file="$d/usb.img",id=stick,format=raw \
--device usb-storage,drive=stick,bus=x.0 -display none -serial file:"$d/log" -debugcon file:"$d/debug" -monitor stdio >"$d/mon" 2>&1 || { tail -c 240 "$d/mon";exit 1; }
+-device qemu-xhci,addr=5,id=x -device usb-kbd,id=keyboard,bus=x.0,port=1 -drive if=none,file="$d/usb.img",id=stick,format=raw \
+-drive if=none,file="$d/second.img",id=second,format=raw -device usb-storage,id=drive3,drive=second,bus=x.0,port=4 \
+-drive if=none,file="$d/next.img",id=next,format=raw -device usb-hub,id=hub,bus=x.0,port=3 -device usb-mouse,id=mouse,bus=x.0,port=3.1 -device usb-storage,id=drive1,drive=stick,bus=x.0,port=2 -display none -serial file:"$d/log" -debugcon file:"$d/debug" -monitor stdio >"$d/mon" 2>&1 || { tail -c 240 "$d/mon";exit 1; }
 tail -c 180 "$d/log"; echo;cat "$d/debug";echo
 python3 - <<'PY'
 from pathlib import Path
 import zlib,os
 b=Path("source/native/build/native.efi").read_bytes()
-n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().replace("?","").partition("!")[0].split()[:16]]
+n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>").partition("!")[0].split()[:16]]
 print(n)
 assert len(n)==16 and n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
 print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")
+print("PASS 10 keyboard disconnect/reconnect cycles with actual IRQ wakes and DMA reclamation")
+print("PASS external USB hub child enumeration and mouse unplug/reconnect")
+print("PASS USB mouse movement and visible cursor")
+print("PASS two USB mounts, preserved open directory across replacement")
+print("PASS USB FAT16 read, write rejection, replacement disk and stale handle rejection")
 print("PASS xHCI command ring, HID F1 key and USB BOT READ CAPACITY")
 print("PASS timers on 4 CPUs, HLT wake and simulated Ethernet interrupt delivery")
 print("PASS concurrent AP jobs, speed change, stops and timed completion")

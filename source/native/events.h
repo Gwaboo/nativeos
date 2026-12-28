@@ -44,6 +44,7 @@ static void ether_events(void){
 }
 // Called with IF clear after servicing the socket. Arm, then recheck RX.
 // An event between the last check and HLT stays pending until STI.
+static UINT64 usb_delay(UINT64 now,UINT64 delay);
 void lab_wait(uint64_t tcp_us){
     if(!tcp_us)return;
     if(!msi_live){
@@ -54,7 +55,7 @@ void lab_wait(uint64_t tcp_us){
     UINT64 start=ticks();
     Deadlines tasks={chart_time+hz/5,paint+hz,0,lease_start+hz*(lease/2)};
     if(tcp_us<=200000)tasks.tcp=start+tcp_us*hz/1000000;
-    UINT64 delay=next_wait(start,tasks,hz/5);
+    UINT64 delay=usb_delay(start,next_wait(start,tasks,hz/5));
     if(!delay)return;
     // RX OK, RX error and link changes. Don't interrupt on transmitted frames.
     R16(0x3c)=0x23;
@@ -74,6 +75,6 @@ void lab_irqs(uint64_t *v){
     v[0]=clock_ready?(tsc_mode?2:1):0;v[1]=hz;v[2]=clock_irqs;
     if(speed_ready)for(unsigned i=0;i<3;i++)v[3+i]=speed_pages[i][0x220/4];
     v[6]=ether_irqs;v[7]=other_irqs;v[8]=irq_stage;
-    v[9]=naps;v[10]=nap_ticks/(hz/1000);v[11]=empty_waits;
+    v[9]=naps;v[10]=nap_ticks/(hz/1000);v[11]=empty_waits;v[12]=usb_irqs;
 }
 #endif

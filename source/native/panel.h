@@ -10,6 +10,7 @@ typedef struct {
     uint32_t ip,mbps,mhz,temperature;
     uint64_t total[2],available[2];
     int online,ssh,identify;
+    int pointer,mx,my,buttons;
 } Panel;
 static Panel previous;
 static int panel_valid;
@@ -39,7 +40,7 @@ static void header(void){
     box(0,0,1600,900,BG);
     box(80,52,9,27,BLUE);box(95,42,9,37,BLUE);box(110,32,9,47,BLUE);
     label(143,73,465,36,FG,"OptiPlex 3050");
-    label(430,71,900,25,MUTED,"Native 17.1");
+    label(430,71,900,25,MUTED,"Native 17.2");
     box(80,103,1440,2,RULE);
 }
 static void startup_screen(void){
@@ -90,6 +91,36 @@ static void plot_core(const Panel *p,unsigned k,int all){
         old=y;
     }
     box(x+318,old-3,6,7,col);
+}
+// The saved canvas stays cursor-free. Composite a small arrow for the
+// present pass, then restore only its backing pixels in RAM.
+static void panel_present(const Panel *p,int all){
+    enum {W=15,H=21};
+    uint32_t saved[H][W];
+    for(int pass=0;pass<2;pass++){
+        const Panel *m=pass?p:&previous;
+        if(!m->pointer)continue;
+        for(unsigned j=0;j<H&&m->my+j<screen.height;j++){
+            unsigned end=m->mx+W;
+            if(end>screen.width)end=screen.width;
+            uint32_t *row=paint_row(m->my+j,m->mx,end)+m->mx;
+            if(!pass)continue;
+            for(unsigned i=0;i<end-m->mx;i++){
+                saved[j][i]=row[i];
+                unsigned edge=j*3/4;
+                int head=j<16&&i<=edge;
+                int stem=j>=12&&i>=j/2-2&&i<=j/2+2;
+                if(head||stem){
+                    int rim=head?(!i||i==edge||j==15):(i==j/2-2||i==j/2+2||j==20);
+                    row[i]=color(rim?0x020911:m->buttons?GREEN:FG);
+                }
+            }
+        }
+    }
+    present_frame(all);
+    if(p->pointer)for(unsigned j=0;j<H&&p->my+j<screen.height;j++)
+        for(unsigned i=0;i<W&&p->mx+i<screen.width;i++)
+            canvas[(uint64_t)(p->my+j)*screen.width+p->mx+i]=saved[j][i];
 }
 static void panel_draw(const Panel *p){
     char val[80],*q;
@@ -153,7 +184,7 @@ static void panel_draw(const Panel *p){
         capacity(val,total,i);label(1300,y,1520,31,MUTED,val);
     }
     for(unsigned i=0;i<4;i++)plot_core(p,i,all);
-    present_frame(all);
+    panel_present(p,all);
     previous=*p;panel_valid=1;
 }
 #endif

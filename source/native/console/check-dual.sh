@@ -32,6 +32,16 @@ mmd -i esp.img ::EFI ::EFI/OptiPlexLab
 printf fixture > native.efi
 mcopy -i esp.img native.efi ::EFI/OptiPlexLab/Native.efi
 export LAB_TEST_WORKSPACE="$PWD/data.img" LAB_TEST_ESP="$PWD/esp.img"
+printf 'removable-one' >one.txt
+printf 'removable-two' >two.txt
+truncate -s 32M one.img
+truncate -s 64M two.img
+mkfs.fat -F16 one.img >/dev/null
+mkfs.fat -F32 two.img >/dev/null
+mcopy -i one.img one.txt ::sample.txt
+mcopy -i two.img two.txt ::sample.txt
+sha256sum one.img two.img >usb.hash
+export LAB_TEST_USB="$PWD/one.img" LAB_TEST_USB2="$PWD/two.img"
 ./server < keys &
 srv=$!
 for i in $(seq 1 40);do test -d /sys/class/net/labtun && break; sleep .05;done
@@ -70,6 +80,11 @@ if client -i good lab@192.0.2.2 invalid; then exit 1; else test "$?" = 127;fi
 for i in {1..5};do client -i good lab@192.0.2.2 net | grep -q 'RTL8168H';done
 
 client -i good lab@192.0.2.2 'ls /' | grep workspace
+client -i good lab@192.0.2.2 'ls /' | grep usb2
+client -i good lab@192.0.2.2 'cat /usb/sample.txt' | grep removable-one
+client -i good lab@192.0.2.2 'cat /usb2/sample.txt' | grep removable-two
+if client -i good lab@192.0.2.2 'write /usb/sample.txt blocked';then exit 1;fi
+if client -i good lab@192.0.2.2 'write /usb2/test.txt blocked';then exit 1;fi
 client -i good lab@192.0.2.2 'write /efi/EFI/test.txt from-ssh'
 client -i good lab@192.0.2.2 'cat /efi/EFI/test.txt' | grep from-ssh
 head -c 198113 /dev/urandom > upload.bin
@@ -78,6 +93,12 @@ pwd
 ls /
 ls /workspace
 ls /efi/EFI
+get /usb/sample.txt first.txt
+get /usb2/sample.txt second.txt
+-put upload.bin /usb2/reject.bin
+-rm /usb/sample.txt
+-mkdir /usb2/reject
+-rename /usb/sample.txt /usb/oops.txt
 mkdir /workspace/tests/sub
 put upload.bin /workspace/tests/sub/file.bin
 get /workspace/tests/sub/file.bin workspace.bin
@@ -93,6 +114,10 @@ rmdir /workspace/tests/sub
 bye
 BATCH
 timeout 30 sftp -F /dev/null -b batch -i good -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=hosts -P 2222 lab@192.0.2.2
+cmp one.txt first.txt
+cmp two.txt second.txt
+sha256sum -c usb.hash
+echo 'PASS SSH and SFTP read-only USB mounts FAT16 and FAT32'
 cmp upload.bin workspace.bin
 cmp upload.bin efi.bin
 cmp upload.bin efi2.bin
