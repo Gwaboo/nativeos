@@ -16,9 +16,10 @@ static void waitms(UINTN ms){
 static void stop(const char *why) __attribute__((noreturn));
 static void stop(const char *why){note(why);for(;;)__asm__ volatile("cli; hlt");}
 
-// Realtek 10ec:8168 rev 15 on the Dell's bus 02:00.0, BAR2 only.
+// The RTL8168H driver binds by PCI ID, revision, BAR type and XID.
+static UINT32 nic_key;
 static UINT32 config(UINT8 off){
-    UINT32 v=0x80020000u|off;
+    UINT32 v=nic_key|off;
     __asm__ volatile("outl %0,%w1"::"a"(v),"d"(0xcf8):"memory");
     __asm__ volatile("inl %w1,%0":"=a"(v):"d"(0xcfc):"memory");
     return v;
@@ -218,15 +219,16 @@ static void one_frame_mode(void){
 #include "rtl8168h.h"
 static void startnic(void){
     if(!cache_supported())stop("Unsupported CPU cache line");
-    if(!bar)stop("No matching Dell RTL8168 PCI resource");
-    if(config(0)!=0x816810ec||config(0x2c)!=0x07a31028||
+    if(!bar)stop("No supported RTL8168H Ethernet controller");
+    if(config(0)!=0x816810ec||
        (config(8)&255)!=0x15||(config(0x18)&~15u)!=bar||
        ((config(0x18)&4)&&config(0x1c)))stop("PCI identity or BAR changed at exit");
     UINT16 cmd=config(4);
     cmd=(cmd|0x402)&~4u;
     command(cmd);
     if((config(4)&6)!=2)stop("PCI memory decode unavailable");
-    for(int i=0;i<6;i++)if(R8(i)!=mac[i])stop("Wired MAC mismatch or NIC unavailable");
+    for(int i=0;i<6;i++)mac[i]=R8(i);
+    if((mac[0]&1)||!(mac[0]|mac[1]|mac[2]|mac[3]|mac[4]|mac[5]))stop("Invalid NIC MAC");
     chip=(R32(0x40)>>20)&0x7cf;
     if(chip!=0x541)stop("Unexpected RTL8168 chip");
     UINT16 variant=mac_read(0xd006)>>8;
@@ -249,12 +251,18 @@ static void startnic(void){
     if((R8(0x37)&12)!=12)stop("Realtek TX / RX disabled");
 }
 #include "storage.h"
+#include "pages.h"
+#include "discover.h"
+#include "pci.h"
 #include "reset.h"
 #include "bootvars.h"
 #include "telemetry.h"
 #include "cores.h"
 #include "dashboard.h"
 #include "console.h"
+#include "nv_irq.h"
+#include "platform.h"
+#include "board.h"
 static void run(void) __attribute__((noreturn));
 static void run(void){
     startup_screen();
@@ -262,6 +270,7 @@ static void run(void){
     storage_start();
     turbo_state=start_turbo(nv.stage==20 && nv.id==0x503015b7);
     speed_init(0);
+    nvme_events();
     startnic();
     ether_events();
 
@@ -274,7 +283,7 @@ static void run(void){
         direct=(cycle++%2)==0;
         // First try INIT-REBOOT for this Dell's last assigned address.
         // Never use it without a matching DHCPACK.
-        if(cycle==1){
+        if(cycle==1&&eq(mac,(const UINT8[]){0xd8,0x9e,0xf3,0x84,0x65,0xe5},6)){
             xid=(UINT32)ticks();addr=0xc0a801df;server=lease=0;
             for(int i=0;i<2 && !lease;i++){
                 send(request(2));
@@ -330,25 +339,10 @@ online:
     }
 }
 // Discover assigned hardware without starting any firmware network stack.
-static void findnic(void){
-    EFI_HANDLE *all=NULL;UINTN n=0;
-    if(EFI_ERROR(BS->LocateHandleBuffer(ByProtocol,&PciIoProtocol,NULL,&n,&all)))return;
-    for(UINTN i=0;i<n;i++){
-        EFI_PCI_IO_PROTOCOL *p;
-        UINTN seg,b,d,f; UINT32 cfg[12];
-        if(EFI_ERROR(BS->HandleProtocol(all[i],&PciIoProtocol,(VOID**)&p))||
-           EFI_ERROR(p->GetLocation(p,&seg,&b,&d,&f))||seg||b!=2||d||f||
-           EFI_ERROR(p->Pci.Read(p,EfiPciIoWidthUint32,0,12,cfg))||
-           cfg[0]!=0x816810ec||cfg[11]!=0x07a31028||cfg[2]!=0x02000015||
-           (cfg[6]&3)||((cfg[6]&4)&&cfg[7]))continue;
-        UINT32 a=cfg[6]&~15u;
-        if(a>=0x100000 && a<0xfffff000 && !(a&0xfff))bar=a;
-    }
-    FreePool(all);
-}
 EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     InitializeLib(image,sys);
     reset_prepare(sys);
+    platform_prepare(sys);
     EFI_LOADED_IMAGE *loaded=NULL;
     if(!EFI_ERROR(BS->HandleProtocol(image,&LoadedImageProtocol,(VOID**)&loaded))&&loaded&&
        loaded->LoadOptionsSize==sizeof(perf)&&loaded->LoadOptions){
@@ -366,7 +360,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     if(provisioned && !EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,2048,&stack)))
         stack_top=(void *)(UINTN)(stack+2048*4096);
     storage_prepare(loaded);
-    findnic();
+    visit_pci(pci_firmware);
     UINT64 t=ticks();if(EFI_ERROR(BS->Stall(50000)))return EFI_DEVICE_ERROR;
     hz=(ticks()-t)*20;
     if(hz<1000000||hz>20000000000ULL)return EFI_DEVICE_ERROR;
@@ -378,7 +372,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     zero((UINT8 *)ring,sizeof(Area));
     EFI_MEMORY_DESCRIPTOR *map=NULL;
     UINTN bytes=0,k=0,ds=0;UINT32 ver=0;
-    Print(L"Bare Metal 16.1 - handing off\r\n");
+    Print(L"Bare Metal 17.1 - handing off\r\n");
     if(BS->GetMemoryMap(&bytes,NULL,&k,&ds,&ver)!=EFI_BUFFER_TOO_SMALL)goto fail;
     UINTN cap=bytes+65536;
     if(EFI_ERROR(BS->AllocatePool(EfiLoaderData,cap,(VOID**)&map)))goto fail;
@@ -390,6 +384,14 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
         if(s==EFI_INVALID_PARAMETER)continue;
         if(EFI_ERROR(s))break;
         __asm__ volatile("cli":::"memory");
+        for(UINTN off=0;ds>=sizeof(*map)&&off+ds<=bytes;off+=ds){
+            EFI_MEMORY_DESCRIPTOR *m=(void *)((UINT8 *)map+off);
+            if(m->Type==EfiConventionalMemory && (m->Attribute&EFI_MEMORY_WB) &&
+               !(m->Attribute&EFI_MEMORY_RUNTIME))pages_add(m->PhysicalStart,m->NumberOfPages);
+        }
+        pci_discover();
+        Device *net=pci_network();
+        if(net){nic_key=net->key;bar=(UINT32)pci_base(net,2);}
         run();
     }
     stop("ExitBootServices failed. Power cycle.");

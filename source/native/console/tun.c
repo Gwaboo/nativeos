@@ -17,6 +17,7 @@ extern int ws_mount(void);
 extern void console_run(uint32_t ip, const unsigned char *keys,const unsigned char *seed);
 uint64_t lab_time(void){struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts);return ts.tv_sec*1000ULL+ts.tv_nsec/1000000;}
 void lab_wait(uint64_t us){(void)us;}
+unsigned lab_board(unsigned code,unsigned char *out,unsigned cap){(void)code;(void)out;(void)cap;return 0;}
 void lab_irqs(uint64_t *a){a[0]=2;a[1]=2500000000ULL;a[2]=12;a[3]=1;a[4]=3;a[5]=7;a[6]=256;a[8]=4;}
 int lab_read(unsigned char *buf){
  struct pollfd p={.fd=fd,.events=POLLIN}; if(poll(&p,1,1)<=0)return 0;
@@ -60,6 +61,7 @@ int lab_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
 int esp_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
  return test_blocks("LAB_TEST_ESP",wr,rel,count,buf);
 }
+void lab_poweroff(void){fprintf(stderr,"mock poweroff\n");}
 void lab_reboot(void){fprintf(stderr,"mock reboot\\n");}
 int lab_can_reboot(void){return 1;}
 static uint16_t test_order[2]={0,1},test_next;

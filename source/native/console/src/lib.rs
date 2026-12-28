@@ -31,12 +31,14 @@ unsafe extern "C" {
     fn lab_time() -> u64;
     // -1 means the lease or link ended. Each poll consumes at most one packet.
     fn lab_wait(tcp_us: u64);
+    fn lab_board(code: u32, dst: *mut u8, cap: u32) -> u32;
     fn lab_irqs(data: *mut u64);
     fn lab_read(dst: *mut u8) -> i32;
     fn lab_send(src: *const u8, n: usize);
     fn lab_storage(dst: *mut u32);
     fn lab_stats(dst: *mut u32);
     fn lab_display(event: u32);
+    fn lab_poweroff();
     fn lab_reboot();
     fn lab_can_reboot() -> i32;
     fn lab_fault() -> !;
@@ -138,6 +140,7 @@ impl Write for Stream<'_, '_> {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Command {
+    Board(u32),
     Cpu,
     Freq(u32),
     Core(u8, u8),
@@ -154,6 +157,7 @@ enum Command {
     Help,
     Exit,
     NoReset,
+    PowerOff,
     Reboot,
     Boot([u8; 512], usize),
     Files([u8; 512], usize),
@@ -162,6 +166,7 @@ enum Command {
 fn parse(s: &str) -> Command {
     match s.trim() {
         "reboot" if unsafe { lab_can_reboot() } == 0 => Command::NoReset,
+        "poweroff" => Command::PowerOff,
         "reboot" => Command::Reboot,
         t if t.len() <= 512
             && matches!(t.split(' ').next(), Some("ls" | "cat" | "write" | "save")) =>
@@ -193,6 +198,17 @@ fn parse(s: &str) -> Command {
         "cpu" => Command::Cpu,
         "limits" => Command::Limits,
         "temp" => Command::Temp,
+        "pci" => Command::Board(1),
+        "pci bars" => Command::Board(2),
+        "mem" => Command::Board(3),
+        "mem test" => Command::Board(4),
+        "rtc" => Command::Board(5),
+        "sensors" => Command::Board(7),
+        "watchdog" => Command::Board(8),
+        "sata" => Command::Board(9),
+        "usb" => Command::Board(10),
+        "usb start" => Command::Board(11),
+        "board" => Command::Board(6),
         "irq" | "clocks" => Command::Irq,
         "jitter" => Command::Jitter,
         "status" => Command::Status,
@@ -392,18 +408,23 @@ fn answer(cmd: Command) -> Reply {
     let ip = Ipv4Address::from(s[0].to_be_bytes());
     let _=match cmd{
   Command::Nvme|Command::Fs=>storage_reply(&mut out,cmd),
+  Command::Board(code)=>{
+    out.len=unsafe{lab_board(code,out.bytes.as_mut_ptr(),out.bytes.len() as u32)} as usize;
+    Ok(())
+  },
   Command::Irq=>interrupt_report(&mut out),
   Command::Core(id,op)=>cores::answer(id,op,&mut out),
   Command::Freq(mhz)=>telemetry::frequency(mhz,&mut out),
   Command::Cpu|Command::Temp|Command::Limits|Command::Jitter=>telemetry::answer(cmd,&mut out),
-  Command::Status=>write!(out,"OptiPlex 3050 | Native 16.1 | UEFI boot services exited\r\nConsole on boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\nDashboard | core 0 active clock {}\r\n",s[1],unsafe{lab_time()}/1000,s[2],s[3],ip,telemetry::mhz(s[11] as u64)),
+  Command::Status=>write!(out,"OptiPlex 3050 | Native 17.1 | UEFI boot services exited\r\nConsole on boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\nDashboard | core 0 active clock {}\r\n",s[1],unsafe{lab_time()}/1000,s[2],s[3],ip,telemetry::mhz(s[11] as u64)),
   Command::Net=>write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10]),
   Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
-  Command::Help=>out.write_str("status   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\njitter   100 ms loop gaps and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
+  Command::Help=>out.write_str("board    Hardware and drivers\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Ports or usb start for direct devices\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nrtc      Hardware clock\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\njitter   100 ms loop gaps and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
   Command::Boot(b,n)=>boot::answer(&b[..n],&mut out),
   Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out){out.status=1;}Ok(())},
   Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},
+  Command::PowerOff=>out.write_str("Powering off.\r\n"),
   Command::Reboot=>out.write_str("Restarting Dell.\r\n"),
   Command::Unknown=>out.write_str("Unknown command. Type help.\r\n"),
   Command::Exit=>out.write_str("Goodbye.\r\n")
@@ -413,7 +434,7 @@ fn answer(cmd: Command) -> Reply {
 
 async fn serve<'a, 'b>(
     opened: &core::cell::Cell<bool>,
-    reboot: &core::cell::Cell<bool>,
+    reboot: &core::cell::Cell<Option<Command>>,
     session: Session<'a, 'b>,
 ) -> Result<(), TransportError<Session<'a, 'b>>> {
     let mut packet = [0u8; 35000];
@@ -424,7 +445,7 @@ async fn serve<'a, 'b>(
     match channel.request() {
         Request::Sftp => files::run(channel).await,
         Request::Exec(cmd) => {
-            reboot.set(cmd == Command::Reboot);
+            if matches!(cmd,Command::Reboot|Command::PowerOff){reboot.set(Some(cmd));}
             let reply = answer(cmd);
             channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
             channel
@@ -437,7 +458,7 @@ async fn serve<'a, 'b>(
         }
         Request::Shell => {
             channel
-                .write_all_stdout(b"OptiPlex Lab 16.1 | type help\r\nlab> ")
+                .write_all_stdout(b"OptiPlex Lab 17.1 | type help\r\nlab> ")
                 .await?;
             let mut input = [0u8; 512];
             let mut used = 0;
@@ -461,10 +482,10 @@ async fn serve<'a, 'b>(
                             };
                             let reply = answer(cmd);
                             channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
-                            if cmd == Command::Reboot {
-                                reboot.set(true);
+                            if matches!(cmd,Command::Reboot|Command::PowerOff) {
+                                reboot.set(Some(cmd));
                             }
-                            if cmd == Command::Exit || reboot.get() {
+                            if cmd == Command::Exit || reboot.get().is_some() {
                                 return channel.exit(0).await;
                             }
                             used = 0;
@@ -585,7 +606,7 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
             client,
         };
         let opened = core::cell::Cell::new(false);
-        let reboot = core::cell::Cell::new(false);
+        let reboot = core::cell::Cell::new(None);
         let mut fut = core::pin::pin!(serve(&opened, &reboot, session));
         let started = now();
         loop {
@@ -613,8 +634,10 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
             }
         }
 
-        if reboot.get() {
-            unsafe { lab_reboot() }
+        match reboot.get() {
+            Some(Command::Reboot) => unsafe { lab_reboot() },
+            Some(Command::PowerOff) => unsafe { lab_poweroff() },
+            _ => (),
         }
     }
 }

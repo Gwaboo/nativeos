@@ -1,0 +1,55 @@
+// Physical pages owned exclusively by the boot CPU. Only claim conventional
+// write-back memory from the final map after successful ExitBootServices.
+#ifndef LAB_PAGES_H
+#define LAB_PAGES_H
+#include <stdint.h>
+typedef struct {uint64_t first,end;} Extent;
+enum { EXTENTS=256 };
+static Extent ranges[EXTENTS],live[EXTENTS];
+static unsigned used_ranges;
+static uint64_t managed,available,skipped;
+static int pages_add(uint64_t base,uint64_t n){
+    if((base&4095)||!n||n>(UINT64_MAX-base)/4096)return 0;
+    uint64_t first=base>>12,end=first+n;
+    if(first<256)first=256;
+    if(first>=end||end>(UINT64_C(1)<<35))return 0;
+    for(unsigned i=0;i<used_ranges;i++)
+        if(ranges[i].first<end&&first<ranges[i].end)return 0;
+    if(used_ranges==EXTENTS){skipped+=end-first;return 0;}
+    ranges[used_ranges++]=(Extent){first,end};
+    managed+=end-first;available+=end-first;
+    return 1;
+}
+static uint64_t pages_get(unsigned count,int dma32){
+    if(!count||count>available)return 0;
+    unsigned slot=0;
+    while(slot<EXTENTS&&live[slot].end)slot++;
+    if(slot==EXTENTS)return 0;
+    for(unsigned pass=0;pass<(dma32?1u:2u);pass++){
+        for(unsigned i=0;i<used_ranges;i++){
+            uint64_t start=ranges[i].first,end=ranges[i].end;
+            if(dma32&&end>0x100000)end=0x100000;
+            if(!dma32&&!pass&&start<0x100000)start=0x100000;
+            while(start+count<=end){
+                uint64_t next=start;
+                for(unsigned j=0;j<EXTENTS;j++)
+                    if(live[j].end>next&&live[j].first<start+count)next=live[j].end;
+                if(next==start){
+                    live[slot]=(Extent){start,start+count};
+                    available-=count;return start<<12;
+                }
+                start=next;
+            }
+        }
+    }
+    return 0;
+}
+static int pages_put(uint64_t base){
+    if(!base||(base&4095))return 0;
+    for(unsigned i=0;i<EXTENTS;i++)if(live[i].first==base>>12){
+        available+=live[i].end-live[i].first;
+        live[i]=(Extent){0};return 1;
+    }
+    return 0;
+}
+#endif

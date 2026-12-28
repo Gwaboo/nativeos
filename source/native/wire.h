@@ -6,7 +6,7 @@ static UINT16 checksum(const UINT8 *s,UINTN n,UINT32 sum) {
     while (sum>>16) sum=(sum&65535)+(sum>>16);
     return (UINT16)~sum;
 }
-static const UINT8 mac[6]={0xd8,0x9e,0xf3,0x84,0x65,0xe5};
+static UINT8 mac[6]={0xd8,0x9e,0xf3,0x84,0x65,0xe5};
 static void cp(UINT8 *d,const UINT8 *s,UINTN n){while(n--)*d++=*s++;}
 static int eq(const UINT8 *a,const UINT8 *b,UINTN n){while(n--)if(*a++!=*b++)return 0;return 1;}
 static void zero(UINT8 *p,UINTN n){while(n--)*p++=0;}

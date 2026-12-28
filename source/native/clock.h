@@ -4,14 +4,15 @@
 #ifndef LAB_CLOCK_H
 #define LAB_CLOCK_H
 #define VECTOR_CLOCK 0xe0
+#define VECTOR_NV 0xe2
 #define VECTOR_ETHER 0xe1
 #define VECTOR_SPURIOUS 0xff
 typedef struct __attribute__((packed)){UINT16 limit;UINT64 base;} TablePtr;
 static UINT32 bsp_vectors[256][4] __attribute__((aligned(16)));
 static UINT32 ap_vectors[3][256][2] __attribute__((aligned(16)));
 static TablePtr native_table;
-extern void clock_vector(void),ether_vector(void),other_vector(void),spurious_vector(void);
-volatile UINT64 clock_irqs,ether_irqs,other_irqs;
+extern void nv_vector(void),clock_vector(void),ether_vector(void),other_vector(void),spurious_vector(void);
+volatile UINT64 nv_irqs,clock_irqs,ether_irqs,other_irqs;
 int irq_x2;
 static int clock_ready,tsc_mode;
 static UINT32 lapic_hz;
@@ -57,6 +58,7 @@ static void clock_setup(void){
     cp((UINT8 *)bsp_vectors,(UINT8 *)(UINTN)old.base,512);
     for(unsigned i=32;i<256;i++)bsp_gate(i,cs,other_vector);
     bsp_gate(VECTOR_CLOCK,cs,clock_vector);
+    bsp_gate(VECTOR_NV,cs,nv_vector);
     bsp_gate(VECTOR_ETHER,cs,ether_vector);
     bsp_gate(VECTOR_SPURIOUS,cs,spurious_vector);
     native_table=(TablePtr){sizeof(bsp_vectors)-1,(UINTN)bsp_vectors};

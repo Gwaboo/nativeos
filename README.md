@@ -2,7 +2,24 @@
 
 A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal Ethernet and display application after `ExitBootServices`.
 
-[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v16.1) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v17.1) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+
+## Hardware discovery and portability
+
+Native collects PCI resources before handoff, then scans PCI segment 0 using the firmware bus list, bus 0 and bridge secondary bus numbers. It caches up to 128 functions. A BAR length of zero means firmware did not supply a verified size. `pci` lists capabilities. `board` reports the active storage interrupt mode.
+
+- Ethernet uses the lowest matching RTL8168H PCI function, checking vendor, device, revision, BAR and XID. Native reads the current MAC from the controller. The saved DHCP hint applies only to the original NIC. Other Ethernet chipsets need drivers. An unsupported NIC stops startup before SSH.
+- NVMe follows the loaded image's device path. GPT identity and geometry still restrict the boot ESP and workspace. Moving a controller does not change write permissions. A different disk needs its own provisioned layout. The first NVMe queue uses MSI-X or MSI when available. Three missed wakes switch subsequent waits to polling. The command path is synchronous.
+- The page pool uses conventional write-back memory from the final UEFI map, excluding runtime regions and the first MiB. It supports up to 256 simultaneous allocations on the boot processor. The pool excludes memory reserved at boot. It does not measure installed DIMM capacity.
+- The existing CPU frequency controls, three secondary workers, Dell reset method, paired workstation, SSH credentials and disk policy need separate checks on a new PC. Discovery alone does not make another PC compatible.
+
+### USB and board services
+
+`usb` is passive initially. Connect devices before `usb start`. Starting resets the controller and can interrupt all connected USB devices. Native reserves DMA pages until restart, enumerates up to eight direct devices on one controller and services keyboard events from the console loop. F1 shows the local identification banner and Esc clears it. Only the count of these actions is reported. USB storage uses read-only BOT capacity commands. Hubs, hot-plug enumeration, UAS and filesystem mounts are outside this driver. Reboot to rescan. Unsupported devices stay unbound.
+
+`sensors` shows a short package energy sample and supported temperature readings. The board's fan remains under firmware control. `watchdog` only inspects state. It never arms or reloads the timer. `sata` reads controller status without submitting disk commands. The graphics path uses the existing framebuffer. Native has no audio, Wi-Fi, Bluetooth or general GPIO driver. `poweroff` requests shutdown using UEFI runtime services. The Dell shutdown path has not been exercised.
+
+Implementation references include [UEFI runtime services](https://uefi.org/specs/UEFI/2.9_A/08_Services_Runtime_Services.html), [PCI resource information](https://uefi.org/specs/UEFI/2.10/14_Protocols_PCI_Bus_Support.html), [xHCI structures](https://codebrowser.dev/linux/linux/drivers/usb/host/xhci.h.html), [PCH thermal registers](https://codebrowser.dev/linux/linux/drivers/thermal/intel/intel_pch_thermal.c.html) and [Intel TCO registers](https://codebrowser.dev/linux/linux/drivers/watchdog/iTCO_wdt.c.html).
 
 ## Connect from the X570
 
@@ -26,6 +43,15 @@ Boot **Bare Metal** and wait for **Port 2222** on the Dell. On the paired Window
 | `irq` or `clocks` | Clock rate, timer interrupts per core, Ethernet interrupt delivery and sleep counters |
 | `jitter` | Sample boot processor timing for 100 ms and count SMIs |
 | `net` | Link speed, DHCP, RX/TX counts, errors and ping replies |
+| `board` | Model, controllers, NVMe interrupts, sleeps and timeouts |
+| `pci` or `pci bars` | PCI functions, class, revision, interrupt capabilities or assigned resources |
+| `mem` or `mem test` | Managed physical pages or an allocation and readback test |
+| `rtc` | Current firmware clock through the UEFI runtime time service |
+| `sensors` | CPU and chipset temperature, sampled package power and SMBIOS inventory |
+| `watchdog` | Read-only WDAT and Intel TCO status |
+| `sata` | AHCI ports, negotiated link generation and signature |
+| `usb` or `usb start` | Inspect ports or take ownership of the first xHCI controller for this boot |
+| `poweroff` | Request firmware shutdown after the SSH connection closes |
 | `nvme` | PCI device, namespace, capacity, sector size and boot read count |
 | `fs` | Free and usable bytes on both volumes, workspace status and boot file metadata |
 | `ls [dir]` | List workspace entries |
@@ -60,7 +86,7 @@ The four processors have separate interrupt tables and one-shot local timers. Na
 
 Core 0 handles several deadlines with one hardware timer. The [deadline selector](source/native/deadlines.h) chooses the earliest wake time for network protocol work, DHCP renewal, chart refresh and status updates. The [event loop](source/native/events.h) arms the Realtek MSI, rechecks DMA ownership and pending status, sets the local timer and sleeps. Ethernet can wake the processor early. The interrupt stubs acknowledge the local APIC and record counters. Packet handling and storage stay outside the handlers.
 
-Run `irq` twice to see deltas. The counts measure delivered interrupts, not total packets. Several packets can arrive together. The online console falls back to timed polling if it cannot configure MSI or the wake timer. Boot-time link and DHCP setup, NVMe completions and some device synchronization still use polling. A long synchronous operation can postpone network service.
+Run `irq` twice to see deltas. The counts measure delivered interrupts, not total packets. Several packets can arrive together. The online console falls back to timed polling if it cannot configure MSI or the wake timer. Boot-time DHCP, NVMe startup, USB servicing and some device synchronization still use polling. A long synchronous operation can postpone network service.
 
 Each other core runs one job at a time. The one-second benchmark arms a local timer and checks elapsed TSC time at block boundaries. Continuous jobs run without a periodic scheduler interrupt. There is no general-purpose task scheduler or hard real-time guarantee.
 
@@ -98,7 +124,7 @@ Register references include the [Intel processor manuals](https://www.intel.com/
 
 ## SFTP storage and Native updates
 
-Native 16.1 exposes two writable mounts to the paired workstation.
+Native 17.1 exposes two writable mounts to the paired workstation.
 
 | SFTP path | Dell location |
 | --- | --- |
@@ -144,7 +170,7 @@ Use the identifiers reported by this Dell. BootNext is normally consumed by firm
 
 - [Menu 08](source/menu) plays a two-second introduction followed by a three-second countdown. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
 - The menu loads `Motion.bin` from `\EFI\OptiPlexLab` on the NVMe EFI system partition. The 1280 × 720 animation is centered on the display. The 256-color frames update only changed parts of the framebuffer. An unsupported video mode or unavailable animation starts Windows.
-- [Native 16.1](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the dashboard and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
+- [Native 17.1](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the dashboard and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
 - F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The previous native binary is saved locally as `N10.bak` on the EFI partition and `C:\ProgramData\OptiPlexLab-01\Native11\Native10.efi` in Windows.
 
 ## Networking and key handling
@@ -162,6 +188,7 @@ The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [
 | --- | --- |
 | Menu 08 | 59.9 FPS over 300 frames at 1920 × 1080 output. Framebuffer update mean 7.39 ms, maximum 9.14 ms. Monitor synchronization was not measured. |
 | Native 11.1 | Boot processor initial APIC ID 0, framebuffer 1920 × 1080, 1 Gbps, DHCP 192.168.1.223 |
+| Native 17.1 | 16 PCI functions. DMA32 and regular page tests passed. EFI readback matched SHA-256 with 1,201 MSI-X wakes and no timeouts. A 16 KiB SFTP workspace write and read matched. xHCI recognized a boot keyboard on port 2. |
 | Native 16.1 | Core 0 active frequency reached 3097 MHz during repeated CPU samples at a 3100 MHz target. With long sleeps between short bursts it varied and stayed above zero. The idle timer and network interrupts remained enabled. |
 | Native 16.0 | All four timer counters advanced. Three simultaneous one-second benchmarks each ran about 284 million samples. All 50 pings during a separate three-worker load test returned, with a workstation median of 0.282 ms and maximum of 9.094 ms. No fallback waits, RX errors or overruns observed. A 529,929-byte workspace SFTP round trip matched the original SHA-256. |
 | Native 15.1 | Parallel Xorshift, FIR and one-second benchmark. Core 3 completed 283,156,480 samples. SSH remained available, three pings returned and no receive errors were reported. The boot core measured 2794 MHz during four-core activity and 3093 MHz after the workers idled. |
@@ -199,11 +226,11 @@ To exercise the freestanding TCP and SSH library with temporary keys in an isola
 unshare -n bash source/native/console/check.sh
 ```
 
-After building the menu and Native, run the storage test with QEMU x86-64, OVMF, Python 3, gdisk, mtools and dosfstools. It uses an isolated temporary disk image and substitutes QEMU's controller identity only in the disposable test build. The four-CPU VM checks local timers, wake from HLT, a simulated interrupt on the network vector, simultaneous jobs, job completion, stops and acknowledgement of simulated targets without programming physical performance controls. The VM writes and reads a test file on its synthetic ESP after ExitBootServices. The result must match the host CRC32. Set `OVMF_CODE`, `OVMF_VARS` and `QEMU_DATA` to override the standard Linux paths.
+After building the menu and Native, run the storage test with QEMU x86-64, OVMF, Python 3, gdisk, mtools and dosfstools. It uses synthetic media, a relocated NVMe device, an emulated USB keyboard and a 32 MiB USB drive. It checks DMA32 pages, NVMe interrupts, an injected F1 keypress and USB storage capacity. The four-CPU VM checks local timers, wake from HLT, a simulated interrupt on the network vector, simultaneous jobs, job completion, stops and acknowledgement of simulated targets without programming physical performance controls. The VM writes and reads a test file on its synthetic ESP after ExitBootServices. The result must match the host CRC32. Set `OVMF_CODE`, `OVMF_VARS` and `QEMU_DATA` to override the standard Linux paths.
 
 ```sh
 bash source/native/check-storage.sh
 unshare -n bash source/native/console/check-dual.sh
 ```
 
-Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-16.1.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
+Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-17.1.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.

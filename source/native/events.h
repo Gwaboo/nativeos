@@ -1,4 +1,4 @@
-// RTL8168H on the fixed Dell PCI function. DMA ownership and protocol
+// RTL8168H on a discovered PCI function. DMA ownership and protocol
 // processing stay on the boot CPU. Interrupts only wake the idle loop.
 #ifndef LAB_EVENTS_H
 #define LAB_EVENTS_H

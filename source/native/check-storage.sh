@@ -21,14 +21,31 @@ python3 - <<'PY'
 from pathlib import Path
 import os
 d=Path(os.environ['LAB_TEST_DIR'])
-p=d/'storage.h'
-s=p.read_text().replace("nv.id!=0x503015b7||nv.pci!=0x80010000","nv.id!=0x00101b36||nv.pci!=0x80002000")
-p.write_text(s)
 p=d/'native.c'
-s=p.read_text().replace('    startnic();',r'''
+s=p.read_text().replace('speed_init(0);','speed_init(1);').replace('    startnic();',r'''
     extern int ws_open(const char*,unsigned,unsigned*);
     extern int ws_close(unsigned);
     extern int ws_io(unsigned,int,uint64_t,uint8_t*,unsigned,unsigned*);
+    if(!pci_device(nv.pci)||nv.pci!=0x80003800)stop("PCI location");
+    UINT8 us[1024]={0};
+    lab_board(11,us,1023);
+    unsigned keyboard=0,disk=0;
+    for(unsigned i=0;i<xc.used;i++){
+        XSlot *u=xc.slots_used+i;
+        if(u->ready&&u->cls==3)keyboard++;
+        if(u->ready&&u->cls==8&&u->capacity==32*1024*1024)disk++;
+    }
+    if(!keyboard||!disk)stop((const char*)us);
+    __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'?'));
+    UINT64 startkey=ticks();int hit=0;
+    while(!hit&&ticks()-startkey<3*hz){
+        usb_service();
+        for(unsigned i=0;i<xc.used;i++)hit|=xc.slots_used[i].keys;
+    }
+    if(!hit)stop("USB keyboard event missing");
+    usb_quiesce();
+    if(!memory_check())stop("Memory test failed");
+    if(!nv_irq_mode)stop("Missing vector");
     unsigned h=0,done=0;
     UINT8 payload[7]={'N','V','M','E','O','K',0},readback[7]={0};
     if(ws_open("/efi/EFI/NVTest.txt",26,&h) ||
@@ -36,7 +53,8 @@ s=p.read_text().replace('    startnic();',r'''
        ws_open("/efi/EFI/NVTest.txt",1,&h) ||
        ws_io(h,0,0,readback,7,&done) || done!=7 ||
        ws_close(h) || !eq(payload,readback,7))stop("NVMe write test failed");
-    speed_init(1);
+    if(!nv_irqs)stop(nv_sleeps?"No NVMe interrupts":"No NVMe sleeps");
+    if(!nv_irq_mode)stop("NVMe IRQ timeout");
     if(speed_confirmed(31)!=4 || !speed_all(12)||speed_confirmed(12)!=4||
        !speed_all(31)||speed_confirmed(31)!=4){
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)('A'+speed_ready+2*!!speed_pages[2]+4*speed_confirmed(31))));
@@ -87,9 +105,11 @@ s=p.read_text().replace('    startnic();',r'''
     }
     __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'!'));
     startnic();''')
+s=s.replace('note(why);','for(const char *a=why;*a;a++)__asm__ volatile("outb %0,$0xe9"::"a"(*a));note(why);')
 p.write_text(s)
 PY
 bash "$d/build.sh" 2>"$d/buildlog" || { tail -14 "$d/buildlog";exit 1; }
+truncate -s 32M "$d/usb.img"
 truncate -s 288M "$d/hd.img"
 sgdisk -o -n 1:2048:+260M -t 1:ef00 -u 1:8f9ce0f0-9a59-4cd9-8753-8f08b062098a "$d/hd.img" >"$d/sglog"
 truncate -s 260M "$d/fs.img"
@@ -105,21 +125,27 @@ gcc -Wall -Wextra -Werror -O2 -g -fsanitize=address,undefined -no-pie "$s/volume
 cp "$OVMF_VARS" "$d/vars.fd"
 : >"$d/debug"
 {
-for i in $(seq 1 170);do grep -q '[!A-Z]' "$d/debug" && break; sleep .15;done
+sent=0
+for i in $(seq 1 170);do
+if [ "$sent" = 0 ] && grep -q '?' "$d/debug";then echo "sendkey f1";sent=1;fi
+grep -q '[!A-Z]' "$d/debug" && break; sleep .15;done
 echo "screendump $d/screen.ppm"; sleep .3; echo quit
 } | qemu-system-x86_64 -L "$QEMU_DATA" -machine q35 -smp 4,cores=4,threads=1,sockets=1 -accel tcg -m 384 -no-reboot -nic none \
 -drive if=pflash,unit=0,format=raw,readonly=on,file="$OVMF_CODE" \
 -drive if=pflash,unit=1,format=raw,file="$d/vars.fd" \
--drive if=none,format=raw,id=int,file="$d/hd.img" -device nvme,drive=int,serial=TestOnly,addr=4,bootindex=1 \
--display none -serial file:"$d/log" -debugcon file:"$d/debug" -monitor stdio >"$d/mon" 2>&1 || { tail -c 240 "$d/mon";exit 1; }
+-drive if=none,format=raw,id=int,file="$d/hd.img" -device nvme,drive=int,serial=TestOnly,addr=7,bootindex=1 \
+-device qemu-xhci,addr=5,id=x -device usb-kbd,bus=x.0 -drive if=none,file="$d/usb.img",id=stick,format=raw \
+-device usb-storage,drive=stick,bus=x.0 -display none -serial file:"$d/log" -debugcon file:"$d/debug" -monitor stdio >"$d/mon" 2>&1 || { tail -c 240 "$d/mon";exit 1; }
 tail -c 180 "$d/log"; echo;cat "$d/debug";echo
 python3 - <<'PY'
 from pathlib import Path
 import zlib,os
 b=Path("source/native/build/native.efi").read_bytes()
-n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().partition("!")[0].split()[:16]]
+n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().replace("?","").partition("!")[0].split()[:16]]
 print(n)
 assert len(n)==16 and n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
+print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")
+print("PASS xHCI command ring, HID F1 key and USB BOT READ CAPACITY")
 print("PASS timers on 4 CPUs, HLT wake and simulated Ethernet interrupt delivery")
 print("PASS concurrent AP jobs, speed change, stops and timed completion")
 print("PASS post-EBS NVMe GPT FAT32 Native CRC32 %08x"%n[14])

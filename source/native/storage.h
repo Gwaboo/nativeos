@@ -1,9 +1,11 @@
-// Polled NVMe I/O limited to the pinned LABDATA and boot ESP partitions.
+// Boot-namespace NVMe I/O limited to the pinned LABDATA and boot ESP partitions.
 #ifndef LAB_STORAGE_H
 #define LAB_STORAGE_H
 #include "volume.h"
 #include "labdisk.h"
 extern int ws_mount(void);
+static int nv_irq_wait(void);
+static void nv_prepare_irq(void);
 static int lab_enabled;
 static int esp_enabled;
 
@@ -112,7 +114,7 @@ static int submit_nv(enum Operation op,UINT64 lba,unsigned n){
     case IDENTIFY_NS: sq[0]=6;sq[1]=nv.ns;break;
     case CREATE_CQ:
         sq[0]=5;buf=(UINTN)nv.dma->q[1].cq;
-        sq[10]=((QDEPTH-1)<<16)|1;sq[11]=1;break;
+        sq[10]=((QDEPTH-1)<<16)|1;sq[11]=3;break; // physically contiguous, interrupts on vector index 0
     case CREATE_SQ:
         sq[0]=1;buf=(UINTN)nv.dma->q[1].sq;
         sq[10]=((QDEPTH-1)<<16)|1;sq[11]=(1<<16)|1;break;
@@ -142,10 +144,11 @@ static int submit_nv(enum Operation op,UINT64 lba,unsigned n){
     unsigned db=0x1000+2*q*nv.stride;
     fence();reg_set(db,c->tail);
     volatile UINT32 *cq=page->cq[c->head];
+    if(q)nv_irq_wait();
     UINT64 start=ticks();
     while(((cq[3]>>16)&1)!=c->phase){
         if(ticks()-start>2*hz||(reg_get(0x1c)&2)){nv.err=0x10000;return 0;}
-        __asm__ volatile("pause");
+        if(!q||!nv_irq_wait())__asm__ volatile("pause");
     }
     fence();
     UINT32 info=cq[3];
@@ -185,12 +188,11 @@ static const uint8_t *storage_sector(uint64_t lba){
 }
 static void storage_start(void){
     if(nv.stage!=5)return;
-    // Match the workstation's exact Dell boot device. The separate QEMU test
-    // harness substitutes a synthetic PCI identity and GPT partition UUID.
+    // Keep write authorization tied to the boot partition, never its bus or controller.
     static const UINT8 dell_guid[16]={0xf0,0xe0,0x9c,0x8f,0x59,0x9a,0xd9,0x4c,
                                      0x87,0x53,0x8f,0x08,0xb0,0x62,0x09,0x8a};
     BootDisk *d=&nv.vol.disk;
-    if(nv.id!=0x503015b7||nv.pci!=0x80010000||!eq(dell_guid,d->guid,16)||
+    if(!eq(dell_guid,d->guid,16)||
        d->part!=1||d->first!=2048||d->count!=532480||d->bytes!=512)return;
     nv.stage=6;
     if(storage_pci(0)!=nv.id||storage_pci(8)>>8!=0x010802)return;
@@ -213,7 +215,7 @@ static void storage_start(void){
     nv.stage=8;
     reg_set(0x14,0);
     if(!wait_ready(0))return;
-    reg_set(0x0c,~0u); // poll completions on the boot CPU
+    nv_prepare_irq(); // masked until the local APIC is live
     nv.cursor[0].phase=nv.cursor[1].phase=1;
     reg_set(0x24,((QDEPTH-1)<<16)|(QDEPTH-1));
     queue_addr(0x28,(UINTN)nv.dma->q[0].sq);

@@ -1,9 +1,12 @@
 # 64-bit interrupt stubs. Only counters and EOI. Network, screen and
 # storage always stay outside interrupt context.
 .text
-.globl clock_vector,ether_vector,other_vector,spurious_vector
+.globl nv_vector,clock_vector,ether_vector,other_vector,spurious_vector
 clock_vector:
     incq clock_irqs(%rip)
+    jmp .Leoi
+nv_vector:
+    incq nv_irqs(%rip)
     jmp .Leoi
 ether_vector:
     incq ether_irqs(%rip)
