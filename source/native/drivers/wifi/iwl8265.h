@@ -10,7 +10,8 @@ extern int ws_io(unsigned,int,uint64_t,uint8_t*,unsigned,unsigned*);
 enum {
     IWL_FW_PAGES=(IWL_SIZE+4095)/4096, IWL_RX_LOG=8, IWL_RX_PAGES=1u<<IWL_RX_LOG,
     IWL_RX=1+IWL_TRANSFER/4096, IWL_KW=IWL_RX+IWL_RX_PAGES, IWL_TX=IWL_KW+1, IWL_QUEUES=31,
-    IWL_TFD_PAGES=256*128/4096, IWL_DMA_PAGES=IWL_TX+IWL_QUEUES*IWL_TFD_PAGES
+    IWL_TFD_PAGES=256*128/4096, IWL_BC=IWL_TX+IWL_QUEUES*IWL_TFD_PAGES,
+    IWL_DMA_PAGES=IWL_BC+(IWL_QUEUES+3)/4
 };
 _Static_assert(IWL_RX_PAGES*4<=1024,"Status must follow the descriptor ring");
 static struct {
@@ -19,6 +20,7 @@ static struct {
     UINT8 *dma;
     unsigned rev,rf,blocked,irq,owned,verified,alive,loaded,events,last,csr,attempted;
     unsigned cpu1,cpu2,readptr,writeptr,control;
+    unsigned scd,commands,replies,nvm,txant,rxant,channels[2],nvm_status,seq,section,bytes,pkt_len;
     const char *status;
 } wifi={.status="No supported radio"};
 #define IW(off) (*(volatile UINT32 *)(wifi.regs+(off)))
@@ -186,6 +188,7 @@ static int iwl_transfer(unsigned addr,const UINT8 *src,unsigned n){
     iwl_write_peripheral(0xa01ff8,bank);
     return ok;
 }
+#include "commands.h"
 static int iwl_boot(const IwlBundle *fw){
     if(!iwl_ready(fw->phy))return 0;
     const IwlImage *image=&fw->init;
@@ -226,7 +229,9 @@ static int iwl_boot(const IwlBundle *fw){
             if(len<8||len>4092)continue;
             wifi.last=u16le(p+4);
             if(p[4]==1&&p[5]<=1&&u16le(p+8)==0xcafe){
-                wifi.alive=1;wifi.status="INIT firmware responded";return 1;
+                wifi.alive=1;wifi.status="INIT firmware responded";
+                if(len>=72&&fw->dqa)iwl_inventory(iwl_le(p+48));
+                return 1;
             }
         }
         clock_arm(hz/200);clock_wait(1);clock_arm(0);

@@ -24,6 +24,8 @@ int main(void){
     }
     assert(iwl_parse(&fw,b,n)&&fw.init.count[1]==1&&fw.runtime.count[0]==1);
     for(unsigned j=0;j<n;j++)assert(!iwl_parse(&fw,b,j));
+    put32(b+n,30);put32(b+n+4,8);put32(b+n+8,0);put32(b+n+12,1u<<12);
+    assert(iwl_parse(&fw,b,n+16)&&fw.dqa);
     put32(b+104,~0u);assert(!iwl_parse(&fw,b,n));
     put32(b+104,8);put32(b+108,~0u);assert(!iwl_parse(&fw,b,n));
     const char *path=getenv("IWL_IMAGE");

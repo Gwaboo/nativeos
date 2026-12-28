@@ -39,7 +39,7 @@ The console commands `audio` and `audio test` report the active codec, available
 
 The two Dell inputs share one jack. Use **Headset mic** with a CTIA headset or **Mic jack** with a microphone-only plug. The detected routes describe the hardware wiring and do not indicate that a plug is present.
 
-**Settings → Network** shows Wi-Fi controller status. `wifi` reports Intel 8265 hardware and interrupt counters. `wifi verify` reads the Intel API 36 image from `/workspace/firmware/iwlwifi-8265-36.ucode`. `wifi init` attempts one INIT handshake per boot, then shuts down adapter DMA. On the Dell the card returned INIT ALIVE over the receive ring after 676,972 bytes of service DMA. This test does not transmit over the air or change Ethernet. Wi-Fi scanning, network selection and joining are unavailable.
+**Settings → Network** shows Wi-Fi controller status. `wifi` reports Intel 8265 hardware and interrupt counters. `wifi verify` reads the Intel API 36 image from `/workspace/firmware/iwlwifi-8265-36.ucode`. `wifi init` attempts one INIT handshake per boot, reads three sections from the radio's NVM cache, then shuts down adapter DMA. The Dell returned INIT ALIVE over the receive ring after 676,972 bytes of service DMA. Its three replies reported NVM version 0x101b, antenna masks 3/3 and 13 and 33 valid channel flags in the 2.4 and 5 GHz bands respectively. These are hardware capabilities, not nearby networks. This test does not transmit over the air or change Ethernet. Wi-Fi scanning, network selection and joining are unavailable.
 
 ## Connect from the X570
 

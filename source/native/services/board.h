@@ -93,6 +93,20 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
             SAY(" | DMA bytes ");DEC(wifi.loaded);SAY(" | IRQs ");DEC(wifi_irqs);ENDL();
             SAY("INIT responses ");DEC(wifi.events);SAY(" | last ");HEX(wifi.last,4);
             SAY(" | interrupt status ");HEX(wifi.csr,8);ENDL();
+            if(wifi.alive){
+                SAY("INIT ALIVE | SCD ");HEX(wifi.scd,8);
+                SAY(" | NVM replies ");DEC(wifi.replies);SAY("/");DEC(wifi.commands);
+                SAY(" | status ");HEX(wifi.nvm_status,4);ENDL();
+                if(wifi.replies!=wifi.commands){
+                    SAY("Response sequence ");HEX(wifi.seq,4);SAY(" | section ");DEC(wifi.section);
+                    SAY(" | bytes ");DEC(wifi.bytes);SAY(" | packet length ");DEC(wifi.pkt_len);ENDL();
+                }
+                if(wifi.replies==3){
+                    SAY("NVM ");HEX(wifi.nvm,8);SAY(" | TX/RX antenna masks ");
+                    HEX(wifi.txant,1);SAY("/");HEX(wifi.rxant,1);
+                    SAY(" | 2.4/5 GHz channel flags ");DEC(wifi.channels[0]);SAY("/");DEC(wifi.channels[1]);ENDL();
+                }
+            }
             if(wifi.attempted&&!wifi.alive){
                 SAY("Adapter CPU status ");HEX(wifi.cpu1,8);SAY(" ");HEX(wifi.cpu2,8);
                 SAY(" | control ");HEX(wifi.control,8);
