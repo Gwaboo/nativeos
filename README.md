@@ -2,7 +2,7 @@
 
 A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal desktop after `ExitBootServices`.
 
-[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v19.8) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v19.9) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
 
 ## Hardware discovery and portability
 
@@ -56,6 +56,7 @@ Boot **Bare Metal** and wait for **Port 2222** on the Dell. On the paired Window
 | `net` | Link speed, DHCP, RX/TX counts, errors and ping replies |
 | `board` | Model, controllers, NVMe interrupts, sleeps and timeouts |
 | `pci` or `pci bars` | PCI functions, class, revision, interrupt capabilities or assigned resources |
+| `mem latency` | [Core 0 dependent reads](source/native/README.md#dependent-read-latency) across 16 KiB to 32 MiB. Briefly pauses desktop and network service. |
 | `mem` or `mem test` | Managed pages, effective cache types and worker reply size. `mem test` also checks allocation and readback. |
 | `rtc` | Current firmware clock through the UEFI runtime time service |
 | `sensors` | CPU and chipset temperature, sampled package power and SMBIOS inventory |
@@ -173,7 +174,7 @@ Register references include the [Intel processor manuals](https://www.intel.com/
 
 ## SFTP storage and Native updates
 
-Native 19.8 exposes the following mounts to an authenticated client.
+Native 19.9 exposes the following mounts to an authenticated client.
 
 | SFTP path | Dell location |
 | --- | --- |
@@ -223,8 +224,8 @@ Use the identifiers reported by this Dell. BootNext is normally consumed by firm
 
 - [Menu 10](source/menu) keeps the original 1.6-second reveal, gives the selection two seconds and fades out for 0.4 seconds. It applies the original animation deltas in order and draws its own countdown. The four-second animation target excludes firmware boot and file loading. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
 - The menu loads `Motion.bin` from `\EFI\OptiPlexLab` on the NVMe EFI system partition. The 1280 × 720 animation is centered on the display. The 256-color frames update only changed parts of the framebuffer. An unsupported video mode or unavailable animation starts Windows.
-- [Native 19.8](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the desktop and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
-- F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The preceding Native and menu builds were retained as `N197.bak` and `M09.bak` on the Dell EFI partition.
+- [Native 19.9](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the desktop and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
+- F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The preceding Native and menu builds were retained as `N198.bak` and `M09.bak` on the Dell EFI partition.
 
 ## Networking and key handling
 
@@ -241,6 +242,7 @@ The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [
 | --- | --- |
 | Menu 08 | 59.9 FPS over 300 frames at 1920 × 1080 output. Framebuffer update mean 7.39 ms, maximum 9.14 ms. Monitor synchronization was not measured. |
 | Native 11.1 | Boot processor initial APIC ID 0, framebuffer 1920 × 1080, 1 Gbps, DHCP 192.168.1.223 |
+| Native 19.9 | On the Dell, 27 latency sweeps completed in 130–135 ms each. Nine sweeps with the other cores idle at a sampled 3.1 GHz gave 1.29, 3.88, 11.53 and 65.07 ns per load for 16 KiB, 128 KiB, 2 MiB and 32 MiB respectively. Repeated at 2.8 GHz with idle workers and with three Xorshift workers. The test returned all 32 MiB of scratch memory. |
 | Native 19.8 | Dell verified WB pool, WC framebuffer and UC Ethernet, NVMe and xHCI registers. Normal and DMA32 allocation tests passed. Three concurrent worker benchmarks completed. Desktop returned to Home with zero render errors. SFTP round trip matched SHA-256. Native reported 18,676 KiB RAM, up 32 KiB from 19.5. |
 | Native 19.5 | Removed both timed RX waits and the destination-based reread. The Dell acquired DHCP at 1 Gbps. The first timed ping run verified 399/400 replies despite the Dell counting all replies. Follow-ups verified 2,000/2,000 randomized payloads and 400/400 repeat probes. Zero bad RX descriptors or overruns. A 524,289-byte SFTP round trip matched SHA-256. |
 | Native 19.4 | Dell booted at 1920 × 1080 with 1 Gbps Ethernet. Host tests verified all four edges of the Ethernet icon across six resolutions and link state changes. The 1080p reference comparison changed only the icon. |
@@ -299,4 +301,4 @@ bash source/native/check-storage.sh
 unshare -n bash source/native/services/console/check-dual.sh
 ```
 
-Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-19.8.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
+Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-19.9.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.

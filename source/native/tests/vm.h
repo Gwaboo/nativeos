@@ -4,6 +4,10 @@ static void vm_check(void){
     if(frame_type!=MT_WC)stop("VM framebuffer policy");
     if(!managed||!cache_dma(nv.dma,sizeof(*nv.dma)))stop("VM RAM policy");
     if(!cache_mmio(nv.mmio,8192))stop("VM NVMe policy");
+    UINT64 free_before=available;
+    UINT8 latency_text[2048];
+    if(lab_board(36,latency_text,sizeof(latency_text))<500||available!=free_before)
+        stop("VM memory latency");
     extern int ws_open(const char*,unsigned,unsigned*);
     extern int ws_close(unsigned);
     extern int ws_io(unsigned,int,uint64_t,uint8_t*,unsigned,unsigned*);

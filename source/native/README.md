@@ -33,6 +33,14 @@ For the supported Intel graphics aperture, [display setup](boot/display_cache.h)
 
 The [line allocator](core/lines.h) gives controller-lifetime USB tables separate 64-byte spans in one DMA32 page. Large scratchpad arrays can use a separate page. Event rings and per-device allocations retain page granularity. Each secondary processor publishes a single aligned 64-byte reply. The FIR history occupies a separate private line.
 
+## Dependent read latency
+
+Run `mem latency` over SSH. This is an on-demand core 0 test. The desktop and network service pause during the sweep. It uses 32 MiB of temporary write-back memory and releases it before returning. No addresses or test sizes are accepted from the client.
+
+[The benchmark](core/cpu/latency.h) links one pointer per 64-byte line in a shuffled cycle. For each power of two from 16 KiB to 32 MiB it warms one complete lap. It then measures eight consecutive batches using fenced TSC reads and the boot-calibrated timer frequency. Each batch contains at least 16,384 dependent loads. The three values are the minimum, median and maximum of eight **batch averages** in ns per load. Loop and timestamp overhead are included. The timer is separate from the active CPU clock.
+
+The [report](services/latency.h) lists data and unified cache capacities from [CPUID leaf 4](https://cdrdv2-public.intel.com/821612/248966-Optimization-Reference-Manual-V1-050.pdf#page=354). Working sets probe the hierarchy indirectly. The timings include any hits in other levels and address translation overhead. For a comparison, repeat with the same desktop and CPU settings, first with idle workers and then with workers running a defined workload.
+
 ## Realtek receive
 
 [DMA receive](drivers/ethernet/dma.h) follows the ownership sequence used by [r8168](https://github.com/mtorromeo/r8168/blob/master/src/r8168_n.c) and [r8169](https://github.com/torvalds/linux/blob/master/drivers/net/ethernet/realtek/r8169_main.c). If OWN is set, the NIC still owns the descriptor and the caller can return to event handling. Once OWN clears, Native orders memory accesses, validates status and length, synchronizes the DMA buffer, copies the frame once and returns the descriptor to the NIC. The destination MAC is handled by the network stack. No timer or MAC-based retry gates the copy.

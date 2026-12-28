@@ -81,6 +81,7 @@ client(){
  timeout 10 ssh -F /dev/null -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=hosts -p 2222 "$@"
 }
 client -i good lab@192.0.2.2 status | grep 'OptiPlex'
+client -i good lab@192.0.2.2 'mem latency' | grep 'Latency fixture'
 client -i good lab@192.0.2.2 nvme | grep 'NVMe 15b7:5030'
 client -i good lab@192.0.2.2 fs > fsinfo
 grep 'Native.efi 268928 bytes CRC32 dd76d266' fsinfo
