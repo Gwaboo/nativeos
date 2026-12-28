@@ -45,6 +45,7 @@ static const UINT8 *iwl_next(UINT64 until){
             wifi.last=u16le(p+4);wifi.seq=u16le(p+6);wifi.pkt_len=len;
             return p;
         }
+        if(!until)break;
         clock_arm(hz/200);clock_wait(1);clock_arm(0);
     }while(ticks()<until);
     return NULL;
@@ -92,7 +93,9 @@ static void iwl_inventory(unsigned reported){
     wifi.txant=phy[3]&15;wifi.rxant=phy[3]>>4;
     const UINT8 *reg=iwl_nvm(3,51*2);
     if(!reg){wifi.status="INIT / no channel data";return;}
-    for(unsigned i=0;i<51;i++)if(u16le(reg+2*i)&1)wifi.channels[i>=14]++;
+    for(unsigned i=0;i<51;i++)if(u16le(reg+2*i)&1){
+        wifi.channels[i>=14]++;wifi.permitted|=1ULL<<i;
+    }
     wifi.status="Radio initialized / offline";
 }
 

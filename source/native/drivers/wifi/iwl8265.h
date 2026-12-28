@@ -1,6 +1,7 @@
 // Intel 8265 PCIe, first generation flow handler. No RF transmission here.
-// Probe enables register decode only. Only the explicit "wifi init" command requests ownership.
+// Probe enables register decode only. Initialization and passive scans are explicit.
 #include "firmware.h"
+#include "networks.h"
 extern int firmware_sha256(const UINT8 *,UINTN,const UINT8 *);
 extern int ws_idle(void);
 extern int ws_open(const char*,unsigned,unsigned*);
@@ -24,6 +25,9 @@ static struct {
     unsigned offset,cal_count,cal_bytes,cal_types,cal_done;
     UINT8 *cal;
     unsigned cal_used,record[64],runtime,runtime_alive,runtime_ok,ack,init_events,init_bytes;
+    const UINT8 *response;
+    UINT64 permitted,scan_end,next,seen;
+    unsigned want_scan,scanning,profile,scan_status,scan_channels,scan_frames,rx_channel;
     const char *status;
 } wifi={.status="No supported radio"};
 #define IW(off) (*(volatile UINT32 *)(wifi.regs+(off)))
@@ -70,7 +74,7 @@ static void wifi_quiesce(void){
         }
         if(IW(0x20)!=~0u){IW(0x20)|=128;waitms(6);}
     }
-    wifi.owned=0;
+    wifi.owned=wifi.scanning=0;wifi.response=NULL;
     // Never recycle pages after an unconfirmed DMA stop.
     if(idle&&wifi.dma){pages_put((UINTN)wifi.dma);wifi.dma=NULL;}
 }
@@ -266,7 +270,15 @@ static int iwl_boot(const IwlBundle *fw){
 // Read the original Intel image into ordinary RAM. Only a single checked
 // chunk at a time is made available to the adapter through the service DMA.
 static void wifi_load(int start){
-    if(!wifi.dev||wifi.attempted)return;
+    if(!wifi.dev||!wifi.regs||wifi.owned||wifi.dma)return;
+    if(wifi.attempted){
+        if(start!=2)return;
+        Device *dev=wifi.dev;
+        zero((UINT8 *)&wifi,sizeof wifi);
+        wifi.status="Radio offline";wifi_probe();
+        if(!wifi.regs||wifi.dev!=dev)return;
+    }
+    wifi.want_scan=start==2;
     static const UINT8 sha[32]={0x13,0x36,0xaf,0xcd,0x02,0x8e,0xd0,0x94,0xd1,0xfe,0x33,0x89,0x3c,0x84,0xc2,0x73,
         0xbb,0x57,0x11,0xbe,0x52,0x97,0x00,0x40,0x34,0x4a,0x75,0xa1,0x2f,0x27,0x6d,0x56};
     unsigned h,a[3],count=0;
@@ -293,7 +305,7 @@ static void wifi_load(int start){
                     wifi.offset=wifi.commands=wifi.events=wifi.csr=wifi.last=0;
                     wifi.status="Starting runtime";
                     iwl_boot(&fw);
-                    wifi_quiesce();
+                    if(!wifi.scanning)wifi_quiesce();
                 }
                 pages_put((UINTN)wifi.cal);wifi.cal=NULL;
             }
@@ -301,4 +313,5 @@ static void wifi_load(int start){
     }
     if(b)pages_put((UINTN)b);
 }
+#include "scan.h"
 #undef IW

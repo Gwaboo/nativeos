@@ -39,7 +39,11 @@ The console commands `audio` and `audio test` report the active codec, available
 
 The two Dell inputs share one jack. Use **Headset mic** with a CTIA headset or **Mic jack** with a microphone-only plug. The detected routes describe the hardware wiring and do not indicate that a plug is present.
 
-**Settings → Network** shows Wi-Fi controller status. `wifi` reports Intel 8265 hardware and interrupt counters. `wifi verify` reads the Intel API 36 image from `/workspace/firmware/iwlwifi-8265-36.ucode`. `wifi init` runs once per boot. It loads the initialization firmware, reads three sections from the NVM cache, calibrates the radio and tests the runtime image before shutting down adapter DMA. The Dell returned INIT ALIVE over the receive ring after 676,972 bytes of service DMA. Its three replies reported NVM version 0x101b, antenna masks 3/3 and 13 and 33 valid channel flags in the 2.4 and 5 GHz bands respectively. The counts describe hardware capabilities. The physical 8265 returned 17 calibration records, INIT_COMPLETE and runtime ALIVE, then acknowledged all 20 runtime setup commands. The test does not request an over-the-air scan or change Ethernet. Wi-Fi scanning, network selection and joining are unavailable.
+**Settings → Network** shows Wi-Fi controller status. `wifi` reports Intel 8265 hardware and interrupt counters. `wifi verify` reads the Intel API 36 image from `/workspace/firmware/iwlwifi-8265-36.ucode`. `wifi init` runs once per boot. It loads the initialization firmware, reads three sections from the NVM cache, calibrates the radio and tests the runtime image before shutting down adapter DMA. The Dell returned INIT ALIVE over the receive ring after 676,972 bytes of service DMA. Its three replies reported NVM version 0x101b, antenna masks 3/3 and 13 and 33 valid channel flags in the 2.4 and 5 GHz bands respectively. The counts describe hardware capabilities. The physical 8265 returned 17 calibration records, INIT_COMPLETE and runtime ALIVE, then acknowledged all 20 runtime setup commands. The initialization test does not request an over-the-air scan or change Ethernet.
+
+Open **Settings → Wi-Fi** and click **Scan** or press **Enter**. The radio listens for beacons on the channels shared by the NVM and current regulatory profiles. Select a row with the mouse, arrow keys or Page Up and Page Down. Use the wheel or scrollbar for longer lists. Selection highlights a result only. Association, password entry and Wi-Fi data transport are unavailable. Ethernet still carries SSH and SFTP. The list holds up to 32 distinct printable ASCII names with a channel and privacy flag. Hidden names and unsupported characters are omitted.
+
+Over SSH, `desktop wifi` opens the list on the Dell, `wifi scan` requests a fresh scan and `wifi` shows the state and counts. Names stay on the local screen. A scan automatically releases the adapter when it completes. The first two live scans returned 12 and 11 networks across 38 channels.
 
 ## Connect from the X570
 
@@ -126,7 +130,7 @@ Native opens on the desktop. At 1080p Files opens at 558 × 378 pixels. The titl
 | F2 | Files at Home |
 | F3 | Local console. Type `help` for commands |
 | F4 | Monitor with one live graph per core |
-| F5 | Settings. Tab and Shift+Tab move between System, Display, Network, Storage, Processor, USB, Sound, Device Manager and About |
+| F5 | Settings. Tab and Shift+Tab move between System, Display, Network, Storage, Processor, USB, Sound, Wi-Fi, Device Manager and About |
 | F6 | Jump to Settings → System. Enter opens Monitor |
 | F7 | Notepad |
 | F8 | Computer and mounted drives |

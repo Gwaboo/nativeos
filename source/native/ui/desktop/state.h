@@ -15,7 +15,7 @@ enum { MENU_NONE, MENU_START, MENU_DESK, MENU_FILE, MENU_WINDOW, MENU_FOLDER, ME
 enum { DRAG_NONE,DRAG_MOVE,DRAG_SIZE,DRAG_SCROLL,DRAG_LEVEL };
 #include "../apps/catalog.h"
 enum { WIN_MINIMIZE,WIN_MAXIMIZE,WIN_CLOSE };
-static const char *const sections[SECTIONS]={"System","Display","Network","Storage","Processor","USB","Sound","Device Manager","About"};
+static const char *const sections[SECTIONS]={"System","Display","Network","Storage","Processor","USB","Sound","Wi-Fi","Device Manager","About"};
 static struct {
     Window windows[APPS];
     int order[APPS],tab,menu,menu_x,menu_y,item,drag,owner,grab_x,grab_y,buttons;

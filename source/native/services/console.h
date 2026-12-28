@@ -39,9 +39,10 @@ void lab_fault(void){stop("Console stopped. Power cycle for Windows.");}
 // Process ARP, ping and counters even while waiting for SSH client input.
 static void usb_online(void);
 static void usb_service(void);
+static void wifi_service(void);
 static void audio_service(void);
 static void service_local(void){
-    audio_service();
+    audio_service();wifi_service();
     usb_service();
     desktop_tick();
     ui_tick();

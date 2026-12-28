@@ -180,6 +180,15 @@ int main(void){
     scroll_checks();
     Bounds audio=apps[APP_SETTINGS].initial;
     desk.windows[APP_SETTINGS].b=audio;
+    select_section(SEC_WIFI);
+    settings_key(HID_ENTER,0);settings_key(HID_ENTER,KEY_REPEAT);assert(scan_requests==1);
+    wlan.count=2;settings_key(HID_DOWN,0);assert(wlan.selected==1);
+    Bounds wb=settings_body(audio);
+    settings_click(audio,wb.x+5,wb.y+50);assert(wlan.selected==0);
+    wlan.count=32;settings_key(HID_PAGE_DOWN,0);
+    assert(wlan.top>0&&wlan.selected==wireless_rows(wb));
+    assert(!settings_wheel(audio,-1,wb.x));
+    wlan.count=0;wlan.top=0;wlan.selected=0;
     select_section(SEC_SOUND);
     sound.channels[0].count=2;sound.channels[1].count=1;
     Bounds track=level_bar(settings_body(audio),0);

@@ -89,6 +89,16 @@ int main(void){
     assert(dma[4096*IWL_DMA_PAGES-1]==17);
     assert(dma[4096*IWL_TX+3]==2);
     fw.paged++;assert(!iwl_paging(&fw));
+    UINT8 b[96]={0};
+    b[0]=42;b[4]=0x80;b[41]=4;memcpy(b+42,"Test",4);b[46]=3;
+    for(unsigned n=0;n<50;n++)iwl_beacon(b,n);
+    assert(!wlan.count);
+    iwl_beacon(b,50);iwl_beacon(b,50);
+    assert(wlan.count==1&&!strcmp(wlan.list[0].name,"Test"));
+    b[41]=33;iwl_beacon(b,50);b[41]=4;b[42]=27;iwl_beacon(b,50);
+    assert(wlan.count==1);
+    assert(iwl_channel(0)==1&&iwl_channel(14)==36&&iwl_channel(50)==181);
+    puts("PASS passive channel map, beacon bounds, duplicate and control-byte filtering");
     puts("PASS runtime paging layout, wide header, split DMA and oversize rejection");
     puts("PASS PHY record bounds, command lengths and packed receive notifications");
     puts("PASS read-only 8265 command descriptors, rejection, truncation and queue limit");

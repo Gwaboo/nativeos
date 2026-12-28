@@ -83,8 +83,8 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
     case 36:if(!latency_report(r))return -(int)r->n;break;
     case 37:if(!copy_report(r))return -(int)r->n;break;
     case 38:simd_report(r);break;
-    case 44:case 45:case 46:
-        if(code!=44)wifi_load(code==46);
+    case 44:case 45:case 46:case 50:
+        if(code!=44)wifi_load(code==50?2:code==46);
         SAY(wifi.status);ENDL();
         if(wifi.dev){
             SAY("Intel 8265 | HW ");HEX(wifi.rev,8);SAY(" RF ");HEX(wifi.rf,8);
@@ -118,7 +118,12 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
                 SAY(" | control ");HEX(wifi.control,8);
                 SAY(" | RX ");HEX(wifi.readptr,8);SAY("/");HEX(wifi.writeptr,8);ENDL();
             }
-            if(wifi.dma){SAY("DMA stop unconfirmed. Pages reserved until reboot.");ENDL();}
+            if(wifi.want_scan){
+                SAY("Profile ");DEC(wifi.profile);SAY(" | channels ");DEC(wifi.scan_channels);
+                SAY(" | frames ");DEC(wifi.scan_frames);SAY(" | networks ");DEC(wlan.count);
+                SAY(" | status ");DEC(wifi.scan_status);ENDL();
+            }
+            if(wifi.dma&&!wifi.owned){SAY("DMA stop unconfirmed. Pages reserved until reboot.");ENDL();}
             SAY("Wireless link offline. Ethernet unchanged.");ENDL();
         }
         break;
@@ -135,6 +140,7 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
         }
         break;
     case 48:desktop_report(r,10);break;
+    case 51:desktop_report(r,11);break;
     case 43:case 47:
         sound_action(code==47?SOUND_PREVIEW:SOUND_OPEN,0,0);
         SAY(sound.status);ENDL();

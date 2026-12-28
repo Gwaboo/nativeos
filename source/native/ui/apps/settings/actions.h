@@ -17,6 +17,7 @@ static Bounds settings_body(Bounds b){
     return (Bounds){b.x+SIDE+26,b.y+CONTENT_Y+88,b.w-SIDE-44,b.h-CONTENT_Y-118};
 }
 #include "sound.h"
+#include "wireless.h"
 static void settings_changed(void){
     sound_action(desk.section==SEC_SOUND?SOUND_OPEN:SOUND_CLOSE,0,0);
     device_sync();
@@ -61,12 +62,13 @@ static void settings_action(int action){
     }
 }
 static Scroll settings_scroll(Bounds b){
+    if(desk.section==SEC_WIFI)return wireless_scroll(settings_body(b));
     if(desk.section==SEC_ABOUT)return about_scroll(b);
     if(desk.section==SEC_DEVICES)return device_scroll(b);
     return (Scroll){0};
 }
 static int settings_wheel(Bounds b,int wheel,int x){
-    if(x>=b.x+SIDE&&(desk.section==SEC_ABOUT||desk.section==SEC_DEVICES))return 0;
+    if(x>=b.x+SIDE&&(desk.section==SEC_ABOUT||desk.section==SEC_DEVICES||desk.section==SEC_WIFI))return 0;
     select_section(clamp_value(desk.section-wheel,0,SECTIONS-1));
     return 1;
 }
@@ -86,6 +88,7 @@ static void settings_key(int key,int mods){
         }
         if(scroll_key(about_scroll(b),key)){about.next=0;return;}
     }
+    if(desk.section==SEC_WIFI&&!(mods&(MOD_ALT|MOD_CTRL))&&wireless_key(key,mods))return;
     if(key==HID_HOME)select_section(SEC_SYSTEM);
     else if(key==HID_END)select_section(SECTIONS-1);
     else if(key==HID_DOWN||key==HID_UP||key==HID_TAB||key==HID_PAGE_UP||key==HID_PAGE_DOWN){
@@ -136,6 +139,7 @@ static void settings_click(Bounds b,int x,int y){
         return;
     }
     Bounds body=settings_body(b);
+    if(desk.section==SEC_WIFI){wireless_click(body,x,y);return;}
     if(desk.section==SEC_SOUND){sound_click(body,x,y);return;}
     for(int i=0;i<SETTING_ACTIONS;i++){
         const SettingAction *a=settings_actions+i;

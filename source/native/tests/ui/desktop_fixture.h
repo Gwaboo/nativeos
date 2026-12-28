@@ -27,6 +27,8 @@ static const char *ui_power(int off){power_calls++;power_off=off;return NULL;}
 static unsigned long long ui_ms(void){return tick;}
 static int ui_diagnostic(unsigned code,unsigned char *b,unsigned cap){return snprintf((char*)b,cap,"Device report %u",code);}
 static int ui_frequency(unsigned n){desk.last_target=n;return 1;}
+static int scan_requests;
+static void wifi_load(int start){if(start==2)scan_requests++;}
 static const char *ui_wifi_status(void){return "No supported radio";}
 static void ui_metrics(void){desk.last_target=3100;copy_text(desk.time,10,"14:36");}
 static int ui_keys(char *out){(void)out;return 0;}

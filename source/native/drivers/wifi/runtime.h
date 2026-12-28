@@ -25,7 +25,7 @@ static int iwl_runtime_cmd(unsigned code,const void *data,unsigned bytes){
     while((p=iwl_next(until))){
         if(wifi.seq!=idx||p[4]!=(code&255))continue;
         if(p[5]&0x40)return 0;
-        wifi.ack++;return 1;
+        wifi.response=p+8;wifi.ack++;return 1;
     }
     return 0;
 }
@@ -40,6 +40,7 @@ static int iwl_paging(const IwlBundle *fw){
     for(unsigned i=0;i<groups;i++)layout[4+i]=layout[3]+1+i*8;
     return iwl_runtime_cmd(0x14f,layout,sizeof layout);
 }
+static void iwl_scan_start(void);
 static void iwl_runtime(const IwlBundle *fw){
     wifi.status="Runtime / paging failed";
     if(!iwl_paging(fw)||!fw->calib[0])return;
@@ -56,4 +57,5 @@ static void iwl_runtime(const IwlBundle *fw){
     wifi.status="Runtime / PHY setup";
     if(!iwl_runtime_cmd(0x6a,params,sizeof params))return;
     wifi.runtime_ok=1;wifi.status="Runtime ready / offline";
+    if(wifi.want_scan)iwl_scan_start();
 }

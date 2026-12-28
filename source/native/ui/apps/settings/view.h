@@ -11,6 +11,13 @@ static void draw_settings(Bounds b){
     label(x,y+47,end,28,FG,sections[desk.section]);
     box(x,y+65,end-x,1,DESK_EDGE);
     y=body.y;
+    if(desk.section==SEC_WIFI){
+        draw_wireless(body);
+        char *p=number(v,wlan.count);
+        append_text(p," networks     Enter  Scan     Up / Down  Select     Tab  Sections     Offline");
+        statusbar(b,v);
+        return;
+    }
     if(desk.section==SEC_SOUND){
         draw_sound(body);
         statusbar(b,"O Output   I Input   Left/Right Level   M Mute   Enter Source   Space Preview");

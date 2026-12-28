@@ -83,8 +83,8 @@ static void terminal_run(void){
         p=number(append_text(p," C   /   Target "),desk.last_target);
         append_text(p," MHz");terminal_line(v);
     }else{
-        static const char *const keys[]={"pci","mem","rtc","board","sensors","watchdog","sata","usb","audio","wifi","wifi verify","wifi init","audio test","audio pins"};
-        static const unsigned codes[]={1,3,5,6,7,8,9,10,43,44,45,46,47,49};
+        static const char *const keys[]={"pci","mem","rtc","board","sensors","watchdog","sata","usb","audio","wifi","wifi verify","wifi init","audio test","audio pins","wifi scan"};
+        static const unsigned codes[]={1,3,5,6,7,8,9,10,43,44,45,46,47,49,50};
         for(unsigned i=0;i<sizeof keys/sizeof keys[0];i++)if(same_text(s,keys[i])){terminal_report(codes[i]);return;}
         terminal_line("Unknown command. Type help.");
     }
