@@ -1,6 +1,7 @@
 // Get firmware CPU identities and reserve separate, page-aligned SIPI vectors
 // before ExitBootServices. Only the boot processor runs the application.
-// Siblings acknowledge one shared performance request and immediately idle.
+// Each sibling executes bounded jobs and handles shared speed requests.
+#include "worker.h"
 #ifndef LAB_SPEED_H
 #define LAB_SPEED_H
 extern const UINT8 speed_start[],speed_end[];
@@ -13,7 +14,7 @@ static void speed_prepare(void){
     EFI_GUID guid=EFI_MP_SERVICES_PROTOCOL_GUID;
     EFI_MP_SERVICES_PROTOCOL *mp=NULL;
     UINTN total=0,on=0;
-    if(EFI_ERROR(BS->LocateProtocol(&guid,NULL,(VOID**)&mp))||
+    if(!hz||EFI_ERROR(BS->LocateProtocol(&guid,NULL,(VOID**)&mp))||
        EFI_ERROR(mp->GetNumberOfProcessors(mp,&total,&on))||total!=4||on!=4)return;
     UINT32 bsp=cpu_leaf(1,0).b>>24,ids[4]={bsp};
     unsigned n=1;
@@ -26,13 +27,15 @@ static void speed_prepare(void){
         for(unsigned j=0;j<n;j++)if(ids[j]==p.ProcessorId)return;
         ids[n++]=p.ProcessorId;
     }
-    if(n!=4||(UINTN)speed_end-(UINTN)speed_start!=0x1a8)return;
+    UINTN size=(UINTN)speed_end-(UINTN)speed_start;
+    if(n!=4||size<=0x400||size>0xa00)return;
     EFI_PHYSICAL_ADDRESS pool=0x9ffff;
     if(EFI_ERROR(BS->AllocatePages(AllocateMaxAddress,EfiLoaderCode,3,&pool))||pool<4096)return;
     for(unsigned i=0;i<3;i++){
         UINT32 addr=(UINT32)pool+i*4096;
         UINT8 *page=(UINT8 *)(UINTN)addr;
-        zero(page,4096);cp(page,speed_start,0x1a8);
+        zero(page,4096);cp(page,speed_start,size);
+        cp(page+JOB_CLOCK,(UINT8 *)&hz,8);
         UINT32 table=addr+0x190,entry=addr+0x40;
         cp(page+0x182,(UINT8 *)&table,4);
         cp(page+0x188,(UINT8 *)&entry,4);
@@ -61,7 +64,7 @@ static int speed_ipi(UINT32 dest,UINT32 vector){
 }
 static int speed_send(volatile UINT32 *p,UINT32 word){
     UINT32 id=p[0x200/4];
-    int start=!p[0x300/4] || p[0x30c/4]==0xffffffffu;
+    int start=!p[0x300/4];
     p[0x280/4]=word;
     __asm__ volatile("mfence":::"memory");
     if(start){

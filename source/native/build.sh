@@ -13,7 +13,11 @@ gcc -mno-red-zone -fpic -ffreestanding -O2 -c runtime.c -o "$D/runtime.o"
 for unit in fatfs/ff workspace; do
   gcc -mno-red-zone -fpic -ffreestanding -fno-stack-protector -O2 -c "$unit.c" -o "$D/${unit##*/}.o"
 done
-gcc -c speed.S -o "$D/speed.o"
+gcc -m32 -march=i686 -Os -ffreestanding -fno-pic -fno-pie -fno-stack-protector \
+  -fno-asynchronous-unwind-tables -mno-sse -mno-mmx -msoft-float -Wall -Werror \
+  -c worker.c -o "$D/worker.o"
+ld -m elf_i386 -T worker.ld "$D/worker.o" -o "$D/worker.bin"
+gcc -DWORKER_PATH="\"$D/worker.bin\"" -c speed.S -o "$D/speed.o"
 gcc -c stack.S -o "$D/stack.o"
 for name in native; do
 gcc -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -ffreestanding -fpic -fshort-wchar \

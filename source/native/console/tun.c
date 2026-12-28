@@ -76,6 +76,15 @@ int lab_boot_write(unsigned kind,const uint8_t *b,unsigned n){
  return 1;
 }
 // Deterministic fixtures for the SSH formatter. No privileged reads in userspace.
+int lab_core(unsigned id,unsigned op,uint64_t *v){
+    static unsigned jobs[4];
+    if(id>3||op>4||(!id&&op))return 0;
+    if(op&&op<4&&jobs[id])return -1;
+    if(op)jobs[id]=op==4?0:op;
+    v[0]=jobs[id]?100:0;v[1]=id*2;v[2]=v[3]=jobs[id];
+    v[4]=1024;v[5]=100000;v[6]=1000;v[8]=1000000;
+    return 1;
+}
 int lab_frequency(uint32_t mhz,uint32_t *state){
   static unsigned target=3100;
   if(mhz)target=mhz;

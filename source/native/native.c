@@ -2,7 +2,8 @@
 #include <efi.h>
 #include <efilib.h>
 #include "wire.h"
-#include "metrics.h"
+#include "../display/metrics.h"
+#include "../display/gop.h"
 static UINT64 ticks(void){
     UINT32 lo,hi;__asm__ volatile("rdtsc":"=a"(lo),"=d"(hi));
     return ((UINT64)hi<<32)|lo;
@@ -11,8 +12,6 @@ static UINT64 hz;
 static void waitms(UINTN ms){
     UINT64 t=ticks();while(ticks()-t<hz*ms/1000)__asm__ volatile("pause");
 }
-static volatile UINT32 *fb;
-static UINTN sw,sh,stride;
 #include "panel.h"
 static void stop(const char *why) __attribute__((noreturn));
 static void stop(const char *why){note(why);for(;;)__asm__ volatile("cli; hlt");}
@@ -253,11 +252,12 @@ static void startnic(void){
 #include "reset.h"
 #include "bootvars.h"
 #include "telemetry.h"
+#include "cores.h"
 #include "dashboard.h"
 #include "console.h"
 static void run(void) __attribute__((noreturn));
 static void run(void){
-    header();
+    startup_screen();
     note("Starting NVMe");
     storage_start();
     turbo_state=start_turbo(nv.stage==20 && nv.id==0x503015b7);
@@ -355,26 +355,21 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
         CopyMem(&candidate,loaded->LoadOptions,sizeof(candidate));
         if(candidate.magic==LAB_FPS_MAGIC)perf=candidate;
     }
-    EFI_GRAPHICS_OUTPUT_PROTOCOL *g=NULL;
-    if(EFI_ERROR(BS->HandleProtocol(ST->ConsoleOutHandle,&GraphicsOutputProtocol,(VOID**)&g))&&
-       EFI_ERROR(BS->LocateProtocol(&GraphicsOutputProtocol,NULL,(VOID**)&g)))return EFI_UNSUPPORTED;
-    if(!g||!g->Mode||!g->Mode->Info||!g->Mode->FrameBufferBase)return EFI_UNSUPPORTED;
-    EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *p=g->Mode->Info;
-    sw=p->HorizontalResolution;sh=p->VerticalResolution;stride=p->PixelsPerScanLine;
-    if(p->PixelFormat>PixelBlueGreenRedReserved8BitPerColor||sw<640||sh<360||
-       stride<sw||g->Mode->FrameBufferSize/4/stride<sh)return EFI_UNSUPPORTED;
-    red_first=p->PixelFormat==PixelRedGreenBlueReserved8BitPerColor;
-    fb=(volatile UINT32 *)(UINTN)g->Mode->FrameBufferBase;
+    if(!screen_open(640,360))return EFI_UNSUPPORTED;
+    EFI_PHYSICAL_ADDRESS frames=0;
+    if(EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,
+        (canvas_bytes()+4095)/4096,&frames)))return EFI_OUT_OF_RESOURCES;
+    canvas_init((UINT32 *)(UINTN)frames);
     provisioned=read_keys(loaded);
     EFI_PHYSICAL_ADDRESS stack=0;
     if(provisioned && !EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,2048,&stack)))
         stack_top=(void *)(UINTN)(stack+2048*4096);
     storage_prepare(loaded);
     findnic();
-    speed_prepare();
     UINT64 t=ticks();if(EFI_ERROR(BS->Stall(50000)))return EFI_DEVICE_ERROR;
     hz=(ticks()-t)*20;
     if(hz<1000000||hz>20000000000ULL)return EFI_DEVICE_ERROR;
+    speed_prepare();
     EFI_PHYSICAL_ADDRESS base=0xffffffffULL;
     EFI_STATUS s=BS->AllocatePages(AllocateMaxAddress,EfiLoaderData,sizeof(Area)/4096,&base);
     if(EFI_ERROR(s))return s;
@@ -382,7 +377,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     zero((UINT8 *)ring,sizeof(Area));
     EFI_MEMORY_DESCRIPTOR *map=NULL;
     UINTN bytes=0,k=0,ds=0;UINT32 ver=0;
-    Print(L"Bare Metal 14.4 - handing off\r\n");
+    Print(L"Bare Metal 15.1 - handing off\r\n");
     if(BS->GetMemoryMap(&bytes,NULL,&k,&ds,&ver)!=EFI_BUFFER_TOO_SMALL)goto fail;
     UINTN cap=bytes+65536;
     if(EFI_ERROR(BS->AllocatePool(EfiLoaderData,cap,(VOID**)&map)))goto fail;

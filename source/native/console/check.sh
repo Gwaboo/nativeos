@@ -60,6 +60,17 @@ client -i good lab@192.0.2.2 freq | grep 'Target 2400 MHz'
 printf 'freq 1200\nfreq max\nfreq\nexit\n' | client -i good lab@192.0.2.2 > speed
 grep 'Target 1200 MHz' speed
 test "$(grep -c 'Target 3100 MHz' speed)" = 2
+client -i good lab@192.0.2.2 cores | grep 'Core 0 | APIC 0 | console'
+for cmd in 'core 0 stop' 'core 4 start' 'core 1 start bad' 'core 2 stop extra' 'core 255'; do
+ if client -i good lab@192.0.2.2 "$cmd"; then exit 1; else test "$?" = 2;fi
+done
+client -i good lab@192.0.2.2 core 1 start | grep xorshift
+if client -i good lab@192.0.2.2 core 1 benchmark;then exit 1; else test "$?" = 1;fi
+printf 'core 2 start fir\ncore 3 benchmark\ncores\ncore 1 stop\ncore 2 stop\ncore 3 stop\nexit\n' | client -i good lab@192.0.2.2 > jobs
+grep 'Core 2 | APIC 4 | FIR filter' jobs
+grep 'Core 3 | APIC 6 | benchmark' jobs
+test "$(grep -c 'idle' jobs)" = 3
+echo "PASS worker command validation, core 0 protection and independent jobs"
 echo "PASS live frequency query, changes, rejection and max"
 client -i good lab@192.0.2.2 temp >thermal
 grep 'Boot core 43 C | 57 C to TjMax' thermal

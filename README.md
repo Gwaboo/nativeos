@@ -2,7 +2,7 @@
 
 A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal Ethernet and display application after `ExitBootServices`.
 
-[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v14.4) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v15.1) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
 
 ## Connect from the X570
 
@@ -15,6 +15,10 @@ Boot **Bare Metal** and wait for **Port 2222** on the Dell. On the paired Window
 | Command | Result |
 | --- | --- |
 | `status` | Build, initial APIC ID, uptime, framebuffer resolution and current lease |
+| `cores` or `core N status` | Current assignments, last load sample and result counters |
+| `core N start` or `core N start fir` | Run Xorshift32 or a five-tap filter on core 1, 2 or 3 |
+| `core N benchmark` | Start a one-second Xorshift32 job and return immediately |
+| `core N stop` | Stop the job after the current block and retain its result |
 | `cpu` | Model, available cores, active boot processor, clock limits and measured frequency |
 | `freq` or `freq 2400` or `freq max` | Read the current target and measured frequency, request MHz or select the stock maximum |
 | `limits` | Live frequency limit reasons and separate latched history |
@@ -34,13 +38,30 @@ Boot **Bare Metal** and wait for **Port 2222** on the Dell. On the paired Window
 
 One connection at a time. SSH supports single commands and a prompt without a PTY (`-T`). Close SSH with `exit` before starting SFTP. Commands are limited to the table above. There is no OS shell, port forwarding, raw disk access or executable loader.
 
+## Running jobs
+
+The boot processor (core 0) always runs the console. Use the SSH prompt to run these jobs together. The benchmark finishes by itself. Read the results with `cores`. Continuous jobs run until stopped or reset, even if SSH disconnects.
+
+```text
+core 1 start
+core 2 start fir
+core 3 benchmark
+cores
+core 1 stop
+core 2 stop
+```
+
+The [C worker](source/native/worker.c) is built as a freestanding 32-bit image embedded in Native. Each secondary processor owns its own startup page, stack, command slot and result counters. It runs a block of 1024 samples, publishes a snapshot and checks for stop and frequency changes. The reported longest block includes loop and publication overhead between samples. The two built-in workloads use generated data. New workload code requires a rebuild. SSH accepts job names only.
+
 ## Live display and frequency
 
-The Dell displays its DHCP address, link speed and SSH/SFTP status at the top. The next row shows the boot core's effective frequency and digital temperature sensor reading. The last two rows show FAT32 data capacity and free space for Workspace and EFI. These exclude filesystem overhead. Changed values refresh about once per second. The display uses APERF over elapsed time measured with the calibrated timestamp counter.
+The Dell displays its DHCP address, link speed and SSH/SFTP status at the top. The next row shows the boot core's effective frequency and digital temperature sensor reading. The last two rows show FAT32 data capacity and free space for Workspace and EFI. These exclude filesystem overhead. The four graphs sample every 200 ms and retain about twelve seconds. Core 0 reports time outside the empty receive wait. The worker graphs report the fraction spent running jobs. The state can change before the next percentage sample. Speed, temperature and storage refresh about once per second.
+
+The [shared C display code](source/display) handles graphics mode discovery and streaming writes. The boot menu sends prepared animation tiles directly. Native prepares text and traces in RAM and compares touched rows with the previous frame before presenting the differences. Unchanged pixels remain untouched. This removes visible clearing without requiring a GPU driver. There is no vertical blank synchronization. The display uses APERF over elapsed time measured with the calibrated timestamp counter.
 
 Native enables Turbo Boost and requests the stock 31× target at startup on this Dell's i5-6500T. It checks the boot device, CPU identity and supported power controls first. It leaves the CPU's Turbo ratio table, PROCHOT, temperature and power limits intact. The Windows startup task runs separately.
 
-Native uses one shared target. Before handoff it reads the four processor IDs through UEFI MP Services and reserves a startup page per secondary processor. After handoff the boot processor runs Ethernet, display, storage and the console. The other three acknowledge each new target, then wait using MONITOR/MWAIT where available. Acknowledgement means each core read back its request. The measured speed is sampled on the boot processor. The chipset can select a lower ratio as more cores become active.
+Native uses one shared target. Before handoff it reads the four processor IDs through UEFI MP Services and reserves a startup page per secondary processor. After handoff the boot processor runs Ethernet, display, storage and the console. The other three acknowledge each new target and return to their job or wait using MONITOR/MWAIT where available. Acknowledgement means each core read back its request. The measured speed is sampled on the boot processor. The chipset can select a lower ratio as more cores become active.
 
 Native uses Intel Speed Shift on this Dell. The package setting remains enabled until reset. Each change programs the same minimum, maximum and desired performance hint on each core. On a system without HWP the legacy SpeedStep request can result in a different actual speed, especially in the Turbo range. See [Intel desktop power management](https://www.mouser.com/datasheet/2/612/desktop_6th_gen_core_family_datasheet_vol_1-915650.pdf#page=66).
 
@@ -66,7 +87,7 @@ Register references include the [Intel processor manuals](https://www.intel.com/
 
 ## SFTP storage and Native updates
 
-Native 14.4 exposes two writable mounts to the paired workstation.
+Native 15.1 exposes two writable mounts to the paired workstation.
 
 | SFTP path | Dell location |
 | --- | --- |
@@ -112,7 +133,7 @@ Use the identifiers reported by this Dell. BootNext is normally consumed by firm
 
 - [Menu 08](source/menu) plays a two-second introduction followed by a three-second countdown. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
 - The menu loads `Motion.bin` from `\EFI\OptiPlexLab` on the NVMe EFI system partition. The 1280 × 720 animation is centered on the display. The 256-color frames update only changed parts of the framebuffer. An unsupported video mode or unavailable animation starts Windows.
-- [Native 14.4](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor writes text pixels and polls the Realtek RTL8168H. The other processors handle speed requests and idle between changes. It has no Intel graphics modesetting driver.
+- [Native 15.1](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor writes text pixels and polls the Realtek RTL8168H. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
 - F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The previous native binary is saved locally as `N10.bak` on the EFI partition and `C:\ProgramData\OptiPlexLab-01\Native11\Native10.efi` in Windows.
 
 ## Networking and key handling
@@ -130,6 +151,8 @@ The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [
 | --- | --- |
 | Menu 08 | 59.9 FPS over 300 frames at 1920 × 1080 output. Framebuffer update mean 7.39 ms, maximum 9.14 ms. Monitor synchronization was not measured. |
 | Native 11.1 | Boot processor initial APIC ID 0, framebuffer 1920 × 1080, 1 Gbps, DHCP 192.168.1.223 |
+| Native 15.1 | Parallel Xorshift, FIR and one-second benchmark. Core 3 completed 283,156,480 samples. SSH remained available, three pings returned and no receive errors were reported. The boot core measured 2794 MHz during four-core activity and 3093 MHz after the workers idled. |
+| Shared renderer | All 312 menu views matched the prior menu pixel for pixel. The Windows stand-in and Native handoffs passed in QEMU. |
 | Native 14.4 frequency | All 24 targets from 800 through 3100 MHz in one SSH session. Four confirmations per target. The boot core measured 798, 1996 and 3093 MHz at 800, 2000 and 3100. A 2100 MHz request remained in effect across reconnects. |
 | Native 14.4 maximum | 100 checks at 3093 MHz APERF/time, 37–39 °C boot core, no live thermal or power limiting observed. CPU ratio table 31× / 30× / 28× / 28× for 1 / 2 / 3 / 4 active cores. |
 | Native 14.4 timing | 100 windows of 100 ms using the maximum target. Median 19 ns, p99 21 ns, largest gap 25 ns, zero SMI count changes during these windows. |
@@ -147,7 +170,7 @@ The isolated Linux test additionally checked a wrong key, wrong user and unknown
 
 ## Build and test
 
-Use x86-64 Linux with GNU-EFI, GCC, G++, binutils, file, AddressSanitizer, UBSan, Rust and Cargo. The tested Rust version was 1.93.1. Set `EFI_PREFIX` when GNU-EFI is installed outside `/usr`. The first native build downloads the locked Rust dependencies.
+Use x86-64 Linux with GNU-EFI, GCC with freestanding -m32 support, G++ for the offline menu animation encoder, binutils with elf_i386 support, file, AddressSanitizer, UBSan, Rust and Cargo. The tested Rust version was 1.93.1. Set `EFI_PREFIX` when GNU-EFI is installed outside `/usr`. The first native build downloads the locked Rust dependencies.
 
 ```sh
 bash source/menu/make.sh
@@ -163,11 +186,11 @@ To exercise the freestanding TCP and SSH library with temporary keys in an isola
 unshare -n bash source/native/console/check.sh
 ```
 
-After building the menu and Native, run the storage test with QEMU x86-64, OVMF, Python 3, gdisk, mtools and dosfstools. It uses an isolated temporary disk image and substitutes QEMU's controller identity only in the disposable test build. The four-CPU VM checks startup and acknowledgement of simulated targets without programming physical performance controls. The VM writes and reads a test file on its synthetic ESP after ExitBootServices. The result must match the host CRC32. Set `OVMF_CODE`, `OVMF_VARS` and `QEMU_DATA` to override the standard Linux paths.
+After building the menu and Native, run the storage test with QEMU x86-64, OVMF, Python 3, gdisk, mtools and dosfstools. It uses an isolated temporary disk image and substitutes QEMU's controller identity only in the disposable test build. The four-CPU VM checks simultaneous jobs, job completion, stops and acknowledgement of simulated targets without programming physical performance controls. The VM writes and reads a test file on its synthetic ESP after ExitBootServices. The result must match the host CRC32. Set `OVMF_CODE`, `OVMF_VARS` and `QEMU_DATA` to override the standard Linux paths.
 
 ```sh
 bash source/native/check-storage.sh
 unshare -n bash source/native/console/check-dual.sh
 ```
 
-Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-14.4.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
+Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-15.1.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.

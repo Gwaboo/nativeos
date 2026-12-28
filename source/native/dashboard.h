@@ -2,6 +2,29 @@
 #define LAB_DASHBOARD_H
 extern int volume_space(unsigned index,uint64_t *total,uint64_t *available);
 static Panel panel;
+static uint64_t chart_time,wait_ticks,busy_prev[4];
+static void sample_load(void){
+    uint64_t now=ticks(),elapsed=now-chart_time;
+    if(elapsed<hz/5)return;
+    chart_time=now;
+    for(unsigned i=0;i<4;i++){
+        uint64_t work=elapsed>wait_ticks?elapsed-wait_ticks:0;
+        if(i){
+            Worker w;
+            if(worker_snapshot(i,&w)){
+                work=w.busy-busy_prev[i];busy_prev[i]=w.busy;
+                panel.job[i]=(uint8_t)w.active;
+            }else{panel.job[i]=4;work=0;}
+        }
+        loads[i]=work>=elapsed?100:(unsigned)((work*100+elapsed/2)/elapsed);
+        uint8_t *line=panel.trace[i];
+        for(unsigned j=1;j<HISTORY;j++)line[j-1]=line[j];
+        line[HISTORY-1]=loads[i];
+    }
+    if(panel.points<HISTORY)panel.points++;
+    wait_ticks=0;
+    panel_draw(&panel);
+}
 static uint64_t frequency_time,frequency_count;
 static int sample_clock;
 static void dashboard_update(void){
@@ -30,6 +53,12 @@ static void dashboard_update(void){
 static void dashboard_begin(void){
     panel_valid=0;
     panel=(Panel){0};
+    chart_time=ticks();wait_ticks=0;
+    for(unsigned i=1;i<4;i++){
+        Worker w;
+        if(worker_snapshot(i,&w)){busy_prev[i]=w.busy;panel.job[i]=w.active;}
+        else panel.job[i]=4;
+    }
     panel.online=1;panel.ip=addr;
     UINT8 link=R8(0x6c);
     panel.mbps=link&16?1000:(link&8?100:10);

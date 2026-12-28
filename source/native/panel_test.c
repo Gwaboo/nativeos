@@ -4,16 +4,27 @@
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
-static volatile uint32_t *fb;
-static unsigned sw,sh,stride;
+#define PANEL_TEST
 #include "panel.h"
 static void render(unsigned w,unsigned h,int output){
-    sw=w;sh=h;stride=w+7;
+    unsigned stride=w+7;
     uint32_t *buf=calloc(stride*h,4);assert(buf);
-    fb=buf;panel_valid=0;
-    Panel p={.online=1,.ssh=1,.ip=0xc0a801df,.mbps=1000,.mhz=3052,.temperature=39,
-        .total={21462253568ULL,268417024},.available={21462122496ULL,187343872}};
+    screen=(Display){buf,w,h,stride,screen.red_first};
+    uint32_t *ram=malloc(canvas_bytes());assert(ram);
+    canvas_init(ram);startup_screen();note("Starting NVMe");writes=0;
+    Panel p={.online=1,.ssh=1,.ip=0xc0a801df,.mbps=1000,.mhz=2794,.temperature=42,
+        .total={21462253568ULL,268419072},.available={21462056960ULL,195517440}};
+    // Illustrative history for the host-only preview and redraw test.
+    p.points=HISTORY;p.job[1]=1;p.job[2]=2;
+    for(unsigned i=0;i<HISTORY;i++){
+        p.trace[0][i]=3+(i*13%5)+(i%11==5?26:i%11==6?10:0)+(i==33?55:0);
+        p.trace[1][i]=(i>9&&i<24)||i>31?100:0;
+        p.trace[2][i]=(i>4&&i<10)||(i>23&&i<29)||i>48?100:0;
+        p.trace[3][i]=(i>17&&i<23)||(i>39&&i<45)?100:0;
+    }
     panel_draw(&p);
+    assert(writes==(uint64_t)w*h);
+    writes=0;panel_draw(&p);assert(!writes);
     if(output){
         printf("P6\n%u %u\n255\n",w,h);
         for(unsigned y=0;y<h;y++)for(unsigned x=0;x<w;x++){
@@ -21,6 +32,17 @@ static void render(unsigned w,unsigned h,int output){
             putchar(rgb>>16);putchar(rgb>>8);putchar(rgb);
         }
     }
+    uint32_t *old=malloc(stride*h*4);assert(old);
+    memcpy(old,buf,stride*h*4);
+    // Change only a chart. The total number of writes must equal exactly
+    // the number of changed pixels. A clear followed by a redraw fails.
+    p.trace[0][60]=87;
+    panel_draw(&p);
+    uint64_t changed=0;
+    for(unsigned j=0;j<stride*h;j++)changed+=old[j]!=buf[j];
+    assert(writes==changed&&changed&&changed<w*h/40);
+    free(old);
+    p.job[1]=4;p.job[2]=3;p.trace[0][60]=99;p.points=20;
     p.temperature=100;p.ssh=2;p.identify=1;p.mhz=799;p.ip=0xffffffff;
     p.available[1]=p.total[1]=0;
     panel_draw(&p);
@@ -30,11 +52,11 @@ static void render(unsigned w,unsigned h,int output){
     assert(!memcmp(snapshot,buf,stride*h*4));
     for(unsigned y=0;y<h;y++)for(unsigned x=w;x<stride;x++)assert(!buf[y*stride+x]);
     note("Restarting");
-    free(snapshot);free(buf);
+    free(snapshot);free(buf);free(ram);
 }
 int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--preview")){render(1920,1080,1);return 0;}
     render(640,360,0);render(1024,768,0);render(1920,1080,0);
-    red_first=1;render(1366,768,0);render(3840,2160,0);
-    puts("PASS: status view stride, bounds, partial redraw and full redraw");
+    screen.red_first=1;render(1366,768,0);render(3840,2160,0);
+    puts("PASS: stride, bounds, redraw equivalence, exactly one write per changed pixel");
 }

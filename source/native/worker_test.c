@@ -1,0 +1,33 @@
+#include <stdio.h>
+#include <assert.h>
+#include <stdint.h>
+#define WORKER_TEST
+static uint64_t now;
+static uint64_t stamp(void){return ++now;}
+#include "worker.c"
+static uint8_t page[4096] __attribute__((aligned(4096)));
+int main(void){
+    uint32_t *cmd=(uint32_t *)(page+JOB_REQUEST);
+    Worker *w=(Worker *)(page+JOB_REPLY);
+    *(uint64_t *)(page+JOB_CLOCK)=10;
+    assert(!worker_step(page));
+    *cmd=257;
+    assert(worker_step(page)&&w->active==1&&w->samples==1024);
+    uint32_t a=1;
+    for(int i=0;i<1024;i++)a=next_sample(a);
+    assert(w->value==a);
+    *cmd=516;assert(!worker_step(page)&&w->samples==1024&&w->elapsed==1);
+    *cmd=770;assert(worker_step(page)&&w->samples==1024);
+    uint32_t sum=0;
+    for(int i=1;i<=1024;i++){
+        int weights[5]={1,4,6,4,1},result=0;
+        for(int j=0;j<5;j++)if(i>j)result+=weights[j]*(((i-j)*257)&65535);
+        sum+=result>>4;
+    }
+    assert(w->value==sum);
+    *cmd=1028;assert(!worker_step(page));
+    *cmd=1283;for(int i=0;i<9;i++)assert(worker_step(page));
+    assert(!worker_step(page)&&w->samples==10240&&w->elapsed==10&&w->busy==12);
+    assert(!worker_step(page)&&!(w->seq&1)&&w->last==3&&w->ack==1283);
+    puts("PASS independent worker job lifecycle, FIR reference, timing and auto-stop");
+}

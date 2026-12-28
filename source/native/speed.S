@@ -31,7 +31,7 @@ speed_start:
     cmpl %ebx,0x200(%esi)
     jne .Lstop
     mov %ebx,0x308(%esi)
-    # EDI = MWAIT hint or -1 (halt, next change needs a fresh SIPI).
+    # EDI = MWAIT hint or -1 (poll without MONITOR).
     movl $-1,%edi
     test $8,%ecx
     jz .Lapply
@@ -87,8 +87,18 @@ speed_start:
     movl %ebx,0x304(%esi)
     movl %edi,0x30c(%esi)
     movl %ebp,0x300(%esi)
+.Lwork:
+    movl %esi,%eax
+    leal 0x400(%esi),%edx
+    call *%edx
+    cmpl %ebp,0x280(%esi)
+    jne .Lapply
+    test %eax,%eax
+    jne .Lwork
     cmpl $-1,%edi
-    je .Lstop
+    jne .Lwait
+    pause
+    jmp .Lwork
 .Lwait:
     leal 0x280(%esi),%eax
     xorl %ecx,%ecx
@@ -96,6 +106,9 @@ speed_start:
     monitor
     cmpl %ebp,0x280(%esi)
     jne .Lapply
+    movl 0x284(%esi),%eax
+    cmpl 0x344(%esi),%eax
+    jne .Lwork
     movl %edi,%eax
     mwait
     jmp .Lwait
@@ -112,6 +125,8 @@ speed_start:
     .quad 0
     .quad 0x00cf9b000000ffff
     .quad 0x00cf93000000ffff
+.org speed_start+0x400
+    .incbin WORKER_PATH
 speed_end:
 .code64
 .section .note.GNU-stack,"",@progbits

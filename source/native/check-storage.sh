@@ -8,11 +8,13 @@ cd "$(dirname "$0")/../.."
 : "${QEMU_DATA:=/usr/share/qemu}"
 test -r "$OVMF_CODE" && test -r "$OVMF_VARS" || { echo 'Missing OVMF'; exit 1; }
 s=source/native
-d=$(mktemp -d)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+d="$tmp/native"
 export LAB_TEST_DIR="$d"
-trap 'rm -rf -- "$d"' EXIT
+cp -r source/display "$tmp/display"
 mkdir -p "$d/console" "$d/build"
-cp "$s/"{*.c,*.h,*.S,build.sh} "$d/"
+cp "$s/"{*.c,*.h,*.S,worker.ld,build.sh} "$d/"
 cp -r "$s/console/"{Cargo.lock,Cargo.toml,src,vendor} "$d/console/"
 cp -r "$s/fatfs" "$d/"
 python3 - <<'PY'
@@ -40,6 +42,25 @@ s=p.read_text().replace('    startnic();',r'''
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)('A'+speed_ready+2*!!speed_pages[2]+4*speed_confirmed(31))));
         stop("CPU shared request failed");
     }
+    uint64_t result[9]={0};
+    #define CHECKJOB(cond) do{if(!(cond)){ \
+        const char *hx="0123456789abcdef"; \
+        UINT32 values[12]={__LINE__,result[1],result[2],result[4],result[5],(UINT32)hz, \
+          speed_pages[0][0x284/4],speed_pages[0][0x344/4],speed_pages[1][0x284/4],speed_pages[1][0x344/4],speed_pages[2][0x284/4],speed_pages[2][0x344/4]}; \
+        for(unsigned u=0;u<12;u++){for(int j=7;j>=0;j--)__asm__ volatile("outb %0,$0xe9"::"a"(hx[(values[u]>>(j*4))&15])); \
+        __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)' '));} \
+        __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'!'));stop("Job test failed");}}while(0)
+    CHECKJOB(!lab_core(0,1,result)&&!lab_core(4,0,result));
+    for(unsigned k=1;k<=3;k++)
+        CHECKJOB(lab_core(k,k,result)==1&&result[2]==k&&result[4]>0);
+    CHECKJOB(lab_core(1,2,result)==-1&&speed_all(15));
+    waitms(30);
+    for(unsigned k=1;k<=2;k++){
+        CHECKJOB(lab_core(k,0,result)==1&&result[4]>1024);
+        CHECKJOB(lab_core(k,4,result)==1&&result[2]==0);
+    }
+    waitms(1100);
+    CHECKJOB(lab_core(3,0,result)==1&&!result[2]&&result[5]>=hz);
     if(turbo_state!=TURBO_SKIPPED)stop("Unexpected VM Turbo change");
     uint64_t sample[12]={0};
     uint8_t model[48]={0};
@@ -73,7 +94,7 @@ gcc -Wall -Wextra -Werror -O2 -g -fsanitize=address,undefined -no-pie "$s/volume
 cp "$OVMF_VARS" "$d/vars.fd"
 : >"$d/debug"
 {
-for i in $(seq 1 100);do grep -q '!' "$d/debug" && break; sleep .15;done
+for i in $(seq 1 170);do grep -q '!' "$d/debug" && break; sleep .15;done
 echo "screendump $d/screen.ppm"; sleep .3; echo quit
 } | qemu-system-x86_64 -L "$QEMU_DATA" -machine q35 -smp 4,cores=4,threads=1,sockets=1 -accel tcg -m 384 -no-reboot -nic none \
 -drive if=pflash,unit=0,format=raw,readonly=on,file="$OVMF_CODE" \
@@ -85,8 +106,9 @@ python3 - <<'PY'
 from pathlib import Path
 import zlib,os
 b=Path("source/native/build/native.efi").read_bytes()
-n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().split()[:16]]
+n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().partition("!")[0].split()[:16]]
 print(n)
 assert len(n)==16 and n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
+print("PASS concurrent AP jobs, speed change, stops and timed completion")
 print("PASS post-EBS NVMe GPT FAT32 Native CRC32 %08x"%n[14])
 PY

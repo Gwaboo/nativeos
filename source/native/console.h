@@ -41,7 +41,7 @@ UINT64 lab_time(void){return (ticks()-start_diag)/(hz/1000);}
 void lab_stats(UINT32 *s){
     UINT32 a=1,b,c,d;
     __asm__ volatile("cpuid":"+a"(a),"=b"(b),"=c"(c),"=d"(d));
-    s[0]=addr;s[1]=b>>24;s[2]=sw;s[3]=sh;
+    s[0]=addr;s[1]=b>>24;s[2]=screen.width;s[3]=screen.height;
     UINT8 link=R8(0x6c);
     s[4]=link&16?1000:(link&8?100:10);s[5]=acks;
     s[6]=frames;s[7]=sent;s[8]=dropped;s[9]=overflows;s[10]=icmp_out;
@@ -57,10 +57,12 @@ void lab_fault(void){stop("Console stopped. Power cycle for Windows.");}
 // Process ARP, ping and counters even while waiting for SSH client input.
 int lab_read(UINT8 *dst){
     if((ticks()-lease_start)/hz>=lease/2 || !(R8(0x6c)&2))return -1;
+    sample_load();
     if(ticks()-paint>=hz){report(3);dashboard_update();paint=ticks();}
     UINTN n=receive();
     if(!n){
         UINT64 t=ticks();while(ticks()-t<hz/10000)__asm__ volatile("pause");
+        wait_ticks+=ticks()-t;
         return 0;
     }
     observe(n);
@@ -92,5 +94,5 @@ static void online_loop(void){
         panel.ssh=0;panel_draw(&panel);
         while(lab_read(NULL)>=0){}
     }
-    panel_valid=0;header();
+    startup_screen();
 }

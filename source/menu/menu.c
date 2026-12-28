@@ -1,6 +1,6 @@
 #include "windows.h"
-#include <emmintrin.h>
-#include "metrics.h"
+#include "../display/gop.h"
+#include "../display/metrics.h"
 
 #define W 1280u
 #define H 720u
@@ -20,19 +20,11 @@ static UINT64 counter(void){
     return ((UINT64)r<<32)|l;
 }
 static int init_screen(void){
-    EFI_GRAPHICS_OUTPUT_PROTOCOL *gop=NULL;
-    if(EFI_ERROR(BS->HandleProtocol(ST->ConsoleOutHandle,&GraphicsOutputProtocol,(VOID**)&gop))&&
-       EFI_ERROR(BS->LocateProtocol(&GraphicsOutputProtocol,NULL,(VOID**)&gop)))return 0;
-    if(!gop||!gop->Mode||!gop->Mode->Info||!gop->Mode->FrameBufferBase)return 0;
-    EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *m=gop->Mode->Info;
-    UINTN pitch=m->PixelsPerScanLine;
-    perf.w=m->HorizontalResolution;perf.h=m->VerticalResolution;
-    if(perf.w<W||perf.h<H||pitch<perf.w||pitch%16||
-       (gop->Mode->FrameBufferBase&63)||gop->Mode->FrameBufferSize/4/pitch<perf.h||
-       m->PixelFormat!=PixelBlueGreenRedReserved8BitPerColor)return 0;
-    UINT32 *fb=(UINT32 *)(UINTN)gop->Mode->FrameBufferBase;
-    UINT32 *origin=fb+((perf.h-H)/2)*pitch+(((perf.w-W)/2)&~15u);
-    for(UINTN i=0;i<TILES;i++)dest[i]=origin+(i/80)*pitch+(i%80)*16;
+    if(!screen_open(W,H)||screen.red_first||screen.pitch%16||
+       ((UINTN)screen.pixels&63))return 0;
+    perf.w=screen.width;perf.h=screen.height;
+    UINT32 *origin=screen_at(((perf.w-W)/2)&~15u,(perf.h-H)/2);
+    for(UINTN i=0;i<TILES;i++)dest[i]=origin+(i/80)*screen.pitch+(i%80)*16;
     perf.video=2;
     return 1;
 }
@@ -73,13 +65,11 @@ static inline __m128i four(const UINT8 *v){
 static void present(UINTN idx){
     const Tile *src=views[idx].start;
     for(UINT32 i=0;i<views[idx].length;i++){
-        __m128i *v=(__m128i *)dest[src[i].slot];
         const UINT8 *p=src[i].px;
         __m128i a=four(p),b=four(p+4),c=four(p+8),d=four(p+12);
-        _mm_stream_si128(v,a);_mm_stream_si128(v+1,b);
-        _mm_stream_si128(v+2,c);_mm_stream_si128(v+3,d);
+        screen_tile(dest[src[i].slot],a,b,c,d);
     }
-    _mm_sfence();
+    screen_finish();
 }
 static void pace(UINT64 target,UINT64 rate){
     UINT64 now=counter();
@@ -95,10 +85,9 @@ static int play(void){
     if(rate<1000000||rate>20000000000ULL)return 1;
     __m128i base=_mm_set1_epi32(palette[0]);
     for(UINTN i=0;i<TILES;i++){
-        __m128i *v=(__m128i *)dest[i];
-        for(int j=0;j<4;j++)_mm_stream_si128(v+j,base);
+        screen_tile(dest[i],base,base,base,base);
     }
-    _mm_sfence();
+    screen_finish();
     UINT64 epoch=counter(),total=0,peak=0;
     int paused=0,cursor=0,step=0;
     UINTN i=0;

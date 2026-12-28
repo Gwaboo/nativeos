@@ -2,63 +2,18 @@
 #ifndef LAB_PANEL_H
 #define LAB_PANEL_H
 #include <stdint.h>
-#include "glyphs.h"
 enum { BG=0x09111c, FG=0xeff5fc, MUTED=0x9aaec5, BLUE=0x60c2ff,
        GREEN=0x56deb3, RULE=0x243548, WARM=0xffbd70 };
+#define HISTORY 61
 typedef struct {
+    uint8_t trace[4][HISTORY],job[4],points;
     uint32_t ip,mbps,mhz,temperature;
     uint64_t total[2],available[2];
     int online,ssh,identify;
 } Panel;
 static Panel previous;
-static int panel_valid,red_first;
-static int dx(int x){return (int)((uint64_t)x*sw/1600);}
-static int dy(int y){return (int)((uint64_t)y*sh/900);}
-static int px(int n){int w=dx(n),h=dy(n);return w<h?w:h;}
-static uint32_t color(uint32_t rgb){
-    return red_first?((rgb>>16)|((rgb&255)<<16)|(rgb&0xff00)):rgb;
-}
-static void box(int x,int y,int w,int h,uint32_t c){
-    int x1=dx(x+w),y1=dy(y+h);
-    c=color(c);
-    for(int j=dy(y);j<y1;j++){
-        volatile uint32_t *p=fb+j*stride;
-        for(int i=dx(x);i<x1;i++)p[i]=c;
-    }
-}
-static uint32_t blend(uint32_t fg,unsigned a){
-    unsigned k=256-a;
-    return (((fg&0xff00ff)*a+(BG&0xff00ff)*k)&0xff00ff00)>>8 |
-           (((fg&0x00ff00)*a+(BG&0x00ff00)*k)&0x00ff0000)>>8;
-}
-static unsigned alpha(const Glyph *g,int x,int y){
-    return (unsigned)x<(unsigned)g->w && (unsigned)y<(unsigned)g->h?
-        coverage[g->at+y*g->w+x]:0;
-}
-static void label(int x,int y,int end,int size,uint32_t c,const char *text){
-    int base=dy(y),em=px(size),limit=dx(end);
-    int pen=dx(x)*64;
-    for(;*text;text++){
-        unsigned ch=(unsigned char)*text;
-        const Glyph *g=&glyphs[ch==176?95:ch>=32&&ch<=126?ch-32:31];
-        int xx=(pen+g->left*em+32)/64,yy=base+(g->top*em-32)/64;
-        int w=(g->w*em+63)/64,h=(g->h*em+63)/64;
-        if(xx+w>limit)break;
-        // Sample glyph coverage in fixed point. No framebuffer reads.
-        for(int j=0;j<h;j++){
-            if((unsigned)(yy+j)>=sh)continue;
-            int v=(2*j+1)*8192/em-128,b=v>>8,t=v&255;
-            for(int i=0;i<w;i++){
-                int u=(2*i+1)*8192/em-128,a=u>>8,s=u&255;
-                unsigned top=alpha(g,a,b)*(256-s)+alpha(g,a+1,b)*s;
-                unsigned bot=alpha(g,a,b+1)*(256-s)+alpha(g,a+1,b+1)*s;
-                unsigned m=(top*(256-t)+bot*t)>>16;
-                if(m)fb[(yy+j)*stride+xx+i]=color(blend(c,m));
-            }
-        }
-        pen+=g->advance*em;
-    }
-}
+static int panel_valid;
+#include "raster.h"
 static char *number(char *p,unsigned n){
     if(n>=10)p=number(p,n/10);
     *p++='0'+n%10;*p=0;return p;
@@ -84,31 +39,78 @@ static void header(void){
     box(0,0,1600,900,BG);
     box(80,52,9,27,BLUE);box(95,42,9,37,BLUE);box(110,32,9,47,BLUE);
     label(143,73,465,36,FG,"OptiPlex 3050");
-    label(430,71,900,25,MUTED,"Native 14.4");
-    box(80,116,1440,2,RULE);
+    label(430,71,900,25,MUTED,"Native 15.1");
+    box(80,103,1440,2,RULE);
+}
+static void startup_screen(void){
+    panel_valid=0;
+    begin_frame();header();present_frame(1);
 }
 static void note(const char *s){
-    box(80,805,1440,80,BG);
-    label(80,853,1520,27,WARM,s);
+    begin_frame();
+    box(80,839,1440,59,BG);
+    label(80,878,1520,27,WARM,s);
+    present_frame(0);
+}
+// 60 intervals at ~200 ms per sample. Only redraw the changed graphs.
+static void plot_core(const Panel *p,unsigned k,int all){
+    int x=80+372*k;
+    static const unsigned ink[]={BLUE,GREEN,0xb49aff,WARM};
+    static const char *names[]={"Idle","Xorshift","FIR filter","Benchmark","Offline"};
+    unsigned mode=p->job[k],col=ink[k];
+    if(mode>4)mode=4;
+    int dirty=all||previous.points!=p->points||previous.job[k]!=p->job[k];
+    for(int i=0;!dirty&&i<HISTORY;i++)dirty=previous.trace[k][i]!=p->trace[k][i];
+    if(!dirty)return;
+    char v[24];
+    box(x-3,425,332,189,BG);
+    number(append_text(v,"Core "),k);
+    label(x,460,x+150,29,FG,v);
+    unsigned used=p->trace[k][HISTORY-1];
+    append_text(number(v,used),"%");
+    label(x+(used==100?245:used>=10?260:277),460,x+326,28,col,
+          mode==4||!p->points?"--":v);
+    label(x,493,x+256,22,MUTED,k?names[mode]:"Console");
+    int floor=602;
+    for(int j=0;j<3;j++)box(x,floor-j*44,324,1,RULE);
+    for(int j=0;j<5;j++)box(x+j*80,floor-88,1,88,0x172535);
+    if(mode==4||!p->points)return;
+    unsigned first=HISTORY-p->points;
+    unsigned shade=((col>>3)&0x1f1f1f)+0x08111c;
+    int old=0;
+    for(int i=(int)first*320/60;i<=320;i++){
+        unsigned a=(unsigned)i*60/320,t=(unsigned)i*60%320;
+        unsigned b=a<60?a+1:a;
+        unsigned h=p->trace[k][a]*(320-t)+p->trace[k][b]*t;
+        int y=floor-(int)((h*88+16000)/32000);
+        if(y<floor)box(x+i,y+1,1,floor-y,shade);
+        if(!old)old=y;
+        int lo=old<y?old:y,hi=old>y?old:y;
+        box(x+i,lo-1,1,hi-lo+3,col);
+        old=y;
+    }
+    box(x+318,old-3,6,7,col);
 }
 static void panel_draw(const Panel *p){
     char val[80],*q;
     int all=!panel_valid;
+    begin_frame();
     if(all){
         header();
-        label(80,192,730,23,MUTED,"IP ADDRESS");
-        label(780,192,1100,23,MUTED,"ETHERNET");
-        label(1160,192,1520,23,MUTED,"SSH / SFTP");
-        box(80,331,1440,2,RULE);
-        label(80,409,730,23,MUTED,"PROCESSOR");
-        label(80,488,730,45,FG,"Intel Core i5-6500T");
-        label(780,409,1100,23,MUTED,"FREQUENCY");
-        label(1160,409,1520,23,MUTED,"CORE TEMP");
-        box(80,551,1440,2,RULE);
-        label(80,631,420,23,MUTED,"NVMe STORAGE");
-        label(480,631,920,23,MUTED,"USED");
-        label(1010,631,1250,23,MUTED,"FREE");
-        label(1300,631,1520,23,MUTED,"TOTAL");
+        label(80,153,730,23,MUTED,"IP ADDRESS");
+        label(780,153,1100,23,MUTED,"ETHERNET");
+        label(1160,153,1520,23,MUTED,"SSH / SFTP");
+        box(80,261,1440,2,RULE);
+        label(80,312,730,23,MUTED,"PROCESSOR");
+        label(80,376,730,41,FG,"Intel Core i5-6500T");
+        label(780,312,1100,23,MUTED,"FREQUENCY");
+        label(1160,312,1520,23,MUTED,"CORE TEMP");
+        box(80,409,1440,2,RULE);
+        box(80,632,1440,2,RULE);
+        label(80,679,420,23,MUTED,"NVMe STORAGE");
+        label(480,679,920,23,MUTED,"USED");
+        label(1010,679,1250,23,MUTED,"FREE");
+        label(1300,679,1520,23,MUTED,"TOTAL");
     }
     if(all||p->online!=previous.online||p->ssh!=previous.ssh||p->identify!=previous.identify){
         box(970,16,550,85,BG);
@@ -116,32 +118,32 @@ static void panel_draw(const Panel *p){
         box(1290,50,18,18,p->online?GREEN:WARM);
         label(1325,69,1520,28,p->online?GREEN:WARM,
             !p->online?"Connecting":p->ssh==2?"Connected":"Online");
-        box(1150,215,375,100,BG);
-        label(1160,272,1520,44,FG,p->ssh?"Port 2222":p->online?"Unavailable":"--");
+        box(1150,167,375,82,BG);
+        label(1160,227,1520,44,FG,p->ssh?"Port 2222":p->online?"Unavailable":"--");
     }
     if(all||p->ip!=previous.ip||p->mbps!=previous.mbps){
-        box(72,215,1050,103,BG);
+        box(72,167,1050,82,BG);
         q=val;
         for(int i=3;i>=0;i--){q=number(q,(p->ip>>(i*8))&255);if(i)*q++='.';}
-        label(80,277,748,68,BLUE,p->ip?val:"Waiting for IP");
+        label(80,231,748,61,BLUE,p->ip?val:"Waiting for IP");
         append_text(number(val,p->mbps)," Mbps");
-        label(780,272,1120,44,FG,p->mbps==1000?"1 Gbps":p->mbps?val:"--");
+        label(780,227,1120,44,FG,p->mbps==1000?"1 Gbps":p->mbps?val:"--");
     }
     if(all||p->mhz!=previous.mhz){
-        box(770,423,360,100,BG);
+        box(770,325,360,73,BG);
         append_text(decimal(val,(p->mhz+5)/10)," GHz");
-        label(780,488,1120,49,FG,p->mhz?val:"--");
+        label(780,376,1120,43,FG,p->mhz?val:"--");
     }
     if(all||p->temperature!=previous.temperature){
-        box(1150,423,375,100,BG);
+        box(1150,325,375,73,BG);
         append_text(number(val,p->temperature)," \260C");
-        label(1160,488,1520,49,p->temperature>=85?WARM:FG,p->temperature?val:"--");
+        label(1160,376,1520,43,p->temperature>=85?WARM:FG,p->temperature?val:"--");
     }
     for(unsigned i=0;i<2;i++){
         if(!all&&previous.total[i]==p->total[i]&&previous.available[i]==p->available[i])continue;
-        int y=710+80*i;
+        int y=744+65*i;
         uint64_t total=p->total[i],avail=p->available[i];
-        box(70,y-49,1460,70,BG);
+        box(70,y-44,1460,59,BG);
         label(80,y,451,32,FG,i?"EFI":"Workspace");
         if(!total||avail>total){label(480,y,930,30,WARM,"Unavailable");continue;}
         unsigned used=(unsigned)((total-avail)*420/total);
@@ -150,6 +152,8 @@ static void panel_draw(const Panel *p){
         capacity(val,avail,i);label(1010,y,1250,31,FG,val);
         capacity(val,total,i);label(1300,y,1520,31,MUTED,val);
     }
+    for(unsigned i=0;i<4;i++)plot_core(p,i,all);
+    present_frame(all);
     previous=*p;panel_valid=1;
 }
 #endif
