@@ -25,6 +25,14 @@ Native is a freestanding x86-64 EFI application. The boot menu and Windows loade
 
 The boot processor owns packet processing and display updates. Interrupts wake it. The earliest timer deadline covers charts, telemetry, USB, DHCP or TCP. Link changes invalidate the old lease and session. Native reads the NIC's own MAC from hardware. The workstation authenticates with its Ed25519 key and can change adapters without updating the Dell.
 
+## Memory policy
+
+On the Dell, [cache initialization](core/cache.h) checks the boot processor's existing identity mappings above 1 MiB. It combines PAT entries with variable MTRRs at each mapping and range boundary using [Intel's memory type rules](https://cdrdv2-public.intel.com/825743/325462-sdm-vol-1-2abcd-3abcd-4.pdf#page=3438). The post-handoff allocator admits writable WB conventional pages. Driver checks require WB DMA buffers and UC for the checked register mappings. Unsupported CPU configurations keep the firmware policy and report it as unverified. Native leaves MTRRs and the original firmware page tables intact.
+
+For the supported Intel graphics aperture, [display setup](boot/display_cache.h) checks the entire page-aligned GOP surface and rejects aliases. It builds private copies of only the affected page tables, splitting large pages to give the framebuffer WC while preserving neighbors and permissions. It selects an existing WC PAT entry or an unused duplicate and verifies the new entry. The mapping switches after firmware handoff and before starting the workers. Each secondary processor sets and checks the same PAT before running jobs. If the checks fail before the switch, the existing mapping stays active. The `mem` command reports the effective types.
+
+The [line allocator](core/lines.h) gives controller-lifetime USB tables separate 64-byte spans in one DMA32 page. Large scratchpad arrays can use a separate page. Event rings and per-device allocations retain page granularity. Each secondary processor publishes a single aligned 64-byte reply. The FIR history occupies a separate private line.
+
 ## Realtek receive
 
 [DMA receive](drivers/ethernet/dma.h) follows the ownership sequence used by [r8168](https://github.com/mtorromeo/r8168/blob/master/src/r8168_n.c) and [r8169](https://github.com/torvalds/linux/blob/master/drivers/net/ethernet/realtek/r8169_main.c). If OWN is set, the NIC still owns the descriptor and the caller can return to event handling. Once OWN clears, Native orders memory accesses, validates status and length, synchronizes the DMA buffer, copies the frame once and returns the descriptor to the NIC. The destination MAC is handled by the network stack. No timer or MAC-based retry gates the copy.

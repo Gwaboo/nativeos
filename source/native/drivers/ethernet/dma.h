@@ -23,11 +23,11 @@ static UINT8 *payload(unsigned i){return ring->in[i]+256;}
 static int cache_supported(void){
     unsigned a=1,b,c,d;
     __asm__ volatile("cpuid":"+a"(a),"=b"(b),"=c"(c),"=d"(d));
-    return (d&(1u<<19)) && ((b>>8)&255)==8;
+    return (d&(1u<<19)) && ((b>>8)&255)*8==CACHE_LINE;
 }
 static void sync_rx(unsigned i,unsigned bytes){
     fence();
-    for(unsigned j=0;j<bytes;j+=64)
+    for(unsigned j=0;j<bytes;j+=CACHE_LINE)
         __asm__ volatile("clflush (%0)"::"r"(payload(i)+j):"memory");
     fence();
 }

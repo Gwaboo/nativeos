@@ -4,15 +4,21 @@
 #ifndef LAB_WORKER_H
 #define LAB_WORKER_H
 #include <stdint.h>
+#include "../lines.h"
 #define JOB_REQUEST 0x284
 #define JOB_CLOCK 0x208
 #define JOB_REPLY 0x340
+#define JOB_PRIVATE (JOB_REPLY+CACHE_LINE)
 #define JOB_BATCH 1024
 enum { JOB_IDLE, JOB_PRNG, JOB_FILTER, JOB_BENCH, JOB_STOP };
 typedef struct {
     uint32_t seq, ack, active, last, value, index;
     uint64_t started, elapsed, samples, worst, busy;
-    uint32_t history[4];
 } Worker;
-_Static_assert(sizeof(Worker)==80,"worker layout");
+// FIR history is private to the worker. Never publish it to the BSP.
+typedef struct { uint32_t history[4]; } WorkerPrivate;
+_Static_assert(sizeof(Worker)==CACHE_LINE && JOB_REPLY%CACHE_LINE==0,"one reply line");
+_Static_assert(JOB_REQUEST/CACHE_LINE==0x280/CACHE_LINE &&
+               JOB_REPLY/CACHE_LINE>0x300/CACHE_LINE,"mailbox separation");
+_Static_assert(JOB_PRIVATE+sizeof(WorkerPrivate)<=0x400,"worker code overlap");
 #endif

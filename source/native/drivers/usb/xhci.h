@@ -221,13 +221,19 @@ static int xstart(Device *d){
     xwr(xc.op,0,2);waitms(1);
     if(!xwait(xc.op,0,2,0)||!xwait(xc.op,4,2048,0)||!(mm32(xc.op,8)&1))return 0;
     xc.state=4;
-    xc.dcbaa=xpage(1);xc.events=xpage(1);xc.cycle=1;
-    UINT64 *erst=xpage(1);
+    // The DCBAA, event ring segment table and scratchpad pointer array
+    // have the same lifetime. Rings and scratch buffers stay page-aligned.
+    LinePage tables={xpage(1),0};
+    xc.dcbaa=line_take(&tables,(xc.slots+1)*sizeof(UINT64));
+    xc.events=xpage(1);xc.cycle=1;
+    UINT64 *erst=line_take(&tables,16);
     if(!xc.dcbaa||!xc.events||!erst||!xring(&xc.command))return 0;
     unsigned scratch=((h2>>27)&31)|((h2>>16)&0x3e0);
     if(scratch){
         if(scratch>512)return 0;
-        UINT64 *list=xpage(1);UINT8 *pool=xpage(scratch);
+        UINT64 *list=line_take(&tables,scratch*sizeof(UINT64));
+        if(!list)list=xpage(1);
+        UINT8 *pool=xpage(scratch);
         if(!list||!pool)return 0;
         for(unsigned i=0;i<scratch;i++)list[i]=(UINTN)(pool+4096*i);
         xc.dcbaa[0]=(UINTN)list;

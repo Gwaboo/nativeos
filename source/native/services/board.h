@@ -96,7 +96,15 @@ int lab_board(unsigned code,unsigned char *dst,unsigned cap){
         SAY("Native RAM ");DEC(ram_in_use()*4);SAY(" KiB | boot allocations ");DEC(boot_pages*4);
         SAY(" KiB | runtime ");DEC((managed-available)*4);SAY(" KiB");ENDL();
         SAY("Managed ");DEC(managed*4);SAY(" KiB | free ");DEC(available*4);
-        SAY(" KiB | ranges ");DEC(used_ranges);SAY(" | skipped pages ");DEC(skipped);ENDL();break;
+        SAY(" KiB | ranges ");DEC(used_ranges);SAY(" | skipped pages ");DEC(skipped);ENDL();
+        if(!policy.root){SAY("Cache policy | firmware (unverified)");ENDL();break;}
+        SAY("Pool WB | excluded pages ");DEC(cache_excluded);
+        SAY(" | framebuffer ");SAY(type_name(frame_type));
+        SAY(" (");SAY(display_request);SAY(")");ENDL();
+        SAY("MMIO | Ethernet ");SAY(type_name(span_type(&policy,bar,256)));
+        SAY(" | NVMe ");SAY(type_name(span_type(&policy,nv.mmio,8192)));
+        SAY(" | xHCI ");SAY(type_name(span_type(&policy,(UINTN)xc.cap,4096)));ENDL();
+        SAY("Cache line ");DEC(CACHE_LINE);SAY(" B | worker reply ");DEC(sizeof(Worker));SAY(" B");ENDL();break;
     case 5:rtc_report(r);break;
     case 6:board_report(r);break;
     case 7:sensors_report(r);break;

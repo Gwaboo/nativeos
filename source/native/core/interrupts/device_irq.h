@@ -9,7 +9,8 @@ static int device_vector(Device *d,UINT16 vector){
     if(x&&x<=0xf4){
         UINT32 c=pci_read(key,x)>>16,t=pci_read(key,x+4),bir=t&7,off=t&~7u;
         UINT64 base=pci_base(d,bir);
-        if(base>=0x100000&&base<0x7fff00000000ULL&&d->length[bir]>=(UINT64)off+16){
+        if(base>=0x100000&&base<0x7fff00000000ULL&&d->length[bir]>=(UINT64)off+16&&
+           cache_mmio(base+off,16)){
             volatile UINT32 *entry=(void *)(UINTN)(base+off);
             pci_write16(key,x+2,c|0xc000);
             if((pci_read(key,x)>>30)!=3){pci_write16(key,x+2,c);return 0;}

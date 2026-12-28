@@ -1,7 +1,16 @@
 #include <stdio.h>
 #include <assert.h>
 #include "core/pages.h"
+#include "core/lines.h"
+static uint8_t pool[4096] __attribute__((aligned(4096)));
 int main(void){
+    LinePage p={pool,0};
+    assert(!line_take(&p,0)&&!line_take(&p,UINT32_MAX));
+    assert(line_take(&p,72)==pool&&line_take(&p,16)==pool+128);
+    assert(!line_take(&p,4096)&&p.used==192);
+    assert(line_take(&p,4096-192)==pool+192&&!line_take(&p,1));
+    p=(LinePage){pool+1,0};
+    assert(!line_take(&p,64));
     assert(!pages_add(0,256)&&!pages_add(UINT64_MAX-4095,2));
     assert(pages_add(0,260)&&pages_add(0x100000000ULL,32));
     assert(!pages_add(0x101000,6)&&managed==36&&available==36);

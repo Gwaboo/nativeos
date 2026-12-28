@@ -9,13 +9,16 @@ static uint8_t page[4096] __attribute__((aligned(4096)));
 int main(void){
     uint32_t *cmd=(uint32_t *)(page+JOB_REQUEST);
     Worker *w=(Worker *)(page+JOB_REPLY);
+    WorkerPrivate *local=(WorkerPrivate *)(page+JOB_PRIVATE);
+    assert((uintptr_t)w%CACHE_LINE==0&&(uintptr_t)local==(uintptr_t)w+CACHE_LINE);
+    local->history[0]=123;
     *(uint64_t *)(page+JOB_CLOCK)=10;
     assert(!worker_step(page));
     *cmd=257;
     assert(worker_step(page)&&w->active==1&&w->samples==1024);
     uint32_t a=1;
     for(int i=0;i<1024;i++)a=next_sample(a);
-    assert(w->value==a);
+    assert(w->value==a&&local->history[0]==123);
     *cmd=516;assert(!worker_step(page)&&w->samples==1024&&w->elapsed==1);
     *cmd=770;assert(worker_step(page)&&w->samples==1024);
     uint32_t sum=0;
@@ -25,6 +28,7 @@ int main(void){
         sum+=result>>4;
     }
     assert(w->value==sum);
+    for(unsigned j=0;j<4;j++)assert(local->history[j]==((1021+j)*257&65535));
     *cmd=1028;assert(!worker_step(page));
     *cmd=1283;for(int i=0;i<9;i++)assert(worker_step(page));
     assert(!worker_step(page)&&w->samples==10240&&w->elapsed==10&&w->busy==12);

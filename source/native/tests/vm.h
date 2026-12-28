@@ -1,5 +1,9 @@
 // Instrumented VM build only. Never run these writes against real disks.
 static void vm_check(void){
+    if(!policy.root)stop("VM missing cache features");
+    if(frame_type!=MT_WC)stop("VM framebuffer policy");
+    if(!managed||!cache_dma(nv.dma,sizeof(*nv.dma)))stop("VM RAM policy");
+    if(!cache_mmio(nv.mmio,8192))stop("VM NVMe policy");
     extern int ws_open(const char*,unsigned,unsigned*);
     extern int ws_close(unsigned);
     extern int ws_io(unsigned,int,uint64_t,uint8_t*,unsigned,unsigned*);
@@ -12,6 +16,7 @@ static void vm_check(void){
     if(!pci_device(nv.pci)||nv.pci!=0x80003800)stop("PCI location");
     UINT8 us[1024]={0};
     lab_board(11,us,1023);
+    if(!xc.cap||!cache_mmio((UINTN)xc.cap,4096))stop("VM xHCI policy");
     unsigned keyboard=0,disk=0;
     for(unsigned i=0;i<xc.used;i++){
         XSlot *u=xc.slots_used+i;

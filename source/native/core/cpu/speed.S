@@ -32,6 +32,7 @@ speed_start:
     jne .Lstop
     mov %ebx,0x308(%esi)
     push %ecx
+    call .Lpat
     call .Lclock_init
     pop %ecx
     # EDI = MWAIT hint or -1 (poll without MONITOR).
@@ -129,6 +130,24 @@ speed_start:
     .quad 0
     .quad 0x00cf9b000000ffff
     .quad 0x00cf93000000ffff
+.org speed_start+0x3a0
+# Set the same PAT as the BSP before any worker can run. Paging is
+# disabled on the secondary processors, so no translations are live.
+.Lpat:
+    movl 0x240(%esi),%eax
+    movl 0x244(%esi),%edx
+    movl %eax,%ecx
+    orl %edx,%ecx
+    jz .Lpat_done
+    movl $0x277,%ecx
+    wrmsr
+    rdmsr
+    cmpl 0x240(%esi),%eax
+    jne .Lstop
+    cmpl 0x244(%esi),%edx
+    jne .Lstop
+.Lpat_done:
+    ret
 .org speed_start+0x400
     .incbin WORKER_PATH
 #include "apclock.S"

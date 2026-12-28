@@ -197,7 +197,7 @@ static void storage_start(void){
     UINT32 bar0=storage_pci(16);
     UINT64 base=bar0&~15u;
     if(bar0&4)base|=(UINT64)storage_pci(20)<<32;
-    if(base!=nv.mmio)return;
+    if(base!=nv.mmio||!cache_mmio(base,8192)||!cache_dma(nv.dma,sizeof(*nv.dma)))return;
     UINT16 cmd=storage_pci(4);
     if((cmd&6)!=6){
         // PCI config address still points to this controller's command word.

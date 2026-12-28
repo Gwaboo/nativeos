@@ -44,12 +44,14 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
         if(s==EFI_INVALID_PARAMETER)continue;
         if(EFI_ERROR(s))break;
         __asm__ volatile("cli":::"memory");
+        cache_init();
         for(UINTN off=0;ds>=sizeof(*map)&&off+ds<=bytes;off+=ds){
             EFI_MEMORY_DESCRIPTOR *m=(void *)((UINT8 *)map+off);
             if(m->Type==EfiConventionalMemory && (m->Attribute&EFI_MEMORY_WB) &&
-               !(m->Attribute&EFI_MEMORY_RUNTIME))pages_add(m->PhysicalStart,m->NumberOfPages);
+               !(m->Attribute&EFI_MEMORY_RUNTIME))cache_add_ram(m->PhysicalStart,m->NumberOfPages);
         }
         pci_discover();
+        display_cache_start();
         Device *net=pci_network();
         if(net){nic_key=net->key;bar=(UINT32)pci_base(net,2);}
         run();

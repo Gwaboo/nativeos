@@ -16,11 +16,11 @@ static inline uint64_t stamp(void){
 static inline uint32_t next_sample(uint32_t x){
     x^=x<<13;x^=x>>17;return x^(x<<5);
 }
-static inline void process(Worker *w){
+static inline void process(Worker *w,WorkerPrivate *local){
     uint32_t x=w->value;
     if(w->active==JOB_FILTER){
         // Five-tap low-pass FIR on a generated 16-bit sawtooth.
-        uint32_t a=w->history[0],b=w->history[1],c=w->history[2],d=w->history[3];
+        uint32_t a=local->history[0],b=local->history[1],c=local->history[2],d=local->history[3];
         uint32_t phase=w->index;
         for(unsigned i=0;i<JOB_BATCH;i++){
             phase=(phase+257)&65535;
@@ -28,7 +28,7 @@ static inline void process(Worker *w){
             a=b;b=c;c=d;d=phase;
         }
         w->index=phase;
-        w->history[0]=a;w->history[1]=b;w->history[2]=c;w->history[3]=d;
+        local->history[0]=a;local->history[1]=b;local->history[2]=c;local->history[3]=d;
     }else{
         for(unsigned i=0;i<JOB_BATCH;i++)x=next_sample(x);
     }
@@ -37,6 +37,7 @@ static inline void process(Worker *w){
 }
 ENTRY unsigned worker_step(uint8_t *page){
     Worker *w=(Worker *)(page+JOB_REPLY);
+    WorkerPrivate *local=(WorkerPrivate *)(page+JOB_PRIVATE);
     uint32_t cmd=__atomic_load_n((uint32_t *)(page+JOB_REQUEST),__ATOMIC_ACQUIRE);
     if(cmd==w->ack&&!w->active)return 0;
     Worker *dest=w,copy=*w;
@@ -46,7 +47,7 @@ ENTRY unsigned worker_step(uint8_t *page){
         if(mode>=JOB_PRNG&&mode<=JOB_BENCH){
             w->active=w->last=mode;
             w->samples=w->worst=w->elapsed=w->index=0;
-            for(unsigned i=0;i<4;i++)w->history[i]=0;
+            if(mode==JOB_FILTER)for(unsigned i=0;i<4;i++)local->history[i]=0;
             w->value=mode==JOB_FILTER?0:1;
             w->started=stamp();
         }else if(w->active){
@@ -56,7 +57,7 @@ ENTRY unsigned worker_step(uint8_t *page){
     }
     if(w->active){
         uint64_t prev=w->elapsed;
-        process(w);
+        process(w,local);
         w->elapsed=stamp()-w->started;
         w->busy+=w->elapsed-prev;
         if(w->elapsed-prev>w->worst)w->worst=w->elapsed-prev;
