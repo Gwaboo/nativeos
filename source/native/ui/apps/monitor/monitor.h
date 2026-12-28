@@ -12,14 +12,14 @@ static void memory_trace(const Panel *p,uint8_t *data){
     for(unsigned i=0;i<HISTORY;i++)data[i]=i<first?0:(unsigned)((p->ram[i]-lo)*100/(hi-lo));
 }
 static void draw_monitor(Bounds b){
-    int x=b.x+30,y=b.y+TITLE_H+48,w=b.w-60;
+    int x=b.x+30,y=b.y+APP_TOP+42,w=b.w-60;
     char v[56];
     label(x,y,x+290,25,FG,"Activity");
     append_text(decimal(v,(panel.mhz+5)/10)," GHz");
     label(x+w-260,y,x+w-130,22,BLUE,panel.mhz?v:"--");
     append_text(number(v,panel.temperature)," \260C");
     label(x+w-110,y,x+w,22,WARM,panel.temperature?v:"--");
-    int step=(b.h-158)/5;
+    int step=(b.h-152-MENU_BAR_H)/5;
     uint8_t ram[HISTORY];memory_trace(&panel,ram);
     for(int k=0;k<5;k++){
         begin_layer();

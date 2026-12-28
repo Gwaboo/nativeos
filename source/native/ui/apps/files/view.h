@@ -1,45 +1,33 @@
-static const char *const locations[]={"/","/workspace","/efi","/usb","/usb2","/usb3","/usb4","/usb5","/usb6","/usb7","/usb8"};
-
-enum { FILE_SIDE_STEP=33, FILE_LOCATIONS=sizeof locations/sizeof locations[0] };
-enum { CREATE_DIR, RENAME_ITEM, REMOVE_ITEM, PAGE_PREV, PAGE_NEXT, FILE_BUTTONS };
+#include "computer.h"
+enum { PAGE_PREV, PAGE_NEXT, FILE_BUTTONS };
 static const Button file_buttons[FILE_BUTTONS]={
-    {SIDE+15,CONTENT_Y+6,112},{SIDE+132,CONTENT_Y+6,92},{SIDE+229,CONTENT_Y+6,78},
     {-201,CONTENT_Y+6,98},{-98,CONTENT_Y+6,75}
 };
-static Bounds file_dialog(Bounds b){
-    return (Bounds){b.x+b.w/2-270,b.y+b.h/2-80,540,160};
-}
-enum { DIALOG_CANCEL,DIALOG_APPLY,DIALOG_BUTTONS };
-static const Button dialog_buttons[DIALOG_BUTTONS]={{314,110,88},{410,110,110}};
 static Scroll file_scroll(Bounds b){
     if(browser.mode>FILE_VIEW)return (Scroll){0};
-    return scroll_rows(b,b.y+LIST_Y,32,file_rows(),browser.mode==FILE_VIEW?browser.lines:browser.count,&browser.offset,0);
+    return scroll_rows(b,b.y+LIST_Y,row_height(),file_rows(),browser.mode==FILE_VIEW?browser.lines:browser.count,&browser.offset,0);
 }
 static void draw_files(Bounds b){
     Scroll scroll=file_scroll(b);
-    char path[100];const char *view=browser.path;
-    unsigned n=str_count(view);
-    if(n>96){append_text(append_text(path,"..."),view+n-93);view=path;}
-    nav(b,view,"Refresh");
     int x=b.x+SIDE+15,y=b.y+CONTENT_Y,edge=b.x+b.w-18;
-    for(int i=0;i<FILE_LOCATIONS;i++){
-        const char *s=i?locations[i]:"This PC";
-        if(i>=3&&!browser_drives[i-3])continue;
-        Bounds r=side_rect(b,i,FILE_SIDE_STEP);
-        side_button(r.x,r.y,s,same_text(browser.path,locations[i]));
-    }
     begin_layer();
-    if(browser.mode==FILE_VIEW){
+    int home=computer();
+    if(home)drive_rows(b,x,y,edge);
+    else if(browser.mode==FILE_VIEW){
         label(x,y+28,edge,19,DESK_ACCENT,browser.items[browser.sel].name);
     }else{
-        paint_button(b,file_buttons[CREATE_DIR],"New folder",0);
-        paint_button(b,file_buttons[RENAME_ITEM],"Rename",0);
-        paint_button(b,file_buttons[REMOVE_ITEM],"Delete",0);
-        paint_button(b,file_buttons[PAGE_PREV],"Previous",browser.page>0);
-        paint_button(b,file_buttons[PAGE_NEXT],"Next",browser.more);
+        label(x+35,y+25,edge-205,16,DESK_DIM,"Name");
+        if(browser.page||browser.more){
+            paint_button(b,file_buttons[PAGE_PREV],"Previous",browser.page>0);
+            paint_button(b,file_buttons[PAGE_NEXT],"Next",browser.more);
+        }else{
+            label(edge-194,y+25,edge-120,16,DESK_DIM,"Type");
+            label(edge-112,y+25,edge-6,16,DESK_DIM,"Size");
+        }
+        box(x,y+34,edge-x,1,DESK_EDGE);
     }
     int rows=file_rows();
-    for(int j=0;j<rows;j++){
+    for(int j=0;!home&&j<rows;j++){
         int idx=j+browser.offset,yy=b.y+LIST_Y+j*32;
         if(browser.mode==FILE_VIEW){
             if(idx<browser.lines)label(x,yy+21,edge-10,16,FG,browser.preview[idx]);
@@ -67,58 +55,43 @@ static void draw_files(Bounds b){
     statusbar(b,browser.status);
     if(browser.mode>=FILE_PATH){
         static const char *const prompts[]={"Open folder","New folder","Rename","Delete permanently?"};
-        Bounds dialog=file_dialog(b);x=dialog.x;y=dialog.y;
+        Bounds dialog=window_dialog(b);x=dialog.x;y=dialog.y;
         box(x-1,y-1,dialog.w+2,dialog.h+2,DESK_EDGE);box(x,y,dialog.w,dialog.h,DESK_BAR);
-        label(x+20,y+35,x+522,20,FG,prompts[browser.mode-FILE_PATH]);
+        int trash=browser.mode==FILE_REMOVE&&under_path(browser.path,HOME_PATH)&&!under_path(browser.path,TRASH_PATH);
+        label(x+20,y+35,x+522,20,FG,trash?"Move to Trash?":prompts[browser.mode-FILE_PATH]);
         box(x+18,y+53,504,36,BG);
         draw_edit(browser.editor,browser.edit,x+26,y+78,x+515,17,
                   browser.mode!=FILE_REMOVE&&!browser.cancel&&foreground()==APP_FILES);
         paint_button(dialog,dialog_buttons[DIALOG_CANCEL],"Cancel",browser.cancel);
-        paint_button(dialog,dialog_buttons[DIALOG_APPLY],browser.mode==FILE_REMOVE?"Delete":"OK",!browser.cancel);
+        paint_button(dialog,dialog_buttons[DIALOG_APPLY],browser.mode==FILE_REMOVE?(trash?"Move":"Delete"):"OK",!browser.cancel);
     }
 }
 
 static void file_click(Bounds b,int x,int y,int right){
-    int xx=x-b.x,yy=y-b.y;
+    int yy=y-b.y;
     if(browser.mode>=FILE_PATH){
-        int action=button_at(file_dialog(b),dialog_buttons,DIALOG_BUTTONS,x,y);
+        int action=button_at(window_dialog(b),dialog_buttons,DIALOG_BUTTONS,x,y);
         if(action==DIALOG_CANCEL)browser.mode=FILE_LIST;
         if(action==DIALOG_APPLY)file_apply();
-        return;
-    }
-    if(yy<CONTENT_Y){
-        switch(nav_at(b,x,y)){
-        case NAV_BACK:file_history(-1);break;
-        case NAV_NEXT:file_history(1);break;
-        case NAV_UP:file_up();break;
-        case NAV_PATH:file_prompt(FILE_PATH);break;
-        case NAV_ACTION:file_list();break;
-        }
-        return;
-    }
-    if(xx<SIDE){
-        int i=side_at(b,x,y,FILE_SIDE_STEP,FILE_LOCATIONS);
-        if(i>=0&&(i<3||browser_drives[i-3]))file_go(locations[i]);
         return;
     }
     int rows=file_rows();
     if(browser.mode==FILE_VIEW){file_up();return;}
     if(yy<LIST_Y){
+        if(computer()){if(right)popup(MENU_EMPTY,x,y,APP_FILES);return;}
+        if(!browser.page&&!browser.more)return;
         switch(button_at(b,file_buttons,FILE_BUTTONS,x,y)){
-        case CREATE_DIR:file_prompt(FILE_MKDIR);break;
-        case RENAME_ITEM:file_prompt(FILE_RENAME);break;
-        case REMOVE_ITEM:file_prompt(FILE_REMOVE);break;
         case PAGE_PREV:file_page(-1);break;
         case PAGE_NEXT:file_page(1);break;
         }
         return;
     }
-    int row=(yy-LIST_Y)/32;
-    if(row>=rows||browser.offset+row>=browser.count){if(right)popup(MENU_FOLDER,x,y,APP_FILES);return;}
+    int row=(yy-LIST_Y)/row_height();
+    if(row>=rows||browser.offset+row>=browser.count){if(right)popup(computer()?MENU_EMPTY:MENU_FOLDER,x,y,APP_FILES);return;}
     browser.sel=browser.offset+row;
     unsigned long long now=ui_ms();
     desk.last_win=-1;
-    if(right){popup(MENU_FILE,x,y,APP_FILES);desk.last_row=-1;}
+    if(right){popup(computer()?MENU_DRIVE:MENU_FILE,x,y,APP_FILES);desk.last_row=-1;}
     else if(desk.last_row==browser.sel&&now-desk.last_click<450){
         desk.last_row=-1;file_open();
     }else{desk.last_row=browser.sel;desk.last_click=now;}

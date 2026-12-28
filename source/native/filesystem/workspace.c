@@ -45,6 +45,9 @@ static int readonly(unsigned p){return p>=2&&!usb_writable(p-2);}
 static int is_nt(unsigned p){return p>=2&&media[p-2].nt;}
 static FIL file;
 static DIR dir;
+// The same handle API serves local windows, console writes and SFTP.
+static unsigned changes[FF_VOLUMES];
+unsigned ws_revision(unsigned vol){return vol<FF_VOLUMES?changes[vol]:0;}
 static unsigned ready,efi_ready,fh,dh,serial,access_mode,rootdir,root_index;
 #include "exfat_check.h"
 static unsigned next(void){if(!++serial)serial++;return serial;}
@@ -109,6 +112,7 @@ int ws_close(unsigned h){
     if(h==dh){dh=0;if(rootdir){rootdir=0;return 0;}return is_nt(dp)?nt_close(dp-2,1):code(f_closedir(&dir));}
     if(h!=fh)return 4;
     fh=0;
+    if(access_mode&2)changes[fp]++;
     if(is_nt(fp))return nt_close(fp-2,0);
     int r=code(f_close(&file));
     if(fp>=2&&(!slice_sync(fp-2)||r))return 4;
@@ -275,6 +279,7 @@ int ws_change(unsigned op,const char *s,const char *to){
     unsigned p=path[0]-'0';
     if(readonly(p))return 3;
     if(op==18&&(!to||!resolve(to,dest)||mount_root(to)||dest[0]!=path[0]))return 3;
+    changes[p]++;
     if(is_nt(p))return nt_change(p-2,op,path+2,op==18?dest+2:NULL);
     if(op==14)return code(f_mkdir(path));
     if(op==18)return code(f_rename(path,dest));

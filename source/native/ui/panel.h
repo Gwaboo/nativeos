@@ -18,6 +18,8 @@ typedef struct {
     int pointer,mx,my,buttons;
 } Panel;
 static int panel_valid;
+// Extra text rows for Notepad and file icons. Boot and recovery retain their smaller canvas.
+#define DISPLAY_OP_LIMIT 11264
 #include "../../display/raster.h"
 static char *number(char *p,unsigned n){
     if(n>=10)p=number(p,n/10);

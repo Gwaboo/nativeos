@@ -40,7 +40,7 @@ static void render(unsigned w,unsigned h,int output){
         p.trace[3][i]=(i>17&&i<23)||(i>39&&i<45)?100:0;
     }
     memset(&desk,0,sizeof desk);memset(&term,0,sizeof term);
-    desktop_start();show_app(APP_MONITOR);
+    desktop_start();nav_open(APP_MONITOR);
     panel_draw(&p);
     assert(writes==(uint64_t)w*h);
     check_network_icon();

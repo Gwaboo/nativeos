@@ -13,8 +13,7 @@ static void desktop_draw(void){
         int id=desk.order[j];
         if(!shown(id))continue;
         Bounds b=desk.windows[id].b;
-        titlebar(id,b,top==id);
-        app_draw(id,b);
+        window_draw(id,b,top==id);
     }
     draw_popup();viewport=(Damage){0};draw_pointer(&panel);
     panel_valid=present_frame(!panel_valid,raster_span);
@@ -46,10 +45,7 @@ static void desktop_start(void){
 static void desktop_tick(void){
     if(desk.requested){
         int r=desk.requested;desk.requested=0;
-        if(r==5){if(foreground()>=0)conceal();desk.menu=0;}
-        else if(r==4)open_settings(SEC_SYSTEM);
-        else if(r==6)open_settings(SEC_ABOUT);
-        else show_app(r-1);
+        nav_request(r);
         desk.dirty=1;
     }
     apps_media_changed();

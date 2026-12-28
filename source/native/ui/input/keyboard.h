@@ -2,7 +2,7 @@ static void key_event(int key,int mods){
     int id=foreground();
     if(key==HID_F11){
         desk.key_test=!desk.key_test;desk.held_keys[0]=0;
-        if(desk.key_test)open_settings(SEC_USB);
+        if(desk.key_test)nav_open(GO_SETTINGS+SEC_USB);
         return;
     }
     if(key==HID_CAPS_LOCK||key==HID_SCROLL_LOCK||key==HID_NUM_LOCK){
@@ -31,13 +31,15 @@ static void key_event(int key,int mods){
     }
     if(mods&MOD_GUI){
         if(key==HID_D)conceal();
-        if(key==HID_E)show_app(APP_FILES);
-        if(key==HID_I)open_settings(SEC_SYSTEM);
-        if(key==HID_R)show_app(APP_CONSOLE);
+        if(key==HID_E)nav_open(GO_COMPUTER);
+        if(key==HID_I)nav_open(GO_SETTINGS+SEC_SYSTEM);
+        if(key==HID_R)nav_open(APP_CONSOLE);
         if(id>=0&&key==HID_UP&&!desk.windows[id].full)win_action(id,WIN_MAXIMIZE);
         if(id>=0&&key==HID_DOWN)win_action(id,desk.windows[id].full?WIN_MAXIMIZE:WIN_MINIMIZE);
         return;
     }
+    if((!desk.menu||desk.menu==MENU_BAR)&&menu_tab_key(id,key,mods))return;
+    if(desk.menu==MENU_BAR&&((mods&MOD_CTRL)||((mods&MOD_ALT)&&(key==HID_F4||key==HID_TAB))))desk.menu=0;
     if(desk.menu){
         if(key==HID_ESC)desk.menu=0;
         if(key==HID_HOME)desk.item=0;
@@ -56,17 +58,15 @@ static void key_event(int key,int mods){
     }
     if((mods&MOD_CTRL)&&key==HID_W&&id>=0){win_action(id,WIN_CLOSE);return;}
     if((mods&MOD_ALT)&&!(id==APP_FILES||id==APP_SETTINGS))return;
-    if(key>=HID_F2&&key<=HID_F5){show_app(key-HID_F2);return;}
-    if(key==HID_F6){open_settings(SEC_SYSTEM);return;}
-    if(key==HID_F12){conceal();return;}
+    if(nav_shortcut(key))return;
     if(id<0){
         if(key==HID_HOME)desk.icon=0;
-        if(key==HID_END)desk.icon=APPS-1;
+        if(key==HID_END)desk.icon=desktop_entries()-1;
         if(key==HID_RIGHT||key==HID_LEFT||key==HID_DOWN||key==HID_UP||key==HID_TAB){
             int back=key==HID_LEFT||key==HID_UP||(key==HID_TAB&&(mods&MOD_SHIFT));
-            desk.icon=desk.icon<0?(back?APPS-1:0):(desk.icon+APPS+(back?-1:1))%APPS;
+            desk.icon=desk.icon<0?(back?desktop_entries()-1:0):(desk.icon+desktop_entries()+(back?-1:1))%desktop_entries();
         }
-        if((key==HID_ENTER||key==HID_KP_ENTER||key==HID_SPACE)&&desk.icon>=0)show_app(desk.icon);
+        if((key==HID_ENTER||key==HID_KP_ENTER||key==HID_SPACE)&&desk.icon>=0)desktop_open(desk.icon);
         if(key==HID_ESC)desk.icon=-1;
         return;
     }

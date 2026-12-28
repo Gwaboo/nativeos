@@ -113,12 +113,14 @@ Native opens on the desktop. At 1080p Files opens at 558 × 378 pixels. The titl
 | Key | Action |
 | --- | --- |
 | Windows key / Ctrl+Esc | Toggle Start |
-| F2 | Files |
+| F2 | Files at Home |
 | F3 | Local console. Type `help` for commands |
 | F4 | Monitor with one live graph per core |
 | F5 | Settings. Tab and Shift+Tab move between System, Display, Network, Storage, Processor, USB and About |
 | F6 | Jump to Settings → System. Enter opens Monitor |
-| Win+E / Win+I / Win+R | Files / Settings / local Console |
+| F7 | Notepad |
+| F8 | Computer and mounted drives |
+| Win+E / Win+I / Win+R | Computer / Settings / local Console |
 | Win+Up / Win+Down | Maximize / restore or minimize |
 | Alt+Space / Ctrl+W | Window menu / close |
 | F11 | Toggle the local keyboard check on the USB page |
@@ -130,13 +132,21 @@ Press **Win+I** then **End** to open Settings → About. The text wraps to the w
 
 The scrollbar appears on the right when content exceeds the available rows in About, Files, previews and Console. Click the track to move a page or drag the thumb. The wheel scrolls the window under the pointer without taking focus. Console follows new output and supports Page Up, Page Down, Ctrl+Home and Ctrl+End.
 
-Files and Settings share navigation controls. In Files, double-click or press Enter to open, Backspace to go up, Left or Right for history and Page Up or Page Down to change pages. Ctrl+L edits the path and Ctrl+A selects the contents. Ctrl+R refreshes. Ctrl+N makes a folder, Ctrl+E renames and Delete asks for permanent removal. Changes are limited to the workspace and writable USB folders. EFI is list-only in the local Files window. The local console is a built-in command interpreter. Neither app requires a network session.
+Home opens the existing `/workspace` directory. Native creates missing Desktop, Documents, Downloads, Music, Pictures, Videos and Trash folders there. Computer opens the list of mounted volumes with free space and local access. Network opens network settings. Remote file shares are not implemented. SFTP paths stay the same.
+
+The desktop shows up to 16 entries from `/workspace/Desktop` alongside built-in launchers. Open Home → Desktop to see the full folder. To create a shortcut, right-click a Home item and choose Desktop shortcut. A `.link` contains a path under `/workspace` and opens a file or folder. It never executes a command.
+
+Files and Settings share navigation controls. In Files, double-click or press Enter to open, Backspace to go up, Left or Right for history and Page Up or Page Down to change pages. Ctrl+L edits the path and Ctrl+A selects the contents. Ctrl+R refreshes. Ctrl+N makes a folder, Ctrl+E renames. Delete asks to move Home items to Trash. Use Move to Home in Trash to recover them into the top level of Home. Removal inside Trash or on a writable USB disk is permanent after confirmation. Changes are limited to the workspace and writable USB folders. EFI is list-only in the local Files window. The local console is a built-in command interpreter. Neither app requires a network session.
 
 The standard USB boot keyboard layout uses US English. Both sets of modifiers work. Caps Lock inverts Shift for letters. Num Lock starts on and Shift reverses keypad mode. With Num Lock off the keypad uses arrows, Home, End, Insert, Delete and paging. Arrow keys also select desktop icons. Enter opens the selection. Repeat starts after 400 ms and runs at about 30 presses per second for text and navigation. Lock LEDs depend on keyboard support.
 
+Notepad opens plain ASCII files up to 8 KiB under Home with `.txt`, `.md`, `.c`, `.h`, `.ini` or `.log` extensions. Other files use the existing preview. Use Alt+F, Alt+E, Alt+V or Alt+H to open File, Edit, View or Help. Arrow keys navigate menu headings and entries. Enter activates and Esc dismisses. Ctrl+N starts a document, Ctrl+O opens Files, Ctrl+S saves and Ctrl+Shift+S saves a separate copy. Enter an absolute Home path in Save as. Ctrl+W prompts before closing unsaved work. Notepad edits one document at a time.
+
+Native tracks writes by volume across local and remote file handles. Notepad rechecks its saved bytes after a change and again at save time. If the file changes or disappears, save to a new path. Same-size edits are detected. A pending Files rename or deletion asks for a refresh after any change on its volume. SSH and SFTP clients can still write independently. These checks do not lock files for other programs. A save stages a sibling `.new` file and temporarily renames an existing original to `.prev`. After a failed save or a power interruption, inspect both files before retrying.
+
 Text fields in Files and Console support arrows, Home, End, Shift selection, Ctrl+Left/Right by word, Insert overwrite, Delete, Backspace and Ctrl+A/C/X/V. The clipboard is local text only. Console Tab completes a unique command prefix. F11 shows currently held keys locally and suspends app shortcuts. Press F11 again to finish. Some keys such as Print Screen and Pause have no desktop action. Media keys, vendor Fn layers and non-boot HID reports are outside this driver.
 
-Over SSH, `desktop` reports the visible app, wallpaper, input counters and frame errors. Use `desktop files`, `desktop console`, `desktop monitor`, `desktop settings`, `desktop about` or `desktop show` to queue a view change. The last command returns to the desktop.
+Over SSH, `desktop` reports the visible app, wallpaper, input counters and frame errors. Use `desktop files`, `desktop computer`, `desktop notepad`, `desktop console`, `desktop monitor`, `desktop settings`, `desktop about` or `desktop show` to queue a view change. The last command returns to the desktop.
 
 The release includes `EFI/OptiPlexLab/Alpine.bgrx`. Put it beside Native.efi for the 1920 × 1080 wallpaper. Each pixel takes four bytes in blue, green, red, unused order. If absent or invalid in length, Native starts with a solid background. Switching to Solid in Display keeps the image in memory for instant switching. Display preferences reset on reboot.
 

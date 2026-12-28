@@ -2,15 +2,9 @@ static void prop(int x,int y,int end,const char *key,const char *value){
     label(x,y,x+185,17,DESK_DIM,key);label(x+198,y,end,18,FG,value);
 }
 static void draw_settings(Bounds b){
-    char path[64],v[84];
-    append_text(append_text(path,"Settings  /  "),sections[desk.section]);
-    nav(b,path,"Desktop");
+    char v[84];
     Bounds body=settings_body(b);
     int x=body.x,y=b.y+CONTENT_Y,end=x+body.w;
-    for(int j=0;j<SECTIONS;j++){
-        Bounds r=side_rect(b,j,SETTINGS_SIDE_STEP);
-        side_button(r.x,r.y,sections[j],j==desk.section);
-    }
     begin_layer();
     if(desk.section==SEC_ABOUT){draw_about(b);return;}
     label(x,y+47,end,28,FG,sections[desk.section]);
@@ -47,7 +41,7 @@ static void draw_settings(Bounds b){
         for(int k=0;k<4;k++){
             if(k>=2&&!panel.drive[k])continue;
             char name[36];
-            if(k<2)append_text(name,k?"EFI":"Workspace");
+            if(k<2)append_text(name,k?"EFI":"Filesystem");
             else{
                 char *tag=number(append_text(name,"USB "),panel.drive[k]);
                 if(panel.state[k]==3||!panel.state[k])append_text(tag,panel.state[k]?"   RW":"   RO");

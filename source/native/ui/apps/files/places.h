@@ -1,0 +1,106 @@
+// Names in the shell are independent of stable storage paths.
+#define HOME_PATH "/workspace"
+#define DESKTOP_PATH HOME_PATH "/Desktop"
+#define TRASH_PATH HOME_PATH "/Trash"
+static const char *const mounts[]={HOME_PATH,"/efi","/usb","/usb2","/usb3","/usb4","/usb5","/usb6","/usb7","/usb8"};
+static const char *const personal[]={"Desktop","Documents","Downloads","Music","Pictures","Videos","Trash"};
+enum { MOUNTS=sizeof mounts/sizeof mounts[0], PERSONAL=sizeof personal/sizeof personal[0],
+       DRIVE_STEP=90,DESK_FILES=16 };
+static struct {
+    int mounted,rw;
+    uint64_t total,available;
+} file_devices[MOUNTS];
+static struct {
+    Item items[DESK_FILES];
+    int count,ready;
+    unsigned revision;
+} folder;
+extern unsigned ws_revision(unsigned);
+extern int volume_space(unsigned,uint64_t*,uint64_t*);
+static int under_path(const char *s,const char *base){
+    if(!begins(s,base))return 0;
+    s+=str_count(base);
+    return !*s||*s=='/';
+}
+static int mount_id(const char *s){
+    for(int i=0;i<MOUNTS;i++)if(under_path(s,mounts[i]))return i;
+    return -1;
+}
+static int computer(void){return same_text(browser.path,"/");}
+static int row_height(void){return computer()?DRIVE_STEP:32;}
+static void refresh_devices(int space){
+    unsigned a[3];
+    for(int i=0;i<MOUNTS;i++){
+        int ok=!ws_stat(mounts[i],0,a);
+        file_devices[i].mounted=ok;
+        file_devices[i].rw=ok&&i!=1&&(a[1]&0222);
+        if(!ok||(space&&!volume_space(i,&file_devices[i].total,&file_devices[i].available)))
+            file_devices[i].total=file_devices[i].available=0;
+    }
+}
+static void personal_path(char *p,int i){
+    append_text(append_text(p,HOME_PATH "/"),personal[i]);
+}
+static int standard_place(const char *s){
+    char path[64];
+    for(int i=0;i<PERSONAL;i++){
+        personal_path(path,i);if(same_text(s,path))return 1;
+    }
+    return 0;
+}
+static void refresh_desktop(void){
+    unsigned h,a[3],rev=ws_revision(0);
+    if((folder.ready&&rev==folder.revision)||!ws_idle())return;
+    folder.ready=1;folder.count=0;folder.revision=rev;
+    desk.icon=-1;desk.dirty=1;
+    if(ws_open(DESKTOP_PATH,64,&h))return;
+    while(folder.count<DESK_FILES){
+        Item *f=folder.items+folder.count;
+        char name[257]={0};
+        if(ws_next(h,name,a))break;
+        copy_text(f->name,sizeof f->name,name);
+        f->dir=(a[1]&0170000)==0040000;
+        f->size=((uint64_t)a[2]<<32)|a[0];folder.count++;
+    }
+    ws_close(h);
+}
+// Run once after storage discovery, never from a paint callback.
+static void places_start(void){
+    refresh_devices(0);
+    if(!file_devices[0].rw||!ws_idle())return;
+    for(int i=0;i<PERSONAL;i++){
+        char path[64];unsigned a[3];
+        personal_path(path,i);
+        if(ws_stat(path,0,a)==2)ws_change(14,path,NULL);
+    }
+    refresh_desktop();
+}
+static void display_path(char *out,const char *path){
+    if(same_text(path,"/"))append_text(out,"Computer");
+    else if(under_path(path,HOME_PATH))append_text(append_text(out,"Home"),path+sizeof HOME_PATH-1);
+    else if(under_path(path,"/efi"))append_text(append_text(out,"EFI System"),path+4);
+    else copy_text(out,PATH_CAP,path);
+}
+static int desktop_rows(void){
+    return clamp_value(((task_y*3/4)-4)/82,1,32);
+}
+static int desktop_entries(void){return APPS+folder.count;}
+static Bounds icon_bounds(int id){
+    int rows=desktop_rows();
+    return (Bounds){7+94*(id/rows),15+82*(id%rows),82,65};
+}
+static int file_read_link(const char *path,char *dst){
+    unsigned h,n=0;
+    if(!ws_idle()||ws_open(path,1,&h))return 0;
+    int r=ws_io(h,0,0,(uint8_t *)dst,PATH_CAP,&n);
+    if(ws_close(h)||r>1||!n||n>=PATH_CAP)return 0;
+    while(n&&(dst[n-1]=='\r'||dst[n-1]=='\n'))n--;
+    dst[n]=0;
+    for(unsigned i=0;i<n;i++)if(dst[i]<32||dst[i]>126)return 0;
+    return under_path(dst,HOME_PATH);
+}
+static int is_shortcut(const char *name){
+    unsigned n=str_count(name);
+    return n>5&&same_text(name+n-5,".link");
+}
+static void desktop_open(int id);

@@ -1,4 +1,3 @@
-enum { SETTINGS_SIDE_STEP=39 };
 enum { OPEN_MONITOR, WALL_ALPINE, WALL_SOLID, TOGGLE_CLOCK, OPEN_FILES,
        CPU_DOWN, CPU_UP, CPU_MAX, CPU_MONITOR, SETTING_ACTIONS };
 typedef struct {unsigned char section;Button bounds;const char *label;} SettingAction;
@@ -7,14 +6,14 @@ static const SettingAction settings_actions[SETTING_ACTIONS]={
     [WALL_ALPINE] ={SEC_DISPLAY,{0,115,126},"Alpine"},
     [WALL_SOLID]  ={SEC_DISPLAY,{135,115,126},"Solid"},
     [TOGGLE_CLOCK]={SEC_DISPLAY,{270,115,166},"Hide clock"},
-    [OPEN_FILES]  ={SEC_STORAGE,{0,180,128},"Open Files"},
+    [OPEN_FILES]  ={SEC_STORAGE,{0,180,128},"Computer"},
     [CPU_DOWN]    ={SEC_CPU,{0,150,116},"-" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
     [CPU_UP]      ={SEC_CPU,{125,150,116},"+" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
     [CPU_MAX]     ={SEC_CPU,{250,150,96},"Max"},
     [CPU_MONITOR] ={SEC_CPU,{355,150,120},"Monitor"}
 };
 static Bounds settings_body(Bounds b){
-    return (Bounds){b.x+SIDE+26,b.y+CONTENT_Y+105,b.w-SIDE-44,b.h-CONTENT_Y-135};
+    return (Bounds){b.x+SIDE+26,b.y+CONTENT_Y+88,b.w-SIDE-44,b.h-CONTENT_Y-118};
 }
 static void select_section(int n){
     if(n>=0&&n<SECTIONS&&n!=desk.section){
@@ -22,10 +21,6 @@ static void select_section(int n){
         if(n==SEC_ABOUT)about.offset=0;
         desk.last_section=desk.section;desk.section=n;desk.next_section=-1;
     }
-}
-static void open_settings(int n){
-    select_section(n);
-    show_app(APP_SETTINGS);
 }
 static void change_wall(int solid){
     desk.solid=solid||!desk.wall;
@@ -42,11 +37,11 @@ static void settings_history(int forward){
 
 static void settings_action(int action){
     switch(action){
-    case OPEN_MONITOR:case CPU_MONITOR:show_app(APP_MONITOR);break;
+    case OPEN_MONITOR:case CPU_MONITOR:nav_open(APP_MONITOR);break;
     case WALL_ALPINE:if(desk.wall)change_wall(0);break;
     case WALL_SOLID:change_wall(1);break;
     case TOGGLE_CLOCK:desk.clock_off=!desk.clock_off;break;
-    case OPEN_FILES:show_app(APP_FILES);break;
+    case OPEN_FILES:nav_open(GO_COMPUTER);break;
     case CPU_DOWN:case CPU_UP:case CPU_MAX:
         if(desk.last_target){
             int step=action==CPU_UP?PLATFORM_FREQ_STEP:-PLATFORM_FREQ_STEP;
@@ -84,20 +79,23 @@ static void settings_key(int key,int mods){
         if(key==HID_M)settings_action(CPU_MAX);
     }
 }
+static void settings_location(char *s){
+    append_text(append_text(s,"Settings  /  "),sections[desk.section]);
+}
+static int settings_row(int i,char *title,int *selected){
+    if(i>=SECTIONS)return 0;
+    append_text(title,sections[i]);*selected=desk.section==i;return 1;
+}
+static void settings_button(int action){
+    switch(action){
+    case NAV_BACK:settings_history(0);break;
+    case NAV_NEXT:settings_history(1);break;
+    case NAV_UP:select_section(SEC_SYSTEM);break;
+    case NAV_ACTION:nav_open(GO_DESKTOP);break;
+    }
+}
+static const NavPane settings_nav={"Desktop",SECTIONS,settings_location,settings_row,select_section,settings_button};
 static void settings_click(Bounds b,int x,int y){
-    if(y<b.y+CONTENT_Y){
-        switch(nav_at(b,x,y)){
-        case NAV_BACK:settings_history(0);break;
-        case NAV_NEXT:settings_history(1);break;
-        case NAV_UP:select_section(SEC_SYSTEM);break;
-        case NAV_ACTION:conceal();break;
-        }
-        return;
-    }
-    if(x<b.x+SIDE){
-        select_section(side_at(b,x,y,SETTINGS_SIDE_STEP,SECTIONS));
-        return;
-    }
     if(desk.section==SEC_ABOUT){
         if(contains(button_rect(b,about_play),x,y))about_toggle(b);
         else about.next=0;

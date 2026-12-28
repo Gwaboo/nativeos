@@ -1,4 +1,3 @@
-static int browser_drives[8];
 // Resolve files through the same virtual mounts as SSH. Never retain a
 // filesystem handle across input events or close a remote client's handles.
 extern int ws_idle(void);
@@ -16,18 +15,21 @@ static struct {
     char preview[FILE_LINES][73];
     Item items[FILE_PAGE];
     int count,more,page,sel,offset,lines,mode,index,length;
-    unsigned media;
+    unsigned media,revision;
     Editor editor;int cancel;
 } browser;
+#include "places.h"
 static int file_rows(void){
-    return clamp_value((desk.windows[APP_FILES].b.h-LIST_Y-36)/32,1,FILE_PAGE);
+    return clamp_value((desk.windows[APP_FILES].b.h-LIST_Y-36)/row_height(),1,FILE_PAGE);
 }
 static void file_message(const char *s){copy_text(browser.status,sizeof browser.status,s);}
 static void file_list(void){
     unsigned h,a[3];
     browser.mode=FILE_LIST;browser.count=browser.more=browser.offset=browser.sel=0;
-    browser.media=ui_media();
+    browser.media=ui_media();desk.last_row=-1;
     if(!ws_idle()){file_message("Storage busy. Refresh when the transfer finishes.");return;}
+    refresh_devices(computer());
+    browser.revision=ws_revision(mount_id(browser.path));
     if(ws_open(browser.path,64,&h)){file_message("Folder unavailable. Go up or refresh.");return;}
     int r=0;
     char name[257];
@@ -43,6 +45,7 @@ static void file_list(void){
     }
     if(ws_close(h)||r>1){browser.count=0;file_message("Read interrupted. Refresh the folder.");return;}
     char *p=number(browser.status,browser.count);
+    if(computer()){append_text(p,browser.count==1?" drive":" drives");return;}
     p=append_text(p," items   /   Page ");number(p,browser.page+1);
     if(!browser.count)file_message("No entries on this page");
 }
@@ -88,16 +91,25 @@ static void file_up(void){
     path[n>1?n-1:1]=0;file_go(path);
 }
 static int data_folder(void){
-    return begins(browser.path,"/workspace")||begins(browser.path,"/usb");
+    int i=mount_id(browser.path);
+    return i>=0&&file_devices[i].rw;
 }
+#include "../notepad/document.h"
+static void go_target(const char *);
 static void file_open(void){
     if(!browser.count)return;
     char path[PATH_CAP];
     Item *f=browser.items+browser.sel;
     if(!file_join(path,f->name))return;
     if(f->dir){file_go(path);return;}
-    if(!data_folder()){file_message("EFI files are listed only. Contents are protected.");return;}
+    if(mount_id(path)==1){file_message("EFI files are listed only. Contents are protected.");return;}
     if(!ws_idle()){file_message("Storage busy");return;}
+    if(note_open(path))return;
+    if(under_path(path,HOME_PATH)&&is_shortcut(path)){
+        char dst[PATH_CAP];
+        if(!file_read_link(path,dst)){file_message("Invalid shortcut");return;}
+        go_target(dst);return;
+    }
     unsigned h,n=0;
     if(ws_open(path,1,&h)){file_message("Cannot open file");return;}
     uint8_t buf[3456];
@@ -133,7 +145,14 @@ static void file_apply(void){
     if(!data_folder()||!ws_idle()||browser.media!=(unsigned)ui_media()){
         file_message("Drive busy or changed. Refresh before retrying.");return;
     }
+    if(op>=FILE_RENAME&&browser.revision!=ws_revision(mount_id(browser.path))){
+        file_message("Drive contents changed. Refresh before retrying.");return;
+    }
     if(!file_join(dst,browser.edit))return;
+    if(op>=FILE_RENAME&&browser.sel>=browser.count)return;
+    if(op>=FILE_RENAME&&file_join(src,browser.items[browser.sel].name)&&standard_place(src)){
+        file_message("This is a standard Home folder.");return;
+    }
     int r;
     if(op==FILE_MKDIR)r=ws_change(14,dst,NULL);
     else{
@@ -142,7 +161,12 @@ static void file_apply(void){
         unsigned a[3];
         if(!file_join(src,it->name)||ws_stat(src,0,a)||it->size!=(((uint64_t)a[2]<<32)|a[0])||
            it->dir!=((a[1]&0170000)==0040000)){file_message("Item changed. Refresh before retrying.");return;}
-        r=op==FILE_RENAME?ws_change(18,src,dst):ws_change(it->dir?15:13,src,NULL);
+        if(op==FILE_REMOVE&&under_path(src,HOME_PATH)&&!under_path(src,TRASH_PATH)){
+            if(str_count(it->name)+sizeof TRASH_PATH+1>PATH_CAP)return;
+            append_text(append_text(dst,TRASH_PATH "/"),it->name);
+            if(ws_stat(dst,0,a)!=2){file_message("Name in use in Trash. Rename the item first.");return;}
+            r=ws_change(18,src,dst);
+        }else r=op==FILE_RENAME?ws_change(18,src,dst):ws_change(it->dir?15:13,src,NULL);
     }
     if(!r)file_list();
     file_message(r?"Change failed. Check write access, name or folder contents.":"Change saved");
@@ -184,7 +208,10 @@ static void file_key(int k,int mods){
     if(browser.mode==FILE_VIEW&&(k==HID_PAGE_UP||k==HID_PAGE_DOWN)){file_step(k==HID_PAGE_UP?-file_rows():file_rows());return;}
     if(browser.mode!=FILE_LIST)return;
     if(k==HID_ENTER||k==HID_KP_ENTER)file_open();
-    else if(k==HID_PAGE_UP||k==HID_PAGE_DOWN)file_page(k==HID_PAGE_UP?-1:1);
+    else if(k==HID_PAGE_UP||k==HID_PAGE_DOWN){
+        int step=k==HID_PAGE_UP?-1:1;
+        if(computer())file_step(step*file_rows());else file_page(step);
+    }
     else if(k==HID_RIGHT||k==HID_LEFT)file_history(k==HID_RIGHT?1:-1);
     else if(k==HID_DELETE)file_prompt(FILE_REMOVE);
     else if(mods&MOD_CTRL){

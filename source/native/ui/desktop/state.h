@@ -1,6 +1,6 @@
 // UI state belongs to core 0. Only consume HID events outside the USB driver.
-enum { INPUT_QUEUE=48, WIN_MIN_W=732, WIN_MIN_H=472, TITLE_H=28, NAV_H=38, SIDE=176,
-       CONTENT_Y=TITLE_H+NAV_H, LIST_Y=CONTENT_Y+39, BAR_H=33 };
+enum { INPUT_QUEUE=48, WIN_MIN_W=732, WIN_MIN_H=472, TITLE_H=28, MENU_BAR_H=30, APP_TOP=TITLE_H+MENU_BAR_H, NAV_H=38, SIDE=176,
+       CONTENT_Y=APP_TOP+NAV_H, LIST_Y=CONTENT_Y+39, BAR_H=33 };
 enum { DESK_BG=0x121728, DESK_BAR=0x1b2237, DESK_EDGE=0x37445d, DESK_SEL=0x303958,
        DESK_ACCENT=0xffbe88, DESK_DIM=0xa7b5ce };
 // Use one compact density for windows, the controls and pointer targeting.
@@ -11,14 +11,14 @@ static int grid_y(int y){return (int)(((uint64_t)(y+1)*900-1)/desktop_view.h);}
 typedef struct { int x,y,w,h; } Bounds;
 typedef struct { Bounds b,restore; int visible,minimized,full; } Window;
 typedef struct { int key,mods,x,y,buttons,wheel; } UiInput;
-enum { MENU_NONE, MENU_START, MENU_DESK, MENU_FILE, MENU_WINDOW, MENU_FOLDER };
+enum { MENU_NONE, MENU_START, MENU_DESK, MENU_FILE, MENU_WINDOW, MENU_FOLDER, MENU_DRIVE, MENU_EMPTY, MENU_BAR };
 enum { DRAG_NONE,DRAG_MOVE,DRAG_SIZE,DRAG_SCROLL };
 #include "../apps/catalog.h"
 enum { WIN_MINIMIZE,WIN_MAXIMIZE,WIN_CLOSE };
 static const char *const sections[SECTIONS]={"System","Display","Network","Storage","Processor","USB","About"};
 static struct {
     Window windows[APPS];
-    int order[APPS],menu,menu_x,menu_y,item,drag,owner,grab_x,grab_y,buttons;
+    int order[APPS],tab,menu,menu_x,menu_y,item,drag,owner,grab_x,grab_y,buttons;
     int section,last_section,next_section,solid,clock_off,dirty,requested;
     int last_target,showing;
     int errors,events,drops,full_mask,locks,icon,key_test;
@@ -67,7 +67,7 @@ static int desktop_charts(void){
     }
     return 0;
 }
-static void show_app(int);
+static void nav_open(int to);
 static void desktop_draw(void);
 static void desktop_start(void);
 static unsigned long long ui_ms(void);
@@ -80,4 +80,3 @@ static int ui_media(void);
 static void conceal(void);
 static void win_action(int id,int action);
 static void popup(int menu,int x,int y,int owner);
-static void open_settings(int n);

@@ -55,6 +55,7 @@ static void run(void){
     speed_init(0);
 #endif
     nvme_events();
+    places_start();
     ui_begin();
 #ifdef NATIVE_VM_TEST
     vm_check();

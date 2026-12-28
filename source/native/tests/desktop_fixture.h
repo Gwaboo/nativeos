@@ -15,24 +15,31 @@ static void ui_locks(unsigned n){leds=n;}
 static unsigned long long ui_ms(void){return tick;}
 static int ui_diagnostic(unsigned code,unsigned char *b,unsigned cap){return snprintf((char*)b,cap,"Device report %u",code);}
 static int ui_frequency(unsigned n){desk.last_target=n;return 1;}
-static void ui_metrics(void){desk.last_target=3100;browser_drives[0]=1;copy_text(desk.time,10,"14:36");}
+static void ui_metrics(void){desk.last_target=3100;copy_text(desk.time,10,"14:36");}
 static int ui_keys(char *out){(void)out;return 0;}
 static int ui_media(void){return media;}
+#ifndef DOCUMENT_TEST
+unsigned ws_revision(unsigned vol){(void)vol;return media;}
+int volume_space(unsigned i,uint64_t *total,uint64_t *available){
+    if(i>2)return 0;
+    *total=panel.total[i];*available=panel.available[i];return 1;
+}
 int ws_idle(void){return !opened;}
-static int root;
+static int root,desktop_folder;
 int ws_open(const char *s,unsigned flags,unsigned *h){
     if(opened)return 4;
-    root=same_text(s,"/");entry=0;opened=*h=flags;return 0;
+    desktop_folder=same_text(s,DESKTOP_PATH);root=same_text(s,"/");entry=0;opened=*h=flags;return 0;
 }
 int ws_close(unsigned h){assert(h==opened);opened=0;return 0;}
 int ws_next(unsigned h,char *name,unsigned *a){
-    assert(h==64);
+    assert(h==64);if(desktop_folder)return 1;
     const char *n[]={"workspace","efi","usb","Projects","Notes","Samples","README.txt"};
     if(entry>=(root?3:4))return 1;
     strcpy(name,n[entry+(root?0:3)]);a[0]=entry==3?124:0;a[1]=entry==3?0100644:0040755;a[2]=0;entry++;return 0;
 }
-int ws_stat(const char *s,unsigned h,unsigned *a){(void)s;(void)h;a[0]=a[2]=0;a[1]=0040755;return 0;}
+int ws_stat(const char *s,unsigned h,unsigned *a){if(mount_id(s)>2)return 2;(void)h;a[0]=a[2]=0;a[1]=0040755;return 0;}
 int ws_change(unsigned op,const char *s,const char *t){(void)op;(void)s;(void)t;return 0;}
 int ws_io(unsigned h,int wr,uint64_t off,uint8_t *b,unsigned n,unsigned *done){
     assert(h==1&&!wr&&!off&&n>5);memcpy(b,"hello",5);*done=5;return 0;
 }
+#endif

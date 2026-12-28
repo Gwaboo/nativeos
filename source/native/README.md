@@ -20,8 +20,10 @@ Native is a freestanding x86-64 EFI application. The boot menu and Windows loade
 | [network](network) | Ethernet frames, ARP, ICMP, DHCP and the current TCP connection's return address |
 | [services](services) | C board and console interfaces, Rust SSH and SFTP service |
 | [filesystem](filesystem) | Volume access and filesystem adapters, including FatFs and NTFS-3G |
-| [ui](ui) | Desktop, windows, settings, charts and USB status |
+| [ui](ui) | Desktop, Files, Computer, Notepad, settings, charts and USB status |
 | [tests](tests) | Host tests, fixtures and VM checks |
+
+The window manager draws the title and optional [menu bar](ui/controls/menubar.h) with the same renderer as the rest of the desktop. Supply a MenuBar in app_menus with titles, access keys, hints and an action callback. Register dialog state in app_modal. The shell handles popup painting, keyboard traversal and pointer hit testing. [Notepad](ui/apps/notepad/menus.h) supplies its editing actions. Other windows use [shared menu definitions](ui/apps/window_menus.h). All launchers route through [nav_open](ui/windows/navigation.h). The [frame](ui/windows/frame.h) calls the registered menu, optional navigation pane and app body. Files and Settings supply data and callbacks for the same navigation strip and sidebar.
 
 The boot processor owns packet processing and display updates. Interrupts wake it. The earliest timer deadline covers charts, telemetry, USB, DHCP or TCP. Link changes invalidate the old lease and session. Native reads the NIC's own MAC from hardware. The workstation authenticates with its Ed25519 key and can change adapters without updating the Dell.
 

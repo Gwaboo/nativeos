@@ -39,11 +39,13 @@ static void terminal_run(void){
     else if(same_text(s,"help")){
         terminal_line("status   net   cpu   temp   freq [MHz|max]   mem   fs   ls [path]");
         terminal_line("board    usb   pci   rtc    sensors    sata   watchdog");
-        terminal_line("files    monitor    settings    clear    exit");
-    }else if(same_text(s,"exit"))desk.windows[APP_CONSOLE].visible=0;
-    else if(same_text(s,"files"))show_app(APP_FILES);
-    else if(same_text(s,"monitor"))show_app(APP_MONITOR);
-    else if(same_text(s,"settings"))open_settings(SEC_SYSTEM);
+        terminal_line("files    computer    notepad    monitor    settings    clear    exit");
+    }else if(same_text(s,"exit"))win_action(APP_CONSOLE,WIN_CLOSE);
+    else if(same_text(s,"files"))nav_open(GO_HOME);
+    else if(same_text(s,"computer"))nav_open(GO_COMPUTER);
+    else if(same_text(s,"notepad"))nav_open(APP_NOTEPAD);
+    else if(same_text(s,"monitor"))nav_open(APP_MONITOR);
+    else if(same_text(s,"settings"))nav_open(GO_SETTINGS+SEC_SYSTEM);
     else if(same_text(s,"ls")||begins(s,"ls ")){
         unsigned h,a[3];char name[257]={0};
         if(!ws_idle()||ws_open(s[2]?s+3:"/",64,&h)){terminal_line("Folder unavailable or busy");return;}
@@ -88,8 +90,8 @@ static void terminal_run(void){
     }
 }
 static Scroll console_scroll(Bounds b){
-    int rows=clamp_value((b.h-134)/24,1,20);
-    return scroll_rows(b,b.y+TITLE_H+12,24,rows,term.written>96?96:term.written,&term.scroll,1);
+    int rows=clamp_value((b.h-134-MENU_BAR_H)/24,1,20);
+    return scroll_rows(b,b.y+APP_TOP+12,24,rows,term.written>96?96:term.written,&term.scroll,1);
 }
 static void terminal_key(int k,int mods){
     if(k==HID_ENTER||k==HID_KP_ENTER)terminal_run();
@@ -98,7 +100,7 @@ static void terminal_key(int k,int mods){
     }
     else if(k==HID_TAB){
         static const char *const commands[]={"help","status","net","cpu","temp","freq","mem","fs","ls",
-            "board","usb","pci","rtc","sensors","sata","watchdog","files","monitor","settings","clear","exit"};
+            "board","usb","pci","rtc","sensors","sata","watchdog","files","computer","notepad","monitor","settings","clear","exit"};
         const char *match=NULL;
         for(unsigned j=0;j<sizeof commands/sizeof commands[0];j++)if(begins(commands[j],term.input)){
             if(match)return;
@@ -113,7 +115,7 @@ static void terminal_key(int k,int mods){
 }
 
 static void draw_terminal(Bounds b){
-    int x=b.x+20,y=b.y+TITLE_H+30,end=b.x+b.w-20;
+    int x=b.x+20,y=b.y+APP_TOP+30,end=b.x+b.w-20;
     Scroll scroll=console_scroll(b);
     int rows=scroll.rows,available_lines=term.written>96?96:term.written;
     int last=term.written-term.scroll,first=last-rows;

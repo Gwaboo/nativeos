@@ -67,7 +67,7 @@ static void click(int x,int y){pointer(x,y,1);pointer(x,y,0);}
 static void scroll_checks(void){
     key(HID_F6,0);
     Window *w=&desk.windows[APP_SETTINGS];
-    Bounds b=w->b,side=side_rect(b,SEC_ABOUT,SETTINGS_SIDE_STEP);
+    Bounds b=w->b,side=side_rect(b,SEC_ABOUT,SIDE_STEP);
     click(side.x+20,side.y+12);
     assert(desk.section==SEC_ABOUT&&!about.next&&!about.offset);
     Scroll s=app_scroll(APP_SETTINGS);
@@ -124,7 +124,7 @@ int main(int argc,char **argv){
         panel.trace[2][i]=i>23&&i<43?64:0;
         panel.trace[3][i]=i>45&&i<56?100:0;
     }
-    desktop_start();desktop_draw();assert(panel_valid);
+    desktop_start();places_start();desktop_draw();assert(panel_valid);
     keyboard_checks();desktop_draw();
     memcpy(copy,pixels,bytes);snap("Desktop");
     writes=0;desktop_draw();assert(!writes);
@@ -138,7 +138,8 @@ int main(int argc,char **argv){
     assert(!desk.menu&&foreground()==-1);
     report(&kb,128,7);report(&kb,0,0);assert(!desk.menu&&foreground()==APP_FILES);
     printf("PASS left/right GUI taps, held and repeated reports, mixed modifiers, Win+D and launcher Enter\n");
-    snap("Files");
+    assert(same_text(browser.path,HOME_PATH));snap("Files");
+    key(HID_F8,0);assert(computer()&&browser.count==3);snap("Computer");
     key(40,0);key(81,0);key(81,0);key(81,0);key(40,0);assert(browser.mode==FILE_VIEW);
     key(41,0);key(63,0);assert(!desktop_charts());snap("Settings");
     key(40,0);assert(foreground()==APP_MONITOR&&desktop_charts());key(41,0);
@@ -165,7 +166,7 @@ int main(int argc,char **argv){
     key(76,0);assert(browser.mode==FILE_REMOVE);key(41,0);assert(browser.mode==FILE_LIST);
     file_go("/efi");key(17,1);assert(browser.mode==FILE_LIST);
     opened=1;file_list();assert(browser.count==0&&opened==1);opened=0;
-    media++;desktop_tick();assert(same_text(browser.path,"/"));
+    media++;desktop_tick();assert(same_text(browser.path,"/efi"));
     key(60,0);key(11,0);key(8,0);key(15,0);key(19,0);key(40,0);
     assert(same_text(term.previous,"help"));snap("Console");
     key(61,0);key(62,0);key(63,0);assert(foreground()==APP_SETTINGS);
@@ -176,13 +177,61 @@ int main(int argc,char **argv){
     key(69,0);pointer(450,450,2);pointer(450,450,0);
     assert(desk.menu==MENU_DESK);key(40,0);assert(desk.section==1);
     key(41,0);key(41,1);assert(desk.menu==MENU_START);key(41,0);
-    for(int i=0;i<4;i++)show_app(i);
+    key(HID_F7,0);assert(foreground()==APP_NOTEPAD);
+    key(HID_A,0);key(HID_ENTER,0);key(HID_B,MOD_SHIFT);
+    assert(same_text(pad.text,"a\nB")&&pad.dirty);
+    key(HID_W,MOD_CTRL);assert(pad.prompt==NOTE_DISCARD);
+    key(HID_ESC,0);key(HID_S,MOD_CTRL);assert(pad.prompt==NOTE_SAVE);
+    key(HID_ESC,0);note_reset();
+    copy_text(pad.text,sizeof pad.text,"#include <stdio.h>\n\nint main(void)\n{\n    puts(\"Hello from Native!\");\n    return 0;\n}\n");
+    copy_text(pad.path,PATH_CAP,HOME_PATH "/Documents/hello.c");
+    edit_reset(&pad.caret,pad.text,0);
+    for(int i=0;i<APPS;i++)if(i!=APP_NOTEPAD)win_action(i,WIN_CLOSE);
+    desktop_draw();snap("Notepad");
+    char caption[80];assert(same_text(app_title(APP_NOTEPAD,caption),"hello.c - Notepad"));
+    key(HID_F,MOD_ALT);assert(desk.menu==MENU_BAR&&desk.tab==0&&menu_items()==5);
+    snap("File-menu");
+    key(HID_RIGHT,0);assert(desk.tab==1);key(HID_END,0);key(HID_ENTER,0);
+    assert(pad.caret.anchor==0&&pad.caret.pos==str_count(pad.text));
+    key(HID_V,MOD_ALT);key(HID_ENTER,0);assert(note_size==20);key(HID_0,MOD_CTRL);assert(note_size==18);
+    key(HID_H,MOD_ALT);key(HID_ENTER,0);assert(pad.prompt==NOTE_HELP);key(HID_ESC,0);
+    Bounds tab=menu_tab(&note_menus,desk.windows[APP_NOTEPAD].b,0);
+    click(tab.x+9,tab.y+7);assert(desk.menu==MENU_BAR);
+    tab=menu_tab(&note_menus,desk.windows[APP_NOTEPAD].b,1);
+    pointer(tab.x+14,tab.y+14,0);assert(desk.tab==1);
+    click(desk.menu_x+50,desk.menu_y+57);assert(!desk.menu&&same_text(clipboard,pad.text));
+    key(HID_F,MOD_ALT);key(HID_LEFT,0);assert(desk.tab==3);key(HID_ESC,0);
+    assert(!desk.menu&&foreground()==APP_NOTEPAD&&app_menus(APP_FILES));
+    for(int i=0;i<APPS;i++){
+        nav_open(i);key(HID_F,MOD_ALT);
+        assert(desk.menu==MENU_BAR&&desk.owner==i&&desk.tab==0);
+        key(HID_RIGHT,0);assert(desk.tab==1);
+        key(HID_ESC,0);assert(!desk.menu&&foreground()==i);
+    }
+    nav_request(7);assert(computer()&&foreground()==APP_FILES);
+    nav_request(1);assert(same_text(browser.path,HOME_PATH));
+    file_go(DESKTOP_PATH);win_action(APP_FILES,WIN_MINIMIZE);nav_open(APP_FILES);
+    assert(same_text(browser.path,DESKTOP_PATH));
+    nav_request(8);assert(foreground()==APP_NOTEPAD);
+    puts("PASS shared menu bar, window caption, Alt mnemonics, keyboard traversal, pointer switching and commands");
+    note_reset();
+    for(int i=0;i<APPS;i++)nav_open(i);
+    folder.count=DESK_FILES;
+    for(int k=0;k<DESK_FILES;k++){
+        folder.items[k].dir=1;
+        strcpy(folder.items[k].name,"this-is-a-long-filename");
+    }
+    for(int row=0;row<32;row++){
+        memset(pad.text+row*97,'i',96);
+        pad.text[row*97+96]='\n';
+    }
+    pad.text[32*97]=0;
     select_section(0);
     // Simultaneous maximal visible lines, long names and all five plots.
     for(int i=0;i<96;i++)terminal_line("abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz1234567890");
     browser.count=16;browser.mode=FILE_LIST;
     for(int i=0;i<16;i++)memset(browser.items[i].name,'i',255),browser.items[i].name[255]=0;
-    for(int i=0;i<4;i++)desk.windows[i].b=(Bounds){1,1,desktop_width-2,task_y-3};
+    for(int i=0;i<APPS;i++)desk.windows[i].b=(Bounds){1,1,desktop_width-2,task_y-3};
     memset(browser.path,'i',PATH_CAP-1);browser.path[PATH_CAP-1]=0;
     memset(term.input,'i',73);term.input[73]=0;
     panel.points=61;popup(MENU_START,7,task_y,0);desktop_draw();assert(panel_valid);
@@ -195,7 +244,7 @@ int main(int argc,char **argv){
         about.offset=at;desktop_draw();assert(panel_valid);
     }
     printf("Stress frame %u commands, %u layers\n",recording->used,recording->nlayers);
-    desk.menu=0;desk.last_click=0;
+    folder.count=0;desk.menu=0;desk.last_click=0;
     for(int i=0;i<APPS;i++){win_action(i,WIN_CLOSE);desk.windows[i].b=apps[i].initial;}
     scroll_checks();
     // Reject an oversized frame without modifying the visible image.

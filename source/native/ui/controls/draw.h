@@ -33,7 +33,7 @@ static void paint_button(Bounds b,Button spec,const char *s,int active){
 }
 static void nav(Bounds b,const char *path,const char *action){
     begin_layer();
-    box(b.x,b.y+TITLE_H,b.w,NAV_H,0x141829);
+    box(b.x,b.y+APP_TOP,b.w,NAV_H,0x141829);
     paint_button(b,nav_buttons[NAV_BACK],"<",0);
     paint_button(b,nav_buttons[NAV_NEXT],">",0);
     paint_button(b,nav_buttons[NAV_UP],"^",0);

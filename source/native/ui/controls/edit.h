@@ -1,6 +1,6 @@
 // One selection/caret per field. Clipboard contains only explicit local copies.
 typedef struct {unsigned pos,anchor,overwrite;} Editor;
-static char clipboard[512];
+static char clipboard[8193];
 static void edit_reset(Editor *e,const char *s,int select){
     e->pos=str_count(s);e->anchor=select?0:e->pos;e->overwrite=0;
 }
@@ -37,11 +37,13 @@ static void line_edit(Editor *e,char *s,unsigned cap,int key,int mods){
     const char *insert="";
     if(ctrl&&(key==HID_C||key==HID_X||key==HID_INSERT)){
         if(lo==hi)return;
+        if(hi-lo>=sizeof clipboard)return;
         for(unsigned i=lo;i<hi;i++)clipboard[i-lo]=s[i];
         clipboard[hi-lo]=0;
         if(key!=HID_X)return;
     }else if((ctrl&&key==HID_V)||(shift&&key==HID_INSERT)){
         if(!*clipboard)return;
+        if(cap<=512)for(const char *p=clipboard;*p;p++)if(*p<32)return;
         insert=clipboard;
     }else if(key==HID_BACKSPACE||key==HID_DELETE){
         if(lo==hi){
@@ -49,6 +51,8 @@ static void line_edit(Editor *e,char *s,unsigned cap,int key,int mods){
             else if(key==HID_DELETE&&hi<n)hi=ctrl?word_edge(s,hi,1):hi+1;
             else return;
         }
+    }else if(cap>512&&!ctrl&&(key==HID_ENTER||key==HID_KP_ENTER||key==HID_TAB)){
+        insert=key==HID_TAB?"    ":"\n";
     }else if(ch[0]&&!ctrl){
         insert=ch;
         if(e->overwrite&&lo==hi&&hi<n)hi++;

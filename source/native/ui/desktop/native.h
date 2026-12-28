@@ -1,7 +1,6 @@
 #include "desktop.h"
 
 extern int lab_board(unsigned,unsigned char *,unsigned);
-extern unsigned usb_volume_type(unsigned);
 static int ui_diagnostic(unsigned code,unsigned char *buf,unsigned cap){return lab_board(code,buf,cap);}
 static unsigned long long ui_ms(void){return lab_time();}
 // Show only the keys held right now, locally, during the F11 check.
@@ -51,7 +50,6 @@ static void ui_metrics(void){
     }else copy_text(desk.time,sizeof desk.time,"--:--");
     desk.rx=frames;desk.tx=sent;desk.acks=acks;
     desk.devices=0;
-    for(unsigned i=0;i<X_SLOTS;i++)browser_drives[i]=usb_volume_type(i)!=0;
     for(unsigned i=0;i<xc.used&&desk.devices<8;i++){
         XSlot *s=xc.slots_used+i;
         if(!s->port||s->retiring)continue;
@@ -70,6 +68,11 @@ static int desktop_report(unsigned request,unsigned char *dst,unsigned cap){
     char *p=append_text(line,"Desktop | ");
     int id=foreground();
     p=append_text(p,id<0?"Home":apps[id].name);
+    if(id==APP_FILES&&computer())p=append_text(p," / Computer");
+    if(id==APP_NOTEPAD){
+        if(pad.dirty)p=append_text(p," / unsaved");
+        if(pad.conflict)p=append_text(p," / changed on disk");
+    }
     if(id==APP_SETTINGS)p=append_text(append_text(p," / "),sections[desk.section]);
     if(id==APP_SETTINGS&&desk.section==SEC_ABOUT){
         Scroll s=about_scroll(desk.windows[id].b);
@@ -84,6 +87,7 @@ static int desktop_report(unsigned request,unsigned char *dst,unsigned cap){
     p=number(append_text(p," | render errors "),desk.errors);
     p=number(append_text(p," | commands "),surface->frames[surface->front].used);
     if(id==APP_FILES)p=number(append_text(p," | entries "),browser.count);
+    p=number(append_text(p," | desktop items "),folder.count);
     if(request)p=append_text(p," | view queued");
     p=append_text(p,"\r\n");
     unsigned n=(unsigned)(p-line);if(n>cap)n=cap;

@@ -1,0 +1,147 @@
+// Directory listing, icons and shortcuts all use the same mounted paths.
+enum { PLACE_HOME, PLACE_FIRST, PLACE_PC=PLACE_FIRST+PERSONAL, PLACE_NET, PLACE_USB };
+static int usb_at(int row){
+    for(int i=2;i<MOUNTS;i++)if(file_devices[i].mounted&&row--==0)return i;
+    return -1;
+}
+static void sidebar_open(int row){
+    if(row<0)return;
+    char path[64];
+    if(row==PLACE_HOME)file_go(HOME_PATH);
+    else if(row<PLACE_PC){personal_path(path,row-PLACE_FIRST);file_go(path);}
+    else if(row==PLACE_PC)file_go("/");
+    else if(row==PLACE_NET)nav_open(GO_SETTINGS+SEC_NETWORK);
+    else{
+        int i=usb_at(row-PLACE_USB);
+        if(i>=0)file_go(mounts[i]);
+    }
+}
+static void files_location(char *s){display_path(s,browser.path);}
+static int files_row(int row,char *title,int *selected){
+    char path[64];const char *target=path;
+    if(row==PLACE_HOME){append_text(title,"Home");target=HOME_PATH;}
+    else if(row<PLACE_PC){append_text(title,personal[row-PLACE_FIRST]);personal_path(path,row-PLACE_FIRST);}
+    else if(row==PLACE_PC){append_text(title,"Computer");target="/";}
+    else if(row==PLACE_NET){append_text(title,"Network");target=NULL;}
+    else{
+        int i=usb_at(row-PLACE_USB);if(i<0)return 0;
+        number(append_text(title,"USB Drive "),i-1);target=mounts[i];
+    }
+    *selected=target&&same_text(target,browser.path);
+    return 1;
+}
+static void files_button(int action){
+    switch(action){
+    case NAV_BACK:file_history(-1);break;
+    case NAV_NEXT:file_history(1);break;
+    case NAV_UP:file_up();break;
+    case NAV_PATH:file_prompt(FILE_PATH);break;
+    case NAV_ACTION:file_list();break;
+    }
+}
+static const NavPane files_nav={"Refresh",PLACE_USB+8,files_location,files_row,sidebar_open,files_button};
+static void drive_icon(int x,int y,int usb){
+    if(usb){
+        box(x+10,y,19,14,0xc2cee2);
+        box(x+14,y+3,4,5,0x576484);box(x+22,y+3,4,5,0x576484);
+        rect(x+5,y+11,29,27,3,0x5587b7);
+        box(x+5,y+13,29,5,0x8fc4f6);box(x+15,y+31,9,2,0x153153);
+    }else{
+        rect(x,y+6,41,28,3,0x8396ae);
+        rect(x+2,y+5,37,19,2,0xc5d3e7);
+        box(x+3,y+23,35,8,0x26324a);
+        box(x+7,y+26,12,2,0x879ab5);
+        box(x+31,y+26,4,2,GREEN);
+    }
+}
+static void drive_rows(Bounds b,int x,int y,int edge){
+    label(x,y+27,edge,20,FG,"Devices and drives");
+    box(x,y+34,edge-x,1,DESK_EDGE);
+    for(int row=0;row<file_rows()&&row+browser.offset<browser.count;row++){
+        int idx=row+browser.offset,top=b.y+LIST_Y+row*DRIVE_STEP;
+        char path[PATH_CAP],name[48],s[90];
+        append_text(append_text(path,"/"),browser.items[idx].name);
+        int i=mount_id(path);if(i<0)continue;
+        if(idx==browser.sel)box(x-3,top,edge-x-6,85,DESK_SEL);
+        drive_icon(x+12,top+21,i>=2);
+        int a=x+70,r=edge-20;
+        if(i<2)append_text(name,i?"EFI System":"Filesystem");
+        else number(append_text(name,"USB Drive "),i-1);
+        label(a,top+24,a+124,19,FG,name);
+        label(a+129,top+24,r-96,15,DESK_DIM,path);
+        int rw=file_devices[i].rw;
+        label(r-92,top+24,r,15,rw?GREEN:WARM,rw?"Read / write":"Read only");
+        uint64_t total=file_devices[i].total,avail=file_devices[i].available;
+        box(a,top+36,r-a,8,0x465274);
+        if(total&&avail<=total){
+            int used=(int)((total-avail)*(r-a)/total);
+            if(used)box(a,top+36,used,8,0x6cb7f1);
+            char *p=capacity(s,avail,total<(1ULL<<30));
+            capacity(append_text(p," free of "),total,total<(1ULL<<30));
+        }else append_text(s,"Capacity unavailable");
+        label(a,top+67,r-80,16,DESK_DIM,s);
+        label(r-92,top+67,r,15,DESK_DIM,i>=2?"USB":"NVMe");
+    }
+}
+static void file_shortcut(void){
+    char src[PATH_CAP],dst[PATH_CAP];
+    if(!browser.count||browser.sel>=browser.count||!under_path(browser.path,HOME_PATH)||
+       !ws_idle()||!file_join(src,browser.items[browser.sel].name))return;
+    if(browser.revision!=ws_revision(0)){file_message("Drive contents changed. Refresh first.");return;}
+    Item *f=browser.items+browser.sel;
+    if(!f->dir&&is_shortcut(f->name)){file_message("This item is already a shortcut.");return;}
+    if(str_count(f->name)>250){file_message("Shortcut name too long.");return;}
+    append_text(append_text(append_text(dst,DESKTOP_PATH "/"),f->name),".link");
+    unsigned h,n=0,len=str_count(src);
+    if(ws_open(dst,2|8|32,&h)){file_message("Cannot create shortcut. Check Desktop for a duplicate.");return;}
+    int r=ws_io(h,1,0,(uint8_t*)src,len,&n);
+    if(ws_close(h)||r||n!=len){file_message("Shortcut write failed.");return;}
+    file_list();file_message("Shortcut created on the desktop");
+}
+static void go_target(const char *path){
+    unsigned a[3];
+    if(!ws_idle()||ws_stat(path,0,a)){file_message("Target unavailable.");return;}
+    if((a[1]&0170000)==0040000){file_go(path);return;}
+    char parent[PATH_CAP];copy_text(parent,sizeof parent,path);
+    unsigned n=str_count(path);
+    while(n&&path[n-1]!='/')n--;
+    if(!n)return;
+    parent[n-1]=0;
+    file_go(parent);
+    // Open by exact name, including items past the first page.
+    for(int page=0;page<16;page++){
+        for(int i=0;i<browser.count;i++)if(same_text(browser.items[i].name,path+n)){
+            browser.sel=i;file_step(0);
+            if(!is_shortcut(path))file_open();
+            return;
+        }
+        if(!browser.more)break;
+        file_page(1);
+    }
+    file_message("Open the item from its folder.");
+}
+static void desktop_open(int id){
+    if(id<0||id>=desktop_entries())return;
+    if(id==APP_FILES){nav_open(GO_COMPUTER);return;}
+    if(id<APPS){nav_open(id);return;}
+    Item *f=folder.items+id-APPS;
+    char path[PATH_CAP];append_text(append_text(path,DESKTOP_PATH "/"),f->name);
+    nav_open(GO_DESKTOP_DIR);
+    if(!f->dir&&is_shortcut(f->name)){
+        char dst[PATH_CAP];
+        if(!file_read_link(path,dst)){file_message("Invalid shortcut");return;}
+        go_target(dst);
+    }else go_target(path);
+}
+static void move_home(void){
+    char src[PATH_CAP],dst[PATH_CAP];unsigned a[3];
+    if(!same_text(browser.path,TRASH_PATH)||!browser.count||!ws_idle()||browser.sel>=browser.count)return;
+    if(browser.revision!=ws_revision(0)){file_message("Drive contents changed. Refresh first.");return;}
+    const char *name=browser.items[browser.sel].name;
+    if(!file_join(src,name))return;
+    append_text(append_text(dst,HOME_PATH "/"),name);
+    if(ws_stat(dst,0,a)!=2||ws_change(18,src,dst)){
+        file_message("Cannot move to Home. Check for a matching name.");return;
+    }
+    file_list();file_message("Moved to Home");
+}

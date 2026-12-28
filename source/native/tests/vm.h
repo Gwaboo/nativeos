@@ -117,7 +117,7 @@ static void vm_check(void){
         }
     }
     // Route a real emulated HID wheel report through xHCI to About.
-    open_settings(SEC_ABOUT);
+    nav_open(GO_SETTINGS+SEC_ABOUT);
     win_action(APP_SETTINGS,WIN_MAXIMIZE);
     Scroll range=app_scroll(APP_SETTINGS);
     if(range.limit<2)stop("Short About page");

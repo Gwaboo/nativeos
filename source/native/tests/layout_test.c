@@ -80,22 +80,42 @@ static void check_controls(Bounds b){
     settings_click(b,body.x+150,body.y+160);
     assert(desk.last_target==PLATFORM_FREQ_MAX);
     for(int i=0;i<SECTIONS;i++){
-        Bounds r=side_rect(b,i,SETTINGS_SIDE_STEP);
-        settings_click(b,r.x+12,r.y+6);
+        Bounds r=side_rect(b,i,SIDE_STEP);
+        assert(nav_click(views[APP_SETTINGS].nav,b,r.x+12,r.y+6));
         assert(desk.section==i);
-        assert(side_at(b,r.x,r.y+r.h,SETTINGS_SIDE_STEP,SECTIONS)==-1);
+        assert(side_at(b,r.x,r.y+r.h,SIDE_STEP,SECTIONS)==-1);
     }
     file_go("/workspace");
-    file_click(b,b.x+SIDE+20,b.y+CONTENT_Y+10,0);
+    desk.windows[APP_FILES].b=b;
+    desk.windows[APP_FILES].visible=1;
+    focus_app(APP_FILES);
+    assert(views[APP_FILES].nav==&files_nav);
+    Bounds tab=menu_tab(app_menus(APP_FILES),b,0);
+    app_click(APP_FILES,b,tab.x+4,tab.y+8,0);
+    assert(desk.menu==MENU_BAR&&desk.tab==0);
+    key_event(HID_DOWN,0);key_event(HID_ENTER,0);
     assert(browser.mode==FILE_MKDIR);
-    Bounds dialog=file_dialog(b);
+    Bounds dialog=window_dialog(b);
     file_click(b,dialog.x+406,dialog.y+118,0);
     assert(browser.mode==FILE_MKDIR);
     file_click(b,dialog.x+320,dialog.y+118,0);
     assert(browser.mode==FILE_LIST);
     assert(!opened);
+    for(int id=0;id<APPS;id++){
+        desk.windows[id].b=b;
+        const MenuBar *bar=app_menus(id);
+        assert(bar&&bar->count);
+        for(int i=0;i<bar->count;i++){
+            Bounds tab=menu_tab(bar,b,i);
+            assert(menu_tab_at(id,tab.x+1,tab.y+1)==i);
+            assert(menu_tab_at(id,tab.x+1,tab.y+tab.h)==-1);
+            assert(tab.y+tab.h<b.y+APP_TOP);
+        }
+    }
 }
 int main(void){
+    for(int i=0;i<APPS;i++)desk.order[i]=i;
+    desktop_width=1600;desktop_height=900;task_y=867;
     wheel_checks();scroll_checks();
     check_controls((Bounds){10,51,WIN_MIN_W,WIN_MIN_H});
     check_controls(apps[APP_SETTINGS].initial);
