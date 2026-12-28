@@ -138,7 +138,7 @@ static int choose(void){
     ST->ConOut->ClearScreen(ST->ConOut);
     if(init_screen()&&load_motion())choice=play();
     else {
-        Print(L"OptiPlex Lab: check motion file or display mode. Starting Windows.\r\n");
+        Print(L"Native could not display the boot animation. Starting Windows.\r\n");
         BS->Stall(1800000);
     }
     if(data)FreePool(data);
@@ -170,7 +170,6 @@ static EFI_STATUS native(void){
 EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     InitializeLib(image,sys);
     self=image;out=ST->ConOut;
-    Print(L"OptiPlex Lab 10\r\n");
     int choice=choose();
     if(choice<0)return EFI_SUCCESS;
     if(!choice){

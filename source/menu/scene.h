@@ -4,7 +4,6 @@ typedef unsigned char U8;
 typedef unsigned int U32;
 typedef struct { int w,h; const U8 *p; } Font;
 #include "assets.h"
-#include "dell.h"
 #define W 1280
 #define H 720
 #define PI 3.14159265f
@@ -61,6 +60,32 @@ static void slash(int x,int y,int h,int dx,int weight,U32 c,int a){
         rect(j+weight,y+i,1,1,c,a*t/256);
     }
 }
+// Native website mark. All three bars rise 28 units over a 20-unit run.
+// Use the same geometry for the corner signature and the particle target.
+static float stripe(int bar,float u,float v){
+    return 12*bar+9*u+20*(1-v);
+}
+static void signature(U32 ink,U32 text,int alpha){
+    for(int j=0;j<3;j++)slash(96+(int)stripe(j,0,0),63,28,-20,9,ink,alpha);
+    // Compact vector capitals on a 14 x 18 grid. Sample only the small header.
+    static const int start[]={0,19,39,58,66,86},width[]={14,16,14,3,16,12};
+    for(int glyph=0;glyph<6;glyph++)for(int y=0;y<18;y++)for(int x=0;x<width[glyph];x++){
+        int coverage=0;
+        for(int i=0;i<16;i++){
+            float a=x+((i&3)+.5f)*.25f,b=y+((i>>2)+.5f)*.25f;
+            float d=a<8?8-a:a-8;
+            switch(glyph){
+            case 0:coverage+=a<3||a>11||(a>b*.61f-.5f&&a<b*.61f+3.5f);break;
+            case 1:coverage+=(d<1.9f+.34f*b&&(d>.34f*b-1.3f||(b>10.8f&&b<13.5f)));break;
+            case 2:coverage+=b<2.8f||(a>5.5f&&a<8.5f);break;
+            case 3:coverage++;break;
+            case 4:coverage+=d<8-.34f*b&&d>4.7f-.34f*b;break;
+            case 5:coverage+=a<3||b<2.8f||b>15.2f||(b>7.4f&&b<10.2f&&a<10.5f);break;
+            }
+        }
+        rect(165+start[glyph]+x,68+y,1,1,text,coverage*alpha/16);
+    }
+}
 typedef struct{float x,y,z;} V;
 static V vadd(V a,V b){return (V){a.x+b.x,a.y+b.y,a.z+b.z};}
 static V vmul(V a,float b){return (V){a.x*b,a.y*b,a.z*b};}
@@ -100,7 +125,7 @@ static void knot(float t,float reveal,float leave){
         float sweep=((i%840)+(i>=840?.5f:0.f))*TAU/840.f-PI*.5f-.18f;
         float curve=ss((t-1.49f-.145f*sn(3*q))/1.15f);
         float lift=ss((t-1.55f-.10f*cs(q*4))/1.43f);
-        float inner=ss((t-1.73f-.09f*cs(q*5))/1.29f);
+        float inner=ss((t-1.45f-.09f*cs(q*5))/1.04f);
         float ringLight=.5f+.5f*cs(2*sweep-3.5f*t);
         float shin=ringLight*ringLight*ringLight*ringLight;
         float pulse=.5f+.5f*sn(t*2.f);
@@ -154,12 +179,20 @@ static void knot(float t,float reveal,float leave){
                 float s=(j-33+.5f)/28.f;
                 float ripple=sn(q*3+t+TAU*s)*.115f;
                 morph=ss(sat(inner+4*inner*(1-inner)*ripple));
-                tx=(rail[i][0]*(1-s)+rail[i][2]*s)*(18.16f/256.f);
-                ty=(rail[i][1]*(1-s)+rail[i][3]*s)*(18.16f/256.f);
-                float k=sat(1.f-(tx-450.f*(t-3.35f))*(tx-450.f*(t-3.35f))*.00015f);
-                float strength=(.92f+.07f*sn(s*31.f-t*3)+.07f*pulse);
-                if(j==33 || j==60)strength+=.35f;
-                goal=rgb(strength*(33+36*k),strength*(68-ty*.22f+10*k),strength*(82+8*k));
+                // Unfold the three website stripes into the three strokes of N.
+                // Stagger subpixel samples to keep the diagonal evenly lit.
+                int bar=i/560;
+                float u=(j-33+((i%5)+.5f)/5.f)/28.f,v=(i%560+.5f)/560.f;
+                float unfold=ss((t-3.04f)/.76f);
+                float nx=bar==1?-46+92*v:(bar==0?-88:46)+42*u;
+                float ny=bar==1?-102+132*v+72*(1-u):-102+204*v;
+                tx=(stripe(bar,u,v)-26.5f)*5.4f*(1-unfold)+nx*unfold;
+                ty=(v-.5f)*151.2f*(1-unfold)+ny*unfold;
+                float offset=tx-360.f*(t-4.08f);
+                float k=sat(1-offset*offset*.00013f);
+                float strength=(.89f+.08f*sn(s*31.f-t*3)+.07f*pulse);
+                if(j==33||j==60)strength+=.32f;
+                goal=rgb(strength*(24+32*k),strength*(82-ty*.24f+12*k),strength*(125+14*k));
             }
             if(finished){
                 float amp=1-.11f*leave;
@@ -250,8 +283,7 @@ static void scene(float t,float choice,int paused,float ending){
     if(alpha>0){
         int a=256*alpha;
         U32 ice=0x65fce7,white=0xf2f6fc,gray=0x97a7be;
-        label(96,56,badge,ice,a);
-        label(154,70,Brand,white,a);
+        signature(ice,white,a);
         int xx=97+(int)(-28*(1-alpha));
         label(xx,228,Target,gray,a);
         int cursor=291+(int)(93*choice);
