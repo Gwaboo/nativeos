@@ -42,7 +42,22 @@ client(){
 }
 client -i good lab@192.0.2.2 status | grep 'OptiPlex'
 client -i good lab@192.0.2.2 nvme | grep 'NVMe 15b7:5030'
-client -i good lab@192.0.2.2 fs | grep 'Native.efi 268928 bytes CRC32 dd76d266'
+client -i good lab@192.0.2.2 fs > fsinfo
+grep 'Native.efi 268928 bytes CRC32 dd76d266' fsinfo
+python3 - <<'PYTEST'
+import struct
+for label, path in [('Workspace','data.img'),('EFI','esp.img')]:
+    with open(path,'rb') as f:
+        b = f.read(512)
+        sector, cluster, reserved, copies = struct.unpack_from('<HBHB',b,11)
+        length, fat = struct.unpack_from('<II',b,32)
+        clusters = (length-reserved-copies*fat)//cluster
+        f.seek(reserved*sector+8)
+        empty = sum((v & 0x0fffffff)==0 for v, in struct.iter_unpack('<I',f.read(4*clusters)))
+    expected = f'{label} | {empty*sector*cluster} bytes free / {clusters*sector*cluster} bytes usable'
+    assert expected in open('fsinfo').read(), expected
+    print(expected)
+PYTEST
 for pair in 'other lab' 'good wrong';do
  read -r id user <<< "$pair"
  if client -i "$id" "$user@192.0.2.2" status 2>err;then echo "unexpected access";exit 1;fi

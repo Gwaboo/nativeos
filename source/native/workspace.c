@@ -177,3 +177,16 @@ int ws_change(unsigned op,const char *s,const char *to){
     return op==13||op==15?code(f_unlink(path)):8;
 }
 void ws_disable(void){ready=efi_ready=0;}
+
+// Return usable FAT32 bytes, excluding filesystem overhead. FatFs tracks
+// allocation changes in memory after the first successful free-space query.
+int volume_space(unsigned index,uint64_t *total,uint64_t *available){
+    FATFS *vol;
+    DWORD count;
+    if(index>1||!(index?efi_ready:ready))return 0;
+    if(f_getfree(index?"1:":"0:",&count,&vol)!=FR_OK||!vol||
+       vol->n_fatent<2||count>vol->n_fatent-2)return 0;
+    *total=(uint64_t)(vol->n_fatent-2)*vol->csize*512;
+    *available=(uint64_t)count*vol->csize*512;
+    return 1;
+}

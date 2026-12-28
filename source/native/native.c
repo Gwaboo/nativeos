@@ -1,7 +1,6 @@
-// OptiPlex 3050 x64. Only the boot processor. No services after exit.
+// OptiPlex 3050 x64. Boot processor runs the console. No services after exit.
 #include <efi.h>
 #include <efilib.h>
-#include "glyphs.h"
 #include "wire.h"
 #include "metrics.h"
 static UINT64 ticks(void){
@@ -13,32 +12,10 @@ static void waitms(UINTN ms){
     UINT64 t=ticks();while(ticks()-t<hz*ms/1000)__asm__ volatile("pause");
 }
 static volatile UINT32 *fb;
-static UINTN sw,sh,stride,scale;
-static void line(int row,const char *s){
-    UINTN x0=(sw-48*12*scale)/2,y0=(sh-9*24*scale)/2+row*24*scale;
-    for(UINTN x=0;x<48;x++){
-        unsigned c=*s?(unsigned char)*s++:32;
-        if(c<32||c>126)c=32;
-        for(UINTN j=0;j<24*scale;j++){
-            volatile UINT32 *d=fb+(y0+j)*stride+x0+x*12*scale;
-            UINT32 bits=glyph[c-32][j/scale];
-            for(UINTN i=0;i<12*scale;i++)
-                d[i]=(bits&(1u<<(i/scale)))?(row==0?0x80bfff:0xe0e7f0):0x07101b;
-        }
-    }
-}
-static void showip(void){
-    char s[48]="DHCP ACK    ";int p=12;
-    for(int i=3;i>=0;i--){
-        int b=(addr>>(8*i))&255;
-        if(b>=100)s[p++]='0'+b/100;
-        if(b>=10)s[p++]='0'+b/10%10;
-        s[p++]='0'+b%10;if(i)s[p++]='.';
-    }
-    s[p]=0;line(4,s);
-}
+static UINTN sw,sh,stride;
+#include "panel.h"
 static void stop(const char *why) __attribute__((noreturn));
-static void stop(const char *why){line(6,why);for(;;)__asm__ volatile("cli; hlt");}
+static void stop(const char *why){note(why);for(;;)__asm__ volatile("cli; hlt");}
 
 // Realtek 10ec:8168 rev 15 on the Dell's bus 02:00.0, BAR2 only.
 static UINT32 config(UINT8 off){
@@ -64,16 +41,6 @@ _Static_assert(sizeof(Desc)==16 && sizeof(Area)%4096==0,"ring alignment");
 static Area *ring;
 static UINT32 bar;
 static unsigned rd,wr,frames,dropped,overflows,offers,acks,rejected,sent;
-static void digits(char *p,unsigned n){
-    for(int i=4;i>=0;i--){p[i]='0'+n%10;n/=10;}
-}
-static void counters(void){
-    char a[]="TX 00000  RX 00000  Bad 00000  Overrun 00000";
-    char b[]="Offers 00000  ACKs 00000  Rejected 00000";
-    digits(a+3,sent);digits(a+13,frames);digits(a+24,dropped);digits(a+39,overflows);
-    digits(b+7,offers);digits(b+19,acks);digits(b+35,rejected);
-    line(2,a);line(5,b);
-}
 #define R8(n) (*(volatile UINT8 *)((UINTN)bar+(n)))
 #define R16(n) (*(volatile UINT16 *)((UINTN)bar+(n)))
 #define R32(n) (*(volatile UINT32 *)((UINTN)bar+(n)))
@@ -268,7 +235,7 @@ static void startnic(void){
     shared_fifo();
     one_frame_mode();
     R8(0x6f)|=0xc0;
-    line(3,"RTL8168     Negotiating link");
+    note("Connecting Ethernet");
     profile=relink();
     for(int i=0;i<100&&!(R8(0x6c)&2);i++)waitms(50);
     soft_reset();
@@ -283,34 +250,31 @@ static void startnic(void){
     if((R8(0x37)&12)!=12)stop("Realtek TX / RX disabled");
 }
 #include "storage.h"
-#include "console.h"
 #include "reset.h"
 #include "bootvars.h"
 #include "telemetry.h"
+#include "dashboard.h"
+#include "console.h"
 static void run(void) __attribute__((noreturn));
 static void run(void){
-    for(UINTN y=0;y<sh;y++)for(UINTN x=0;x<sw;x++)fb[y*stride+x]=0x07101b;
-    line(0,"OPTIPLEX 3050    /    BARE METAL     13.1");
-    line(1,"UEFI boot services ended     Boot CPU only");
-    line(8,"Power cycle  /  F12 for Windows NVMe");
-    line(3,"RTL8168     Checking adapter");
-    line(7,"NVMe   Checking boot volume");
+    header();
+    note("Starting NVMe");
     storage_start();
-    line(7,storage_label());
+    turbo_state=start_turbo(nv.stage==20 && nv.id==0x503015b7);
+    speed_init(0);
     startnic();
 
     start_diag=ticks();
     unsigned cycle=0;
     for(;;){
-        line(3,"RTL8168     Waiting for cable link");
+        note("Waiting for Ethernet");
         while(!(R8(0x6c)&2)||R8(0x6c)==255)waitms(100);
-        line(3,(R8(0x6c)&16)?"RTL8168     Link up     1000 Mbps":"RTL8168     Link up");
+        note("Requesting IP address");
         direct=(cycle++%2)==0;
         // First try INIT-REBOOT for this Dell's last assigned address.
         // Never use it without a matching DHCPACK.
         if(cycle==1){
             xid=(UINT32)ticks();addr=0xc0a801df;server=lease=0;
-            line(4,"DHCP        Confirming previous lease");
             for(int i=0;i<2 && !lease;i++){
                 send(request(2));
                 UINT64 start=ticks();
@@ -327,10 +291,9 @@ static void run(void){
         xid=(UINT32)ticks();addr=server=lease=0;
         for(int stage=0;stage<2;stage++){
             int ok=0;
-            line(4,stage?"DHCP        Offer received, requesting":(direct?"DHCP        Waiting for direct offer":"DHCP        Waiting for broadcast offer"));
+            note("Requesting IP address");
             for(int i=0;i<3&&!ok;i++){
-                counters();
-                if(!send(request(stage))){line(6,"TX queue is full");break;}
+                if(!send(request(stage))){note("TX queue is full");break;}
                 UINT64 t=ticks(),refresh=t;
                 while(ticks()-t<hz*(2u<<i)){
                     UINTN n=receive();
@@ -343,15 +306,14 @@ static void run(void){
                        be16(rx+34)==67 && be16(rx+36)==68 &&
                        get32(rx+46)==xid && eq(rx+70,mac,6))rejected++;
                     if(!n)__asm__ volatile("pause");
-                    if(ticks()-refresh>=hz){report(stage+1);counters();refresh=ticks();}
+                    if(ticks()-refresh>=hz){report(stage+1);refresh=ticks();}
                 }
             }
             if(!ok)break;
         }
         if(!lease){
             const char *msg=addr?"No ACK accepted. Retrying":"No offer accepted. Retrying";
-            line(6,ring->t[(wr+NT-1)%NT].flags&OWN?"TX stalled. Retrying":msg);
-            counters();
+            note(ring->t[(wr+NT-1)%NT].flags&OWN?"TX stalled. Retrying":msg);
             UINT64 delay=ticks();
             while(ticks()-delay<hz*3){
                 UINTN n=receive();
@@ -359,7 +321,7 @@ static void run(void){
                 if(n&&addr&&dhcp(n,1)){acks++;break;}
                 if(!n)waitms(1);
             }
-            line(6,"");
+            note("");
             if(!lease)continue;
         }
 online:
@@ -401,7 +363,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     sw=p->HorizontalResolution;sh=p->VerticalResolution;stride=p->PixelsPerScanLine;
     if(p->PixelFormat>PixelBlueGreenRedReserved8BitPerColor||sw<640||sh<360||
        stride<sw||g->Mode->FrameBufferSize/4/stride<sh)return EFI_UNSUPPORTED;
-    scale=sw>=1280&&sh>=640?2:1;
+    red_first=p->PixelFormat==PixelRedGreenBlueReserved8BitPerColor;
     fb=(volatile UINT32 *)(UINTN)g->Mode->FrameBufferBase;
     provisioned=read_keys(loaded);
     EFI_PHYSICAL_ADDRESS stack=0;
@@ -409,6 +371,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
         stack_top=(void *)(UINTN)(stack+2048*4096);
     storage_prepare(loaded);
     findnic();
+    speed_prepare();
     UINT64 t=ticks();if(EFI_ERROR(BS->Stall(50000)))return EFI_DEVICE_ERROR;
     hz=(ticks()-t)*20;
     if(hz<1000000||hz>20000000000ULL)return EFI_DEVICE_ERROR;
@@ -419,7 +382,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     zero((UINT8 *)ring,sizeof(Area));
     EFI_MEMORY_DESCRIPTOR *map=NULL;
     UINTN bytes=0,k=0,ds=0;UINT32 ver=0;
-    Print(L"Bare Metal 13.1 - handing off\r\n");
+    Print(L"Bare Metal 14.4 - handing off\r\n");
     if(BS->GetMemoryMap(&bytes,NULL,&k,&ds,&ver)!=EFI_BUFFER_TOO_SMALL)goto fail;
     UINTN cap=bytes+65536;
     if(EFI_ERROR(BS->AllocatePool(EfiLoaderData,cap,(VOID**)&map)))goto fail;

@@ -1,6 +1,7 @@
 use super::*;
 
 unsafe extern "C" {
+    fn lab_frequency(request: u32, state: *mut u32) -> i32;
     fn lab_telemetry(mode: u32, values: *mut u64, brand: *mut u8) -> i32;
 }
 
@@ -39,6 +40,46 @@ fn ns(ticks: u64, hz: u64) -> u64 {
         + ((ticks % rounded) * (1_000_000_000 / scale) + rounded / 2) / rounded
 }
 
+pub fn frequency(request: u32, out: &mut Reply) -> fmt::Result {
+    if request == u32::MAX {
+        out.status = 2;
+        return out.write_str("Use freq, freq max or freq 800..3100 in 100 MHz steps.\r\n");
+    }
+    let mut state = [0u32; 4];
+    if unsafe { lab_frequency(request, state.as_mut_ptr()) } == 0 {
+        out.status = 1;
+        return out.write_str("Frequency control unavailable or readback failed.\r\n");
+    }
+    let mut v = [0u64; 12];
+    let mut brand = [0u8; 48];
+    if unsafe { lab_telemetry(3, v.as_mut_ptr(), brand.as_mut_ptr()) } == 0 {
+        out.status = 1;
+        return writeln!(out, "Target {} MHz | measurement unavailable\r", state[0]);
+    }
+    writeln!(
+        out,
+        "Target {} MHz | measured {} over 10 ms | multi-core Turbo limit {}\r",
+        state[0],
+        mhz(v[10]),
+        if v[7] & 4096 != 0 { "active" } else { "clear" }
+    )?;
+    writeln!(out, "Shared target confirmed on {}/4 cores\r", state[2])?;
+    if state[3] != 0 {
+        let [high, _, efficient, low] = state[3].to_le_bytes();
+        writeln!(
+            out,
+            "Speed Shift | low {low} | efficient {efficient} | high {high}\r"
+        )?;
+    } else {
+        writeln!(out, "SpeedStep | Turbo chooses the effective clock\r")?;
+    }
+    let [a, b, c, d] = state[1].to_le_bytes();
+    writeln!(
+        out,
+        "Turbo ratios for 1/2/3/4 active cores: {a}x / {b}x / {c}x / {d}x\r"
+    )
+}
+
 pub fn answer(cmd: Command, out: &mut Reply) -> fmt::Result {
     let mode = match cmd {
         Command::Cpu => 0,
@@ -64,10 +105,47 @@ pub fn answer(cmd: Command, out: &mut Reply) -> fmt::Result {
                 if name.is_empty() { "x86-64" } else { name },
                 v[0]
             )?;
+            let state = match v[9] {
+                1 => "already enabled",
+                2 => "enabled at boot, verified",
+                3 => "verification failed",
+                _ => "setup skipped",
+            };
+            writeln!(
+                out,
+                "Turbo Boost {} | {}\r",
+                if v[10] != 0 {
+                    "enabled"
+                } else {
+                    "disabled or unavailable"
+                },
+                state
+            )?;
+            match v[11] & 255 {
+                1 => writeln!(out, "Hardware-managed P-states active\r")?,
+                2 => writeln!(out, "SpeedStep inactive\r")?,
+                3 => writeln!(
+                    out,
+                    "Turbo ratio {}x | request skipped\r",
+                    (v[11] >> 8) & 255
+                )?,
+                4 => writeln!(
+                    out,
+                    "SpeedStep at boot {}x | requested 31x | readback {}x ({})\r",
+                    (v[11] >> 8) & 255,
+                    (v[11] >> 16) & 255,
+                    if v[11] >> 24 == 1 {
+                        "verified"
+                    } else {
+                        "mismatch"
+                    }
+                )?,
+                _ => (),
+            }
             if v[2] != 0 {
                 writeln!(out, "{} cores / {} threads available\r", v[2], v[3])?;
             }
-            writeln!(out, "Native uses 1 boot processor | APIC ID {}\r", v[1])?;
+            writeln!(out, "Console on boot processor | APIC ID {}\r", v[1])?;
             writeln!(
                 out,
                 "CPUID base {} | max {} | 10 ms active average {}\r",

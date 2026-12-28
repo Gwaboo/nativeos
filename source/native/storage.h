@@ -246,12 +246,6 @@ static void storage_start(void){
     }
     if(!check && !ws_mount())lab_enabled=0;
 }
-static const char *storage_label(void){
-    if(lab_enabled)return "NVMe  Workspace + EFI    SSH / SFTP";
-    if(nv.stage==20)return "NVMe  Boot OK    LABDATA unavailable";
-    if(nv.stage>=14)return "NVMe   Volume check failed     See SSH fs";
-    return "NVMe   Unavailable     See SSH nvme";
-}
 // Only fixed non-sensitive fields cross into the SSH console.
 void lab_storage(UINT32 *s){
     const BootDisk *d=&nv.vol.disk;

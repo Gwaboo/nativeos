@@ -1,10 +1,19 @@
-from PIL import Image,ImageDraw,ImageFont
-f=ImageFont.truetype('/usr/share/fonts/truetype/ubuntu/UbuntuSansMono[wght].ttf',18)
-f.set_variation_by_axes([520])
-with open('glyphs.h','w') as out:
- print('static const unsigned short glyph[95][24]={',file=out)
- for x in range(32,127):
-  im=Image.new('L',(12,24))
-  ImageDraw.Draw(im).text((1,17),chr(x),font=f,fill=255,anchor='ls')
-  print('{'+','.join(str(sum((im.getpixel((i,j))>=95)<<i for i in range(12))) for j in range(24))+'},',file=out)
- print('};',file=out)
+"""Generate the Native framebuffer font. Licence in ../menu/ubuntu-font-licence.txt."""
+from PIL import Image, ImageDraw, ImageFont
+font=ImageFont.truetype('/usr/share/fonts/truetype/ubuntu/Ubuntu-M.ttf',64)
+data=bytearray()
+glyphs=[]
+for ch in [chr(x) for x in range(32,127)]+['°']:
+    l,t,r,b=font.getbbox(ch,anchor='ls')
+    im=Image.new('L',(r-l,b-t))
+    ImageDraw.Draw(im).text((-l,-t),ch,font=font,fill=255,anchor='ls')
+    glyphs.append((len(data),l,t,r-l,b-t,round(font.getlength(ch))))
+    data.extend(im.tobytes())
+with open('glyphs.h','w') as f:
+    print('// Ubuntu Medium, Canonical Ltd. See ../menu/ubuntu-font-licence.txt.',file=f)
+    print('typedef struct {unsigned at; int left,top,w,h,advance;} Glyph;',file=f)
+    print('static const Glyph glyphs[]={',file=f)
+    for g in glyphs:print('{'+','.join(map(str,g))+'},',file=f)
+    print('};\nstatic const unsigned char coverage[]={',file=f)
+    for i in range(0,len(data),32):print(','.join(map(str,data[i:i+32]))+',',file=f)
+    print('};',file=f)

@@ -34,6 +34,13 @@ s=p.read_text().replace('    startnic();',r'''
        ws_open("/efi/EFI/NVTest.txt",1,&h) ||
        ws_io(h,0,0,readback,7,&done) || done!=7 ||
        ws_close(h) || !eq(payload,readback,7))stop("NVMe write test failed");
+    speed_init(1);
+    if(speed_confirmed(31)!=4 || !speed_all(12)||speed_confirmed(12)!=4||
+       !speed_all(31)||speed_confirmed(31)!=4){
+        __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)('A'+speed_ready+2*!!speed_pages[2]+4*speed_confirmed(31))));
+        stop("CPU shared request failed");
+    }
+    if(turbo_state!=TURBO_SKIPPED)stop("Unexpected VM Turbo change");
     uint64_t sample[12]={0};
     uint8_t model[48]={0};
     if(!lab_telemetry(0,sample,model)||!sample[6]||
@@ -68,7 +75,7 @@ cp "$OVMF_VARS" "$d/vars.fd"
 {
 for i in $(seq 1 100);do grep -q '!' "$d/debug" && break; sleep .15;done
 echo "screendump $d/screen.ppm"; sleep .3; echo quit
-} | qemu-system-x86_64 -L "$QEMU_DATA" -machine q35 -accel tcg -m 384 -no-reboot -nic none \
+} | qemu-system-x86_64 -L "$QEMU_DATA" -machine q35 -smp 4,cores=4,threads=1,sockets=1 -accel tcg -m 384 -no-reboot -nic none \
 -drive if=pflash,unit=0,format=raw,readonly=on,file="$OVMF_CODE" \
 -drive if=pflash,unit=1,format=raw,file="$d/vars.fd" \
 -drive if=none,format=raw,id=int,file="$d/hd.img" -device nvme,drive=int,serial=TestOnly,addr=4,bootindex=1 \
@@ -80,6 +87,6 @@ import zlib,os
 b=Path("source/native/build/native.efi").read_bytes()
 n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().split()[:16]]
 print(n)
-assert n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
+assert len(n)==16 and n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
 print("PASS post-EBS NVMe GPT FAT32 Native CRC32 %08x"%n[14])
 PY

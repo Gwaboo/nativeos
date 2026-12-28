@@ -26,6 +26,7 @@ use zssh::{
 };
 
 unsafe extern "C" {
+    fn volume_space(index: u32, total: *mut u64, available: *mut u64) -> i32;
     fn lab_time() -> u64;
     // -1 means the lease or link ended. Each poll consumes at most one packet.
     fn lab_read(dst: *mut u8) -> i32;
@@ -135,6 +136,7 @@ impl Write for Stream<'_, '_> {
 #[derive(Clone, Copy, PartialEq)]
 enum Command {
     Cpu,
+    Freq(u32),
     Temp,
     Limits,
     Jitter,
@@ -170,6 +172,16 @@ fn parse(s: &str) -> Command {
             let mut b = [0; 512];
             b[..t.len()].copy_from_slice(t.as_bytes());
             Command::Boot(b, t.len())
+        }
+        "freq" => Command::Freq(0),
+        "freq max" => Command::Freq(3100),
+        t if t.starts_with("freq ") => {
+            let raw = t[5..].trim();
+            let n = raw.parse::<u32>().unwrap_or(0);
+            let ok = raw.bytes().all(|c| c.is_ascii_digit())
+                && (800..=3100).contains(&n)
+                && n % 100 == 0;
+            Command::Freq(if ok { n } else { u32::MAX })
         }
         "cpu" => Command::Cpu,
         "limits" => Command::Limits,
@@ -244,6 +256,12 @@ fn storage_reply(out: &mut Reply, cmd: Command) -> fmt::Result {
     let mut a = [0u32; 16];
     unsafe { lab_storage(a.as_mut_ptr()) };
     if cmd == Command::Fs {
+        for (i, label) in ["Workspace", "EFI"].iter().enumerate() {
+            let (mut total, mut free) = (0u64, 0u64);
+            if unsafe { volume_space(i as u32, &mut total, &mut free) } != 0 {
+                writeln!(out, "{label} | {free} bytes free / {total} bytes usable\r")?;
+            }
+        }
         writeln!(
             out,
             "GPT #4 | LABDATA 20 GiB | /workspace = L:\\workspace | {}\r",
@@ -337,12 +355,13 @@ fn answer(cmd: Command) -> Reply {
     let ip = Ipv4Address::from(s[0].to_be_bytes());
     let _=match cmd{
   Command::Nvme|Command::Fs=>storage_reply(&mut out,cmd),
+  Command::Freq(mhz)=>telemetry::frequency(mhz,&mut out),
   Command::Cpu|Command::Temp|Command::Limits|Command::Jitter=>telemetry::answer(cmd,&mut out),
-  Command::Status=>write!(out,"OptiPlex 3050 | Native 13.1 | UEFI boot services exited\r\nOne boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\n",s[1],unsafe{lab_time()}/1000,s[2],s[3],ip),
+  Command::Status=>write!(out,"OptiPlex 3050 | Native 14.4 | UEFI boot services exited\r\nConsole on boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\n",s[1],unsafe{lab_time()}/1000,s[2],s[3],ip),
   Command::Net=>write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10]),
   Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
-  Command::Help=>out.write_str("status   System and uptime\r\ncpu      Model, topology and frequency\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\njitter   100 ms loop gaps and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
+  Command::Help=>out.write_str("status   System and uptime\r\ncpu      Model, topology and frequency\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\njitter   100 ms loop gaps and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
   Command::Boot(b,n)=>boot::answer(&b[..n],&mut out),
   Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out){out.status=1;}Ok(())},
   Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},
@@ -379,7 +398,7 @@ async fn serve<'a, 'b>(
         }
         Request::Shell => {
             channel
-                .write_all_stdout(b"OptiPlex Lab 13.1 | type help\r\nlab> ")
+                .write_all_stdout(b"OptiPlex Lab 14.4 | type help\r\nlab> ")
                 .await?;
             let mut input = [0u8; 512];
             let mut used = 0;

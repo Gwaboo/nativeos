@@ -48,7 +48,19 @@ client -i good lab@192.0.2.2 fs | grep "LABDATA.*offline"
 if client -i good lab@192.0.2.2 write test demo;then exit 1;fi
 client -i good lab@192.0.2.2 reboot | grep Restarting
 echo PASS
-client -i good lab@192.0.2.2 cpu | grep '10 ms active average 2800 MHz'
+client -i good lab@192.0.2.2 cpu >cpuinfo
+grep '10 ms active average 2800 MHz' cpuinfo
+grep 'Turbo Boost enabled | enabled at boot, verified' cpuinfo
+grep 'SpeedStep at boot 12x | requested 31x | readback 31x (verified)' cpuinfo
+client -i good lab@192.0.2.2 freq 2400 | grep 'Target 2400 MHz'
+for value in 0 799 2150 3200 -100 +900 4294967296 invalid; do
+ if client -i good lab@192.0.2.2 freq "$value"; then exit 1; else test "$?" = 2;fi
+done
+client -i good lab@192.0.2.2 freq | grep 'Target 2400 MHz'
+printf 'freq 1200\nfreq max\nfreq\nexit\n' | client -i good lab@192.0.2.2 > speed
+grep 'Target 1200 MHz' speed
+test "$(grep -c 'Target 3100 MHz' speed)" = 2
+echo "PASS live frequency query, changes, rejection and max"
 client -i good lab@192.0.2.2 temp >thermal
 grep 'Boot core 43 C | 57 C to TjMax' thermal
 grep 'Package unavailable' thermal

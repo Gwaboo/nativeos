@@ -3,7 +3,6 @@ static UINT8 console_keys[64];
 static void *stack_top;
 static int provisioned;
 static UINT64 lease_start,paint;
-static int marked;
 static const UINT8 peer[6]={0xf4,0xe9,0xd4,0xc1,0xf8,0xe0};
 
 static int read_keys(EFI_LOADED_IMAGE *loaded){
@@ -48,12 +47,9 @@ void lab_stats(UINT32 *s){
     s[6]=frames;s[7]=sent;s[8]=dropped;s[9]=overflows;s[10]=icmp_out;
 }
 void lab_display(UINT32 event){
-    if(event==0)line(6,"Online      SSH 2222     Key only");
-    if(event==1)line(6,"Online      SSH 2222     lab connected");
-    if(event==2||event==3){
-        marked=event==2;
-        line(7,marked?"***  DELL 3050  /  IDENTIFY  /  X570  ***":storage_label());
-    }
+    if(event<2)panel.ssh=event+1;
+    if(event==2||event==3)panel.identify=event==2;
+    panel_draw(&panel);
 }
 void lab_fault(void) __attribute__((noreturn));
 void lab_fault(void){stop("Console stopped. Power cycle for Windows.");}
@@ -61,7 +57,7 @@ void lab_fault(void){stop("Console stopped. Power cycle for Windows.");}
 // Process ARP, ping and counters even while waiting for SSH client input.
 int lab_read(UINT8 *dst){
     if((ticks()-lease_start)/hz>=lease/2 || !(R8(0x6c)&2))return -1;
-    if(ticks()-paint>=hz){report(3);counters();paint=ticks();}
+    if(ticks()-paint>=hz){report(3);dashboard_update();paint=ticks();}
     UINTN n=receive();
     if(!n){
         UINT64 t=ticks();while(ticks()-t<hz/10000)__asm__ volatile("pause");
@@ -87,14 +83,14 @@ extern void on_stack(UINT32 ip,const UINT8 *keys,const UINT64 *seed,void *top);
 static void online_loop(void){
     UINT64 seed[4]={0};
     lease_start=paint=ticks();
-    showip();report(3);counters();
+    dashboard_begin();report(3);
     if(provisioned && stack_top && new_seed(seed)){
         on_stack(addr,console_keys,seed,stack_top);
         for(int i=0;i<4;i++)((volatile UINT64 *)seed)[i]=0;
     }
     if((ticks()-lease_start)/hz<lease/2 && (R8(0x6c)&2)){
-        line(6,"SSH unavailable. Check key, stack and RDSEED.");
+        panel.ssh=0;panel_draw(&panel);
         while(lab_read(NULL)>=0){}
     }
-    line(4,"");line(6,"");line(7,storage_label());marked=0;
+    panel_valid=0;header();
 }

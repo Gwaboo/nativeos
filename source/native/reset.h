@@ -35,15 +35,15 @@ int lab_can_reboot(void){return reset_value!=0;}
 void lab_reboot(void){
     if(!reset_value)return;
     if(nv.stage==20){
-        line(8,"Restarting   /   NVMe shutdown");
+        note("Restarting   /   NVMe shutdown");
         reg_set(0x14,reg_get(0x14)|(1u<<14));
         UINT64 t=ticks();
         while((reg_get(0x1c)&12)!=8&&ticks()-t<5*hz)__asm__ volatile("pause");
     }
-    line(8,"Restarting   /   ACPI reset");
+    note("Restarting   /   ACPI reset");
     __asm__ volatile("outb %0,%w1"::"a"(reset_value),"d"(0xb2):"memory");
     waitms(500);
-    line(8,"Reset failed. Power cycle.");
+    note("Reset failed. Power cycle.");
     lab_enabled=0;
     ws_disable();
 }

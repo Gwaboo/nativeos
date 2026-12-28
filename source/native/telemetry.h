@@ -1,4 +1,4 @@
-// Native 13. Read-only measurements on the boot processor.
+// Native 14.4. Boot performance policy and read-only measurements on the boot processor.
 // See Intel SDM vol. 2 CPUID/RDTSC and vol. 4 Skylake MSRs.
 #ifndef LAB_TELEMETRY_H
 #define LAB_TELEMETRY_H
@@ -22,21 +22,38 @@ static inline uint64_t cpu_counter(uint32_t reg){
     return ((uint64_t)d<<32)|a;
 }
 // CPUID, model and virtualization checks precede every path to RDMSR.
-// No client-controlled register numbers and no changes to CPU settings.
+// No client-controlled register numbers. SSH measurements are read-only.
 static int dell_skylake(CpuId vendor,CpuId cpu){
     return vendor.b==0x756e6547 && vendor.d==0x49656e69 && vendor.c==0x6c65746e &&
            cpu.a==0x506e3 && (cpu.d&(1u<<5)) && !(cpu.c&(1u<<31));
 }
+static void cpu_brand(uint8_t *brand){
+    for(unsigned i=0;i<3;i++){
+        CpuId b=cpu_leaf(0x80000002+i,0);
+        const uint8_t *s=(const uint8_t*)&b;
+        for(unsigned j=0;j<16;j++)brand[i*16+j]=s[j];
+    }
+}
+static void write_turbo_setting(uint64_t desired){
+    __asm__ volatile("wrmsr"::"c"(0x1a0u),"a"((uint32_t)desired),
+                      "d"((uint32_t)(desired>>32)):"memory");
+}
+static void write_perf_request(uint64_t desired){
+    __asm__ volatile("wrmsr"::"c"(0x199u),"a"((uint32_t)desired),
+                      "d"((uint32_t)(desired>>32)):"memory");
+}
+static void write_speed_request(uint64_t desired){
+    __asm__ volatile("wrmsr"::"c"(0x774u),"a"((uint32_t)desired),
+                      "d"((uint32_t)(desired>>32)):"memory");
+}
+#include "turbo.h"
 static void cpu_report(uint64_t *v,uint8_t *brand,CpuId vendor,CpuId cpu,
                        CpuId power,int supported){
     uint32_t ext=cpu_leaf(0x80000000,0).a;
-    if(ext>=0x80000004){
-        for(unsigned i=0;i<3;i++){
-            CpuId b=cpu_leaf(0x80000002+i,0);
-            const uint8_t *s=(const uint8_t*)&b;
-            for(unsigned j=0;j<16;j++)brand[i*16+j]=s[j];
-        }
-    }
+    if(ext>=0x80000004)cpu_brand(brand);
+    v[9]=turbo_state;
+    v[11]=perf_result;
+    v[10]=(power.a>>1)&1;
     v[0]=cpu.a;v[1]=cpu.b>>24;
     if(vendor.a>=0xb){
         unsigned smt=cpu_leaf(0xb,0).b&65535;
