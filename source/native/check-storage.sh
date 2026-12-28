@@ -120,7 +120,7 @@ s=p.read_text().replace('speed_init(0);','speed_init(1);').replace('    startnic
        ud!=7||!eq(ub,(const UINT8*)"NVMEOK",7)||ws_close(uf)||
        xc.quarantined||available!=free_usb)stop("USB remount");
     extern int ws_next(unsigned,char*,unsigned*);
-    char uname[256];unsigned attrs[2];
+    char uname[256];unsigned attrs[3];
     if(ws_next(other,uname,attrs)||ws_close(other)||ws_open("/usb2/second.txt",1,&uf)||
        ws_io(uf,0,0,ub,7,&ud)||ud!=7||!eq(ub,(const UINT8*)"SECOND!",7)||ws_close(uf))
         stop("Other USB mount changed");

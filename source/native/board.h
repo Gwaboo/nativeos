@@ -92,6 +92,8 @@ unsigned lab_board(unsigned code,unsigned char *dst,unsigned cap){
     case 1:case 2:pci_report(r,code==2);break;
     case 3:case 4:
         if(code==4)SAY(memory_check()?"PASS regular + DMA32 allocation, write, read, free\r\n":"FAIL page test\r\n");
+        SAY("Native RAM ");DEC(ram_in_use()*4);SAY(" KiB | boot allocations ");DEC(boot_pages*4);
+        SAY(" KiB | runtime ");DEC((managed-available)*4);SAY(" KiB");ENDL();
         SAY("Managed ");DEC(managed*4);SAY(" KiB | free ");DEC(available*4);
         SAY(" KiB | ranges ");DEC(used_ranges);SAY(" | skipped pages ");DEC(skipped);ENDL();break;
     case 5:rtc_report(r);break;

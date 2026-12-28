@@ -371,9 +371,14 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     if(EFI_ERROR(s))return s;
     ring=(Area *)(UINTN)base;
     zero((UINT8 *)ring,sizeof(Area));
+    // Explicit Native allocations only. Do not charge firmware reservations
+    // or hardware address holes as RAM consumed by Native.
+    boot_pages=(canvas_bytes()+4095)/4096+sizeof(Area)/4096+
+               (loaded?(loaded->ImageSize+4095)/4096:0)+(stack_top?2048:0)+
+               (nv.dma?5:0)+(speed_pages[2]?3:0);
     EFI_MEMORY_DESCRIPTOR *map=NULL;
     UINTN bytes=0,k=0,ds=0;UINT32 ver=0;
-    Print(L"Bare Metal 17.2 - handing off\r\n");
+    Print(L"Bare Metal 17.4 - handing off\r\n");
     if(BS->GetMemoryMap(&bytes,NULL,&k,&ds,&ver)!=EFI_BUFFER_TOO_SMALL)goto fail;
     UINTN cap=bytes+65536;
     if(EFI_ERROR(BS->AllocatePool(EfiLoaderData,cap,(VOID**)&map)))goto fail;

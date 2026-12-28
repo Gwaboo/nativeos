@@ -7,6 +7,7 @@ typedef struct {
     unsigned diag,slot,port,speed,vid,pid,cls,protocol,in,out,ready,keys;
     UINT64 capacity;
     UINT32 sector_size,tag;
+    unsigned phase,sense,stalls;
     UINT8 *input,*output,*data;
     XRing ep0,rx,tx;
     UINT64 pending;
@@ -236,34 +237,7 @@ static void xendpoint(XSlot *s,XRing *r,unsigned ep,unsigned type,unsigned bytes
     ctx[2]=(UINTN)r->p|1;ctx[3]=0;
     ctx[4]=type==7?(bytes<<16)|8:8;
 }
-static int xbulk(XSlot *s,int in,unsigned len){
-    XRing *q=in?&s->rx:&s->tx;
-    UINT64 p=xpush(q,(UINTN)s->data,len,(1<<10)|32|4);
-    xwr(xc.db,s->slot*4,in?s->in:s->out);
-    unsigned left=0,code=xevent(p,32,NULL,&left);
-    if(code!=1&&code!=13)s->diag=code;
-    return ((code==1||code==13)&&left<=len)?(int)(len-left):-1;
-}
-static int xcapacity(XSlot *s){
-    // Read-only USB BOT, LUN 0. Clear initial unit attention with REQUEST
-    // SENSE, then retry READ CAPACITY(10) once. No WRITE or media changes.
-    UINT8 *a=s->data;
-    for(unsigned tag=1;tag<=3;tag++){
-        unsigned sense=tag==2,len=sense?18:8;
-        zero(a,31);cp(a,(const UINT8*)"USBC",4);a[4]=tag;a[8]=len;
-        a[12]=128;a[14]=sense?6:10;a[15]=sense?3:0x25;
-        if(sense)a[19]=len;
-        if(xbulk(s,0,31)!=31)return 0;
-        int got=xbulk(s,1,len);
-        if(got<0)return 0;
-        UINT32 last=get32(a),size=get32(a+4);
-        if(xbulk(s,1,13)!=13||!eq(a,(const UINT8*)"USBS",4)||u32le(a+4)!=tag||a[12]>1)return 0;
-        if(sense||a[12])continue;
-        if(got!=8||u32le(a+8)||last==0xffffffff||!size)return 0;
-        s->capacity=((UINT64)last+1)*size;s->sector_size=size;s->tag=tag;return 1;
-    }
-    return 0;
-}
+#include "usb_bot.h"
 extern void ws_usb_remove(unsigned);
 extern int ws_usb_mount(unsigned);
 static XSlot *usb_disk[X_SLOTS];
@@ -273,18 +247,10 @@ int usb_blocks(unsigned drive,UINT32 sector,unsigned count,UINT8 *dst){
     XSlot *s=drive<X_SLOTS?usb_disk[drive]:NULL;
     if(!s||s->retiring||!s->ready||s->sector_size!=512||!count||
        (UINT64)sector+count>s->capacity/512)return 0;
-    UINT8 *a=s->data;
     while(count){
-        unsigned n=count>8?8:count,bytes=n*512;
-        UINT32 tag=++s->tag;
-        zero(a,31);cp(a,(const UINT8*)"USBC",4);
-        for(unsigned i=0;i<4;i++){a[4+i]=tag>>(8*i);a[8+i]=bytes>>(8*i);}
-        a[12]=128;a[14]=10;a[15]=0x28;put32(a+17,sector);put16(a+22,n);
-        if(s->retiring||xbulk(s,0,31)!=31||xbulk(s,1,bytes)!=(int)bytes)return 0;
-        cp(dst,a,bytes);
-        if(xbulk(s,1,13)!=13||s->retiring||!eq(a,(const UINT8*)"USBS",4)||
-           u32le(a+4)!=tag||u32le(a+8)||a[12])return 0;
-        sector+=n;count-=n;dst+=bytes;
+        unsigned n=count>8?8:count;
+        if(bot_request(s,0x28,sector,n*512,dst)!=1)return 0;
+        sector+=n;count-=n;dst+=n*512;
     }
     return 1;
 }
@@ -358,7 +324,7 @@ static int xconfigure(XSlot *s){
         return 1;
     }
     if(!xctrl(s,0x900,cfg,0,0))return 0;
-    if(s->cls==8)return xcapacity(s);
+    if(s->cls==8){waitms(50);return xcapacity(s);}
     if(!xctrl(s,0xb21,0,iface,0))return 0;
     if(s->retiring)return 0;
     zero(a,8);xinput_post(s);return 1;
@@ -492,6 +458,33 @@ static void usb_online(void){
     xc.due=1;
     usb_service();
 }
+extern unsigned usb_volume_type(unsigned);
+static const char *usb_format(unsigned k){
+    unsigned t=usb_volume_type(k);
+    return t==1?"FAT12":t==2?"FAT16":t==3?"FAT32":t==4?"exFAT":"unknown";
+}
+static void usb_panel(void){
+    unsigned list[X_SLOTS],count=0;
+    for(unsigned j=0;j<xc.used;j++){
+        XSlot *s=xc.slots_used+j;
+        if(s->cls==8&&!s->retiring)list[count++]=j;
+    }
+    unsigned page=count>2?((ticks()/hz)/6)%((count+1)/2):0;
+    for(unsigned row=2;row<=3;row++){
+        unsigned index=page*2+row-2;
+        panel.total[row]=panel.available[row]=0;
+        panel.drive[row]=panel.state[row]=0;
+        if(index>=count)continue;
+        XSlot *s=xc.slots_used+list[index];
+        panel.drive[row]=s->port;panel.total[row]=s->capacity;
+        panel.state[row]=s->ready?2:1;
+        for(unsigned k=0;k<X_SLOTS;k++)if(s==usb_disk[k]){
+            if(volume_space(k+2,&panel.total[row],&panel.available[row])){
+                panel.drive[row]=k+1;panel.state[row]=0;
+            }
+        }
+    }
+}
 static void usb_report(Report *r,int start){
     Device *d=pci_class(0x0c0330);
     volatile UINT8 *p=mapped(d,0,0x500);
@@ -524,8 +517,14 @@ static void usb_report(Report *r,int start){
             else if(s->cls==9){SAY(" hub | ports ");DEC(s->ports);}
             else if(s->cls==8){
                 SAY(" storage | MiB ");DEC(s->capacity>>20);
+                if(!s->ready||s->diag){SAY(" phase ");DEC(s->phase);SAY(" sense ");HEX(s->sense,6);}
+                if(s->stalls){SAY(" recovered stalls ");DEC(s->stalls);}
                 for(unsigned k=0;k<X_SLOTS;k++)if(s==usb_disk[k]){
-                    SAY(" /usb");if(k)DEC(k+1);SAY(" read-only");
+                    SAY(" /usb");if(k)DEC(k+1);SAY(" read-only ");SAY(usb_format(k));
+                    uint64_t total=0,free_bytes=0;
+                    if(volume_space(k+2,&total,&free_bytes)){
+                        SAY(" | free ");DEC(free_bytes>>20);SAY(" / ");DEC(total>>20);SAY(" MiB");
+                    }
                 }
             }
             SAY(s->ready?" ready":" unbound");if(s->diag){SAY(" code ");DEC(s->diag);}

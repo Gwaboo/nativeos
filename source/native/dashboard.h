@@ -2,6 +2,7 @@
 #define LAB_DASHBOARD_H
 extern int volume_space(unsigned index,uint64_t *total,uint64_t *available);
 static Panel panel;
+static void usb_panel(void);
 static uint64_t chart_time,wait_ticks,busy_prev[4];
 static void sample_load(void){
     uint64_t now=ticks(),elapsed=now-chart_time;
@@ -21,6 +22,8 @@ static void sample_load(void){
         for(unsigned j=1;j<HISTORY;j++)line[j-1]=line[j];
         line[HISTORY-1]=loads[i];
     }
+    for(unsigned j=1;j<HISTORY;j++)panel.ram[j-1]=panel.ram[j];
+    panel.ram[HISTORY-1]=ram_in_use();panel.ram_free=available;
     if(panel.points<HISTORY)panel.points++;
     wait_ticks=0;
     panel_draw(&panel);
@@ -40,6 +43,7 @@ static void dashboard_update(void){
         unsigned margin=(v[1]>>16)&127;
         if(margin<v[0])panel.temperature=v[0]-margin;
     }
+    usb_panel();
     for(unsigned i=0;i<2;i++){
         if(!volume_space(i,&panel.total[i],&panel.available[i]))
             panel.total[i]=panel.available[i]=0;
@@ -55,6 +59,7 @@ static void dashboard_begin(void){
         if(worker_snapshot(i,&w)){busy_prev[i]=w.busy;panel.job[i]=w.active;}
         else panel.job[i]=4;
     }
+    panel.ram[HISTORY-1]=ram_in_use();panel.ram_free=available;
     panel.online=1;panel.ip=addr;
     UINT8 link=R8(0x6c);
     panel.mbps=link&16?1000:(link&8?100:10);

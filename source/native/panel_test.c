@@ -14,6 +14,9 @@ static void render(unsigned w,unsigned h,int output){
     canvas_init(ram);startup_screen();note("Starting NVMe");writes=0;
     Panel p={.online=1,.ssh=1,.ip=0xc0a801df,.mbps=1000,.mhz=2800,.temperature=42,
         .total={21462253568ULL,268419072},.available={21462056960ULL,195517440}};
+    p.ram_free=4122326;
+    p.drive[2]=1;p.total[2]=476452ULL<<20;p.available[2]=461829ULL<<20;
+    for(unsigned i=0;i<HISTORY;i++)p.ram[i]=6552+(i>=15?32:0)+(i>=30&&i<49?8:0);
     // Illustrative history for the host-only preview and redraw test.
     p.points=HISTORY;p.job[1]=1;p.job[2]=2;
     for(unsigned i=0;i<HISTORY;i++){
@@ -55,6 +58,12 @@ static void render(unsigned w,unsigned h,int output){
     panel_valid=0;panel_draw(&p);
     assert(!memcmp(snapshot,buf,stride*h*4));
     for(unsigned y=0;y<h;y++)for(unsigned x=w;x<stride;x++)assert(!buf[y*stride+x]);
+    p.drive[2]=17;p.state[2]=1;p.total[2]=0;
+    p.drive[3]=2;p.total[3]=500000000000ULL;p.available[3]=123400000000ULL;
+    p.ram[60]=12000;panel_draw(&p);
+    p.drive[2]=p.drive[3]=0;p.points=1;panel_draw(&p);
+    memcpy(snapshot,buf,stride*h*4);panel_valid=0;panel_draw(&p);
+    assert(!memcmp(snapshot,buf,stride*h*4));
     note("Restarting");
     free(snapshot);free(buf);free(ram);
 }

@@ -161,19 +161,20 @@ int ws_io(unsigned h,int write,uint64_t pos,uint8_t *b,unsigned n,unsigned *done
     if(write&&(access_mode&4))pos=f_size(&file);
     if(!write && pos>=f_size(&file))return 1;
     // No sparse writes or exposure of uninitialized clusters.
-    if(pos>f_size(&file)||n>UINT32_MAX-pos)return 4;
-    if(pos!=f_tell(&file)&&f_lseek(&file,(DWORD)pos))return 4;
+    if(pos>f_size(&file)||n>UINT64_MAX-pos||(write&&(pos>UINT32_MAX||n>UINT32_MAX-pos)))return 4;
+    if(pos!=f_tell(&file)&&f_lseek(&file,(FSIZE_t)pos))return 4;
     if(!write)return code(f_read(&file,b,n,done));
     if(f_write(&file,b,n,done)||*done!=n)return 4;
     return 0;
 }
 static void attrs(FILINFO *f,unsigned *a){
-    a[0]=f->fsize;
+    a[0]=(unsigned)f->fsize;a[2]=(unsigned)(f->fsize>>32);
     a[1]=f->fattrib&AM_DIR?0040755:0100644;
 }
 int ws_stat(const char *s,unsigned h,unsigned *a){
+    a[2]=0;
     if(h){
-        if(h==fh){a[0]=f_size(&file);a[1]=removable(file.obj.fs)?0100444:0100644;return 0;}
+        if(h==fh){a[0]=(unsigned)f_size(&file);a[2]=(unsigned)(f_size(&file)>>32);a[1]=removable(file.obj.fs)?0100444:0100644;return 0;}
         if(h==dh){a[0]=0;a[1]=!rootdir&&removable(dir.obj.fs)?0040555:0040755;return 0;}
         return 4;
     }
@@ -193,6 +194,7 @@ int ws_stat(const char *s,unsigned h,unsigned *a){
     return r;
 }
 int ws_next(unsigned h,char *name,unsigned *a){
+    a[2]=0;
     if(!h||dh!=h)return 4;
     if(rootdir){
         while(root_index<FF_VOLUMES){
@@ -234,10 +236,15 @@ void ws_disable(void){ready=efi_ready=0;}
 int volume_space(unsigned index,uint64_t *total,uint64_t *available){
     FATFS *vol;
     DWORD count;
-    if(index>1||!(index?efi_ready:ready))return 0;
-    if(f_getfree(index?"1:":"0:",&count,&vol)!=FR_OK||!vol||
+    if(index>=FF_VOLUMES||!(index>=2?usb_ready[index-2]:index?efi_ready:ready))return 0;
+    char drive[]={'0'+index,':',0};
+    if(f_getfree(drive,&count,&vol)!=FR_OK||!vol||
        vol->n_fatent<2||count>vol->n_fatent-2)return 0;
     *total=(uint64_t)(vol->n_fatent-2)*vol->csize*512;
     *available=(uint64_t)count*vol->csize*512;
     return 1;
+}
+
+unsigned usb_volume_type(unsigned i){
+    return i<USB_MOUNTS&&usb_ready[i]?usb_fs[i].fs_type:0;
 }

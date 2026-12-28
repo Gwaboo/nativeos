@@ -8,7 +8,9 @@ enum { BG=0x09111c, FG=0xeff5fc, MUTED=0x9aaec5, BLUE=0x60c2ff,
 typedef struct {
     uint8_t trace[4][HISTORY],job[4],points;
     uint32_t ip,mbps,mhz,temperature;
-    uint64_t total[2],available[2];
+    uint64_t total[4],available[4];
+    uint8_t drive[4],state[4];
+    uint64_t ram[HISTORY],ram_free;
     int online,ssh,identify;
     int pointer,mx,my,buttons;
 } Panel;
@@ -40,7 +42,7 @@ static void header(void){
     box(0,0,1600,900,BG);
     box(80,52,9,27,BLUE);box(95,42,9,37,BLUE);box(110,32,9,47,BLUE);
     label(143,73,465,36,FG,"OptiPlex 3050");
-    label(430,71,900,25,MUTED,"Native 17.2");
+    label(430,71,900,25,MUTED,"Native 17.4");
     box(80,103,1440,2,RULE);
 }
 static void startup_screen(void){
@@ -122,6 +124,7 @@ static void panel_present(const Panel *p,int all){
         for(unsigned i=0;i<W&&p->mx+i<screen.width;i++)
             canvas[(uint64_t)(p->my+j)*screen.width+p->mx+i]=saved[j][i];
 }
+#include "resources.h"
 static void panel_draw(const Panel *p){
     char val[80],*q;
     int all=!panel_valid;
@@ -138,10 +141,13 @@ static void panel_draw(const Panel *p){
         label(1160,312,1520,23,MUTED,"CORE TEMP");
         box(80,409,1440,2,RULE);
         box(80,632,1440,2,RULE);
-        label(80,679,420,23,MUTED,"NVMe STORAGE");
-        label(480,679,920,23,MUTED,"USED");
-        label(1010,679,1250,23,MUTED,"FREE");
-        label(1300,679,1520,23,MUTED,"TOTAL");
+        label(80,679,338,23,MUTED,"NATIVE RAM");
+        label(377,679,525,21,MUTED,"LAST 12 S");
+        box(549,665,2,194,RULE);
+        label(596,679,818,23,MUTED,"STORAGE");
+        label(830,679,1060,23,MUTED,"USED");
+        label(1100,679,1300,23,MUTED,"FREE");
+        label(1340,679,1520,23,MUTED,"TOTAL");
     }
     if(all||p->online!=previous.online||p->ssh!=previous.ssh||p->identify!=previous.identify){
         box(970,16,550,85,BG);
@@ -170,19 +176,8 @@ static void panel_draw(const Panel *p){
         append_text(number(val,p->temperature)," \260C");
         label(1160,376,1520,43,p->temperature>=85?WARM:FG,p->temperature?val:"--");
     }
-    for(unsigned i=0;i<2;i++){
-        if(!all&&previous.total[i]==p->total[i]&&previous.available[i]==p->available[i])continue;
-        int y=744+65*i;
-        uint64_t total=p->total[i],avail=p->available[i];
-        box(70,y-44,1460,59,BG);
-        label(80,y,451,32,FG,i?"EFI":"Workspace");
-        if(!total||avail>total){label(480,y,930,30,WARM,"Unavailable");continue;}
-        unsigned used=(unsigned)((total-avail)*420/total);
-        box(480,y-18,420,10,RULE);
-        box(480,y-18,used,10,used>=399?WARM:BLUE);
-        capacity(val,avail,i);label(1010,y,1250,31,FG,val);
-        capacity(val,total,i);label(1300,y,1520,31,MUTED,val);
-    }
+    draw_ram(p,all);
+    draw_volumes(p,all);
     for(unsigned i=0;i<4;i++)plot_core(p,i,all);
     panel_present(p,all);
     previous=*p;panel_valid=1;

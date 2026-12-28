@@ -2,7 +2,7 @@
 
 A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal Ethernet and display application after `ExitBootServices`.
 
-[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v17.2) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v17.4) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
 
 ## Hardware discovery and portability
 
@@ -21,7 +21,7 @@ The controller posts a port status event on connection changes. MSI or MSI-X wak
 
 - Boot keyboard F1 shows the identification banner. Esc clears it. A boot mouse moves a cursor that changes color when a button is down. The dashboard has no clickable controls.
 - Up to eight active slots share the controller, including hubs. One external hub tier and up to 15 downstream ports per hub are supported. The driver uses the first matching interface on a composite device. Devices requiring a vendor protocol, nested hubs and non-boot HID devices may remain unbound.
-- USB mass storage uses Bulk-Only Transport, LUN 0 and 512-byte sectors. Native mounts one recognized FAT12, FAT16 or FAT32 volume per compatible drive, read-only. UAS, exFAT, NTFS and multiple partitions per stick are outside this driver. Paths are assigned in discovery order. A path can be reused once its drive is removed. Check `usb` and `ls /` before copying. Only connect trusted media.
+- USB mass storage uses Bulk-Only Transport, LUN 0 and 512-byte sectors. Native mounts one recognized FAT12, FAT16, FAT32 or exFAT volume per compatible drive, read-only. UAS, NTFS and multiple partitions per stick are outside this driver. Paths are assigned in discovery order. A path can be reused once its drive is removed. Check `usb` and `ls /` before copying. Only connect trusted media. The read-only mass storage path checks readiness and sense data and handles bulk stalls during initial discovery. SFTP uses 64-bit file sizes and read offsets. Large transfers may require resuming with `reget` because of the 15-minute session limit.
 
 `sensors` shows a short package energy sample and supported temperature readings. The board's fan remains under firmware control. `watchdog` only inspects state. It never arms or reloads the timer. `sata` reads controller status without submitting disk commands. The graphics path uses the existing framebuffer. Native has no audio, Wi-Fi, Bluetooth or general GPIO driver. `poweroff` requests shutdown using UEFI runtime services. The Dell shutdown path has not been exercised.
 
@@ -98,7 +98,11 @@ Each other core runs one job at a time. The one-second benchmark arms a local ti
 
 ## Live display and frequency
 
-The Dell displays its DHCP address, link speed and SSH/SFTP status at the top. The next row shows the boot core's active frequency and digital temperature sensor reading. The last two rows show FAT32 data capacity and free space for Workspace and EFI. These exclude filesystem overhead. The four graphs sample every 200 ms and retain about twelve seconds. Core 0 reports time outside the empty receive wait. The worker graphs report the fraction spent running jobs. The state can change before the next percentage sample. Speed, temperature and storage refresh about once per second.
+The Dell displays its DHCP address, link speed and SSH/SFTP status at the top. The next row shows the boot core's active frequency and digital temperature sensor reading. The lower section shows Native RAM alongside the Workspace, EFI and USB volumes. Storage percentages, free space and totals use the filesystem's usable capacity after overhead. A detected USB disk that cannot be mounted appears with its port and status. If more than two external disks are connected, the external rows rotate every six seconds. `usb` reports raw capacity, filesystem type, mount name and usable space over SSH.
+
+RAM and core graphs sample every 200 ms and keep twelve seconds of history. The RAM trace uses a local vertical scale. It counts memory reserved for the Native image, graphics buffers, console stack, processor and device pages, plus active allocations from the post-handoff pool. It excludes hardware address holes and firmware reservations. `mem` gives the allocation breakdown in KiB. The RAM free value counts unallocated pool pages.
+
+Core 0 reports time outside the empty receive wait. The worker graphs report the fraction spent running jobs. The state can change before the next percentage sample. Speed, temperature and storage refresh about once per second.
 
 The [shared C display code](source/display) handles graphics mode discovery and streaming writes. The boot menu sends prepared animation tiles directly. Native prepares text and traces in RAM and compares touched rows with the previous frame before presenting the differences. Unchanged pixels remain untouched. This removes visible clearing without requiring a GPU driver. There is no vertical blank synchronization. Active Clock averages the speed of core 0 while awake using the APERF and MPERF deltas between dashboard updates. The same reading is available in `status`. Insufficient samples appear as `--`. The load graph continues to include the time spent asleep. Read `freq` for the configured target.
 
@@ -130,13 +134,13 @@ Register references include the [Intel processor manuals](https://www.intel.com/
 
 ## SFTP storage and Native updates
 
-Native 17.2 exposes the following mounts to the paired workstation.
+Native 17.4 exposes the following mounts to the paired workstation.
 
 | SFTP path | Dell location |
 | --- | --- |
 | `/workspace` | `L:\workspace` on the dedicated 20 GiB LABDATA partition |
 | `/efi` | Root of the 260 MiB EFI system partition |
-| `/usb`, `/usb2` through `/usb8` | Compatible USB FAT volumes, read-only while attached |
+| `/usb`, `/usb2` through `/usb8` | Compatible USB FAT or exFAT volumes, read-only while attached |
 
 Open [OptiPlex-SFTP.cmd](client/OptiPlex-SFTP.cmd). The initial directory is `/` and lists all mounted volumes. Use absolute paths or change directory to a mount. SSH file commands accept the same absolute paths. Relative SSH filenames continue to use the workspace.
 
@@ -177,10 +181,10 @@ Use the identifiers reported by this Dell. BootNext is normally consumed by firm
 
 ## Boot and recovery
 
-- [Menu 08](source/menu) plays a two-second introduction followed by a three-second countdown. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
+- [Menu 09](source/menu) keeps the original 1.6-second reveal, gives the selection two seconds and fades out for 0.4 seconds. It applies the original animation deltas in order and draws its own countdown. The four-second animation target excludes firmware boot and file loading. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
 - The menu loads `Motion.bin` from `\EFI\OptiPlexLab` on the NVMe EFI system partition. The 1280 × 720 animation is centered on the display. The 256-color frames update only changed parts of the framebuffer. An unsupported video mode or unavailable animation starts Windows.
-- [Native 17.2](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the dashboard and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
-- F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The previous native binary is saved locally as `N10.bak` on the EFI partition and `C:\ProgramData\OptiPlexLab-01\Native11\Native10.efi` in Windows.
+- [Native 17.4](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the dashboard and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
+- F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The preceding Native and menu builds were retained as `N173.bak` and `M08.bak` on the Dell EFI partition.
 
 ## Networking and key handling
 
@@ -197,6 +201,8 @@ The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [
 | --- | --- |
 | Menu 08 | 59.9 FPS over 300 frames at 1920 × 1080 output. Framebuffer update mean 7.39 ms, maximum 9.14 ms. Monitor synchronization was not measured. |
 | Native 11.1 | Boot processor initial APIC ID 0, framebuffer 1920 × 1080, 1 Gbps, DHCP 192.168.1.223 |
+| Menu 09 | Both VM boot paths passed. Timer test checks the two 60-frame numerals and all motion deltas. The Dell booted Native automatically. |
+| Native 17.4 | The Dell mounted a 058f:6387 USB drive read-only as exFAT. SSH reported the correct large file sizes. SFTP read the first sector, across the 4 GiB boundary and the final sector of a 6,482,409,472-byte ISO. |
 | Native 17.2 | Dell xHCI MSI active. The keyboard on root port 2 reconnected and registered two local actions. Free page capacity matched the value before unplugging. Hub, mouse and USB storage tests used emulated devices. |
 | Native 17.1 | 16 PCI functions. DMA32 and regular page tests passed. EFI readback matched SHA-256 with 1,201 MSI-X wakes and no timeouts. A 16 KiB SFTP workspace write and read matched. xHCI recognized a boot keyboard on port 2. |
 | Native 16.1 | Core 0 active frequency reached 3097 MHz during repeated CPU samples at a 3100 MHz target. With long sleeps between short bursts it varied and stayed above zero. The idle timer and network interrupts remained enabled. |
@@ -243,4 +249,4 @@ bash source/native/check-storage.sh
 unshare -n bash source/native/console/check-dual.sh
 ```
 
-Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-17.2.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
+Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-17.4.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.

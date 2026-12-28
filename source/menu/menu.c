@@ -14,6 +14,8 @@ static UINT8 *data;
 static UINT32 palette[256];
 static UINT32 *dest[TILES];
 
+#include "countdown.h"
+
 static UINT64 counter(void){
     UINT32 l,r;
     __asm__ volatile("rdtsc":"=a"(l),"=d"(r));
@@ -65,6 +67,7 @@ static inline __m128i four(const UINT8 *v){
 static void present(UINTN idx){
     const Tile *src=views[idx].start;
     for(UINT32 i=0;i<views[idx].length;i++){
+        if(idx<MANUAL&&timer_tile(src[i].slot))continue;
         const UINT8 *p=src[i].px;
         __m128i a=four(p),b=four(p+4),c=four(p+8),d=four(p+12);
         screen_tile(dest[src[i].slot],a,b,c,d);
@@ -90,19 +93,19 @@ static int play(void){
     screen_finish();
     UINT64 epoch=counter(),total=0,peak=0;
     int paused=0,cursor=0,step=0;
-    UINTN i=0;
+    UINTN i=0,source=0;
     for(;;){
         EFI_INPUT_KEY key;
         if(ST->ConIn->ReadKeyStroke(ST->ConIn,&key)==EFI_SUCCESS){
             if(key.ScanCode==SCAN_ESC)return -1;
             if(key.UnicodeChar==13)return cursor;
-            if(!paused){paused=1;present(300);}
+            if(!paused){paused=1;present(MANUAL);}
             if(key.ScanCode==SCAN_UP||key.ScanCode==SCAN_DOWN)cursor=1-cursor;
         }
         if(paused){
             if(step!=cursor*11){
                 UINT64 start=counter();step+=cursor?1:-1;
-                present(300+step);
+                present(MANUAL+step);
                 pace(start+rate/60,rate);
             }else{
                 UINTN event;
@@ -111,7 +114,8 @@ static int play(void){
             continue;
         }
         UINT64 start=counter();
-        present(i);
+        while(source<source_end(i))present(source++);
+        draw_countdown(i);
         UINT64 dt=counter()-start;
         total+=dt;if(dt>peak)peak=dt;
         if(dt>rate/60)perf.late++;
@@ -120,7 +124,7 @@ static int play(void){
         perf.fps10=(UINT32)((perf.frames-1)*rate*10/(start-epoch+1));
         perf.copy100=total*100000/(rate*perf.frames);
         perf.worst100=peak*100000/rate;
-        if(++i==300)return 0;
+        if(++i==AUTO_FRAMES)return 0;
         pace(epoch+rate*i/60,rate);
     }
 }
@@ -163,7 +167,7 @@ static EFI_STATUS native(void){
 EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     InitializeLib(image,sys);
     self=image;out=ST->ConOut;
-    Print(L"OptiPlex Lab 08\r\n");
+    Print(L"OptiPlex Lab 09\r\n");
     int choice=choose();
     if(choice<0)return EFI_SUCCESS;
     if(!choice){

@@ -7,7 +7,8 @@ typedef struct {uint64_t first,end;} Extent;
 enum { EXTENTS=256 };
 static Extent ranges[EXTENTS],live[EXTENTS];
 static unsigned used_ranges;
-static uint64_t managed,available,skipped;
+static uint64_t managed,available,skipped,boot_pages;
+static inline uint64_t ram_in_use(void){return boot_pages+(managed-available);}
 static int pages_add(uint64_t base,uint64_t n){
     if((base&4095)||!n||n>(UINT64_MAX-base)/4096)return 0;
     uint64_t first=base>>12,end=first+n;

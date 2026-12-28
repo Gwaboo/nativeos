@@ -74,14 +74,14 @@ impl Path {
         check(unsafe { ws_open(self.ptr(), flags, &mut h) })?;
         Ok(h)
     }
-    fn stat(&self) -> Res<[u32; 2]> {
-        let mut a = [0; 2];
+    fn stat(&self) -> Res<[u32; 3]> {
+        let mut a = [0; 3];
         check(unsafe { ws_stat(self.ptr(), 0, a.as_mut_ptr()) })?;
         Ok(a)
     }
 }
-fn next(h: u32, name: &mut [u8; 256]) -> Res<(usize, [u32; 2])> {
-    let mut a = [0; 2];
+fn next(h: u32, name: &mut [u8; 256]) -> Res<(usize, [u32; 3])> {
+    let mut a = [0; 3];
     loop {
         check(unsafe { ws_next(h, name.as_mut_ptr(), a.as_mut_ptr()) })?;
         let n = name.iter().position(|&x| x == 0).ok_or(4u32)?;
@@ -132,7 +132,7 @@ pub fn cli(line: &[u8], o: &mut Reply) -> bool {
                             let _ = writeln!(
                                 o,
                                 "{:>10} {}{}\r",
-                                a[0],
+                                ((a[2] as u64)<<32) | a[0] as u64,
                                 core::str::from_utf8(&name[..n]).unwrap_or(""),
                                 if a[1] & 0o40000 != 0 { "/" } else { "" }
                             );
@@ -253,13 +253,13 @@ impl Out {
         self.put(&[op]);
         self.word(id)
     }
-    fn attrs(&mut self, a: [u32; 2]) {
+    fn attrs(&mut self, a: [u32; 3]) {
         self.word(5);
-        self.word(0);
+        self.word(a[2]);
         self.word(a[0]);
         self.word(a[1])
     }
-    fn name(&mut self, id: u32, b: &[u8], a: [u32; 2]) {
+    fn name(&mut self, id: u32, b: &[u8], a: [u32; 3]) {
         self.start(104, id);
         self.word(1);
         self.string(b);
@@ -325,7 +325,7 @@ fn process(op: u8, id: u32, mut p: Packet, o: &mut Out) -> Res<()> {
         8 => {
             let h = p.handle()?;
             p.end()?;
-            let mut a = [0; 2];
+            let mut a = [0; 3];
             check(unsafe { ws_stat(core::ptr::null(), h, a.as_mut_ptr()) })?;
             o.start(105, id);
             o.attrs(a)
