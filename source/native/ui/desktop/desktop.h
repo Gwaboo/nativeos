@@ -24,7 +24,7 @@
 #include "../apps/console/console.h"
 #include "../apps/monitor/monitor.h"
 #include "../apps/settings/about.h"
-#include "inventory.h"
+#include "../adapters/inventory.h"
 #include "../apps/settings/devices.h"
 #include "../apps/settings/actions.h"
 #include "../apps/settings/view.h"

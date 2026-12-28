@@ -15,7 +15,7 @@ export LAB_TEST_DIR="$d"
 cp -r source/display "$tmp/display"
 mkdir -p "$d/services/console" "$d/build"
 cp -r "$s/"{boot,core,platform,drivers,filesystem,network,tests,ui,native.c,build.sh,version.sh} "$d/"
-cp "$s/services/"*.h "$d/services/"
+cp -r "$s/services/"{*.h,reports} "$d/services/"
 cp -r "$s/services/console/"{Cargo.lock,Cargo.toml,src,vendor} "$d/services/console/"
 # Only the isolated copy receives the VM harness.
 sed -i '1i#define NATIVE_VM_TEST 1' "$d/native.c"
@@ -56,7 +56,7 @@ mcopy -i "$hd" source/menu/build/{Motion.bin,menu.efi} ::EFI/OptiPlexLab/
 if test -f "$s/build/Alpine.bgrx"; then mcopy -i "$hd" "$s/build/Alpine.bgrx" ::EFI/OptiPlexLab/; fi
 mcopy -i "$hd" "$s/build/native.efi" ::EFI/OptiPlexLab/Native.efi
 dd if="$hd" of="$d/hd.img" bs=1M seek=1 conv=notrunc,sparse status=none
-gcc -Wall -Wextra -Werror -O2 -g -fsanitize=address,undefined -no-pie -I"$s" "$s/tests/volume_test.c" -o "$d/voltest"
+gcc -Wall -Wextra -Werror -O2 -g -fsanitize=address,undefined -no-pie -I"$s" "$s/tests/vm/volume_test.c" -o "$d/voltest"
 "$d/voltest" "$d/hd.img" 512
 cp "$OVMF_VARS" "$d/vars.fd"
 : >"$d/debug"

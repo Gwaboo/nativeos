@@ -3,7 +3,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "core/cpu/fir.h"
-#include "core/copy.h"
+#include "core/memory/copy.h"
 static void check_mask(void){
     unsigned cpuid=0x1c001000;
     assert(simd_mask(cpuid,32,7)==15);

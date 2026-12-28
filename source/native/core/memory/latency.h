@@ -2,7 +2,7 @@
 // temporary allocator-owned memory. No user-supplied addresses or lengths.
 #ifndef LAB_LATENCY_H
 #define LAB_LATENCY_H
-#include "../lines.h"
+#include "lines.h"
 typedef struct LatencyLine {
     struct LatencyLine *next;
     uint8_t pad[CACHE_LINE-sizeof(void *)];

@@ -80,6 +80,6 @@ To render PNG previews with sample readings, install libpng development headers 
 
 ```sh
 mkdir -p build/desktop
-gcc -O2 -Wall -Wextra -Werror -I. -Ibuild -DPREVIEW tests/desktop_test.c -lpng -o build/desktop/preview
+gcc -O2 -Wall -Wextra -Werror -Wno-unused-function -I. -Ibuild -DPREVIEW tests/ui/desktop_test.c -lpng -o build/desktop/preview
 build/desktop/preview --wallpaper ../../EFI/OptiPlexLab/Alpine.bgrx
 ```

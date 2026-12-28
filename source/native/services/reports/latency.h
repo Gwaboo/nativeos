@@ -1,4 +1,4 @@
-#include "core/cpu/latency.h"
+#include "core/memory/latency.h"
 // CPUID leaf 4 enumerates data and unified caches independently of the
 // benchmark sizes. Skip instruction caches and unknown leaves.
 static void latency_geometry(Report *r){

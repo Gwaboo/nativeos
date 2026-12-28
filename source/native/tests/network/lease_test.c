@@ -1,5 +1,5 @@
 #define main packet_tests
-#include "test.c"
+#include "wire_test.c"
 #undef main
 #include "network/phase.h"
 typedef uint64_t UINT64;

@@ -85,10 +85,10 @@ static void board_report(Report *r){
     d=pci_class(0x010601);SAY(" | AHCI ");if(d)bdf(r,d);else SAY("absent");ENDL();
 }
 #include "platform/sensors.h"
-#include "usb.h"
-#include "latency.h"
-#include "copy_bench.h"
-#include "simd_report.h"
+#include "reports/usb.h"
+#include "reports/latency.h"
+#include "reports/copy_bench.h"
+#include "reports/simd_report.h"
 int lab_board(unsigned code,unsigned char *dst,unsigned cap){
     Report out={dst,0,cap},*r=&out;
     switch(code){

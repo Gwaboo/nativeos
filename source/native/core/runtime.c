@@ -1,4 +1,4 @@
-#include "copy.h"
+#include "memory/copy.h"
 #include "cpu/simd.h"
 // Linked library callers run on the BSP. Workers use their own local dispatch.
 static unsigned wide_copy;

@@ -1,4 +1,4 @@
-#include "desktop.h"
+#include "../desktop/desktop.h"
 #include "hardware.h"
 
 static const char *ui_power(int off){

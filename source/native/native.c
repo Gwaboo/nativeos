@@ -15,9 +15,9 @@ static void stop(const char *why){
     for(;;)__asm__ volatile("cli; hlt");
 }
 static void fence(void){__asm__ volatile("mfence":::"memory");}
-#include "core/pages.h"
+#include "core/memory/pages.h"
 #include "core/cpu/telemetry.h"
-#include "core/cache.h"
+#include "core/memory/cache.h"
 #include "drivers/ethernet/controller.h"
 #include "drivers/nvme/storage.h"
 #include "platform/discover.h"
@@ -25,7 +25,7 @@ static void fence(void){__asm__ volatile("mfence":::"memory");}
 #include "platform/reset.h"
 #include "boot/bootvars.h"
 #include "core/cpu/cores.h"
-#include "ui/telemetry.h"
+#include "ui/adapters/telemetry.h"
 #include "boot/provision.h"
 #include "services/console.h"
 #include "core/interrupts/device_irq.h"
@@ -33,13 +33,13 @@ static void fence(void){__asm__ volatile("mfence":::"memory");}
 #include "platform/platform.h"
 #include "filesystem/ntfs/native.h"
 #include "drivers/usb/xhci.h"
-#include "ui/usb.h"
-#include "ui/desktop/native.h"
+#include "ui/adapters/usb.h"
+#include "ui/adapters/native.h"
 #include "boot/display_cache.h"
 #include "services/board.h"
 #include "network/dhcp.h"
 #ifdef NATIVE_VM_TEST
-#include "tests/vm.h"
+#include "tests/vm/boot.h"
 #endif
 static void run(void) __attribute__((noreturn));
 static void run(void){

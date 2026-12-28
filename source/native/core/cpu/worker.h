@@ -4,7 +4,7 @@
 #ifndef LAB_WORKER_H
 #define LAB_WORKER_H
 #include <stdint.h>
-#include "../lines.h"
+#include "../memory/lines.h"
 #define JOB_REQUEST 0x284
 #define JOB_CLOCK 0x208
 #define JOB_REPLY 0x340

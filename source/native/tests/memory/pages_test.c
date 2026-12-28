@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <assert.h>
-#include "core/pages.h"
-#include "core/lines.h"
+#include "core/memory/pages.h"
+#include "core/memory/lines.h"
 static uint8_t pool[4096] __attribute__((aligned(4096)));
 int main(void){
     LinePage p={pool,0};

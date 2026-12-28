@@ -7,7 +7,7 @@
 #include <string.h>
 #include <time.h>
 #define PANEL_TEST
-#include "../display/strips.h"
+#include "../../../display/strips.h"
 
 typedef struct { Damage window,pointer; } Scene;
 static unsigned calls;

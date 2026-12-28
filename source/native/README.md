@@ -14,44 +14,46 @@ Native is a freestanding x86-64 EFI application. The boot menu and Windows loade
 | Directory | Responsibility |
 | --- | --- |
 | [platform](platform) | PCI discovery, reset and board policy. Check [optiplex.h](platform/optiplex.h) before changing disk or power settings. |
-| [core](core) | Memory, CPU workers, interrupt delivery and timer deadlines |
+| [core](core) | [Memory allocation, caching and copies](core/memory), [CPU workers](core/cpu), interrupt delivery and timer deadlines |
 | [drivers](drivers) | Ethernet DMA and interrupts, NVMe and USB |
 | [display](../display) | Shared graphics output, font rasterization, scene recording and strip composition |
 | [network](network) | Ethernet frames, ARP, ICMP, DHCP and the current TCP connection's return address |
-| [services](services) | C board and console interfaces, Rust SSH and SFTP service |
+| [services](services) | C board and console interfaces, [hardware and benchmark reports](services/reports), Rust SSH and SFTP service |
 | [filesystem](filesystem) | Volume access and filesystem adapters, including FatFs and NTFS-3G |
-| [ui](ui) | Desktop, Files, Computer, Notepad, settings, charts and USB status |
-| [tests](tests) | Host tests, fixtures and VM checks |
+| [ui](ui) | Desktop, applications, shared controls and [adapters for live hardware data](ui/adapters) |
+| [tests](tests) | Host tests and fixtures by subsystem, plus [VM checks](tests/vm) |
+
+[check.sh](check.sh) runs every `*_test.c` in `tests/network`, `tests/cpu`, `tests/memory`, `tests/timers` and `tests/ui`. Keep test filenames unique across those folders because the executables share one build directory. [check-storage.sh](check-storage.sh) runs the volume and VM checks separately.
 
 ### Window and command routing
 
 Register each window once in [apps.h](ui/apps/apps.h). Its [WindowView](ui/windows/view.h) holds the title, color, initial bounds, body renderer and optional handlers. The [frame](ui/windows/frame.h) draws the title, [menu bar](ui/controls/menubar.h) and optional [navigation pane](ui/controls/navigation.h) before calling the body. Launchers and SSH requests use [nav_open](ui/windows/navigation.h).
 
-A window can supply a fixed menu or choose one for the current folder. Each [popup](ui/desktop/menu.h) binds its rows to named commands when it opens. Files uses the same command handler for the [context menu](ui/apps/files/context.h), menu bar, toolbar and keyboard. The [layout tests](tests/layout_test.c) exercise all four paths. A modal dialog receives primary clicks and prevents gestures from reaching controls behind it. The close handler can defer closing until the user resolves unsaved changes.
+A window can supply a fixed menu or choose one for the current folder. Each [popup](ui/desktop/menu.h) binds its rows to named commands when it opens. Files uses the same command handler for the [context menu](ui/apps/files/context.h), menu bar, toolbar and keyboard. The [layout tests](tests/ui/layout_test.c) exercise all four paths. A modal dialog receives primary clicks and prevents gestures from reaching controls behind it. The close handler can defer closing until the user resolves unsaved changes.
 
 The boot processor owns packet processing and display updates. Interrupts wake it. The earliest timer deadline covers charts, telemetry, USB, DHCP or TCP. Link changes invalidate the old lease and session. Native reads the NIC's own MAC from hardware. The workstation authenticates with its Ed25519 key and can change adapters without updating the Dell.
 
 ### Hardware inventory and power
 
-The [tree control](ui/controls/tree.h) stores a bounded preorder index with stable keys. Device Manager builds its index on first use and updates it after USB topology changes. Settings and Device Manager use the same [inventory interface](ui/desktop/inventory.h). The [hardware adapter](ui/desktop/hardware.h) reads current driver state from memory. USB selection follows the port path when a controller reuses a slot. It supports the existing segment 0 inventory of 128 functions, eight xHCI slots and one downstream hub level. Memory data uses [SMBIOS Type 17](https://www.dmtf.org/sites/default/files/standards/documents/DSP0134_3.7.0.pdf#page=99) with a limit of 16 populated modules. Incomplete capacity information is displayed as unknown. Slots with no module are omitted.
+The [tree control](ui/controls/tree.h) stores a bounded preorder index with stable keys. Device Manager builds its index on first use and updates it after USB topology changes. Settings and Device Manager use the same [inventory interface](ui/adapters/inventory.h). The [hardware adapter](ui/adapters/hardware.h) reads current driver state from memory. USB selection follows the port path when a controller reuses a slot. It supports the existing segment 0 inventory of 128 functions, eight xHCI slots and one downstream hub level. Memory data uses [SMBIOS Type 17](https://www.dmtf.org/sites/default/files/standards/documents/DSP0134_3.7.0.pdf#page=99) with a limit of 16 populated modules. Incomplete capacity information is displayed as unknown. Slots with no module are omitted.
 
 Run `bash check.sh` for input, tree, memory decoding and power confirmation tests. The storage VM test also verifies live USB changes in Device Manager. After building, run `bash check-power.sh` with QEMU and OVMF to exercise both Windows keys and guest shutdown using an isolated temporary disk. The script boots the production image without any network or host disks attached.
 
 ## Memory policy
 
-On the Dell, [cache initialization](core/cache.h) checks the boot processor's existing identity mappings above 1 MiB. It combines PAT entries with variable MTRRs at each mapping and range boundary using [Intel's memory type rules](https://cdrdv2-public.intel.com/825743/325462-sdm-vol-1-2abcd-3abcd-4.pdf#page=3438). The post-handoff allocator admits writable WB conventional pages. Driver checks require WB DMA buffers and UC for the checked register mappings. Unsupported CPU configurations keep the firmware policy and report it as unverified. Native leaves MTRRs and the original firmware page tables intact.
+On the Dell, [cache initialization](core/memory/cache.h) checks the boot processor's existing identity mappings above 1 MiB. It combines PAT entries with variable MTRRs at each mapping and range boundary using [Intel's memory type rules](https://cdrdv2-public.intel.com/825743/325462-sdm-vol-1-2abcd-3abcd-4.pdf#page=3438). The post-handoff allocator admits writable WB conventional pages. Driver checks require WB DMA buffers and UC for the checked register mappings. Unsupported CPU configurations keep the firmware policy and report it as unverified. Native leaves MTRRs and the original firmware page tables intact.
 
 For the supported Intel graphics aperture, [display setup](boot/display_cache.h) checks the entire page-aligned GOP surface and rejects aliases. It builds private copies of only the affected page tables, splitting large pages to give the framebuffer WC while preserving neighbors and permissions. It selects an existing WC PAT entry or an unused duplicate and verifies the new entry. The mapping switches after firmware handoff and before starting the workers. Each secondary processor sets and checks the same PAT before running jobs. If the checks fail before the switch, the existing mapping stays active. The `mem` command reports the effective types.
 
-The [line allocator](core/lines.h) gives controller-lifetime USB tables separate 64-byte spans in one DMA32 page. Large scratchpad arrays can use a separate page. Event rings and per-device allocations retain page granularity. Each secondary processor publishes a single aligned 64-byte reply. The FIR history occupies a separate private line.
+The [line allocator](core/memory/lines.h) gives controller-lifetime USB tables separate 64-byte spans in one DMA32 page. Large scratchpad arrays can use a separate page. Event rings and per-device allocations retain page granularity. Each secondary processor publishes a single aligned 64-byte reply. The FIR history occupies a separate private line.
 
 ## Dependent read latency
 
 Run `mem latency` over SSH. This is an on-demand core 0 test. The desktop and network service pause during the sweep. It uses 32 MiB of temporary write-back memory and releases it before returning. No addresses or test sizes are accepted from the client.
 
-[The benchmark](core/cpu/latency.h) links one pointer per 64-byte line in a shuffled cycle. For each power of two from 16 KiB to 32 MiB it warms one complete lap. It then measures eight consecutive batches using fenced TSC reads and the boot-calibrated timer frequency. Each batch contains at least 16,384 dependent loads. The three values are the minimum, median and maximum of eight **batch averages** in ns per load. Loop and timestamp overhead are included. The timer is separate from the active CPU clock.
+[The benchmark](core/memory/latency.h) links one pointer per 64-byte line in a shuffled cycle. For each power of two from 16 KiB to 32 MiB it warms one complete lap. It then measures eight consecutive batches using fenced TSC reads and the boot-calibrated timer frequency. Each batch contains at least 16,384 dependent loads. The three values are the minimum, median and maximum of eight **batch averages** in ns per load. Loop and timestamp overhead are included. The timer is separate from the active CPU clock.
 
-The [report](services/latency.h) lists data and unified cache capacities from [CPUID leaf 4](https://cdrdv2-public.intel.com/821612/248966-Optimization-Reference-Manual-V1-050.pdf#page=354). Working sets probe the hierarchy indirectly. The timings include any hits in other levels and address translation overhead. For a comparison, repeat with the same desktop and CPU settings, first with idle workers and then with workers running a defined workload.
+The [report](services/reports/latency.h) lists data and unified cache capacities from [CPUID leaf 4](https://cdrdv2-public.intel.com/821612/248966-Optimization-Reference-Manual-V1-050.pdf#page=354). Working sets probe the hierarchy indirectly. The timings include any hits in other levels and address translation overhead. For a comparison, repeat with the same desktop and CPU settings, first with idle workers and then with workers running a defined workload.
 
 ## Ethernet DMA
 
@@ -73,15 +75,15 @@ Job placement is unchanged. Core 0 services the console and devices. Each worker
 
 ## RAM copies
 
-The build routes linked `memcpy` calls through the [RAM copy routines](core/copy.h). The boot CPU uses SSE2 until AVX passes verification. Copies of at least 128 bytes can then use 256-bit loads and aligned stores. Short copies and overlapping moves retain SSE2. Overlapping moves proceed backwards when the destination starts inside the source. Use these operations for ordinary RAM only.
+The build routes linked `memcpy` calls through the [RAM copy routines](core/memory/copy.h). The boot CPU uses SSE2 until AVX passes verification. Copies of at least 128 bytes can then use 256-bit loads and aligned stores. Short copies and overlapping moves retain SSE2. Overlapping moves proceed backwards when the destination starts inside the source. Use these operations for ordinary RAM only.
 
-Run `mem copy` to compare the scalar byte loop, SSE2 and the selected Native routine on warm write-back RAM. The [benchmark](services/copy_bench.h) alternates their order over five trials per size and verifies the data outside the timed section. Each value is the median of five batch averages. These numbers describe repeated copies of the same buffers. They do not measure disk or network throughput.
+Run `mem copy` to compare the scalar byte loop, SSE2 and the selected Native routine on warm write-back RAM. The [benchmark](services/reports/copy_bench.h) alternates their order over five trials per size and verifies the data outside the timed section. Each value is the median of five batch averages. These numbers describe repeated copies of the same buffers. They do not measure disk or network throughput.
 
 ## Development
 
 Set the release version in [Cargo.toml](services/console/Cargo.toml) and update Cargo.lock. The build and checks call [version.sh](version.sh) to generate the C version strings.
 
-Run [check.sh](check.sh) for host checks including DHCP retries, delayed replies, connection routing and display states. [check-storage.sh](check-storage.sh) runs a test image under QEMU with synthetic media. [check-dual.sh](services/console/check-dual.sh) exercises the console over an isolated network. Keep VM hooks in [tests/vm.h](tests/vm.h) behind NATIVE_VM_TEST. A real cable test also requires observing the physical link drop and a new DHCP ACK on the same boot.
+Run [check.sh](check.sh) for host checks including DHCP retries, delayed replies, connection routing and display states. [check-storage.sh](check-storage.sh) runs a test image under QEMU with synthetic media. [check-dual.sh](services/console/check-dual.sh) exercises the console over an isolated network. Keep VM hooks in [tests/vm/boot.h](tests/vm/boot.h) behind NATIVE_VM_TEST. A real cable test also requires observing the physical link drop and a new DHCP ACK on the same boot.
 
 ## Desktop internals
 
@@ -97,17 +99,17 @@ The [renderer](../display/README.md) records layers shared by every desktop view
 
 | Area | Source |
 | --- | --- |
-| App names, colors, initial bounds and order | [App catalog](ui/apps/catalog.h) |
-| Application lifecycle and events | [App dispatch](ui/apps/apps.h) |
-| Files, Console, Monitor and Settings | [Files](ui/apps/files), [Console](ui/apps/console), [Monitor](ui/apps/monitor), [Settings](ui/apps/settings) |
+| App IDs, launch order, shortcuts and action IDs | [App catalog](ui/apps/catalog.h) |
+| App names, colors, initial bounds and event handlers | [Window registrations](ui/apps/apps.h) |
+| Application views | [Files](ui/apps/files), [Notepad](ui/apps/notepad), [Console](ui/apps/console), [Monitor](ui/apps/monitor), [Settings](ui/apps/settings) |
 | Activation, stacking, minimize, maximize and close | [Windows](ui/windows) |
 | Reusable bounds, painting and text fields | [Controls](ui/controls) |
 | Desktop, taskbar, menus and frame submission | [Shell](ui/desktop) |
 | Event queue, keyboard shortcuts, US layout and pointer dispatch | [Input](ui/input) |
 | USB keyboard usages, modifiers and boot reports | [Key definitions](drivers/usb/keys.h) and [report decoder](drivers/usb/keyboard.h) |
-| Live measurements and device status | [Telemetry](ui/telemetry.h) and [Native adapter](ui/desktop/native.h) |
+| Live measurements and device status | [Telemetry](ui/adapters/telemetry.h) and [Native adapter](ui/adapters/native.h) |
 | Model labels, CPU request range and wallpaper path | [Platform profile](platform/profile.h) |
 
-Control geometry uses logical coordinates. Buttons with negative horizontal offsets stay anchored to the right edge. Drawing and hit testing use the same rectangles. The [layout tests](tests/layout_test.c) check the gaps, edges, sidebar and dialogs at three window sizes. Changing a Settings action starts with its descriptor in [actions.h](ui/apps/settings/actions.h). Keep the keyboard and pointer paths calling the same action.
+Control geometry uses logical coordinates. Buttons with negative horizontal offsets stay anchored to the right edge. Drawing and hit testing use the same rectangles. The [layout tests](tests/ui/layout_test.c) check the gaps, edges, sidebar and dialogs at three window sizes. Changing a Settings action starts with its descriptor in [actions.h](ui/apps/settings/actions.h). Keep the keyboard and pointer paths calling the same action.
 
 The platform profile describes this build. Disk identification and permission checks stay in [optiplex.h](platform/optiplex.h). The CPU driver still validates speed requests independently. GCC uses size optimization for desktop composition and restores the previous options afterwards. The shared pixel renderer and device drivers keep their existing optimization settings.

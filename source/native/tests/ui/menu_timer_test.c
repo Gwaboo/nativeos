@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <assert.h>
 #include <stdlib.h>
-#include "../../menu/menu.c"
+#include "../../../menu/menu.c"
 static UINT32 pixels[W*H] __attribute__((aligned(64)));
 int main(void){
     screen=(Display){pixels,W,H,W,0};

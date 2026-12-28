@@ -1,6 +1,6 @@
 // Generate a synthetic DHCP exchange for a locally administered test NIC.
 #define main originaltests
-#include "test.c"
+#include "wire_test.c"
 #undef main
 static void writeframe(const UINT8 *frame){
     uint32_t words[4]={0,0,342,342};

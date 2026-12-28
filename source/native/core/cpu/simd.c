@@ -2,7 +2,7 @@
 // use integer registers only. There are no tasks with shared vector state.
 #include <cpuid.h>
 #include "fir.h"
-#include "../copy.h"
+#include "../memory/copy.h"
 static uint64_t vector_time(void){
     uint32_t lo,hi;
     __asm__ volatile("lfence;rdtsc;lfence":"=a"(lo),"=d"(hi)::"memory");

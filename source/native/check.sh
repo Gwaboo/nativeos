@@ -5,15 +5,19 @@ mkdir -p build
 bash version.sh build
 P=${EFI_PREFIX:-/usr}
 I="$P/include/efi"
-gcc -I. -O2 tests/samples.c -o build/sample
+gcc -I. -O2 tests/network/samples.c -o build/sample
 build/sample > build/regression.pcap
-for t in test replay ringtest return_path_test lease_test gap_test turbo_test worker_test simd_test cache_test copy_test latency_test panel_test desktop_test document_test layout_test manager_test strips_test deadlines_test active_clock_test pages_test menu_timer_test; do
+# Host tests follow the same subsystem layout as the source. The VM
+# harness and the capture generator have separate entry points.
+for src in tests/{network,cpu,memory,timers,ui}/*_test.c; do
+  t=${src##*/}
+  t=${t%.c}
   # Driver tests include native.c. Discard unreachable UI callback tables
   # before ASan registers globals so isolated tests need no storage or EFI stubs.
   flags=()
-  case "$t" in ringtest|cache_test|latency_test) flags=(-flto);; esac
+  case "$t" in ring_test|cache_test|latency_test) flags=(-flto);; esac
   gcc "${flags[@]}" -I. -Ibuild -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -O2 -fshort-wchar \
   -ffunction-sections -fdata-sections -Wl,--gc-sections \
-  -fsanitize=undefined,address -no-pie "tests/$t.c" -o "build/$t"
+  -fsanitize=undefined,address -no-pie "$src" -o "build/$t"
   "build/$t" build/regression.pcap
 done
