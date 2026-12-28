@@ -1,0 +1,68 @@
+#!/bin/bash
+# Run the parser under sanitizers and boot an instrumented copy on emulated
+# NVMe. Only synthetic media in a private temporary directory is used.
+set -eu
+cd "$(dirname "$0")/../.."
+: "${OVMF_CODE:=/usr/share/OVMF/OVMF_CODE_4M.fd}"
+: "${OVMF_VARS:=/usr/share/OVMF/OVMF_VARS_4M.fd}"
+: "${QEMU_DATA:=/usr/share/qemu}"
+test -r "$OVMF_CODE" && test -r "$OVMF_VARS" || { echo 'Missing OVMF'; exit 1; }
+s=source/native
+d=$(mktemp -d)
+export LAB_TEST_DIR="$d"
+trap 'rm -rf -- "$d"' EXIT
+mkdir -p "$d/console" "$d/build"
+cp "$s/"{*.c,*.h,*.S,build.sh} "$d/"
+cp -r "$s/console/"{Cargo.lock,Cargo.toml,src} "$d/console/"
+python3 - <<'PY'
+from pathlib import Path
+import os
+d=Path(os.environ['LAB_TEST_DIR'])
+p=d/'storage.h'
+s=p.read_text().replace("nv.id!=0x503015b7||nv.pci!=0x80010000","nv.id!=0x00101b36||nv.pci!=0x80002000")
+p.write_text(s)
+p=d/'native.c'
+s=p.read_text().replace('    startnic();',r'''
+    const char *ht="0123456789abcdef";
+    UINT32 info[16]={0};lab_storage(info);
+    for(int j=0;j<16;j++){
+        for(int i=7;i>=0;i--)__asm__ volatile("outb %0,$0xe9"::"a"(ht[(info[j]>>(i*4))&15]));
+        __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)' '));
+    }
+    __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'!'));
+    startnic();''')
+p.write_text(s)
+PY
+bash "$d/build.sh" 2>"$d/buildlog" || { tail -14 "$d/buildlog";exit 1; }
+truncate -s 288M "$d/hd.img"
+sgdisk -o -n 1:2048:+260M -t 1:ef00 -u 1:8f9ce0f0-9a59-4cd9-8753-8f08b062098a "$d/hd.img" >"$d/sglog"
+truncate -s 260M "$d/fs.img"
+mkfs.fat -F32 -s 1 "$d/fs.img" >/dev/null
+hd="$d/fs.img"
+mmd -i "$hd" ::EFI ::EFI/BOOT ::EFI/OptiPlexLab
+mcopy -i "$hd" "$d/build/native.efi" ::EFI/BOOT/BOOTX64.EFI
+mcopy -i "$hd" source/menu/build/{Motion.bin,menu.efi} ::EFI/OptiPlexLab/
+mcopy -i "$hd" "$s/build/native.efi" ::EFI/OptiPlexLab/Native.efi
+dd if="$hd" of="$d/hd.img" bs=1M seek=1 conv=notrunc,sparse status=none
+gcc -Wall -Wextra -Werror -O2 -g -fsanitize=address,undefined -no-pie "$s/volume_test.c" -o "$d/voltest"
+"$d/voltest" "$d/hd.img" 512
+cp "$OVMF_VARS" "$d/vars.fd"
+: >"$d/debug"
+{
+for i in $(seq 1 100);do grep -q '!' "$d/debug" && break; sleep .15;done
+echo "screendump $d/screen.ppm"; sleep .3; echo quit
+} | qemu-system-x86_64 -L "$QEMU_DATA" -machine q35 -accel tcg -m 384 -no-reboot -nic none \
+-drive if=pflash,unit=0,format=raw,readonly=on,file="$OVMF_CODE" \
+-drive if=pflash,unit=1,format=raw,file="$d/vars.fd" \
+-drive if=none,format=raw,id=int,file="$d/hd.img",readonly=on -device nvme,drive=int,serial=TestOnly,addr=4,bootindex=1 \
+-display none -serial file:"$d/log" -debugcon file:"$d/debug" -monitor stdio >"$d/mon" 2>&1 || { tail -c 240 "$d/mon";exit 1; }
+tail -c 180 "$d/log"; echo;cat "$d/debug";echo
+python3 - <<'PY'
+from pathlib import Path
+import zlib,os
+b=Path("source/native/build/native.efi").read_bytes()
+n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().split()[:16]]
+print(n)
+assert n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
+print("PASS post-EBS NVMe GPT FAT32 Native CRC32 %08x"%n[14])
+PY

@@ -52,7 +52,7 @@ void lab_display(UINT32 event){
     if(event==1)line(6,"Online      SSH 2222     lab connected");
     if(event==2||event==3){
         marked=event==2;
-        line(7,marked?"***  DELL 3050  /  IDENTIFY  /  X570  ***":"");
+        line(7,marked?"***  DELL 3050  /  IDENTIFY  /  X570  ***":storage_label());
     }
 }
 void lab_fault(void) __attribute__((noreturn));
@@ -96,5 +96,5 @@ static void online_loop(void){
         line(6,"SSH unavailable. Check key, stack and RDSEED.");
         while(lab_read(NULL)>=0){}
     }
-    line(4,"");line(6,"");line(7,"");marked=0;
+    line(4,"");line(6,"");line(7,storage_label());marked=0;
 }

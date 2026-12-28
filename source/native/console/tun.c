@@ -20,6 +20,12 @@ int lab_read(unsigned char *buf){
 }
 void lab_send(const unsigned char *pkt,size_t len){assert(write(fd,pkt,len)==(ssize_t)len);}
 void lab_stats(uint32_t *s){s[0]=0xc0000202;s[2]=1920;s[3]=1080;s[4]=1000;}
+void lab_storage(uint32_t *s){
+ // Fixture results only. The VM exercises actual NVMe and FAT code.
+ s[0]=20;s[2]=0x503015b7;s[3]=1;s[4]=512;s[5]=1953525168;s[7]=830;
+ s[8]=1;s[9]=532480;s[10]=1;s[11]=526646;s[12]=268928;s[13]=40157796;
+ s[14]=0xdd76d266;s[15]=0x80010000;
+}
 void lab_display(uint32_t id){if(id>=2)fprintf(stderr,"display %u\n",id);}
 void lab_fault(void){abort();}
 int main(void){

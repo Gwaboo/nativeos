@@ -27,6 +27,7 @@ unsafe extern "C" {
     // -1 means the lease or link ended. Each poll consumes at most one packet.
     fn lab_read(dst: *mut u8) -> i32;
     fn lab_send(src: *const u8, n: usize);
+    fn lab_storage(dst: *mut u32);
     fn lab_stats(dst: *mut u32);
     fn lab_display(event: u32);
     fn lab_fault() -> !;
@@ -130,6 +131,8 @@ impl Write for Stream<'_, '_> {
 enum Command {
     Status,
     Net,
+    Nvme,
+    Fs,
     Identify,
     Clear,
     Help,
@@ -140,6 +143,8 @@ fn parse(s: &str) -> Command {
     match s.trim() {
         "status" => Command::Status,
         "net" => Command::Net,
+        "nvme" => Command::Nvme,
+        "fs" => Command::Fs,
         "identify" => Command::Identify,
         "clear" => Command::Clear,
         "help" => Command::Help,
@@ -200,6 +205,81 @@ impl fmt::Write for Reply {
         Ok(())
     }
 }
+fn storage_reply(out: &mut Reply, cmd: Command) -> fmt::Result {
+    let mut a = [0u32; 16];
+    unsafe { lab_storage(a.as_mut_ptr()) };
+    let phase = a[0] as usize;
+    let names = [
+        "not probed",
+        "PCI path",
+        "NVMe namespace or HD path",
+        "PCI class or BAR",
+        "DMA allocation",
+        "boot device identity",
+        "PCI resource",
+        "capabilities",
+        "controller disable",
+        "controller enable",
+        "controller identify",
+        "namespace identify",
+        "completion queue",
+        "submission queue",
+        "GPT",
+        "FAT32 BPB",
+        "lab directory",
+        "Menu.efi",
+        "Native.efi",
+        "Motion.bin",
+        "OK",
+    ];
+    if phase != 20 {
+        writeln!(
+            out,
+            "Boot check stopped at {} (stage {}, code {:x})\r",
+            names.get(phase).unwrap_or(&"unknown"),
+            phase,
+            a[1]
+        )?;
+    }
+    if cmd == Command::Nvme {
+        if phase < 6 {
+            return Ok(());
+        }
+        let bytes = (a[5] as u64 | ((a[6] as u64) << 32)) * a[4] as u64;
+        write!(
+            out,
+            "NVMe {:04x}:{:04x} | PCI {:02x}:{:02x}.{} | NS {}\r\n",
+            a[2] & 65535,
+            a[2] >> 16,
+            (a[15] >> 16) & 255,
+            (a[15] >> 11) & 31,
+            (a[15] >> 8) & 7,
+            a[3]
+        )?;
+        if phase >= 12 {
+            write!(
+                out,
+                "{} bytes | {} B sectors | {} reads at boot\r\n",
+                bytes, a[4], a[7]
+            )?;
+        }
+    } else if phase == 20 {
+        write!(
+            out,
+            "GPT #{} | FAT32 {} MiB | {} B clusters | read-only boot check\r\n",
+            a[8],
+            (a[9] as u64 * a[4] as u64) >> 20,
+            a[4] * a[10]
+        )?;
+        write!(
+            out,
+            "Menu.efi   {} bytes\r\nNative.efi {} bytes CRC32 {:08x}\r\nMotion.bin {} bytes\r\n",
+            a[11], a[12], a[14], a[13]
+        )?;
+    }
+    Ok(())
+}
+
 fn answer(cmd: Command) -> Reply {
     let mut out = Reply {
         bytes: [0; 512],
@@ -209,11 +289,12 @@ fn answer(cmd: Command) -> Reply {
     unsafe { lab_stats(s.as_mut_ptr()) };
     let ip = Ipv4Address::from(s[0].to_be_bytes());
     let _=match cmd{
-  Command::Status=>write!(out,"OptiPlex 3050 | Native 09 | UEFI boot services exited\r\nOne boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\n",s[1],unsafe{lab_time()}/1000,s[2],s[3],ip),
+  Command::Nvme|Command::Fs=>storage_reply(&mut out,cmd),
+  Command::Status=>write!(out,"OptiPlex 3050 | Native 10 | UEFI boot services exited\r\nOne boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\n",s[1],unsafe{lab_time()}/1000,s[2],s[3],ip),
   Command::Net=>write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10]),
   Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
-  Command::Help=>out.write_str("status   System and uptime\r\nnet      Ethernet counters\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
+  Command::Help=>out.write_str("status   System and uptime\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Read-only filesystem check at boot\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
   Command::Unknown=>out.write_str("Unknown command. Type help.\r\n"),
   Command::Exit=>out.write_str("Goodbye.\r\n")
  };
@@ -239,7 +320,7 @@ async fn serve<'a, 'b>(
         }
         Request::Shell => {
             channel
-                .write_all_stdout(b"OptiPlex Lab 09 | type help\r\nlab> ")
+                .write_all_stdout(b"OptiPlex Lab 10 | type help\r\nlab> ")
                 .await?;
             let mut input = [0u8; 64];
             let mut used = 0;

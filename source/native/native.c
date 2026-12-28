@@ -282,14 +282,18 @@ static void startnic(void){
     R16(0x3e)=0xffff;
     if((R8(0x37)&12)!=12)stop("Realtek TX / RX disabled");
 }
+#include "storage.h"
 #include "console.h"
 static void run(void) __attribute__((noreturn));
 static void run(void){
     for(UINTN y=0;y<sh;y++)for(UINTN x=0;x<sw;x++)fb[y*stride+x]=0x07101b;
-    line(0,"OPTIPLEX 3050    /    BARE METAL     09");
+    line(0,"OPTIPLEX 3050    /    BARE METAL     10");
     line(1,"UEFI boot services ended     Boot CPU only");
     line(8,"Power cycle  /  F12 for Windows NVMe");
     line(3,"RTL8168     Checking adapter");
+    line(7,"NVMe   Checking boot volume");
+    storage_start();
+    line(7,storage_label());
     startnic();
 
     start_diag=ticks();
@@ -399,6 +403,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     EFI_PHYSICAL_ADDRESS stack=0;
     if(provisioned && !EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,256,&stack)))
         stack_top=(void *)(UINTN)(stack+256*4096);
+    storage_prepare(loaded);
     findnic();
     UINT64 t=ticks();if(EFI_ERROR(BS->Stall(50000)))return EFI_DEVICE_ERROR;
     hz=(ticks()-t)*20;
@@ -410,7 +415,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     zero((UINT8 *)ring,sizeof(Area));
     EFI_MEMORY_DESCRIPTOR *map=NULL;
     UINTN bytes=0,k=0,ds=0;UINT32 ver=0;
-    Print(L"Bare Metal 09 - handing off\r\n");
+    Print(L"Bare Metal 10 - handing off\r\n");
     if(BS->GetMemoryMap(&bytes,NULL,&k,&ds,&ver)!=EFI_BUFFER_TOO_SMALL)goto fail;
     UINTN cap=bytes+65536;
     if(EFI_ERROR(BS->AllocatePool(EfiLoaderData,cap,(VOID**)&map)))goto fail;
