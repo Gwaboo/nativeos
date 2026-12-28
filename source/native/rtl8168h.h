@@ -1,4 +1,4 @@
-// RTL8168H receive path, polled (no MSI or RSS).
+// RTL8168H receive path, single DMA queue. events.h enables MSI after initialization.
 // Reference: Realtek r8168 8.057.00, rtl8168_exit_oob,
 // rtl8168_nic_reset, rtl8168_hw_config and rtl8168_set_rx_q_num.
 static void delay100(void){

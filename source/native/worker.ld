@@ -7,5 +7,5 @@ SECTIONS {
     /DISCARD/ : { *(.comment*) *(.note*) *(.eh_frame*) }
     ASSERT(worker_step == 0, "Bad worker entry")
     ASSERT(SIZEOF(.other) == 0, "Worker uses absolute storage")
-    ASSERT(SIZEOF(.code) <= 1536, "Worker overlaps AP stack")
+    ASSERT(SIZEOF(.code) <= 1024, "Worker overlaps AP interrupt code")
 }

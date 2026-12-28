@@ -263,6 +263,7 @@ static void run(void){
     turbo_state=start_turbo(nv.stage==20 && nv.id==0x503015b7);
     speed_init(0);
     startnic();
+    ether_events();
 
     start_diag=ticks();
     unsigned cycle=0;
@@ -377,7 +378,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     zero((UINT8 *)ring,sizeof(Area));
     EFI_MEMORY_DESCRIPTOR *map=NULL;
     UINTN bytes=0,k=0,ds=0;UINT32 ver=0;
-    Print(L"Bare Metal 15.1 - handing off\r\n");
+    Print(L"Bare Metal 16.0 - handing off\r\n");
     if(BS->GetMemoryMap(&bytes,NULL,&k,&ds,&ver)!=EFI_BUFFER_TOO_SMALL)goto fail;
     UINTN cap=bytes+65536;
     if(EFI_ERROR(BS->AllocatePool(EfiLoaderData,cap,(VOID**)&map)))goto fail;

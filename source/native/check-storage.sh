@@ -50,6 +50,16 @@ s=p.read_text().replace('    startnic();',r'''
         for(unsigned u=0;u<12;u++){for(int j=7;j>=0;j--)__asm__ volatile("outb %0,$0xe9"::"a"(hx[(values[u]>>(j*4))&15])); \
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)' '));} \
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'!'));stop("Job test failed");}}while(0)
+    CHECKJOB(clock_ready&&clock_irqs);
+    for(unsigned j=0;j<3;j++)CHECKJOB(speed_pages[j][0x220/4]>0);
+    UINT64 irq_before=clock_irqs;clock_arm(hz/500);clock_wait(1);
+    CHECKJOB(clock_irqs>irq_before);
+    UINT32 target=cpu_leaf(1,0).b>>24;
+    (void)target;
+    if(wide_apic)apic_write(0x3f0,VECTOR_ETHER);
+    else apic_write(0x300,(1u<<18)|VECTOR_ETHER);
+    clock_arm(hz/100);clock_wait(1);clock_arm(0);
+    CHECKJOB(ether_irqs>0);
     CHECKJOB(!lab_core(0,1,result)&&!lab_core(4,0,result));
     for(unsigned k=1;k<=3;k++)
         CHECKJOB(lab_core(k,k,result)==1&&result[2]==k&&result[4]>0);
@@ -61,6 +71,7 @@ s=p.read_text().replace('    startnic();',r'''
     }
     waitms(1100);
     CHECKJOB(lab_core(3,0,result)==1&&!result[2]&&result[5]>=hz);
+    CHECKJOB(speed_pages[2][0x220/4]>=2);
     if(turbo_state!=TURBO_SKIPPED)stop("Unexpected VM Turbo change");
     uint64_t sample[12]={0};
     uint8_t model[48]={0};
@@ -94,7 +105,7 @@ gcc -Wall -Wextra -Werror -O2 -g -fsanitize=address,undefined -no-pie "$s/volume
 cp "$OVMF_VARS" "$d/vars.fd"
 : >"$d/debug"
 {
-for i in $(seq 1 170);do grep -q '!' "$d/debug" && break; sleep .15;done
+for i in $(seq 1 170);do grep -q '[!A-Z]' "$d/debug" && break; sleep .15;done
 echo "screendump $d/screen.ppm"; sleep .3; echo quit
 } | qemu-system-x86_64 -L "$QEMU_DATA" -machine q35 -smp 4,cores=4,threads=1,sockets=1 -accel tcg -m 384 -no-reboot -nic none \
 -drive if=pflash,unit=0,format=raw,readonly=on,file="$OVMF_CODE" \
@@ -109,6 +120,7 @@ b=Path("source/native/build/native.efi").read_bytes()
 n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().partition("!")[0].split()[:16]]
 print(n)
 assert len(n)==16 and n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
+print("PASS timers on 4 CPUs, HLT wake and simulated Ethernet interrupt delivery")
 print("PASS concurrent AP jobs, speed change, stops and timed completion")
 print("PASS post-EBS NVMe GPT FAT32 Native CRC32 %08x"%n[14])
 PY

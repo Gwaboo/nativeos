@@ -28,7 +28,7 @@ static void speed_prepare(void){
         ids[n++]=p.ProcessorId;
     }
     UINTN size=(UINTN)speed_end-(UINTN)speed_start;
-    if(n!=4||size<=0x400||size>0xa00)return;
+    if(n!=4||size<=0x400||size>0xb00)return;
     EFI_PHYSICAL_ADDRESS pool=0x9ffff;
     if(EFI_ERROR(BS->AllocatePages(AllocateMaxAddress,EfiLoaderCode,3,&pool))||pool<4096)return;
     for(unsigned i=0;i<3;i++){
@@ -36,9 +36,9 @@ static void speed_prepare(void){
         UINT8 *page=(UINT8 *)(UINTN)addr;
         zero(page,4096);cp(page,speed_start,size);
         cp(page+JOB_CLOCK,(UINT8 *)&hz,8);
-        UINT32 table=addr+0x190,entry=addr+0x40;
-        cp(page+0x182,(UINT8 *)&table,4);
-        cp(page+0x188,(UINT8 *)&entry,4);
+        UINT32 table=addr+0x1c0,entry=addr+0x40;
+        cp(page+0x1b2,(UINT8 *)&table,4);
+        cp(page+0x1b8,(UINT8 *)&entry,4);
         page[0x200]=ids[i+1];
         speed_pages[i]=(volatile UINT32 *)(UINTN)addr;
     }
@@ -97,6 +97,7 @@ static unsigned speed_confirmed(unsigned ratio){
     }
     return count;
 }
+#include "clock.h"
 static void speed_init(int test){
     if(!speed_pages[2]||!(cpu_leaf(1,0).d&512))return;
     if(!test && ((perf_result&255)!=PERF_REQUEST||!(perf_result>>24)||
@@ -107,6 +108,7 @@ static void speed_init(int test){
     local_apic=(volatile UINT32 *)(UINTN)0xfee00000;
     for(unsigned i=0;i<3;i++)speed_pages[i][0x204/4]=!test;
     speed_ready=1;
+    clock_setup();
     if(!speed_all(31)||test||!(cpu_leaf(6,0).a&128))return;
     // HWP is package scoped and remains enabled until reset. Only access
     // HWP capabilities after enabling and verifying IA32_PM_ENABLE.

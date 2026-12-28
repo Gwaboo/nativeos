@@ -2,7 +2,7 @@
 
 A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal Ethernet and display application after `ExitBootServices`.
 
-[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v15.1) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v16.0) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
 
 ## Connect from the X570
 
@@ -23,6 +23,7 @@ Boot **Bare Metal** and wait for **Port 2222** on the Dell. On the paired Window
 | `freq` or `freq 2400` or `freq max` | Read the current target and measured frequency, request MHz or select the stock maximum |
 | `limits` | Live frequency limit reasons and separate latched history |
 | `temp` | Boot core and package temperature, headroom to TjMax and current thermal status |
+| `irq` or `clocks` | Clock rate, timer interrupts per core, Ethernet interrupt delivery and sleep counters |
 | `jitter` | Sample boot processor timing for 100 ms and count SMIs |
 | `net` | Link speed, DHCP, RX/TX counts, errors and ping replies |
 | `nvme` | PCI device, namespace, capacity, sector size and boot read count |
@@ -52,6 +53,16 @@ core 2 stop
 ```
 
 The [C worker](source/native/worker.c) is built as a freestanding 32-bit image embedded in Native. Each secondary processor owns its own startup page, stack, command slot and result counters. It runs a block of 1024 samples, publishes a snapshot and checks for stop and frequency changes. The reported longest block includes loop and publication overhead between samples. The two built-in workloads use generated data. New workload code requires a rebuild. SSH accepts job names only.
+
+## Interrupts and deadlines
+
+The four processors have separate interrupt tables and one-shot local timers. Native checks delivery during startup. This Dell uses invariant TSC deadlines. QEMU uses calibrated APIC countdown timers. See [Intel SDM volume 3A, local APIC timer](https://cdrdv2-public.intel.com/835754/253668-sdm-vol-3a.pdf#page=410).
+
+Core 0 handles several deadlines with one hardware timer. The [deadline selector](source/native/deadlines.h) chooses the earliest wake time for network protocol work, DHCP renewal, chart refresh and status updates. The [event loop](source/native/events.h) arms the Realtek MSI, rechecks DMA ownership and pending status, sets the local timer and sleeps. Ethernet can wake the processor early. The interrupt stubs acknowledge the local APIC and record counters. Packet handling and storage stay outside the handlers.
+
+Run `irq` twice to see deltas. The counts measure delivered interrupts, not total packets. Several packets can arrive together. The online console falls back to timed polling if it cannot configure MSI or the wake timer. Boot-time link and DHCP setup, NVMe completions and some device synchronization still use polling. A long synchronous operation can postpone network service.
+
+Each other core runs one job at a time. The one-second benchmark arms a local timer and checks elapsed TSC time at block boundaries. Continuous jobs run without a periodic scheduler interrupt. There is no general-purpose task scheduler or hard real-time guarantee.
 
 ## Live display and frequency
 
@@ -87,7 +98,7 @@ Register references include the [Intel processor manuals](https://www.intel.com/
 
 ## SFTP storage and Native updates
 
-Native 15.1 exposes two writable mounts to the paired workstation.
+Native 16.0 exposes two writable mounts to the paired workstation.
 
 | SFTP path | Dell location |
 | --- | --- |
@@ -133,7 +144,7 @@ Use the identifiers reported by this Dell. BootNext is normally consumed by firm
 
 - [Menu 08](source/menu) plays a two-second introduction followed by a three-second countdown. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
 - The menu loads `Motion.bin` from `\EFI\OptiPlexLab` on the NVMe EFI system partition. The 1280 × 720 animation is centered on the display. The 256-color frames update only changed parts of the framebuffer. An unsupported video mode or unavailable animation starts Windows.
-- [Native 15.1](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor writes text pixels and polls the Realtek RTL8168H. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
+- [Native 16.0](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the dashboard and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
 - F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The previous native binary is saved locally as `N10.bak` on the EFI partition and `C:\ProgramData\OptiPlexLab-01\Native11\Native10.efi` in Windows.
 
 ## Networking and key handling
@@ -151,6 +162,7 @@ The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [
 | --- | --- |
 | Menu 08 | 59.9 FPS over 300 frames at 1920 × 1080 output. Framebuffer update mean 7.39 ms, maximum 9.14 ms. Monitor synchronization was not measured. |
 | Native 11.1 | Boot processor initial APIC ID 0, framebuffer 1920 × 1080, 1 Gbps, DHCP 192.168.1.223 |
+| Native 16.0 | All four timer counters advanced. Three simultaneous one-second benchmarks each ran about 284 million samples. All 50 pings during a separate three-worker load test returned, with a workstation median of 0.282 ms and maximum of 9.094 ms. No fallback waits, RX errors or overruns observed. A 529,929-byte workspace SFTP round trip matched the original SHA-256. |
 | Native 15.1 | Parallel Xorshift, FIR and one-second benchmark. Core 3 completed 283,156,480 samples. SSH remained available, three pings returned and no receive errors were reported. The boot core measured 2794 MHz during four-core activity and 3093 MHz after the workers idled. |
 | Shared renderer | All 312 menu views matched the prior menu pixel for pixel. The Windows stand-in and Native handoffs passed in QEMU. |
 | Native 14.4 frequency | All 24 targets from 800 through 3100 MHz in one SSH session. Four confirmations per target. The boot core measured 798, 1996 and 3093 MHz at 800, 2000 and 3100. A 2100 MHz request remained in effect across reconnects. |
@@ -186,11 +198,11 @@ To exercise the freestanding TCP and SSH library with temporary keys in an isola
 unshare -n bash source/native/console/check.sh
 ```
 
-After building the menu and Native, run the storage test with QEMU x86-64, OVMF, Python 3, gdisk, mtools and dosfstools. It uses an isolated temporary disk image and substitutes QEMU's controller identity only in the disposable test build. The four-CPU VM checks simultaneous jobs, job completion, stops and acknowledgement of simulated targets without programming physical performance controls. The VM writes and reads a test file on its synthetic ESP after ExitBootServices. The result must match the host CRC32. Set `OVMF_CODE`, `OVMF_VARS` and `QEMU_DATA` to override the standard Linux paths.
+After building the menu and Native, run the storage test with QEMU x86-64, OVMF, Python 3, gdisk, mtools and dosfstools. It uses an isolated temporary disk image and substitutes QEMU's controller identity only in the disposable test build. The four-CPU VM checks local timers, wake from HLT, a simulated interrupt on the network vector, simultaneous jobs, job completion, stops and acknowledgement of simulated targets without programming physical performance controls. The VM writes and reads a test file on its synthetic ESP after ExitBootServices. The result must match the host CRC32. Set `OVMF_CODE`, `OVMF_VARS` and `QEMU_DATA` to override the standard Linux paths.
 
 ```sh
 bash source/native/check-storage.sh
 unshare -n bash source/native/console/check-dual.sh
 ```
 
-Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-15.1.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
+Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-16.0.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.

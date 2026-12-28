@@ -3,6 +3,7 @@ static UINT8 console_keys[64];
 static void *stack_top;
 static int provisioned;
 static UINT64 lease_start,paint;
+#include "events.h"
 static const UINT8 peer[6]={0xf4,0xe9,0xd4,0xc1,0xf8,0xe0};
 
 static int read_keys(EFI_LOADED_IMAGE *loaded){
@@ -60,11 +61,7 @@ int lab_read(UINT8 *dst){
     sample_load();
     if(ticks()-paint>=hz){report(3);dashboard_update();paint=ticks();}
     UINTN n=receive();
-    if(!n){
-        UINT64 t=ticks();while(ticks()-t<hz/10000)__asm__ volatile("pause");
-        wait_ticks+=ticks()-t;
-        return 0;
-    }
+    if(!n)return 0;
     observe(n);
     int len=ipv4(n,6);
     if(dst && len>=20 && len<=1480 && eq(rx,mac,6) && eq(rx+6,peer,6) &&
@@ -92,7 +89,7 @@ static void online_loop(void){
     }
     if((ticks()-lease_start)/hz<lease/2 && (R8(0x6c)&2)){
         panel.ssh=0;panel_draw(&panel);
-        while(lab_read(NULL)>=0){}
+        while(lab_read(NULL)>=0)lab_wait(200000);
     }
     startup_screen();
 }

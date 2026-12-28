@@ -1,6 +1,6 @@
 # One SIPI page per idle sibling. No shared stack or firmware calls.
 # Page-relative offsets are identical on all three APs. The BSP fills in
-# the GDTR and far pointer before leaving firmware. No interrupt handlers.
+# the GDTR and far pointer before leaving firmware. Each local timer has a private 32-bit IDT.
 .text
 .balign 16
 .global speed_start,speed_end
@@ -12,12 +12,12 @@ speed_start:
     mov %ax,%ds
     movzwl %ax,%esi
     shll $4,%esi
-    lgdtl 0x180
+    lgdtl 0x1b0
     mov %cr0,%eax
     andl $0x9fffffff,%eax
     orl $1,%eax
     mov %eax,%cr0
-    ljmpl *0x188
+    ljmpl *0x1b8
 .org speed_start+0x40
 .code32
     movw $16,%ax
@@ -31,6 +31,9 @@ speed_start:
     cmpl %ebx,0x200(%esi)
     jne .Lstop
     mov %ebx,0x308(%esi)
+    push %ecx
+    call .Lclock_init
+    pop %ecx
     # EDI = MWAIT hint or -1 (poll without MONITOR).
     movl $-1,%edi
     test $8,%ecx
@@ -88,6 +91,7 @@ speed_start:
     movl %edi,0x30c(%esi)
     movl %ebp,0x300(%esi)
 .Lwork:
+    call .Ljob_timer
     movl %esi,%eax
     leal 0x400(%esi),%edx
     call *%edx
@@ -115,7 +119,7 @@ speed_start:
 .Lstop:
     hlt
     jmp .Lstop
-.org speed_start+0x180
+.org speed_start+0x1b0
     .word 23
     .long 0
     .word 0
@@ -127,6 +131,7 @@ speed_start:
     .quad 0x00cf93000000ffff
 .org speed_start+0x400
     .incbin WORKER_PATH
+#include "apclock.S"
 speed_end:
 .code64
 .section .note.GNU-stack,"",@progbits

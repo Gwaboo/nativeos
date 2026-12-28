@@ -16,6 +16,8 @@ static int fd;
 extern int ws_mount(void);
 extern void console_run(uint32_t ip, const unsigned char *keys,const unsigned char *seed);
 uint64_t lab_time(void){struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts);return ts.tv_sec*1000ULL+ts.tv_nsec/1000000;}
+void lab_wait(uint64_t us){(void)us;}
+void lab_irqs(uint64_t *a){a[0]=2;a[1]=2500000000ULL;a[2]=12;a[3]=1;a[4]=3;a[5]=7;a[6]=256;a[8]=4;}
 int lab_read(unsigned char *buf){
  struct pollfd p={.fd=fd,.events=POLLIN}; if(poll(&p,1,1)<=0)return 0;
  int n=read(fd,buf,1500);return n>=40 && buf[9]==6?n:0;

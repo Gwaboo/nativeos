@@ -1,4 +1,4 @@
-// Native 15.1. Boot performance policy and read-only measurements on the boot processor.
+// Native 16.0. Boot performance policy and read-only measurements on the boot processor.
 // See Intel SDM vol. 2 CPUID/RDTSC and vol. 4 Skylake MSRs.
 #ifndef LAB_TELEMETRY_H
 #define LAB_TELEMETRY_H
