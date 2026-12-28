@@ -1,8 +1,9 @@
-// Native 16.0. Boot performance policy and read-only measurements on the boot processor.
+// Native 16.1. Boot performance policy and read-only measurements on the boot processor.
 // See Intel SDM vol. 2 CPUID/RDTSC and vol. 4 Skylake MSRs.
 #ifndef LAB_TELEMETRY_H
 #define LAB_TELEMETRY_H
 #include "gap.h"
+#include "active_clock.h"
 
 typedef struct { uint32_t a,b,c,d; } CpuId;
 static CpuId cpu_leaf(uint32_t leaf,uint32_t sub){
@@ -20,6 +21,13 @@ static inline uint64_t cpu_counter(uint32_t reg){
     uint32_t a,d;
     __asm__ volatile("rdmsr":"=a"(a),"=d"(d):"c"(reg):"memory");
     return ((uint64_t)d<<32)|a;
+}
+static ActiveClock active_sample(void){
+    uint64_t m=cpu_counter(0xe7);
+    return (ActiveClock){cpu_counter(0xe8),m};
+}
+static uint32_t reference_mhz(uint32_t nominal){
+    return nominal?nominal:(uint32_t)((hz+500000)/1000000);
 }
 // CPUID, model and virtualization checks precede every path to RDMSR.
 // No client-controlled register numbers. SSH measurements are read-only.
@@ -67,12 +75,10 @@ static void cpu_report(uint64_t *v,uint8_t *brand,CpuId vendor,CpuId cpu,
     v[6]=hz;
     v[7]=ext>=0x80000007 && (cpu_leaf(0x80000007,0).d&(1u<<8));
     if(supported && (power.c&1)){
-        uint64_t m=cpu_counter(0xe7),a=cpu_counter(0xe8);
+        ActiveClock before=active_sample();
         uint64_t t=ordered_time();
         while(ordered_time()-t<hz/100)__asm__ volatile("pause");
-        a=cpu_counter(0xe8)-a;m=cpu_counter(0xe7)-m;
-        uint64_t ref=v[4]?v[4]:(hz+500000)/1000000;
-        if(m && m<hz && a && a<4*hz)v[8]=(a*ref+m/2)/m;
+        v[8]=active_mhz(before,active_sample(),reference_mhz(v[4]));
     }
 }
 static void jitter_report(uint64_t *v,int supported){

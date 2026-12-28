@@ -3,7 +3,7 @@ setlocal
 set "LAB=%LOCALAPPDATA%\OptiPlexLab"
 if not exist "%LAB%\lab_ed25519" goto :missing
 if not exist "%LAB%\known_hosts" goto :missing
-echo Dell 3050 / Bare Metal 16.0
+echo Dell 3050 / Bare Metal 16.1
 echo Commands: help, status, cpu, temp, limits, jitter, net, nvme, fs, boot, ls, cat, write, save, reboot, identify, clear, exit
 "%SystemRoot%\System32\OpenSSH\ssh.exe" -F none -T -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=%LAB%\known_hosts" -o GlobalKnownHostsFile=none -o UpdateHostKeys=no -i "%LAB%\lab_ed25519" -p 2222 lab@192.168.1.223
 if errorlevel 1 goto :failed

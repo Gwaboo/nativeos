@@ -25,17 +25,13 @@ static void sample_load(void){
     wait_ticks=0;
     panel_draw(&panel);
 }
-static uint64_t frequency_time,frequency_count;
-static int sample_clock;
+static ActiveClock previous_clock;
+static uint32_t clock_ref;
 static void dashboard_update(void){
-    if(sample_clock){
-        uint64_t t=ordered_time(),c=cpu_counter(0xe8);
-        uint64_t delta=c-frequency_count,dt=t-frequency_time;
-        // Use the preceding poll interval. Never busy-wait for a display sample.
-        if(dt && dt<=hz*10 && delta<50000000000ULL){
-            panel.mhz=(unsigned)((delta*((hz+500)/1000)/dt+500)/1000);
-        }else panel.mhz=0;
-        frequency_count=c;frequency_time=t;
+    if(clock_ref){
+        ActiveClock now=active_sample();
+        panel.mhz=active_mhz(previous_clock,now,clock_ref);
+        previous_clock=now;
     }
     uint64_t v[12]={0};
     uint8_t brand[48]={0};
@@ -62,9 +58,13 @@ static void dashboard_begin(void){
     panel.online=1;panel.ip=addr;
     UINT8 link=R8(0x6c);
     panel.mbps=link&16?1000:(link&8?100:10);
-    sample_clock=dell_skylake(cpu_leaf(0,0),cpu_leaf(1,0)) && (cpu_leaf(6,0).c&1);
-    if(sample_clock){frequency_time=ordered_time();frequency_count=cpu_counter(0xe8);}
-    waitms(10);
+    CpuId vendor=cpu_leaf(0,0);
+    clock_ref=0;
+    if(dell_skylake(vendor,cpu_leaf(1,0))&&vendor.a>=6&&(cpu_leaf(6,0).c&1)){
+        clock_ref=reference_mhz(vendor.a>=0x16?cpu_leaf(0x16,0).a&65535:0);
+        previous_clock=active_sample();
+        waitms(10); // Initial reading only. Updates never wake the CPU to measure.
+    }
     dashboard_update();
 }
 #endif

@@ -39,7 +39,7 @@ static void header(void){
     box(0,0,1600,900,BG);
     box(80,52,9,27,BLUE);box(95,42,9,37,BLUE);box(110,32,9,47,BLUE);
     label(143,73,465,36,FG,"OptiPlex 3050");
-    label(430,71,900,25,MUTED,"Native 16.0");
+    label(430,71,900,25,MUTED,"Native 16.1");
     box(80,103,1440,2,RULE);
 }
 static void startup_screen(void){
@@ -103,7 +103,7 @@ static void panel_draw(const Panel *p){
         box(80,261,1440,2,RULE);
         label(80,312,730,23,MUTED,"PROCESSOR");
         label(80,376,730,41,FG,"Intel Core i5-6500T");
-        label(780,312,1100,23,MUTED,"FREQUENCY");
+        label(780,312,1100,23,MUTED,"ACTIVE CLOCK");
         label(1160,312,1520,23,MUTED,"CORE TEMP");
         box(80,409,1440,2,RULE);
         box(80,632,1440,2,RULE);

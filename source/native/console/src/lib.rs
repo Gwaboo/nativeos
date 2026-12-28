@@ -396,7 +396,7 @@ fn answer(cmd: Command) -> Reply {
   Command::Core(id,op)=>cores::answer(id,op,&mut out),
   Command::Freq(mhz)=>telemetry::frequency(mhz,&mut out),
   Command::Cpu|Command::Temp|Command::Limits|Command::Jitter=>telemetry::answer(cmd,&mut out),
-  Command::Status=>write!(out,"OptiPlex 3050 | Native 16.0 | UEFI boot services exited\r\nConsole on boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\n",s[1],unsafe{lab_time()}/1000,s[2],s[3],ip),
+  Command::Status=>write!(out,"OptiPlex 3050 | Native 16.1 | UEFI boot services exited\r\nConsole on boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\nDashboard | core 0 active clock {}\r\n",s[1],unsafe{lab_time()}/1000,s[2],s[3],ip,telemetry::mhz(s[11] as u64)),
   Command::Net=>write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10]),
   Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
@@ -437,7 +437,7 @@ async fn serve<'a, 'b>(
         }
         Request::Shell => {
             channel
-                .write_all_stdout(b"OptiPlex Lab 16.0 | type help\r\nlab> ")
+                .write_all_stdout(b"OptiPlex Lab 16.1 | type help\r\nlab> ")
                 .await?;
             let mut input = [0u8; 512];
             let mut used = 0;

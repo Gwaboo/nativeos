@@ -2,7 +2,7 @@
 
 A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal Ethernet and display application after `ExitBootServices`.
 
-[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v16.0) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v16.1) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
 
 ## Connect from the X570
 
@@ -66,9 +66,9 @@ Each other core runs one job at a time. The one-second benchmark arms a local ti
 
 ## Live display and frequency
 
-The Dell displays its DHCP address, link speed and SSH/SFTP status at the top. The next row shows the boot core's effective frequency and digital temperature sensor reading. The last two rows show FAT32 data capacity and free space for Workspace and EFI. These exclude filesystem overhead. The four graphs sample every 200 ms and retain about twelve seconds. Core 0 reports time outside the empty receive wait. The worker graphs report the fraction spent running jobs. The state can change before the next percentage sample. Speed, temperature and storage refresh about once per second.
+The Dell displays its DHCP address, link speed and SSH/SFTP status at the top. The next row shows the boot core's active frequency and digital temperature sensor reading. The last two rows show FAT32 data capacity and free space for Workspace and EFI. These exclude filesystem overhead. The four graphs sample every 200 ms and retain about twelve seconds. Core 0 reports time outside the empty receive wait. The worker graphs report the fraction spent running jobs. The state can change before the next percentage sample. Speed, temperature and storage refresh about once per second.
 
-The [shared C display code](source/display) handles graphics mode discovery and streaming writes. The boot menu sends prepared animation tiles directly. Native prepares text and traces in RAM and compares touched rows with the previous frame before presenting the differences. Unchanged pixels remain untouched. This removes visible clearing without requiring a GPU driver. There is no vertical blank synchronization. The display uses APERF over elapsed time measured with the calibrated timestamp counter.
+The [shared C display code](source/display) handles graphics mode discovery and streaming writes. The boot menu sends prepared animation tiles directly. Native prepares text and traces in RAM and compares touched rows with the previous frame before presenting the differences. Unchanged pixels remain untouched. This removes visible clearing without requiring a GPU driver. There is no vertical blank synchronization. Active Clock averages the speed of core 0 while awake using the APERF and MPERF deltas between dashboard updates. The same reading is available in `status`. Insufficient samples appear as `--`. The load graph continues to include the time spent asleep. Read `freq` for the configured target.
 
 Native enables Turbo Boost and requests the stock 31× target at startup on this Dell's i5-6500T. It checks the boot device, CPU identity and supported power controls first. It leaves the CPU's Turbo ratio table, PROCHOT, temperature and power limits intact. The Windows startup task runs separately.
 
@@ -88,7 +88,7 @@ Use whole MHz from 800 to 3100 in 100 MHz steps. A request stays in effect acros
 
 ## CPU measurements
 
-Run `cpu`, `temp` or `jitter` in the SSH prompt. The clock estimate uses the change in APERF and MPERF over a 10 ms active sample. The timestamp counter (TSC) is calibrated at boot. Telemetry reads are limited to the matched Skylake processor with the relevant CPU features. Unsupported measurements and invalid temperature readings are reported as unavailable.
+Run `cpu`, `temp` or `jitter` in the SSH prompt. The `cpu` command uses the same counter ratio as the display over a shorter 10 ms active sample. The timestamp counter (TSC) is calibrated at boot. Telemetry reads are limited to the matched Skylake processor with the relevant CPU features. Unsupported measurements and invalid temperature readings are reported as unavailable.
 
 `jitter` records intervals between consecutive fenced timestamp reads on the boot processor. Each interval includes the cost of sampling and updating the histogram. Network polling pauses while the sample runs. The median and 99th percentile use one-tick bins up to 1023 ticks, with a final overflow bin. The maximum uses the full counter difference. Counts at 1, 10 and 100 microseconds are cumulative. The SMI count covers the whole sample and cannot identify the cause of any individual gap. The observed maximum is specific to that run and provides no timing guarantee.
 
@@ -98,7 +98,7 @@ Register references include the [Intel processor manuals](https://www.intel.com/
 
 ## SFTP storage and Native updates
 
-Native 16.0 exposes two writable mounts to the paired workstation.
+Native 16.1 exposes two writable mounts to the paired workstation.
 
 | SFTP path | Dell location |
 | --- | --- |
@@ -144,7 +144,7 @@ Use the identifiers reported by this Dell. BootNext is normally consumed by firm
 
 - [Menu 08](source/menu) plays a two-second introduction followed by a three-second countdown. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
 - The menu loads `Motion.bin` from `\EFI\OptiPlexLab` on the NVMe EFI system partition. The 1280 × 720 animation is centered on the display. The 256-color frames update only changed parts of the framebuffer. An unsupported video mode or unavailable animation starts Windows.
-- [Native 16.0](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the dashboard and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
+- [Native 16.1](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the dashboard and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
 - F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The previous native binary is saved locally as `N10.bak` on the EFI partition and `C:\ProgramData\OptiPlexLab-01\Native11\Native10.efi` in Windows.
 
 ## Networking and key handling
@@ -162,6 +162,7 @@ The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [
 | --- | --- |
 | Menu 08 | 59.9 FPS over 300 frames at 1920 × 1080 output. Framebuffer update mean 7.39 ms, maximum 9.14 ms. Monitor synchronization was not measured. |
 | Native 11.1 | Boot processor initial APIC ID 0, framebuffer 1920 × 1080, 1 Gbps, DHCP 192.168.1.223 |
+| Native 16.1 | Core 0 active frequency reached 3097 MHz during repeated CPU samples at a 3100 MHz target. With long sleeps between short bursts it varied and stayed above zero. The idle timer and network interrupts remained enabled. |
 | Native 16.0 | All four timer counters advanced. Three simultaneous one-second benchmarks each ran about 284 million samples. All 50 pings during a separate three-worker load test returned, with a workstation median of 0.282 ms and maximum of 9.094 ms. No fallback waits, RX errors or overruns observed. A 529,929-byte workspace SFTP round trip matched the original SHA-256. |
 | Native 15.1 | Parallel Xorshift, FIR and one-second benchmark. Core 3 completed 283,156,480 samples. SSH remained available, three pings returned and no receive errors were reported. The boot core measured 2794 MHz during four-core activity and 3093 MHz after the workers idled. |
 | Shared renderer | All 312 menu views matched the prior menu pixel for pixel. The Windows stand-in and Native handoffs passed in QEMU. |
@@ -205,4 +206,4 @@ bash source/native/check-storage.sh
 unshare -n bash source/native/console/check-dual.sh
 ```
 
-Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-16.0.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
+Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-16.1.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.

@@ -12,7 +12,7 @@ static void render(unsigned w,unsigned h,int output){
     screen=(Display){buf,w,h,stride,screen.red_first};
     uint32_t *ram=malloc(canvas_bytes());assert(ram);
     canvas_init(ram);startup_screen();note("Starting NVMe");writes=0;
-    Panel p={.online=1,.ssh=1,.ip=0xc0a801df,.mbps=1000,.mhz=2794,.temperature=42,
+    Panel p={.online=1,.ssh=1,.ip=0xc0a801df,.mbps=1000,.mhz=2800,.temperature=42,
         .total={21462253568ULL,268419072},.available={21462056960ULL,195517440}};
     // Illustrative history for the host-only preview and redraw test.
     p.points=HISTORY;p.job[1]=1;p.job[2]=2;

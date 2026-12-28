@@ -31,7 +31,7 @@ ip link set labtun up
 client(){
  timeout 10 ssh -F /dev/null -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=hosts -p 2222 "$@"
 }
-client -i good lab@192.0.2.2 status | grep 'OptiPlex'
+client -i good lab@192.0.2.2 status | grep 'Dashboard | core 0 active clock 3100 MHz'
 client -i good lab@192.0.2.2 nvme | grep 'NVMe 15b7:5030'
 client -i good lab@192.0.2.2 fs | grep 'Native.efi 268928 bytes CRC32 dd76d266'
 for pair in 'other lab' 'good wrong';do

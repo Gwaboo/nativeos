@@ -5,7 +5,7 @@ unsafe extern "C" {
     fn lab_telemetry(mode: u32, values: *mut u64, brand: *mut u8) -> i32;
 }
 
-fn mhz(n: u64) -> impl fmt::Display {
+pub(super) fn mhz(n: u64) -> impl fmt::Display {
     struct Mhz(u64);
     impl fmt::Display for Mhz {
         fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {

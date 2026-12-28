@@ -45,7 +45,7 @@ void lab_stats(UINT32 *s){
     s[0]=addr;s[1]=b>>24;s[2]=screen.width;s[3]=screen.height;
     UINT8 link=R8(0x6c);
     s[4]=link&16?1000:(link&8?100:10);s[5]=acks;
-    s[6]=frames;s[7]=sent;s[8]=dropped;s[9]=overflows;s[10]=icmp_out;
+    s[6]=frames;s[7]=sent;s[8]=dropped;s[9]=overflows;s[10]=icmp_out;s[11]=panel.mhz;
 }
 void lab_display(UINT32 event){
     if(event<2)panel.ssh=event+1;
