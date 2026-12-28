@@ -59,17 +59,6 @@ static void ui_metrics(void){
         number(p,minutes%60);
     }else copy_text(desk.time,sizeof desk.time,"--:--");
     desk.rx=frames;desk.tx=sent;desk.acks=acks;
-    desk.devices=0;
-    for(unsigned i=0;i<xc.used&&desk.devices<8;i++){
-        XSlot *s=xc.slots_used+i;
-        if(!s->port||s->retiring)continue;
-        char *p=number(append_text(desk.usb[desk.devices++],"Port "),s->port);
-        if(s->down)p=number(append_text(p,"."),s->down);
-        p=append_text(p,"   /   ");
-        p=append_text(p,s->cls==8?"Storage":s->cls==9?"Hub":s->cls==3?
-           (s->protocol==2?"Mouse":"Keyboard"):"USB device");
-        append_text(p,s->ejected?"   Safe to remove":s->ready?"   Ready":"   Present");
-    }
     if(shown(APP_SETTINGS)&&desk.section==SEC_CPU)ui_frequency(0);
 }
 static int desktop_report(unsigned request,unsigned char *dst,unsigned cap){

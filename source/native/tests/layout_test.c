@@ -81,6 +81,47 @@ static void check_navigation(Bounds b){
     nav_press(&settings_nav,b,NAV_UP);assert(desk.section==SEC_SYSTEM);
     assert(!settings_enabled(NAV_PATH));
 }
+// Exercise the actual row labels and pointer dispatch. A menu's position
+// must never be converted into a dialog ID.
+static void context_checks(Bounds b){
+    static const int prompts[]={FILE_MKDIR,FILE_RENAME,FILE_REMOVE};
+    static const int keys[]={HID_N,HID_E,HID_DELETE};
+    static const char *const labels[]={"New folder","Rename","Delete..."};
+    for(int i=0;i<3;i++){
+        app_click(APP_FILES,b,b.x+SIDE+16,b.y+LIST_Y+4,1);
+        assert(desk.menu==MENU_FILE&&same_text(menu_entry(i+1).text,labels[i]));
+        mouse_event((UiInput){.x=desk.menu_x+14,.y=desk.menu_y+18+POPUP_STEP*(i+1),.buttons=1});
+        mouse_event((UiInput){0});
+        assert(!desk.menu&&browser.mode==prompts[i]);
+        Bounds ok=button_rect(window_dialog(b),dialog_buttons[DIALOG_APPLY]);
+        app_click(APP_FILES,b,ok.x+4,ok.y+4,1);
+        key_event(HID_ENTER,KEY_REPEAT);
+        assert(!desk.menu&&browser.mode==prompts[i]);
+        key_event(HID_ESC,0);assert(browser.mode==FILE_LIST);
+        key_event(keys[i],i==2?0:MOD_CTRL);
+        assert(browser.mode==prompts[i]);
+        key_event(HID_ESC,0);
+        key_event(i?HID_E:HID_F,MOD_ALT);
+        assert(desk.menu==MENU_BAR);
+        for(int k=0;k<(i?i:1);k++)key_event(HID_DOWN,0);
+        key_event(HID_KP_ENTER,0);
+        assert(browser.mode==prompts[i]);key_event(HID_ESC,0);
+    }
+    file_go("/efi");
+    popup(MENU_FILE,10,10,APP_FILES);
+    assert(menu_items()==2&&menu_entry(0).command==ACT_OPEN&&menu_entry(1).command==ACT_REFRESH);
+    key_event(HID_ESC,0);
+    file_go("/usb");
+    popup(MENU_FILE,10,10,APP_FILES);assert(menu_items()==5);
+    key_event(HID_ESC,0);
+    file_go(TRASH_PATH);popup(MENU_FILE,10,10,APP_FILES);
+    assert(menu_entry(1).command==ACT_SHORTCUT&&same_text(menu_entry(1).text,"Move to Home"));
+    assert(menu_entry(2).command==ACT_DELETE);
+    key_event(HID_ESC,0);
+    file_go("/");popup(MENU_START,2,2,0);
+    media++;apps_media_changed();assert(desk.menu==MENU_START);
+    key_event(HID_ESC,0);file_go(HOME_PATH);
+}
 static void check_controls(Bounds b){
     for(int i=0;i<FILE_BUTTONS;i++){
         Bounds r=button_rect(b,file_buttons[i]);
@@ -115,7 +156,7 @@ static void check_controls(Bounds b){
     assert(desk.last_target==PLATFORM_FREQ_MAX);
     for(int i=0;i<SECTIONS;i++){
         Bounds r=side_rect(b,i,SIDE_STEP);
-        assert(nav_click(views[APP_SETTINGS].nav,b,r.x+12,r.y+6));
+        assert(nav_click(apps[APP_SETTINGS].nav,b,r.x+12,r.y+6));
         assert(desk.section==i);
         assert(side_at(b,r.x,r.y+r.h,SIDE_STEP,SECTIONS)==-1);
     }
@@ -123,7 +164,8 @@ static void check_controls(Bounds b){
     desk.windows[APP_FILES].b=b;
     desk.windows[APP_FILES].visible=1;
     focus_app(APP_FILES);
-    assert(views[APP_FILES].nav==&files_nav);
+    context_checks(b);
+    assert(apps[APP_FILES].nav==&files_nav);
     Bounds tab=menu_tab(app_menus(APP_FILES),b,0);
     app_click(APP_FILES,b,tab.x+4,tab.y+8,0);
     assert(desk.menu==MENU_BAR&&desk.tab==0);
@@ -167,5 +209,6 @@ int main(void){
     check_controls((Bounds){10,51,WIN_MIN_W,WIN_MIN_H});
     check_controls(apps[APP_SETTINGS].initial);
     check_controls((Bounds){0,0,2560,1406});
+    puts("PASS named file commands across context menus, menu bar and keyboard, modal guards and mount changes");
     puts("PASS shared control bounds, inactive gaps, toolbar, sidebar and modal dispatch");
 }

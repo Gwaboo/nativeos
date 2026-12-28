@@ -19,12 +19,7 @@ static void key_event(int key,int mods){
         key=navigation[key-HID_KP_1];mods&=~MOD_SHIFT;
         if(!key)return;
     }
-    if(mods&KEY_REPEAT){
-        // Never repeat launcher commands, destructive actions or CPU controls.
-        if(desk.menu&&(key!=HID_DOWN&&key!=HID_UP))return;
-        if(id==APP_SETTINGS&&desk.section==SEC_CPU&&(key==HID_RIGHT||key==HID_LEFT||key==HID_M))return;
-        if(id==APP_FILES&&browser.mode==FILE_LIST&&key==HID_DELETE)return;
-    }
+    if((mods&KEY_REPEAT)&&desk.menu&&key!=HID_DOWN&&key!=HID_UP)return;
     if(key==HID_LEFT_GUI||key==HID_RIGHT_GUI||key==HID_MENU||((mods&MOD_CTRL)&&key==HID_ESC)){
         if(desk.menu==MENU_START)desk.menu=0;
         else popup(MENU_START,7,task_y,0);
@@ -58,7 +53,7 @@ static void key_event(int key,int mods){
         Bounds b=desk.windows[id].b;popup(MENU_WINDOW,b.x,b.y+TITLE_H,id);return;
     }
     if((mods&MOD_CTRL)&&key==HID_W&&id>=0){win_action(id,WIN_CLOSE);return;}
-    if((mods&MOD_ALT)&&!(id==APP_FILES||id==APP_SETTINGS))return;
+    if((mods&MOD_ALT)&&(id<0||!apps[id].nav))return;
     if(nav_shortcut(key))return;
     if(id<0){
         if(key==HID_HOME)desk.icon=0;

@@ -31,13 +31,11 @@ static int files_row(int row,char *title,int *selected){
     return 1;
 }
 static void files_button(int action){
-    switch(action){
-    case NAV_BACK:file_history(-1);break;
-    case NAV_NEXT:file_history(1);break;
-    case NAV_UP:file_up();break;
-    case NAV_PATH:file_prompt(FILE_PATH);break;
-    case NAV_ACTION:file_list();break;
-    }
+    static const int commands[]={
+        [NAV_BACK]=ACT_BACK,[NAV_NEXT]=ACT_FORWARD,[NAV_UP]=ACT_UP,
+        [NAV_PATH]=ACT_PATH,[NAV_ACTION]=ACT_REFRESH
+    };
+    if((unsigned)action<sizeof commands/sizeof commands[0])file_command(commands[action]);
 }
 static int files_enabled(int action){
     if(action==NAV_BACK)return browser.index>0;
@@ -150,4 +148,21 @@ static void move_home(void){
         file_message("Cannot move to Home. Check for a matching name.");return;
     }
     file_list();file_message("Moved to Home");
+}
+// Context menu, keyboard, toolbar and menu bar all execute these commands.
+static void file_command(int cmd){
+    switch(cmd){
+    case ACT_OPEN:if(browser.mode==FILE_LIST)file_open();else file_up();break;
+    case ACT_CREATE:file_prompt(FILE_MKDIR);break;
+    case ACT_RENAME:file_prompt(FILE_RENAME);break;
+    case ACT_DELETE:file_prompt(FILE_REMOVE);break;
+    case ACT_PATH:file_prompt(FILE_PATH);break;
+    case ACT_SHORTCUT:
+        if(same_text(browser.path,TRASH_PATH))move_home();
+        else file_shortcut();
+        break;
+    case ACT_REFRESH:file_list();break;
+    case ACT_UP:file_up();break;
+    case ACT_BACK:case ACT_FORWARD:file_history(cmd==ACT_FORWARD?1:-1);break;
+    }
 }

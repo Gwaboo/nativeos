@@ -76,8 +76,16 @@ static void draw_settings(Bounds b){
             prop(x,y+190,end,"Scroll Lock",desk.locks&4?"On":"Off");
             break;
         }
-        if(!desk.devices)label(x,y,end,18,DESK_DIM,"No USB devices");
-        for(unsigned i=0;i<desk.devices;i++)label(x,y+i*32,end,17,FG,desk.usb[i]);
+        unsigned row=0;
+        for(unsigned i=0;i<HW_USB_LIMIT;i++){
+            UsbInfo u=hw_usb(i);
+            if(!u.port)continue;
+            char *p=append_text(device_port(v,u),"   /   ");
+            p=append_text(p,device_usb_type(u));
+            append_text(append_text(p,"   /   "),device_usb_status(u));
+            label(x,y+row++*32,end,17,FG,v);
+        }
+        if(!row)label(x,y,end,18,DESK_DIM,"No USB devices");
         break;
     }
     for(int i=0;i<SETTING_ACTIONS;i++){

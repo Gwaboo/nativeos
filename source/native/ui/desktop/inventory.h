@@ -1,0 +1,34 @@
+// The desktop reads hardware through typed snapshots. Only the native
+// adapter knows driver structs. The same interface backs host tests.
+#include "platform/inventory.h"
+enum { DEVICE_DETECTED,DEVICE_LINK,DEVICE_NO_LINK,DEVICE_READY,DEVICE_FAILED,DEVICE_RUNNING,DEVICE_STOPPED };
+typedef struct {
+    unsigned id,address,cls,revision,msi,msix,irq,ports;
+    unsigned status;
+    const char *driver;
+} PciInfo;
+typedef struct {
+    unsigned port,down,vid,pid,cls,protocol,ready,ejected,ports,speed,diag,mount,writable;
+    uint64_t capacity;
+    const char *format;
+} UsbInfo;
+static unsigned hw_pci_count(void);
+static unsigned hw_cores(void);
+static unsigned hw_load(unsigned);
+static PciInfo hw_pci(unsigned);
+static UsbInfo hw_usb(unsigned);
+
+static const char *device_usb_type(UsbInfo u){
+    if(u.cls==3&&u.protocol==2)return "Mouse";
+    if(u.cls==3&&u.protocol==1)return "Keyboard";
+    if(u.cls==9)return "Hub";
+    if(u.cls==8)return "Storage";
+    return "USB device";
+}
+static char *device_port(char *out,UsbInfo u){
+    char *p=number(append_text(out,"Port "),u.port);
+    return u.down?number(append_text(p,"."),u.down):p;
+}
+static const char *device_usb_status(UsbInfo u){
+    return u.ejected?"Safe to remove":u.ready?"Ready":"Unbound";
+}

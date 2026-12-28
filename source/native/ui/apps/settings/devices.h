@@ -1,19 +1,3 @@
-#include "platform/inventory.h"
-typedef struct {
-    unsigned id,address,cls,revision,msi,msix,irq,ports;
-    const char *driver,*status;
-} PciInfo;
-typedef struct {
-    unsigned port,down,vid,pid,cls,protocol,ready,ejected,ports,speed,diag,mount,writable;
-    uint64_t capacity;
-    const char *format;
-} UsbInfo;
-static unsigned hw_pci_count(void);
-static unsigned hw_cores(void);
-static unsigned hw_load(unsigned);
-static PciInfo hw_pci(unsigned);
-static UsbInfo hw_usb(unsigned);
-
 enum { HW_ROOT=1,HW_CPU,HW_RAM,HW_DISPLAY,HW_NET,HW_STORAGE,HW_USB,HW_SOUND,HW_SYSTEM,
        HW_CORE=32,HW_DIMM=64,HW_PCI=128,HW_PORT=256 };
 _Static_assert(TREE_CAP>=HW_PCI_LIMIT+HW_USB_LIMIT+MODULE_LIMIT+4+HW_SYSTEM,"hardware tree");
@@ -21,7 +5,7 @@ static const char *const device_groups[]={"","Computer","Processors","Memory","D
     "Network adapters","Storage controllers","USB controllers","Audio","System devices"};
 static struct {
     Tree tree;
-    unsigned media,usb,counts[HW_SYSTEM+1];
+    unsigned media,usb,counts[HW_SYSTEM+1],slot_key[HW_USB_LIMIT];
 } manager;
 static int hardware_group(unsigned cls){
     if((cls>>8)==0x0c03)return HW_USB;
@@ -34,9 +18,11 @@ static int hardware_group(unsigned cls){
     }
 }
 static unsigned port_key(UsbInfo u){return HW_PORT+(u.port<<8)+u.down;}
+// Look up just the requested slot. Verify its path again before display
+// in case a device disappeared between the USB event and the next UI tick.
 static UsbInfo port_info(unsigned key){
-    for(unsigned j=0;j<HW_USB_LIMIT;j++){
-        UsbInfo u=hw_usb(j);
+    for(unsigned i=0;i<HW_USB_LIMIT;i++)if(manager.slot_key[i]==key){
+        UsbInfo u=hw_usb(i);
         if(u.port&&port_key(u)==key)return u;
     }
     return (UsbInfo){0};
@@ -47,26 +33,36 @@ static Bounds device_area(Bounds b){
 }
 static Scroll device_scroll(Bounds b){return tree_scroll(&manager.tree,device_area(b));}
 static void device_usb(Tree *t){
+    UsbInfo slots[HW_USB_LIMIT];
     for(unsigned i=0;i<HW_USB_LIMIT;i++){
-        UsbInfo u=hw_usb(i);
-        if(!u.port||u.down)continue;
-        tree_add(t,port_key(u),3,1);manager.usb++;
-        if(u.cls!=9)continue;
+        slots[i]=hw_usb(i);
+        manager.slot_key[i]=slots[i].port?port_key(slots[i]):0;
+    }
+    for(unsigned i=0;i<HW_USB_LIMIT;i++){
+        if(!slots[i].port||slots[i].down)continue;
+        tree_add(t,manager.slot_key[i],3,1);manager.usb++;
+        if(slots[i].cls!=9)continue;
         for(unsigned j=0;j<HW_USB_LIMIT;j++){
-            UsbInfo child=hw_usb(j);
-            if(child.port==u.port&&child.down){
-                tree_add(t,port_key(child),4,0);manager.usb++;
+            if(slots[j].port==slots[i].port&&slots[j].down){
+                tree_add(t,manager.slot_key[j],4,0);manager.usb++;
             }
         }
     }
 }
-// Rebuild the index only on entry / topology changes. Port paths are
+// Rebuild the index only on first use and topology changes. Port paths are
 // stable across xHCI slot reuse. Preserve open branches and selection.
 static void device_refresh(void){
     Tree *t=&manager.tree;
     Tree old=*t;
     unsigned selected=tree_value(&old);
     manager.media=ui_media();manager.usb=0;t->count=0;
+    unsigned char group[HW_PCI_LIMIT];
+    unsigned total=hw_pci_count(),controller=HW_PCI_LIMIT;
+    for(unsigned i=0;i<total;i++){
+        PciInfo p=hw_pci(i);
+        group[i]=hardware_group(p.cls);
+        if(group[i]==HW_USB&&p.ports)controller=i;
+    }
     tree_add(t,HW_ROOT,0,1);
     for(int g=HW_CPU;g<=HW_SYSTEM;g++){
         int start=t->count;
@@ -75,27 +71,19 @@ static void device_refresh(void){
             for(unsigned i=0;i<hw_cores();i++)tree_add(t,HW_CORE+i,2,0);
         }else if(g==HW_RAM){
             for(unsigned i=0;i<hardware.count;i++)tree_add(t,HW_DIMM+i,2,0);
-        }else for(unsigned i=0;i<hw_pci_count();i++){
-            PciInfo p=hw_pci(i);
-            if(hardware_group(p.cls)!=g)continue;
+        }else for(unsigned i=0;i<total;i++){
+            if(group[i]!=g)continue;
             tree_add(t,HW_PCI+i,2,1);
-            if(g==HW_USB&&p.ports)device_usb(t);
+            if(i==controller)device_usb(t);
         }
         manager.counts[g]=t->count-start-1;
         if(!manager.counts[g]&&g!=HW_RAM)t->count--;
     }
-    for(int i=0;i<t->count;i++)if(tree_branch(t,i)){
-        for(int j=0;j<old.count;j++)if(old.nodes[j].key==t->nodes[i].key){
-            t->nodes[i].open=old.nodes[j].open;break;
-        }
-    }
-    tree_index(t,selected);
-    if(selected>=HW_PORT&&tree_value(t)!=selected)tree_index(t,HW_USB);
-    Bounds area=device_area(desk.windows[APP_SETTINGS].b);
-    if(selected&&old.selected>=old.offset&&old.selected<old.offset+area.h/TREE_PITCH)
-        tree_reveal(t,area);
-    else device_scroll(desk.windows[APP_SETTINGS].b);
+    tree_restore(t,&old,device_area(desk.windows[APP_SETTINGS].b),selected>=HW_PORT?HW_USB:HW_ROOT);
     desk.dirty=1;
+}
+static void device_sync(void){
+    if(desk.section==SEC_DEVICES&&(!manager.tree.count||manager.media!=(unsigned)ui_media()))device_refresh();
 }
 static char *hw_hex(char *p,unsigned value,int digits){
     while(digits--)*p++="0123456789ABCDEF"[(value>>(digits*4))&15];
@@ -128,13 +116,6 @@ static const char *device_pci_type(PciInfo p){
     default:return "PCI device";
     }
 }
-static const char *device_usb_type(UsbInfo u){
-    if(u.cls==3&&u.protocol==2)return "Mouse";
-    if(u.cls==3&&u.protocol==1)return "Keyboard";
-    if(u.cls==9)return "Hub";
-    if(u.cls==8)return "Storage";
-    return "USB device";
-}
 static unsigned device_label(unsigned key,char *out,unsigned cap){
     char buf[80],*p=buf;
     unsigned color=FG;
@@ -153,9 +134,7 @@ static unsigned device_label(unsigned key,char *out,unsigned cap){
         color=d.driver?GREEN:DESK_DIM;
     }else{
         UsbInfo u=port_info(key);
-        p=number(append_text(p,"Port "),u.port);
-        if(u.down)p=number(append_text(p,"."),u.down);
-        append_text(append_text(p,"   "),device_usb_type(u));
+        append_text(append_text(device_port(p,u),"   "),device_usb_type(u));
         color=u.ejected?DESK_DIM:u.ready?GREEN:WARM;
     }
     copy_text(out,cap,buf);return color;

@@ -23,8 +23,8 @@ static struct {
     int last_target,showing;
     int errors,events,drops,full_mask,locks,icon,key_test;
     char held_keys[180];
-    char time[10],usb[8][64];
-    unsigned devices,rx,tx,acks,up;
+    char time[10];
+    unsigned rx,tx,acks,up;
     const uint32_t *wall;
     UiInput queue[INPUT_QUEUE];
     unsigned head,tail;

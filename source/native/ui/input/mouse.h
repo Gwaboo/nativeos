@@ -27,8 +27,8 @@ static void mouse_event(UiInput e){
                 return;
             }
         }
-        int in=hit(x,y,desk.menu_x,desk.menu_y+6,220,menu_items()*35);
-        if(in)desk.item=(y-desk.menu_y-6)/35;
+        int in=hit(x,y,desk.menu_x,desk.menu_y+6,POPUP_WIDTH,menu_items()*POPUP_STEP);
+        if(in)desk.item=(y-desk.menu_y-6)/POPUP_STEP;
         if(edge){if(in&&(edge&1))menu_choose();else desk.menu=0;}
         return;
     }

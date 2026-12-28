@@ -65,8 +65,13 @@ static void device_properties(Bounds b,unsigned key){
         device_prop(b,2,"Source","Firmware memory table",FG);
     }else if(key<HW_PORT){
         PciInfo d=hw_pci(key-HW_PCI);
-        int active=d.status&&(same_text(d.status,"Link up")||same_text(d.status,"Ready")||same_text(d.status,"Running"));
-        device_prop(b,0,"Status",d.status?d.status:"Detected",active?GREEN:d.status?WARM:FG);
+        static const char *const status[]={
+            [DEVICE_DETECTED]="Detected",[DEVICE_LINK]="Link up",[DEVICE_NO_LINK]="No link",
+            [DEVICE_READY]="Ready",[DEVICE_FAILED]="Init failed",[DEVICE_RUNNING]="Running",
+            [DEVICE_STOPPED]="Stopped"
+        };
+        int active=d.status==DEVICE_LINK||d.status==DEVICE_READY||d.status==DEVICE_RUNNING;
+        device_prop(b,0,"Status",status[d.status],active?GREEN:d.status?WARM:FG);
         device_prop(b,1,"Driver",d.driver?d.driver:"No Native driver",d.driver?FG:DESK_DIM);
         hw_pair(v,d.id,d.id>>16);device_prop(b,2,"Vendor / Device",v,FG);
         hw_address(v,d.address);device_prop(b,3,"PCI address",v,FG);
@@ -78,7 +83,7 @@ static void device_properties(Bounds b,unsigned key){
     }else{
         UsbInfo u=port_info(key);
         if(!u.port){device_prop(b,0,"Status","Disconnected",DESK_DIM);return;}
-        device_prop(b,0,"Status",u.ejected?"Safe to remove":u.ready?"Ready":"Unbound",u.ready&&!u.ejected?GREEN:WARM);
+        device_prop(b,0,"Status",device_usb_status(u),u.ready&&!u.ejected?GREEN:WARM);
         const char *driver=u.cls==3?"USB HID":u.cls==8?"Mass storage":u.cls==9?"USB hub":"USB";
         device_prop(b,1,"Driver",u.ready?driver:"No Native driver",FG);
         hw_pair(v,u.vid,u.pid);device_prop(b,2,"Vendor / Product",u.vid?v:"Unknown",FG);

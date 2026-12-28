@@ -55,6 +55,11 @@ static void manager_cases(void){
     Bounds b=desk.windows[APP_SETTINGS].b,area=device_area(b);
     Tree *t=&manager.tree;
     assert(manager.usb==3&&t->count==34&&tree_value(t)==HW_ROOT);
+    assert(pci_reads==mock_count&&usb_reads==HW_USB_LIMIT);
+    select_section(SEC_SYSTEM);nav_request(9);device_sync();
+    assert(pci_reads==mock_count&&usb_reads==HW_USB_LIMIT);
+    assert(port_info(port_key(mock_usb[2])).port==17&&usb_reads==HW_USB_LIMIT+1);
+    puts("PASS one PCI and USB inventory pass, no rebuild on restore, one selected USB slot read");
     key_event(HID_LEFT,0);assert(t->visible==1);
     key_event(HID_RIGHT,0);key_event(HID_RIGHT,0);assert(tree_value(t)==HW_CPU);
     key_event(HID_RIGHT,0);key_event(HID_RIGHT,0);assert(tree_value(t)==HW_CORE);
@@ -79,6 +84,7 @@ static void manager_cases(void){
     key_event(HID_LEFT,0);assert(!t->nodes[t->rows[t->selected]].open);
     // Moving a device to a different internal slot preserves its USB port identity.
     tree_index(t,target);mock_usb[5]=mock_usb[2];mock_usb[2]=(UsbInfo){0};
+    assert(!port_info(target).port);
     media++;apps_media_changed();assert(tree_value(t)==target&&manager.usb==5);
     mock_usb[5]=(UsbInfo){0};media++;apps_media_changed();
     assert(manager.usb==4&&tree_value(t)==HW_USB);

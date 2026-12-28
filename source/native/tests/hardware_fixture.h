@@ -2,10 +2,10 @@
 static PciInfo mock_pci[HW_PCI_LIMIT]={
     {.id=0x191f8086,.cls=0x060000},
     {.id=0x19128086,.address=0x1000,.cls=0x030000},
-    {.id=0xa2af8086,.address=0xa000,.cls=0x0c0330,.driver="Native xHCI",.ports=22,.irq=1,.status="Running"},
+    {.id=0xa2af8086,.address=0xa000,.cls=0x0c0330,.driver="Native xHCI",.ports=22,.irq=1,.status=DEVICE_RUNNING},
     {.id=0xa2828086,.address=0xb800,.cls=0x010601},
-    {.id=0x503015b7,.address=0x10000,.cls=0x010802,.driver="Native NVMe",.status="Ready",.irq=2},
-    {.id=0x816810ec,.address=0x20000,.cls=0x020000,.revision=21,.driver="RTL8168H",.status="Link up",.irq=1},
+    {.id=0x503015b7,.address=0x10000,.cls=0x010802,.driver="Native NVMe",.status=DEVICE_READY,.irq=2},
+    {.id=0x816810ec,.address=0x20000,.cls=0x020000,.revision=21,.driver="RTL8168H",.status=DEVICE_LINK,.irq=1},
     {.id=0x24fd8086,.address=0x30000,.cls=0x028000,.msi=1},
     {.id=0xa2f08086,.address=0xfb00,.cls=0x040300},
     {.id=0xa2eb8086,.address=0xd800,.cls=0x060400},
@@ -20,12 +20,12 @@ static UsbInfo mock_usb[HW_USB_LIMIT]={
     {.port=17,.cls=8,.ready=1,.speed=4,.vid=0x058f,.pid=0x6387,.capacity=476500ULL<<20,
      .mount=1,.writable=1,.format="exFAT"}
 };
-static unsigned mock_count=16;
+static unsigned mock_count=16,pci_reads,usb_reads;
 static unsigned hw_pci_count(void){return mock_count;}
 static unsigned hw_cores(void){return 4;}
 static unsigned hw_load(unsigned i){return 7+i;}
-static PciInfo hw_pci(unsigned i){assert(i<mock_count);return mock_pci[i];}
-static UsbInfo hw_usb(unsigned i){assert(i<HW_USB_LIMIT);return mock_usb[i];}
+static PciInfo hw_pci(unsigned i){assert(i<mock_count);pci_reads++;return mock_pci[i];}
+static UsbInfo hw_usb(unsigned i){assert(i<HW_USB_LIMIT);usb_reads++;return mock_usb[i];}
 static void fixture_machine(void){
     strcpy(model_name,"OptiPlex 3050");strcpy(manufacturer,"Dell Inc.");
     strcpy(hardware.processor,"Intel(R) Core(TM) i5-6500T CPU @ 2.50GHz");

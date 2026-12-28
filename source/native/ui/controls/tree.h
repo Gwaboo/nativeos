@@ -36,6 +36,22 @@ static void tree_reveal(Tree *t,Bounds area){
     if(t->selected<s.top)scroll_to(s,t->selected);
     if(t->selected>=s.top+s.rows)scroll_to(s,t->selected-s.rows+1);
 }
+// Restore expansion, selection and viewport by key after model changes.
+// A deliberate scroll away from the selected item should survive a refresh.
+static void tree_restore(Tree *t,const Tree *old,Bounds area,unsigned fallback){
+    unsigned selected=tree_value(old);
+    for(int i=0;i<t->count;i++)if(tree_branch(t,i)){
+        for(int j=0;j<old->count;j++)if(old->nodes[j].key==t->nodes[i].key){
+            t->nodes[i].open=old->nodes[j].open;break;
+        }
+    }
+    tree_index(t,selected);
+    if(tree_value(t)!=selected)tree_index(t,fallback);
+    t->offset=old->offset;
+    if(old->visible&&old->selected>=old->offset&&old->selected<old->offset+area.h/TREE_PITCH)
+        tree_reveal(t,area);
+    else tree_scroll(t,area);
+}
 static void tree_toggle(Tree *t,Bounds area){
     int at=t->rows[t->selected];
     if(!tree_branch(t,at))return;

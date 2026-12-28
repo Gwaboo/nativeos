@@ -20,8 +20,8 @@ static void select_section(int n){
     if(n>=0&&n<SECTIONS&&n!=desk.section){
         about.next=0;
         if(n==SEC_ABOUT)about.offset=0;
-        if(n==SEC_DEVICES)device_refresh();
         desk.last_section=desk.section;desk.section=n;desk.next_section=-1;
+        device_sync();
     }
 }
 static void change_wall(int solid){
@@ -35,7 +35,7 @@ static void settings_history(int forward){
     }else if(!forward&&desk.last_section>=0){
         desk.next_section=desk.section;desk.section=desk.last_section;desk.last_section=-1;
     }
-    if(desk.section==SEC_DEVICES)device_refresh();
+    device_sync();
 }
 
 static void settings_action(int action){
@@ -55,7 +55,20 @@ static void settings_action(int action){
         break;
     }
 }
+static Scroll settings_scroll(Bounds b){
+    if(desk.section==SEC_ABOUT)return about_scroll(b);
+    if(desk.section==SEC_DEVICES)return device_scroll(b);
+    return (Scroll){0};
+}
+static int settings_wheel(Bounds b,int wheel,int x){
+    if(x>=b.x+SIDE&&(desk.section==SEC_ABOUT||desk.section==SEC_DEVICES))return 0;
+    select_section(clamp_value(desk.section-wheel,0,SECTIONS-1));
+    return 1;
+}
+static int settings_close(void){about.next=0;about.offset=0;return 1;}
 static void settings_key(int key,int mods){
+    if((mods&KEY_REPEAT)&&desk.section==SEC_CPU&&(key==HID_RIGHT||key==HID_LEFT||key==HID_M))return;
+    if(key==HID_ESC){win_action(APP_SETTINGS,WIN_CLOSE);return;}
     if(desk.section==SEC_DEVICES&&!(mods&(MOD_ALT|MOD_CTRL))){
         if((mods&KEY_REPEAT)&&(key==HID_SPACE||key==HID_ENTER||key==HID_KP_ENTER))return;
         if(tree_key(&manager.tree,device_area(desk.windows[APP_SETTINGS].b),key))return;

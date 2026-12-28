@@ -70,15 +70,17 @@ static void draw_files(Bounds b){
 static void file_click(Bounds b,int x,int y,int right){
     int yy=y-b.y;
     if(browser.mode>=FILE_PATH){
+        if(right)return;
         int action=button_at(window_dialog(b),dialog_buttons,DIALOG_BUTTONS,x,y);
         if(action==DIALOG_CANCEL)browser.mode=FILE_LIST;
         if(action==DIALOG_APPLY)file_apply();
         return;
     }
     int rows=file_rows();
-    if(browser.mode==FILE_VIEW){file_up();return;}
+    if(browser.mode==FILE_VIEW){if(!right)file_command(ACT_UP);return;}
     if(yy<LIST_Y){
-        if(computer()){if(right)popup(MENU_EMPTY,x,y,APP_FILES);return;}
+        if(right){popup(computer()?MENU_EMPTY:MENU_FOLDER,x,y,APP_FILES);return;}
+        if(computer())return;
         if(!browser.page&&!browser.more)return;
         switch(button_at(b,file_buttons,FILE_BUTTONS,x,y)){
         case PAGE_PREV:file_page(-1);break;
@@ -93,6 +95,14 @@ static void file_click(Bounds b,int x,int y,int right){
     desk.last_win=-1;
     if(right){popup(computer()?MENU_DRIVE:MENU_FILE,x,y,APP_FILES);desk.last_row=-1;}
     else if(desk.last_row==browser.sel&&now-desk.last_click<450){
-        desk.last_row=-1;file_open();
+        desk.last_row=-1;file_command(ACT_OPEN);
     }else{desk.last_row=browser.sel;desk.last_click=now;}
+}
+static void files_press(Bounds b,int x,int y){file_click(b,x,y,0);}
+static void files_context(Bounds b,int x,int y){file_click(b,x,y,1);}
+static int files_modal(void){return browser.mode>=FILE_PATH;}
+static int files_close(void){browser.mode=FILE_LIST;browser.offset=0;return 1;}
+static const char *files_title(char *buf){
+    (void)buf;
+    return computer()?"Computer":apps[APP_FILES].name;
 }

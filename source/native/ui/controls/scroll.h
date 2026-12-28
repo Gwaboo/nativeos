@@ -4,6 +4,7 @@ typedef struct {
     Bounds track;
     int *position;
     int rows,limit,top,thumb,travel,reverse;
+    unsigned long long *auto_deadline;
 } Scroll;
 
 static Scroll scroll_rows(Bounds window,int y,int pitch,int rows,int count,int *position,int reverse){
@@ -12,7 +13,7 @@ static Scroll scroll_rows(Bounds window,int y,int pitch,int rows,int count,int *
     int top=reverse?max-*position:*position;
     int thumb=max?clamp_value((int)((int64_t)height*rows/count),18,height):height;
     return (Scroll){{window.x+window.w-24,y,18,height},position,
-                    rows,max,top,thumb,height-thumb,reverse};
+                    rows,max,top,thumb,height-thumb,reverse,NULL};
 }
 static int scroll_thumb(Scroll s){
     return s.track.y+(s.limit?(int)(((int64_t)s.travel*s.top+s.limit/2)/s.limit):0);
@@ -24,6 +25,7 @@ static void scroll_draw(Scroll s){
 }
 static void scroll_to(Scroll s,int top){
     if(!s.position)return;
+    if(s.auto_deadline)*s.auto_deadline=0;
     top=clamp_value(top,0,s.limit);
     *s.position=s.reverse?s.limit-top:top;
 }
@@ -41,6 +43,7 @@ static int scroll_key(Scroll s,int key){
 }
 static int scroll_press(Scroll s,int id,int x,int y){
     if(!s.limit||!contains(s.track,x,y))return 0;
+    if(s.auto_deadline)*s.auto_deadline=0;
     int delta=y-scroll_thumb(s);
     if(delta<0||delta>=s.thumb)scroll_to(s,s.top+(delta<0?-s.rows:s.rows));
     else{

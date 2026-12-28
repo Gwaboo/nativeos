@@ -77,6 +77,7 @@ static Scroll about_scroll(Bounds b){
     about_wrap(width);
     int y=CONTENT_Y+80,rows=clamp_value((b.h-y-40)/ABOUT_PITCH,1,160);
     Scroll s=scroll_rows(b,b.y+y,ABOUT_PITCH,rows,about.count,&about.offset,0);
+    s.auto_deadline=&about.next;
     if(s.top==s.limit)about.next=0;
     return s;
 }

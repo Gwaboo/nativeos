@@ -27,12 +27,9 @@ static void win_action(int id,int action){
         else{w->restore=w->b;w->b=(Bounds){0,0,desktop_width,task_y-1};}
         w->full=!w->full;
     }
-    if(action==WIN_CLOSE&&id==APP_NOTEPAD&&pad.dirty){
-        pad.prompt=NOTE_DISCARD;desk.drag=desk.menu=0;return;
-    }
     if(action==WIN_CLOSE){
+        if(apps[id].close&&!apps[id].close())return;
         w->visible=0;
-        app_close(id);
     }
     desk.drag=desk.menu=0;
 }

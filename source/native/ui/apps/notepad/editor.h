@@ -163,3 +163,8 @@ static void draw_note(Bounds b){
     paint_button(d,dialog_buttons[DIALOG_CANCEL],"Cancel",!save);
     paint_button(d,dialog_buttons[DIALOG_APPLY],save?"Save":"Discard",save);
 }
+static int note_modal(void){return pad.prompt!=0;}
+static int note_close(void){
+    if(pad.dirty){pad.prompt=NOTE_DISCARD;return 0;}
+    note_reset();return 1;
+}

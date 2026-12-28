@@ -10,13 +10,13 @@ static PciInfo hw_pci(unsigned i){
                .msi=d->msi,.msix=d->msix};
     if(d->key==nic_key&&bar){
         p.driver="RTL8168H";p.irq=msi_live?1:0;
-        p.status=panel.mbps?"Link up":"No link";
+        p.status=panel.mbps?DEVICE_LINK:DEVICE_NO_LINK;
     }else if(d->key==nv.pci&&d->id==nv.id){
         p.driver="Native NVMe";p.irq=nv_irq_mode;
-        p.status=nv.stage==20?"Ready":"Init failed";
+        p.status=nv.stage==20?DEVICE_READY:DEVICE_FAILED;
     }else if(xc.dev==d){
         p.driver="Native xHCI";p.irq=xc.mode;p.ports=xc.ports;
-        p.status=xc.state==10?"Running":"Stopped";
+        p.status=xc.state==10?DEVICE_RUNNING:DEVICE_STOPPED;
     }
     return p;
 }

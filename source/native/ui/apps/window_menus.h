@@ -1,6 +1,4 @@
 // Each app supplies menu data. No app draws a menu or tests a menu hit.
-enum { ACT_CLOSE=100, ACT_OPEN, ACT_CREATE, ACT_RENAME, ACT_DELETE, ACT_PATH, ACT_SHORTCUT,
-       ACT_REFRESH, ACT_UP, ACT_BACK, ACT_FORWARD, ACT_CLEAR, ACT_COPY, ACT_PASTE, ACT_SELECT };
 static void window_command(int cmd){
     int id=foreground();
     if(id<0)return;
@@ -15,25 +13,7 @@ static void window_command(int cmd){
         }
         return;
     }
-    if(id==APP_SETTINGS){
-        if(cmd==ACT_BACK||cmd==ACT_FORWARD)settings_history(cmd==ACT_FORWARD);
-        return;
-    }
-    if(id!=APP_FILES)return;
-    switch(cmd){
-    case ACT_OPEN:if(browser.mode==FILE_LIST)file_open();else file_up();break;
-    case ACT_CREATE:file_prompt(FILE_MKDIR);break;
-    case ACT_RENAME:file_prompt(FILE_RENAME);break;
-    case ACT_DELETE:file_prompt(FILE_REMOVE);break;
-    case ACT_PATH:file_prompt(FILE_PATH);break;
-    case ACT_SHORTCUT:
-        if(same_text(browser.path,TRASH_PATH))move_home();
-        else file_shortcut();
-        break;
-    case ACT_REFRESH:file_list();break;
-    case ACT_UP:file_up();break;
-    case ACT_BACK:case ACT_FORWARD:file_history(cmd==ACT_FORWARD?1:-1);break;
-    }
+    if(id==APP_FILES)file_command(cmd);
 }
 static const MenuEntry simple_file[]={{"Close","Ctrl+W",ACT_CLOSE}};
 static const MenuEntry common_help[]={{"About Native","",GO_SETTINGS+SEC_ABOUT}};
@@ -92,3 +72,16 @@ static const MenuBar external_menus=MENU_MODEL(external_groups,window_command);
 static const MenuBar trash_menus=MENU_MODEL(trash_groups,window_command);
 static const MenuBar system_menus=MENU_MODEL(settings_groups,window_command);
 static const MenuBar console_menus=MENU_MODEL(console_groups,window_command);
+enum { FILES_BROWSE, FILES_HOME, FILES_EXTERNAL, FILES_TRASH };
+static int files_context_kind(void){
+    if(computer()||!data_folder()||browser.mode!=FILE_LIST)return FILES_BROWSE;
+    if(same_text(browser.path,TRASH_PATH))return FILES_TRASH;
+    return under_path(browser.path,HOME_PATH)?FILES_HOME:FILES_EXTERNAL;
+}
+static const MenuBar *files_menu_bar(void){
+    static const MenuBar *const bars[]={
+        [FILES_BROWSE]=&drives_menus,[FILES_HOME]=&files_menus,
+        [FILES_EXTERNAL]=&external_menus,[FILES_TRASH]=&trash_menus
+    };
+    return bars[files_context_kind()];
+}

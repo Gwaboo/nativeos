@@ -8,6 +8,7 @@ extern int ws_close(unsigned);
 extern int ws_stat(const char*,unsigned,unsigned*);
 extern int ws_change(unsigned,const char*,const char*);
 enum { FILE_PAGE=16, PATH_CAP=512, FILE_LINES=48 };
+static void file_command(int cmd);
 enum { FILE_LIST, FILE_VIEW, FILE_PATH, FILE_MKDIR, FILE_RENAME, FILE_REMOVE };
 typedef struct {char name[256];uint64_t size;int dir;} Item;
 static struct {
@@ -190,6 +191,8 @@ static void file_step(int n){
     if(browser.sel>=browser.offset+rows)browser.offset=browser.sel-rows+1;
 }
 static void file_key(int k,int mods){
+    if((mods&KEY_REPEAT)&&(k==HID_ENTER||k==HID_KP_ENTER||
+           (browser.mode==FILE_LIST&&k==HID_DELETE)))return;
     if(browser.mode>=FILE_PATH){
         if(k==HID_TAB)browser.cancel^=1;
         else if(k==HID_ESC||((k==HID_ENTER||k==HID_KP_ENTER)&&browser.cancel))browser.mode=FILE_LIST;
@@ -198,7 +201,8 @@ static void file_key(int k,int mods){
             line_edit(&browser.editor,browser.edit,PATH_CAP,k,mods);
         return;
     }
-    if(k==HID_ESC||k==HID_BACKSPACE||((mods&MOD_ALT)&&k==HID_UP)){file_up();return;}
+    if(k==HID_ESC&&browser.mode==FILE_LIST){win_action(APP_FILES,WIN_CLOSE);return;}
+    if(k==HID_ESC||k==HID_BACKSPACE||((mods&MOD_ALT)&&k==HID_UP)){file_command(ACT_UP);return;}
     if(k==HID_UP||k==HID_DOWN){file_step(k==HID_DOWN?1:-1);return;}
     if(k==HID_HOME||k==HID_END){
         if(browser.mode==FILE_VIEW)file_step(k==HID_HOME?-FILE_LINES:FILE_LINES);
@@ -207,17 +211,17 @@ static void file_key(int k,int mods){
     }
     if(browser.mode==FILE_VIEW&&(k==HID_PAGE_UP||k==HID_PAGE_DOWN)){file_step(k==HID_PAGE_UP?-file_rows():file_rows());return;}
     if(browser.mode!=FILE_LIST)return;
-    if(k==HID_ENTER||k==HID_KP_ENTER)file_open();
+    if(k==HID_ENTER||k==HID_KP_ENTER)file_command(ACT_OPEN);
     else if(k==HID_PAGE_UP||k==HID_PAGE_DOWN){
         int step=k==HID_PAGE_UP?-1:1;
         if(computer())file_step(step*file_rows());else file_page(step);
     }
-    else if(k==HID_RIGHT||k==HID_LEFT)file_history(k==HID_RIGHT?1:-1);
-    else if(k==HID_DELETE)file_prompt(FILE_REMOVE);
+    else if(k==HID_RIGHT||k==HID_LEFT)file_command(k==HID_RIGHT?ACT_FORWARD:ACT_BACK);
+    else if(k==HID_DELETE)file_command(ACT_DELETE);
     else if(mods&MOD_CTRL){
-        if(k==HID_L)file_prompt(FILE_PATH);
-        if(k==HID_N)file_prompt(FILE_MKDIR);
-        if(k==HID_R)file_list();
-        if(k==HID_E)file_prompt(FILE_RENAME);
+        if(k==HID_L)file_command(ACT_PATH);
+        if(k==HID_N)file_command(ACT_CREATE);
+        if(k==HID_R)file_command(ACT_REFRESH);
+        if(k==HID_E)file_command(ACT_RENAME);
     }
 }

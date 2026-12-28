@@ -93,7 +93,11 @@ static Scroll console_scroll(Bounds b){
     int rows=clamp_value((b.h-134-MENU_BAR_H)/24,1,20);
     return scroll_rows(b,b.y+APP_TOP+12,24,rows,term.written>96?96:term.written,&term.scroll,1);
 }
+static int terminal_close(void){
+    term.input[0]=0;term.editor=(Editor){0};return 1;
+}
 static void terminal_key(int k,int mods){
+    if(k==HID_ESC&&!term.input[0]){win_action(APP_CONSOLE,WIN_CLOSE);return;}
     if(k==HID_ENTER||k==HID_KP_ENTER)terminal_run();
     else if(k==HID_UP||k==HID_DOWN||k==HID_ESC){
         copy_text(term.input,sizeof term.input,k==HID_UP?term.previous:"");edit_reset(&term.editor,term.input,0);

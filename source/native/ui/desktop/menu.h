@@ -1,52 +1,78 @@
-static int menu_items(void){
-    switch(desk.menu){
-    case MENU_BAR:return current_group()->count;
-    case MENU_START:return LAUNCHERS+2;
-    case MENU_EMPTY:return 1;
-    case MENU_DRIVE:return 2;
-    case MENU_FILE:return under_path(browser.path,HOME_PATH)?6:5;
-    default:return 3;
+// Bind labels and commands at open time. Keyboard and mouse select the
+// same entry even when different folders offer different actions.
+enum { POPUP_STEP=35, POPUP_WIDTH=220, ACT_RESTART=200, ACT_SHUTDOWN };
+typedef struct {const MenuEntry *rows;int count;void (*choose)(int);} Popup;
+#define POPUP(rows,fn) (Popup){rows,sizeof(rows)/sizeof(rows[0]),fn}
+#define ITEM(text,cmd) {text,"",cmd}
+static const MenuEntry power_items[]={ITEM("Restart...",ACT_RESTART),ITEM("Shut down...",ACT_SHUTDOWN)};
+static const MenuEntry desktop_items[]={
+    ITEM("Display settings",GO_SETTINGS+SEC_DISPLAY),ITEM("System settings",GO_SETTINGS+SEC_SYSTEM),
+    ITEM("Show desktop",GO_DESKTOP)
+};
+static const MenuEntry window_items[]={
+    ITEM("Minimize",WIN_MINIMIZE),ITEM("Maximize",WIN_MAXIMIZE),ITEM("Close",WIN_CLOSE)
+};
+static void start_choose(int cmd){
+    if(cmd==ACT_RESTART)power_prompt(POWER_RESTART);
+    else if(cmd==ACT_SHUTDOWN)power_prompt(POWER_OFF);
+    else nav_open(cmd);
+}
+static void window_choose(int cmd){win_action(desk.owner,cmd);}
+#include "../apps/files/context.h"
+
+static Popup active_popup;
+static Popup popup_model(int menu,int owner){
+    switch(menu){
+    case MENU_START:return (Popup){NULL,LAUNCHERS+(int)(sizeof power_items/sizeof power_items[0]),start_choose};
+    case MENU_DESK:return POPUP(desktop_items,nav_open);
+    case MENU_WINDOW:return POPUP(window_items,window_choose);
+    case MENU_BAR:{
+        const MenuBar *bar=app_menus(owner);
+        if(!bar||(unsigned)desk.tab>=(unsigned)bar->count)return (Popup){0};
+        const MenuGroup *group=bar->groups+desk.tab;
+        return (Popup){group->items,group->count,bar->choose};
+    }
+    default:return file_popup(menu);
     }
 }
-
-static void popup(int menu,int x,int y,int owner){
-    desk.menu=menu;desk.item=0;desk.owner=owner;
-    desk.menu_x=clamp_value(x,2,desktop_width-225);
-    desk.menu_y=clamp_value(y,2,task_y-menu_items()*35-14);
+#undef ITEM
+#undef POPUP
+static int menu_items(void){return desk.menu?active_popup.count:0;}
+static MenuEntry menu_entry(int i){
+    if(desk.menu==MENU_START){
+        if(i<LAUNCHERS)return (MenuEntry){launchers[i].label,"",launchers[i].to};
+        return power_items[i-LAUNCHERS];
+    }
+    MenuEntry row=active_popup.rows[i];
+    if(desk.menu==MENU_WINDOW&&row.command==WIN_MAXIMIZE&&desk.windows[desk.owner].full)
+        row.text="Restore";
+    return row;
 }
-
+static void popup(int menu,int x,int y,int owner){
+    active_popup=popup_model(menu,owner);
+    desk.menu=active_popup.count?menu:MENU_NONE;desk.item=0;desk.owner=owner;
+    desk.menu_x=clamp_value(x,2,desktop_width-POPUP_WIDTH-5);
+    desk.menu_y=clamp_value(y,2,task_y-menu_items()*POPUP_STEP-14);
+}
+static void menu_choose(void){
+    if((unsigned)desk.item>=(unsigned)menu_items()){desk.menu=MENU_NONE;return;}
+    int cmd=menu_entry(desk.item).command;
+    desk.menu=MENU_NONE;
+    active_popup.choose(cmd);
+}
 static void draw_popup(void){
     if(!desk.menu)return;
-    const char *start[LAUNCHERS+2];
-    for(int i=0;i<LAUNCHERS;i++)start[i]=launchers[i].label;
-    start[LAUNCHERS]="Restart...";start[LAUNCHERS+1]="Shut down...";
-    const char *const empty[]={"Refresh"};
-    const char *const drive[]={"Open","Refresh"};
-    const char *const home[]={"Display settings","System settings","Show desktop"};
-    const char *const folder[]={"Refresh","New folder","Up"};
-    const char *const file[]={"Open","New folder","Rename","Delete...","Refresh",same_text(browser.path,TRASH_PATH)?"Move to Home":"Desktop shortcut"};
-    const char *const window[]={"Minimize",desk.windows[desk.owner].full?"Restore":"Maximize","Close"};
-    const char *const *v=window;
-    const MenuEntry *commands=NULL;
-    switch(desk.menu){
-    case MENU_BAR:commands=current_group()->items;break;
-    case MENU_EMPTY:v=empty;break;
-    case MENU_DRIVE:v=drive;break;
-    case MENU_START:v=start;break;
-    case MENU_DESK:v=home;break;
-    case MENU_FILE:v=file;break;
-    case MENU_FOLDER:v=folder;break;
-    }
-    int x=desk.menu_x,y=desk.menu_y;
-    begin_layer();box(x-2,y-2,224,menu_items()*35+16,DESK_EDGE);
-    box(x,y,220,menu_items()*35+12,DESK_BAR);
+    int x=desk.menu_x,y=desk.menu_y,height=menu_items()*POPUP_STEP+12;
+    begin_layer();box(x-2,y-2,POPUP_WIDTH+4,height+4,DESK_EDGE);
+    box(x,y,POPUP_WIDTH,height,DESK_BAR);
     for(int i=0;i<menu_items();i++){
-        button(x+8,y+9+35*i,204,commands?commands[i].text:v[i],i==desk.item);
-        if(commands&&*commands[i].hint)label(x+113,y+28+35*i,x+216,15,DESK_DIM,commands[i].hint);
+        MenuEntry entry=menu_entry(i);
+        button(x+8,y+9+POPUP_STEP*i,204,entry.text,i==desk.item);
+        if(*entry.hint)label(x+113,y+28+POPUP_STEP*i,x+216,15,DESK_DIM,entry.hint);
         if(desk.menu==MENU_START){
             if(i>=LAUNCHERS){
-                int yy=y+9+35*i;
-                if(i==LAUNCHERS){
+                int yy=y+9+POPUP_STEP*i;
+                if(entry.command==ACT_RESTART){
                     box(x+8,yy-5,204,1,DESK_EDGE);
                     nav_icon((Bounds){x+168,yy,34,BUTTON_H},NAV_REFRESH,DESK_DIM);
                 }else{
@@ -59,34 +85,8 @@ static void draw_popup(void){
                 continue;
             }
             char key[8];number(append_text(key,"F"),launchers[i].key-HID_F1+1);
-            label(x+173,y+28+35*i,x+213,15,DESK_DIM,key);
-            if(i<APPS)box(x+8,y+16+35*i,3,13,apps[i].color);
+            label(x+173,y+28+POPUP_STEP*i,x+213,15,DESK_DIM,key);
+            if(i<APPS)box(x+8,y+16+POPUP_STEP*i,3,13,apps[i].color);
         }
-    }
-}
-
-static void menu_choose(void){
-    int i=desk.item,m=desk.menu;
-    desk.menu=0;
-    if(m==MENU_BAR){
-        const MenuBar *bar=app_menus(desk.owner);
-        if(bar&&desk.tab<bar->count&&i<bar->groups[desk.tab].count)
-            bar->choose(bar->groups[desk.tab].items[i].command);
-        return;
-    }
-    if(m==MENU_START){
-        if(i<LAUNCHERS)nav_open(launchers[i].to);
-        else power_prompt(i==LAUNCHERS?POWER_RESTART:POWER_OFF);
-    }
-    if(m==MENU_EMPTY)file_list();
-    if(m==MENU_DRIVE){if(i)file_list();else file_open();}
-    if(m==MENU_DESK){if(i==2)conceal();else nav_open(GO_SETTINGS+(i?SEC_SYSTEM:SEC_DISPLAY));}
-    if(m==MENU_FOLDER){if(!i)file_list();else if(i==1)file_prompt(FILE_MKDIR);else file_up();}
-    if(m==MENU_WINDOW)win_action(desk.owner,i);
-    if(m==MENU_FILE){
-        if(!i)file_open();
-        else if(i==4)file_list();
-        else if(i==5){if(same_text(browser.path,TRASH_PATH))move_home();else file_shortcut();}
-        else file_prompt(i+1);
     }
 }

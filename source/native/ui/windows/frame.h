@@ -18,6 +18,6 @@ static void window_draw(int id,Bounds b,int focus){
         stroke(x+w-9,y+h-4,x+w-4,y+h-9,1,DESK_DIM);
     }
     window_menu_bar(id,b);
-    if(views[id].nav)nav_draw(views[id].nav,b,focus&&!app_modal(id));
-    views[id].body(b);
+    if(apps[id].nav)nav_draw(apps[id].nav,b,focus&&!app_modal(id));
+    apps[id].body(b);
 }

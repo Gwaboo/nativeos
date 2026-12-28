@@ -22,9 +22,6 @@ static int menu_tab_at(int id,int x,int y){
         if(contains(menu_tab(bar,desk.windows[id].b,i),x,y))return i;
     return -1;
 }
-static const MenuGroup *current_group(void){
-    return app_menus(desk.owner)->groups+desk.tab;
-}
 static void menu_tab_open(int id,int tab){
     const MenuBar *bar=app_menus(id);
     if(!bar||app_modal(id))return;
