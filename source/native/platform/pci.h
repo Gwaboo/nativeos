@@ -10,20 +10,7 @@ typedef struct {
 } Device;
 static Device devices[MAX_DEVICES];
 static unsigned device_count,firmware_count;
-static UINT32 pci_read(UINT32 key,unsigned off){
-    UINT32 data=key|(off&252);
-    __asm__ volatile("outl %0,%w1"::"a"(data),"d"(0xcf8):"memory");
-    __asm__ volatile("inl %w1,%0":"=a"(data):"d"(0xcfc):"memory");
-    return data;
-}
-static void pci_write16(UINT32 key,unsigned off,UINT16 val){
-    pci_read(key,off);
-    __asm__ volatile("outw %w0,%w1"::"a"(val),"d"(0xcfc+(off&2)):"memory");
-}
-static inline void pci_write32(UINT32 key,unsigned off,UINT32 val){
-    pci_read(key,off);
-    __asm__ volatile("outl %0,%w1"::"a"(val),"d"(0xcfc):"memory");
-}
+#include "pci_config.h"
 static Device *pci_device(UINT32 key){
     for(unsigned i=0;i<device_count;i++)if(devices[i].key==key)return &devices[i];
     return NULL;

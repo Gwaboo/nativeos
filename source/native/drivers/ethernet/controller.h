@@ -1,16 +1,7 @@
 #include "identity.h"
 // The RTL8168H driver binds by PCI ID, revision, BAR type and XID.
 static UINT32 nic_key;
-static UINT32 config(UINT8 off){
-    UINT32 v=nic_key|off;
-    __asm__ volatile("outl %0,%w1"::"a"(v),"d"(0xcf8):"memory");
-    __asm__ volatile("inl %w1,%0":"=a"(v):"d"(0xcfc):"memory");
-    return v;
-}
-static void command(UINT16 val){
-    config(4);
-    __asm__ volatile("outw %w0,%w1"::"a"(val),"d"(0xcfc):"memory");
-}
+#include "platform/pci_config.h"
 #include "dma.h"
 // Extended MAC registers on the RTL8168H. No NVM or PHY writes.
 static unsigned chip,method;
@@ -65,13 +56,13 @@ static void one_frame_mode(void){
 #include "rtl8168h.h"
 static UINT16 nic_prepare(void){
     if(!cache_supported())stop("Unsupported CPU cache line");
-    if(config(0)!=RTL_ID||
-       (config(8)&255)!=RTL_REV||(config(0x18)&~15u)!=bar||
-       ((config(0x18)&4)&&config(0x1c)))stop("PCI identity or BAR changed at exit");
-    UINT16 cmd=config(4);
+    if(pci_read(nic_key,0)!=RTL_ID||
+       (pci_read(nic_key,8)&255)!=RTL_REV||(pci_read(nic_key,0x18)&~15u)!=bar||
+       ((pci_read(nic_key,0x18)&4)&&pci_read(nic_key,0x1c)))stop("PCI identity or BAR changed at exit");
+    UINT16 cmd=pci_read(nic_key,4);
     cmd=(cmd|0x402)&~4u;
-    command(cmd);
-    if((config(4)&6)!=2)stop("PCI memory decode unavailable");
+    pci_write16(nic_key,4,cmd);
+    if((pci_read(nic_key,4)&6)!=2)stop("PCI memory decode unavailable");
     for(int i=0;i<6;i++)mac[i]=R8(i);
     if((mac[0]&1)||!(mac[0]|mac[1]|mac[2]|mac[3]|mac[4]|mac[5]))stop("Invalid NIC MAC");
     chip=(R32(0x40)>>20)&0x7cf;
@@ -96,20 +87,19 @@ static int link_changed(void){
     R16(0x3e)=0x20;
     return 1;
 }
-static void nic_cfg16(UINT8 offset,UINT16 value);
 // With bus mastering still off, require snooped PCIe traffic before using
 // the Intel WB fast path. Only change Device Control, never its W1C status.
 static int nic_snooped(void){
-    if(!policy.root||!cache_dma(ring,sizeof(*ring))||config(0)!=RTL_ID||
-       chip!=RTL_XID||(config(4)&0x100004)!=0x100000)return 0;
-    unsigned off=config(0x34)&255;
+    if(!policy.root||!cache_dma(ring,sizeof(*ring))||pci_read(nic_key,0)!=RTL_ID||
+       chip!=RTL_XID||(pci_read(nic_key,4)&0x100004)!=0x100000)return 0;
+    unsigned off=pci_read(nic_key,0x34)&255;
     for(unsigned i=0;i<48&&off>=64&&off<=0xf4&&!(off&3);i++){
-        UINT32 cap=config(off);
+        UINT32 cap=pci_read(nic_key,off);
         if((cap&255)==0x10){
-            UINT16 ctl=config(off+8);
+            UINT16 ctl=pci_read(nic_key,off+8);
             if(ctl==0xffff)return 0;
-            if(ctl&0x800)nic_cfg16(off+8,ctl&~0x800u);
-            return !(config(off+8)&0x800);
+            if(ctl&0x800)pci_write16(nic_key,off+8,ctl&~0x800u);
+            return !(pci_read(nic_key,off+8)&0x800);
         }
         off=(cap>>8)&255;
     }
@@ -120,8 +110,8 @@ static void nic_enable(UINT16 cmd){
     queue_setup();
     dma_coherent=nic_snooped();
     ring_init();
-    command(cmd|4);
-    if(!(config(4)&4))stop("PCI bus master unavailable");
+    pci_write16(nic_key,4,cmd|4);
+    if(!(pci_read(nic_key,4)&4))stop("PCI bus master unavailable");
     R8(0x37)=12;
     R16(0x3e)=0xffff;
     if((R8(0x37)&12)!=12)stop("Realtek TX / RX disabled");

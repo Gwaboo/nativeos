@@ -3,7 +3,7 @@
 #include <stdint.h>
 #define WORKER_TEST
 static uint64_t now;
-static uint64_t stamp(void){return ++now;}
+static uint64_t ordered_time(void){return ++now;}
 #include "core/cpu/worker.c"
 static uint8_t page[4096] __attribute__((aligned(4096)));
 int main(void){

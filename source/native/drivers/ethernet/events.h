@@ -5,21 +5,13 @@
 #include "core/timers/deadlines.h"
 static unsigned msi_cap,msi_live,irq_stage;
 static UINT64 naps,nap_ticks,empty_waits;
-static void nic_cfg32(UINT8 offset,UINT32 value){
-    config(offset);
-    __asm__ volatile("outl %0,%w1"::"a"(value),"d"(0xcfc):"memory");
-}
-static void nic_cfg16(UINT8 offset,UINT16 value){
-    config(offset&~3u);
-    __asm__ volatile("outw %w0,%w1"::"a"(value),"d"(0xcfc+(offset&2)):"memory");
-}
 static void ether_events(void){
-    if(!clock_ready||config(0)!=RTL_ID||!(config(4)&(1u<<20)))return;
+    if(!clock_ready||pci_read(nic_key,0)!=RTL_ID||!(pci_read(nic_key,4)&(1u<<20)))return;
     irq_stage=1;
-    UINT32 cap=config(0x34)&255;
+    UINT32 cap=pci_read(nic_key,0x34)&255;
     for(unsigned i=0;i<48&&cap;i++){
         if(cap<0x40||cap>0xfc||(cap&3))return;
-        UINT32 reg=config(cap);
+        UINT32 reg=pci_read(nic_key,cap);
         if((reg&255)==0x11&&(reg>>31))return; // don't replace active MSI-X
         if((reg&255)==5)msi_cap=cap;
         cap=(reg>>8)&255;
@@ -27,19 +19,19 @@ static void ether_events(void){
     if(cap||!msi_cap||msi_cap>0xe8)return;
     irq_stage=2;
     unsigned id=cpu_leaf(1,0).b>>24;
-    unsigned at=msi_cap,control=config(at)>>16;
+    unsigned at=msi_cap,control=pci_read(nic_key,at)>>16;
     if(id>=255||(control&1))return;
     unsigned data=at+(control&128?12:8);
     UINT32 address=0xfee00000u|(id<<12);
     R16(0x3c)=0;
-    nic_cfg32(at+4,address);
-    if(control&128)nic_cfg32(at+8,0);
-    nic_cfg16(data,VECTOR_ETHER);
-    if(control&256)nic_cfg32(data+4,config(data+4)&~1u);
+    pci_write32(nic_key,at+4,address);
+    if(control&128)pci_write32(nic_key,at+8,0);
+    pci_write16(nic_key,data,VECTOR_ETHER);
+    if(control&256)pci_write32(nic_key,data+4,pci_read(nic_key,data+4)&~1u);
     irq_stage=3;
-    if(config(at+4)!=address||(config(data)&65535)!=VECTOR_ETHER)return;
-    nic_cfg16(at+2,(control&~0x70u)|1);
-    msi_live=(config(at)>>16)&1;
+    if(pci_read(nic_key,at+4)!=address||(pci_read(nic_key,data)&65535)!=VECTOR_ETHER)return;
+    pci_write16(nic_key,at+2,(control&~0x70u)|1);
+    msi_live=(pci_read(nic_key,at)>>16)&1;
     if(msi_live)irq_stage=4;
 }
 // Called with IF clear after servicing the socket. Arm, then recheck RX.

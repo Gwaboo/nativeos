@@ -3,11 +3,7 @@
 #include <cpuid.h>
 #include "fir.h"
 #include "../memory/copy.h"
-static uint64_t vector_time(void){
-    uint32_t lo,hi;
-    __asm__ volatile("lfence;rdtsc;lfence":"=a"(lo),"=d"(hi)::"memory");
-    return ((uint64_t)hi<<32)|lo;
-}
+#include "../timers/ordered.h"
 static uint64_t xcr_read(void){
     uint32_t lo,hi;
     __asm__ volatile("xgetbv":"=a"(lo),"=d"(hi):"c"(0):"memory");
@@ -56,12 +52,12 @@ void simd_setup(Simd *out){
         unsigned k=(j+trial)%FIR_PATHS,flag=flags[k];
         if(!(allowed&flag))continue;
         uint32_t result=0;
-        uint64_t start=vector_time();
+        uint64_t start=ordered_time();
         for(unsigned i=0;i<8;i++){
             __asm__ volatile("":::"memory");
             result+=fir_run(k,input);
         }
-        uint64_t delta=vector_time()-start;
+        uint64_t delta=ordered_time()-start;
         if(result!=reference*8||!delta){allowed&=~flag;continue;}
         unsigned i=trial;
         while(i&&times[k][i-1]>delta){times[k][i]=times[k][i-1];i--;}

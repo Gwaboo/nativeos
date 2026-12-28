@@ -61,46 +61,6 @@ static void ui_metrics(void){
     desk.rx=frames;desk.tx=sent;desk.acks=acks;
     if(shown(APP_SETTINGS)&&desk.section==SEC_CPU)ui_frequency(0);
 }
-static int desktop_report(unsigned request,unsigned char *dst,unsigned cap){
-    if(request)desk.requested=request;
-    char line[384];
-    char *p=append_text(line,"Desktop | ");
-    int id=foreground();
-    p=append_text(p,id<0?"Home":apps[id].name);
-    if(id==APP_FILES&&computer())p=append_text(p," / Computer");
-    if(id==APP_NOTEPAD){
-        if(pad.dirty)p=append_text(p," / unsaved");
-        if(pad.conflict)p=append_text(p," / changed on disk");
-    }
-    if(id==APP_SETTINGS)p=append_text(append_text(p," / "),sections[desk.section]);
-    if(id==APP_SETTINGS&&desk.section==SEC_DEVICES){
-        p=number(append_text(p," | PCI "),hw_pci_count());
-        p=number(append_text(p," | USB "),manager.usb);
-        p=number(append_text(p," | DIMMs "),hardware.count);
-        p=number(append_text(p," | nodes "),manager.tree.count);
-    }
-    if(power_dialog.request)p=append_text(p," | power prompt");
-    if(id==APP_SETTINGS&&desk.section==SEC_ABOUT){
-        Scroll s=about_scroll(desk.windows[id].b);
-        p=number(append_text(p," | row "),s.top+1);
-        p=number(append_text(p," / "),about.count);
-        if(about.next)p=append_text(p," | auto-scroll");
-    }
-    if(desk.menu==MENU_START)p=append_text(p," | Start open");
-    p=append_text(p,desk.solid?" | Solid":" | Alpine");
-    p=number(append_text(p," | events "),desk.events);
-    p=number(append_text(p," | dropped "),desk.drops);
-    p=number(append_text(p," | render errors "),desk.errors);
-    p=number(append_text(p," | commands "),surface->frames[surface->front].used);
-    if(id==APP_FILES)p=number(append_text(p," | entries "),browser.count);
-    p=number(append_text(p," | desktop items "),folder.count);
-    if(request)p=append_text(p," | view queued");
-    p=append_text(p,"\r\n");
-    unsigned n=(unsigned)(p-line);if(n>cap)n=cap;
-    for(unsigned i=0;i<n;i++)dst[i]=line[i];
-    return (int)n;
-}
-
 // Load the prepared image before handoff. At 1080p the file goes straight
 // to its final allocation. Other modes resample once and free the source.
 static unsigned desktop_wallpaper(EFI_LOADED_IMAGE *loaded){

@@ -3,6 +3,7 @@
 #ifndef LAB_TELEMETRY_H
 #define LAB_TELEMETRY_H
 #include "core/timers/gap.h"
+#include "../timers/ordered.h"
 #include "active_clock.h"
 
 typedef struct { uint32_t a,b,c,d; } CpuId;
@@ -11,11 +12,6 @@ static CpuId cpu_leaf(uint32_t leaf,uint32_t sub){
     __asm__ volatile("cpuid":"=a"(r.a),"=b"(r.b),"=c"(r.c),"=d"(r.d)
                      :"a"(leaf),"c"(sub):"memory");
     return r;
-}
-static inline uint64_t ordered_time(void){
-    uint32_t a,d;
-    __asm__ volatile("lfence; rdtsc; lfence":"=a"(a),"=d"(d)::"memory");
-    return ((uint64_t)d<<32)|a;
 }
 static inline uint64_t cpu_counter(uint32_t reg){
     uint32_t a,d;

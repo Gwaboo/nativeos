@@ -1,9 +1,10 @@
 // Bounded diagnostics and USB eject. No raw addresses accepted from the network.
 typedef struct {unsigned char *dst;unsigned n,cap;} Report;
-static void say(Report *r,const char *s){
+// Share these loops across the diagnostic reports, even at -O3.
+static __attribute__((noinline)) void say(Report *r,const char *s){
     while(*s&&r->n<r->cap)r->dst[r->n++]=*s++;
 }
-static void rnumber(Report *r,UINT64 value,unsigned radix,unsigned width){
+static __attribute__((noinline)) void rnumber(Report *r,UINT64 value,unsigned radix,unsigned width){
     char buf[24];unsigned i=sizeof buf;
     buf[--i]=0;
     do{buf[--i]="0123456789abcdef"[value%radix];value/=radix;}while(value||sizeof(buf)-1-i<width);
@@ -16,22 +17,7 @@ static void rnumber(Report *r,UINT64 value,unsigned radix,unsigned width){
 static void bdf(Report *r,const Device *d){
     HEX(d->key>>16&255,2);SAY(":");HEX(d->key>>11&31,2);SAY(".");DEC(d->key>>8&7);
 }
-static const char *class_name(UINT32 cls){
-    switch(cls>>8){
-    case 0x0108:return "NVMe";
-    case 0x0106:return "SATA";
-    case 0x0200:return "Ethernet";
-    case 0x0280:return "Network";
-    case 0x0300:return "Display";
-    case 0x0403:return "HD Audio";
-    case 0x0600:return "Host";
-    case 0x0601:return "LPC";
-    case 0x0604:return "PCI bridge";
-    case 0x0c03:return cls==0x0c0330?"xHCI":"USB";
-    case 0x0c05:return "SMBus";
-    default:return "Other";
-    }
-}
+#include "platform/pci_names.h"
 static void pci_report(Report *r,int bars){
     SAY("PCI segment 0 | functions ");DEC(device_count);SAY(" | firmware ");DEC(firmware_count);ENDL();
     for(unsigned i=0;i<device_count;i++){
@@ -47,7 +33,7 @@ static void pci_report(Report *r,int bars){
         }
         bdf(r,d);SAY(" ");HEX(d->id&65535,4);SAY(":");HEX(d->id>>16,4);SAY(" ");
         HEX(d->class_rev>>8,6);SAY(" r");HEX(d->class_rev&255,2);SAY(" ");
-        SAY(class_name(d->class_rev>>8));
+        SAY(pci_class_name(d->class_rev>>8,1));
         if(d->msix)SAY(" MSI-X");
         if(d->msi)SAY(" MSI");
         if(d->key==nic_key)SAY(" [rtl8168h]");
@@ -85,21 +71,19 @@ static void board_report(Report *r){
     d=pci_class(0x010601);SAY(" | AHCI ");if(d)bdf(r,d);else SAY("absent");ENDL();
 }
 #include "platform/sensors.h"
+#include "reports/desktop.h"
 #include "reports/usb.h"
 #include "reports/latency.h"
 #include "reports/copy_bench.h"
 #include "reports/simd_report.h"
-int lab_board(unsigned code,unsigned char *dst,unsigned cap){
+__attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned cap){
     Report out={dst,0,cap},*r=&out;
     switch(code){
-    case 42:return desktop_report(9,dst,cap);
+    case 30:case 31:case 32:case 33:case 34:case 35:desktop_report(r,code-30);break;
     case 36:if(!latency_report(r))return -(int)r->n;break;
-    case 41:return desktop_report(8,dst,cap);
-    case 40:return desktop_report(7,dst,cap);
-    case 39:return desktop_report(6,dst,cap);
-    case 38:simd_report(r);break;
     case 37:if(!copy_report(r))return -(int)r->n;break;
-    case 30:case 31:case 32:case 33:case 34:case 35:return desktop_report(code-30,dst,cap);
+    case 38:simd_report(r);break;
+    case 39:case 40:case 41:case 42:desktop_report(r,code-33);break;
     case 1:case 2:pci_report(r,code==2);break;
     case 3:case 4:
         if(code==4)SAY(memory_check()?"PASS regular + DMA32 allocation, write, read, free\r\n":"FAIL page test\r\n");

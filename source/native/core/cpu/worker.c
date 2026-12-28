@@ -1,11 +1,7 @@
 // x86-64 bounded jobs. The boot CPU assigns work to explicit core IDs.
 #include "fir.h"
 #ifndef WORKER_TEST
-static inline uint64_t stamp(void){
-    uint32_t lo,hi;
-    __asm__ volatile("lfence;rdtsc;lfence":"=a"(lo),"=d"(hi)::"memory");
-    return ((uint64_t)hi<<32)|lo;
-}
+#include "../timers/ordered.h"
 #endif
 
 static inline uint32_t next_sample(uint32_t x){
@@ -40,7 +36,7 @@ unsigned worker_step(uint8_t *page){
             w->samples=w->worst=w->elapsed=w->index=0;
             if(mode==JOB_FILTER)for(unsigned i=0;i<4;i++)local->history[i]=0;
             w->value=mode==JOB_FILTER?0:1;
-            w->started=stamp();
+            w->started=ordered_time();
         }else if(w->active){
             w->active=0;
         }
@@ -49,7 +45,7 @@ unsigned worker_step(uint8_t *page){
     if(w->active){
         uint64_t prev=w->elapsed;
         process(w,local,(const Simd *)(page+JOB_SIMD));
-        w->elapsed=stamp()-w->started;
+        w->elapsed=ordered_time()-w->started;
         w->busy+=w->elapsed-prev;
         if(w->elapsed-prev>w->worst)w->worst=w->elapsed-prev;
         if(w->active==JOB_BENCH&&w->elapsed>=*(const uint64_t *)(page+JOB_CLOCK))

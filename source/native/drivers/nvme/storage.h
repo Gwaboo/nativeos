@@ -3,6 +3,7 @@
 #define LAB_STORAGE_H
 #include "filesystem/volume.h"
 #include "platform/optiplex.h"
+#include "platform/pci_config.h"
 #include "filesystem/labdisk.h"
 extern int ws_mount(void);
 static int nv_irq_wait(void);
@@ -74,12 +75,6 @@ static void storage_prepare(EFI_LOADED_IMAGE *image){
     nv.dma=(StoragePages *)(UINTN)pa;
     zero((UINT8 *)nv.dma,sizeof(StoragePages));
     nv.stage=5;
-}
-static UINT32 storage_pci(UINT32 off){
-    UINT32 v=nv.pci|off;
-    __asm__ volatile("outl %0,%w1"::"a"(v),"d"(0xcf8):"memory");
-    __asm__ volatile("inl %w1,%0":"=a"(v):"d"(0xcfc):"memory");
-    return v;
 }
 static UINT32 reg_get(unsigned offset){
     return *(volatile UINT32 *)(UINTN)(nv.mmio+offset);
@@ -193,17 +188,17 @@ static void storage_start(void){
     BootDisk *d=&nv.vol.disk;
     if(!platform_boot_disk(d))return;
     nv.stage=6;
-    if(storage_pci(0)!=nv.id||storage_pci(8)>>8!=0x010802)return;
-    UINT32 bar0=storage_pci(16);
+    if(pci_read(nv.pci,0)!=nv.id||pci_read(nv.pci,8)>>8!=0x010802)return;
+    UINT32 bar0=pci_read(nv.pci,16);
     UINT64 base=bar0&~15u;
-    if(bar0&4)base|=(UINT64)storage_pci(20)<<32;
+    if(bar0&4)base|=(UINT64)pci_read(nv.pci,20)<<32;
     if(base!=nv.mmio||!cache_mmio(base,8192)||!cache_dma(nv.dma,sizeof(*nv.dma)))return;
-    UINT16 cmd=storage_pci(4);
+    UINT16 cmd=pci_read(nv.pci,4);
     if((cmd&6)!=6){
         // PCI config address still points to this controller's command word.
         cmd|=6;
         __asm__ volatile("outw %w0,%w1"::"a"(cmd),"d"(0xcfc):"memory");
-        if((storage_pci(4)&6)!=6)return;
+        if((pci_read(nv.pci,4)&6)!=6)return;
     }
     nv.stage=7;
     UINT32 low=reg_get(0),high=reg_get(4);

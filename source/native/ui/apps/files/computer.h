@@ -4,31 +4,36 @@ static int usb_at(int row){
     for(int i=2;i<MOUNTS;i++)if(file_devices[i].mounted&&row--==0)return i;
     return -1;
 }
-static void sidebar_open(int row){
-    if(row<0)return;
-    char path[64];
-    if(row==PLACE_HOME)file_go(HOME_PATH);
-    else if(row<PLACE_PC){personal_path(path,row-PLACE_FIRST);file_go(path);}
-    else if(row==PLACE_PC)file_go("/");
-    else if(row==PLACE_NET)nav_open(GO_SETTINGS+SEC_NETWORK);
-    else{
-        int i=usb_at(row-PLACE_USB);
-        if(i>=0)file_go(mounts[i]);
+static void drive_name(char *s,int i){
+    if(i<2)append_text(s,i?"EFI System":"Filesystem");
+    else number(append_text(s,"USB Drive "),i-1);
+}
+// Painting and opening a sidebar row must resolve the same mount.
+static const char *sidebar_target(int row,char *path,char *title){
+    if(row<0)return NULL;
+    if(row==PLACE_HOME){append_text(title,"Home");return HOME_PATH;}
+    if(row<PLACE_PC){
+        append_text(title,personal[row-PLACE_FIRST]);
+        personal_path(path,row-PLACE_FIRST);return path;
     }
+    if(row==PLACE_PC){append_text(title,"Computer");return "/";}
+    if(row==PLACE_NET){append_text(title,"Network");return NULL;}
+    int i=usb_at(row-PLACE_USB);
+    if(i<0)return NULL;
+    drive_name(title,i);return mounts[i];
+}
+static void sidebar_open(int row){
+    char path[64],title[NAV_TITLE];
+    const char *target=sidebar_target(row,path,title);
+    if(target)file_go(target);
+    else if(row==PLACE_NET)nav_open(GO_SETTINGS+SEC_NETWORK);
 }
 static void files_location(char *s){display_path(s,browser.path);}
 static int files_row(int row,char *title,int *selected){
-    char path[64];const char *target=path;
-    if(row==PLACE_HOME){append_text(title,"Home");target=HOME_PATH;}
-    else if(row<PLACE_PC){append_text(title,personal[row-PLACE_FIRST]);personal_path(path,row-PLACE_FIRST);}
-    else if(row==PLACE_PC){append_text(title,"Computer");target="/";}
-    else if(row==PLACE_NET){append_text(title,"Network");target=NULL;}
-    else{
-        int i=usb_at(row-PLACE_USB);if(i<0)return 0;
-        number(append_text(title,"USB Drive "),i-1);target=mounts[i];
-    }
+    char path[64];
+    const char *target=sidebar_target(row,path,title);
     *selected=target&&same_text(target,browser.path);
-    return 1;
+    return target||row==PLACE_NET;
 }
 static void files_button(int action){
     static const int commands[]={
@@ -69,8 +74,7 @@ static void drive_rows(Bounds b,int x,int y,int edge){
         if(idx==browser.sel)box(x-3,top,edge-x-6,85,DESK_SEL);
         drive_icon(x+12,top+21,i>=2);
         int a=x+70,r=edge-20;
-        if(i<2)append_text(name,i?"EFI System":"Filesystem");
-        else number(append_text(name,"USB Drive "),i-1);
+        drive_name(name,i);
         label(a,top+24,a+124,19,FG,name);
         label(a+129,top+24,r-96,15,DESK_DIM,path);
         int rw=file_devices[i].rw;

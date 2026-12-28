@@ -81,6 +81,10 @@ Run `mem copy` to compare the scalar byte loop, SSE2 and the selected Native rou
 
 ## Development
 
+[build.sh](build.sh) keeps symbols in `build/native.so` for debugging. Keep that file with its matching `build/native.efi` when investigating addresses. The linker drops unreferenced sections, including unused filesystem functions. The EFI has no COFF symbol table. It keeps the runtime relocation data, the uncompressed fonts and the existing GNU-EFI layout for zero-initialized data.
+
+Use [the report writer](services/board.h) for bounded SSH diagnostics, including [desktop status](services/reports/desktop.h). Use [PCI configuration access](platform/pci_config.h) for segment 0 and [PCI labels](platform/pci_names.h) for both compact and full names. For measured intervals on any core use [ordered_time](core/timers/ordered.h). Ordinary clock reads still use [ticks](core/timers/tsc.h).
+
 Set the release version in [Cargo.toml](services/console/Cargo.toml) and update Cargo.lock. The build and checks call [version.sh](version.sh) to generate the C version strings.
 
 Run [check.sh](check.sh) for host checks including DHCP retries, delayed replies, connection routing and display states. [check-storage.sh](check-storage.sh) runs a test image under QEMU with synthetic media. [check-dual.sh](services/console/check-dual.sh) exercises the console over an isolated network. Keep VM hooks in [tests/vm/boot.h](tests/vm/boot.h) behind NATIVE_VM_TEST. A real cable test also requires observing the physical link drop and a new DHCP ACK on the same boot.

@@ -1,3 +1,4 @@
+#include "platform/pci_names.h"
 enum { HW_ROOT=1,HW_CPU,HW_RAM,HW_DISPLAY,HW_NET,HW_STORAGE,HW_USB,HW_SOUND,HW_SYSTEM,
        HW_CORE=32,HW_DIMM=64,HW_PCI=128,HW_PORT=256 };
 _Static_assert(TREE_CAP>=HW_PCI_LIMIT+HW_USB_LIMIT+MODULE_LIMIT+4+HW_SYSTEM,"hardware tree");
@@ -101,20 +102,7 @@ static const char *device_pci_type(PciInfo p){
     if(p.id==0x816810ec)return "Realtek Ethernet";
     if(p.id==0x24fd8086)return "Intel Wireless";
     if(p.id==0x19128086)return "Intel Graphics";
-    switch(p.cls>>8){
-    case 0x0108:return "NVMe controller";
-    case 0x0106:return "SATA controller";
-    case 0x0200:return "Ethernet";
-    case 0x0280:return "Network adapter";
-    case 0x0300:return "Display adapter";
-    case 0x0403:return "HD Audio";
-    case 0x0600:return "Host bridge";
-    case 0x0601:return "LPC bridge";
-    case 0x0604:return "PCI bridge";
-    case 0x0c03:return p.cls==0x0c0330?"USB xHCI":"USB controller";
-    case 0x0c05:return "SMBus";
-    default:return "PCI device";
-    }
+    return pci_class_name(p.cls,0);
 }
 static unsigned device_label(unsigned key,char *out,unsigned cap){
     char buf[80],*p=buf;
