@@ -70,17 +70,25 @@ static void vm_check(void){
     desktop_tick();
     if(!panel.identify||desk.errors||desk.drops)stop("Desktop identification");
     panel.identify=0;
-    for(unsigned phase=0;phase<3;phase++){
-        UINT8 marker=(UINT8[]){';',':','&'}[phase];
+    for(unsigned phase=0;phase<9;phase++){
+        UINT8 marker=(UINT8[]){'[',']',';','=',':','&','(','_',')'}[phase];
         __asm__ volatile("outb %0,$0xe9"::"a"(marker));
         UINT64 end=ticks()+6*hz;
         for(;;){
             usb_service();desktop_tick();
-            if((phase==0&&foreground()==APP_SETTINGS&&desktop_charts())||
-               (phase==1&&foreground()==APP_FILES&&browser.count)||
-               (phase==2&&desk.menu))break;
+            if((phase==0&&desk.menu==MENU_START)||
+               (phase==1&&!desk.menu)||
+               (phase==2&&foreground()==APP_SETTINGS&&!desk.section&&!desktop_charts())||
+               (phase==3&&foreground()==-1&&!desk.menu)||
+               (phase==4&&foreground()==APP_FILES&&browser.count&&!desk.menu)||
+               (phase==5&&desk.menu&&desk.menu!=MENU_START)||
+               (phase==6&&foreground()==APP_CONSOLE&&same_text(term.input,"A1"))||
+               (phase==7&&same_text(term.input,"Ab1")&&desk.locks==3)||
+               (phase==8&&desk.locks==1&&term.editor.pos==3))break;
             if(desk.errors)stop("Desktop frame overflow");
-            if(ticks()>=end)stop(phase==2&&desk.events<6?"No mouse button":phase==0?"No Settings key":phase==1?"No Files key":"No context menu");
+            if(ticks()>=end)stop(((const char*[]){"Left Windows key","Right Windows key",
+                "No Settings key","Win+D failed","No Files key","No context menu",
+                "Shift or numpad","Caps or Left arrow","End or Caps release"})[phase]);
             clock_arm(hz/30);clock_wait(1);clock_arm(0);
         }
     }
@@ -89,7 +97,7 @@ static void vm_check(void){
         if(same_text(browser.items[j].name,"second.txt")||same_text(browser.items[j].name,"SECOND.TXT"))browser.sel=j;
     file_open();
     if(browser.mode!=FILE_VIEW)stop(browser.status);
-    if(browser.mode!=FILE_VIEW||!same_text(browser.preview[0],"SECOND!"))
+    if(!same_text(browser.preview[0],"SECOND!"))
         stop("Desktop file preview");
     conceal();desktop_draw();
     if(desk.errors||desk.drops||foreground()!=-1||!ws_idle())stop("Desktop cleanup");

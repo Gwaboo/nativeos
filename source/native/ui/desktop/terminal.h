@@ -2,7 +2,7 @@
 // running an SSH client or giving boot-variable access to a local keyboard.
 static struct {
     char lines[96][77],input[74],previous[74];
-    int written,scroll;
+    int written,scroll;Editor editor;
 } term;
 static void terminal_line(const char *s){
     char *row=term.lines[term.written%96];
@@ -32,7 +32,7 @@ static void terminal_report(unsigned code){
 static void terminal_run(void){
     char v[120],*p;
     char *s=term.previous;
-    copy_text(s,sizeof term.previous,term.input);term.input[0]=0;
+    copy_text(s,sizeof term.previous,term.input);term.input[0]=0;edit_reset(&term.editor,term.input,0);
     append_text(append_text(v,"> "),s);terminal_line(v);
     if(!*s)return;
     if(same_text(s,"clear"))term.written=0;
@@ -89,9 +89,20 @@ static void terminal_run(void){
 }
 static void terminal_key(int k,int mods){
     if(k==40||k==88)terminal_run();
-    else if(k==82)copy_text(term.input,sizeof term.input,term.previous);
-    else if(k==81||k==41)term.input[0]=0;
+    else if(k==82||k==81||k==41){
+        copy_text(term.input,sizeof term.input,k==82?term.previous:"");edit_reset(&term.editor,term.input,0);
+    }
+    else if(k==43){
+        static const char *const commands[]={"help","status","net","cpu","temp","freq","mem","fs","ls",
+            "board","usb","pci","rtc","sensors","sata","watchdog","files","monitor","settings","clear","exit"};
+        const char *match=NULL;
+        for(unsigned j=0;j<sizeof commands/sizeof commands[0];j++)if(begins(commands[j],term.input)){
+            if(match)return;
+            match=commands[j];
+        }
+        if(match){copy_text(term.input,sizeof term.input,match);edit_reset(&term.editor,term.input,0);}
+    }
     else if(k==75||k==78)term.scroll=clamp_value(term.scroll+(k==75?5:-5),0,term.written>96?95:term.written?term.written-1:0);
     else if((mods&17)&&k==15){term.written=0;term.scroll=0;}
-    else line_edit(term.input,sizeof term.input,k,mods);
+    else line_edit(&term.editor,term.input,sizeof term.input,k,mods);
 }

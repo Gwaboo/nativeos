@@ -72,9 +72,15 @@ if [ "$count" -gt "$sent" ];then
     '>') echo "device_add usb-storage,id=drive2,drive=next,bus=x.0,port=2";;
     '%') echo "mouse_move 20 10";;
     '?') echo "sendkey f1";;
+    '[') echo "sendkey meta_l";;
+    ']') echo "sendkey meta_r";;
     ';') echo "sendkey f5";;
+    '=') echo "sendkey meta_l-d";;
     ':') echo "sendkey f2";;
     '&') echo "mouse_button 2"; sleep .15; echo "mouse_button 0";;
+    '(') echo 'sendkey esc 40'; sleep .12; echo 'sendkey f3 40'; sleep .12; echo 'sendkey shift-a 40'; sleep .12; echo 'sendkey kp_1 40';;
+    '_') echo 'sendkey left 40'; sleep .12; echo 'sendkey caps_lock 40'; sleep .12; echo 'sendkey shift-b 40';;
+    ')') echo 'sendkey caps_lock 40'; sleep .12; echo 'sendkey end 40';;
     '@') echo "device_del keyboard";;
     '+') echo "device_add usb-kbd,id=keyboard,bus=x.0,port=1";;
   esac
@@ -94,10 +100,10 @@ python3 - <<'PY'
 from pathlib import Path
 import zlib,os
 b=Path("source/native/build/native.efi").read_bytes()
-n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>;:&").partition("!")[0].split()[:16]]
+n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>;:&[]=(_)").partition("!")[0].split()[:16]]
 print(n)
 assert len(n)==16 and n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
-print("PASS desktop offline, HID F5 Settings, F2 Files, context menu and USB text preview")
+print("PASS desktop offline, left/right Windows key, Win+D, Shift, Caps Lock, Left, End, numpad, HID F5 Settings, F2 Files, context menu and USB text preview")
 print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")
 print("PASS 10 keyboard disconnect/reconnect cycles with actual IRQ wakes and DMA reclamation")
 print("PASS external USB hub child enumeration and mouse unplug/reconnect")

@@ -4,7 +4,7 @@ The boot menu and Native are separate EFI programs. They compile the same C head
 
 ```text
 Menu.efi                                      Native.efi
-Motion.bin + countdown                        Dashboard or desktop scene
+Motion.bin + countdown                        Desktop scene
        |                                                |
        |                                      Record text, boxes, plots and cursor
        |                                                |
@@ -26,7 +26,7 @@ Motion.bin + countdown                        Dashboard or desktop scene
 
 ## Drawing a live view
 
-At 1920 × 1080 the desktop uses a 2560 × 1440 grid. One unit maps to 0.75 physical pixels. Files opens at 558 × 378 pixels with a 21-pixel title bar. The taskbar anchors each end to the corresponding edge. Pointer hit testing uses the inverse of the same transform. Panel content and charts use nested viewports. The font includes hinted glyphs at 11, 12, 13 and 14 pixels so text stays sharp at compact sizes.
+At 1920 × 1080 the desktop uses a 2560 × 1440 grid. One unit maps to 0.75 physical pixels. Files opens at 558 × 378 pixels with a 21-pixel title bar. The taskbar anchors each end to the corresponding edge. Pointer hit testing uses the inverse of the same transform. Charts use nested viewports. The font includes hinted glyphs at 11, 12, 13 and 14 pixels so text stays sharp at compact sizes.
 
 The boot processor owns the renderer. Take a snapshot of changing values before drawing. Keep hardware I/O and time reads outside the rasterizer. Drawing a strip twice with the same state must produce the same pixels.
 

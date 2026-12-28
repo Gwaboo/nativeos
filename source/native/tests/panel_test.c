@@ -1,11 +1,8 @@
-// Host render of the same pixels Native writes. Run with --preview for PPM.
-#include <stdint.h>
-#include <stdlib.h>
-#include <stdio.h>
-#include <string.h>
-#include <assert.h>
-#define PANEL_TEST
-#include "ui/panel.h"
+// Verify the live desktop path, including pitched output and incremental updates.
+#include "desktop_fixture.h"
+static void panel_draw(const Panel *p){
+    panel=*p;desktop_draw();assert(panel_valid);
+}
 static void render(unsigned w,unsigned h,int output){
     unsigned stride=w+7;
     uint32_t *buf=calloc(stride*h,4);assert(buf);
@@ -25,6 +22,8 @@ static void render(unsigned w,unsigned h,int output){
         p.trace[2][i]=(i>4&&i<10)||(i>23&&i<29)||i>48?100:0;
         p.trace[3][i]=(i>17&&i<23)||(i>39&&i<45)?100:0;
     }
+    memset(&desk,0,sizeof desk);memset(&term,0,sizeof term);
+    desktop_start();show_app(APP_MONITOR);
     panel_draw(&p);
     assert(writes==(uint64_t)w*h);
     writes=0;panel_draw(&p);assert(!writes);
@@ -41,14 +40,14 @@ static void render(unsigned w,unsigned h,int output){
     }
     uint32_t *old=malloc(stride*h*4);assert(old);
     memcpy(old,buf,stride*h*4);
-    // Each link phase updates the header only and preserves chart pixels.
+    // The taskbar reflects link state. Chart pixels stay unchanged.
     Panel original=p;
     for(int phase=NET_START;phase<=NET_ABSENT;phase++){
         p.phase=(NetPhase)phase;p.ssh=0;
         p.ip=phase==NET_ONLINE?original.ip:0;
         p.mbps=phase>=NET_OFFER&&phase<=NET_ONLINE?1000:0;
         panel_draw(&p);
-        assert(!memcmp(buf+stride*(h/3),old+stride*(h/3),stride*(h-h/3)*4));
+        assert(!memcmp(buf,old,stride*(h-40)*4));
         uint32_t *saved=malloc(stride*h*4);assert(saved);
         memcpy(saved,buf,stride*h*4);panel_valid=0;panel_draw(&p);
         assert(!memcmp(saved,buf,stride*h*4));free(saved);

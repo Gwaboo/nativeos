@@ -1,35 +1,7 @@
-// Host fixture. Same desktop and input path, isolated simulated hardware.
-#include <assert.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#define PANEL_TEST
-#include "ui/panel.h"
-static Panel panel;
-#include "ui/desktop/desktop.h"
-static unsigned tick=10000,media,opened,entry;
-static unsigned long long ui_ms(void){return tick;}
-static int ui_diagnostic(unsigned code,unsigned char *b,unsigned cap){return snprintf((char*)b,cap,"Device report %u",code);}
-static int ui_frequency(unsigned n){desk.last_target=n;return 1;}
-static void ui_metrics(void){desk.last_target=3100;browser_drives[0]=1;copy_text(desk.time,10,"14:36");}
-static int ui_media(void){return media;}
-int ws_idle(void){return !opened;}
-static int root;
-int ws_open(const char *s,unsigned flags,unsigned *h){
-    if(opened)return 4;
-    root=same_text(s,"/");entry=0;opened=*h=flags;return 0;
-}
-int ws_close(unsigned h){assert(h==opened);opened=0;return 0;}
-int ws_next(unsigned h,char *name,unsigned *a){
-    assert(h==64);
-    const char *n[]={"workspace","efi","usb","Projects","Notes","Samples","README.txt"};
-    if(entry>=(root?3:4))return 1;
-    strcpy(name,n[entry+(root?0:3)]);a[0]=entry==3?124:0;a[1]=entry==3?0100644:0040755;a[2]=0;entry++;return 0;
-}
-int ws_stat(const char *s,unsigned h,unsigned *a){(void)s;(void)h;a[0]=a[2]=0;a[1]=0040755;return 0;}
-int ws_change(unsigned op,const char *s,const char *t){(void)op;(void)s;(void)t;return 0;}
-int ws_io(unsigned h,int wr,uint64_t off,uint8_t *b,unsigned n,unsigned *done){
-    assert(h==1&&!wr&&!off&&n>5);memcpy(b,"hello",5);*done=5;return 0;
+#include "desktop_fixture.h"
+static void report(BootKeyboard *kb,unsigned mods,unsigned key){
+    const unsigned char data[8]={mods,0,key};
+    keyboard_report(kb,data,tick,1000);desktop_tick();
 }
 #ifdef PREVIEW
 #include <png.h>
@@ -47,6 +19,49 @@ static void key(int k,int mods){desktop_key(k,mods);desktop_tick();assert(panel_
 static void pointer(int x,int y,int buttons){
     panel.pointer=1;panel.buttons=buttons;panel.mx=x*desktop_view.w/1600;panel.my=y*desktop_view.h/900;
     desktop_mouse(panel.mx,panel.my,buttons,0);desktop_tick();assert(panel_valid);
+}
+static void keyboard_checks(void){
+    BootKeyboard kb={0};
+    // Verify every standard usage, including the navigation and keypad
+    // clusters, without dispatching function keys or file actions.
+    for(unsigned k=4;k<=103;k++){
+        const unsigned char down[8]={0,0,k},up[8]={0};
+        assert(keyboard_report(&kb,down,tick,1000)==1);
+        assert(keyboard_report(&kb,down,tick,1000)==0);
+        assert(keyboard_report(&kb,up,tick,1000)==0);
+        assert(desk.queue[desk.head].key==(int)k);
+        desk.head=desk.tail;
+    }
+    for(unsigned bit=1;bit<=128;bit*=2){
+        assert(keyboard_report(&kb,(unsigned char[8]){bit,0,4},tick,1000)==1);
+        assert(desk.queue[desk.head].mods==(int)bit);
+        assert(!keyboard_report(&kb,(unsigned char[8]){0},tick,1000));
+        desk.head=desk.tail;
+    }
+    assert(keyboard_report(&kb,(unsigned char[8]){0,0,4,5,6,7,8,9},tick,1000)==6);
+    assert(!keyboard_report(&kb,(unsigned char[8]){0,0,1,1,1,1,1,1},tick,1000));
+    assert(!keyboard_report(&kb,(unsigned char[8]){0,0,9,8,7,6,5,4},tick,1000));
+    desk.head=desk.tail;
+    report(&kb,0,0);
+    key(60,0);
+    report(&kb,0,4);keyboard_tick(&kb,tick+399,1000);desktop_tick();
+    assert(same_text(term.input,"a"));
+    keyboard_tick(&kb,tick+400,1000);desktop_tick();report(&kb,0,0);
+    keyboard_tick(&kb,tick+900,1000);desktop_tick();assert(same_text(term.input,"aa"));
+    key(4,1);key(57,0);assert(leds==3);key(5,0);key(5,32);key(57,0);
+    assert(same_text(term.input,"Bb"));
+    key(74,0);key(79,0);key(89,0);key(99,0);key(98,0);key(87,0);
+    assert(same_text(term.input,"B1.0+b"));
+    key(83,0);assert(leds==0);key(95,0);key(99,0);key(89,0);key(42,0);
+    assert(same_text(term.input,"1.0+"));key(83,0);
+    key(74,0);key(79,2);key(6,16);key(77,0);key(25,1);
+    assert(same_text(term.input,"1.0+1"));key(4,1);key(27,16);assert(!term.input[0]);
+    key(71,0);assert(leds==5);key(71,0);assert(leds==1);
+    key(11,0);key(8,0);key(43,0);assert(same_text(term.input,"help"));
+    key(41,0);key(41,0);key(68,0);assert(desk.key_test);key(59,0);
+    assert(foreground()==APP_SETTINGS&&desk.section==5);key(68,0);key(41,0);
+    assert(foreground()==-1);
+    printf("PASS standard HID usages 4..103, eight modifiers, rollover, repeat, locks, numpad, text editing and F11\n");
 }
 static void click(int x,int y){pointer(x,y,1);pointer(x,y,0);}
 int main(int argc,char **argv){
@@ -70,11 +85,23 @@ int main(int argc,char **argv){
         panel.trace[3][i]=i>45&&i<56?100:0;
     }
     desktop_start();desktop_draw();assert(panel_valid);
+    keyboard_checks();desktop_draw();
     memcpy(copy,pixels,bytes);snap("Desktop");
     writes=0;desktop_draw();assert(!writes);
-    key(59,0);assert(foreground()==APP_FILES);snap("Files");
+    BootKeyboard kb={0};
+    report(&kb,8,0);report(&kb,8,0);assert(!desk.menu);
+    report(&kb,0,0);report(&kb,0,0);assert(desk.menu==MENU_START);
+    report(&kb,128,0);report(&kb,0,0);assert(!desk.menu);
+    report(&kb,8,0);report(&kb,10,0);report(&kb,8,0);report(&kb,0,0);assert(!desk.menu);
+    report(&kb,8,0);report(&kb,0,0);key(40,0);assert(foreground()==APP_FILES);
+    report(&kb,8,0);report(&kb,8,7);report(&kb,8,0);report(&kb,0,0);
+    assert(!desk.menu&&foreground()==-1);
+    report(&kb,128,7);report(&kb,0,0);assert(!desk.menu&&foreground()==APP_FILES);
+    printf("PASS left/right GUI taps, held and repeated reports, mixed modifiers, Win+D and launcher Enter\n");
+    snap("Files");
     key(40,0);key(81,0);key(81,0);key(81,0);key(40,0);assert(browser.mode==FILE_VIEW);
-    key(41,0);key(62,0);assert(desktop_charts());snap("Settings");
+    key(41,0);key(63,0);assert(!desktop_charts());snap("Settings");
+    key(40,0);assert(foreground()==APP_MONITOR&&desktop_charts());key(41,0);
     key(81,0);snap("Display");key(41,0);
     key(61,0);popup(MENU_START,7,task_y,0);desktop_draw();snap("Workspace");
     key(41,0);key(69,0);assert(!desktop_charts());

@@ -16,6 +16,7 @@ static struct {
     Item items[FILE_PAGE];
     int count,more,page,sel,offset,lines,mode,index,length;
     unsigned media;
+    Editor editor;int cancel;
 } browser;
 static int file_rows(void){
     return clamp_value((desk.windows[APP_FILES].b.h-LIST_Y-36)/32,1,FILE_PAGE);
@@ -119,8 +120,9 @@ static void file_open(void){
 static void file_prompt(int mode){
     if(mode!=FILE_PATH&&!data_folder()){file_message("Changes are available in workspace and writable USB folders.");return;}
     if(mode>=FILE_RENAME&&!browser.count)return;
-    browser.mode=mode;
+    browser.mode=mode;browser.cancel=0;
     copy_text(browser.edit,PATH_CAP,mode==FILE_PATH?browser.path:mode==FILE_MKDIR?"":browser.items[browser.sel].name);
+    edit_reset(&browser.editor,browser.edit,mode==FILE_RENAME||mode==FILE_PATH);
 }
 static void file_apply(void){
     char src[PATH_CAP],dst[PATH_CAP];
@@ -164,16 +166,21 @@ static void file_step(int n){
 }
 static void file_key(int k,int mods){
     if(browser.mode>=FILE_PATH){
-        if(k==41)browser.mode=FILE_LIST;
+        if(k==43)browser.cancel^=1;
+        else if(k==41||((k==40||k==88)&&browser.cancel))browser.mode=FILE_LIST;
         else if(k==40||k==88)file_apply();
-        else if(browser.mode!=FILE_REMOVE){
-            if((mods&17)&&k==4)browser.edit[0]=0;
-            else line_edit(browser.edit,PATH_CAP,k,mods);
-        }
+        else if(browser.mode!=FILE_REMOVE&&!browser.cancel)
+            line_edit(&browser.editor,browser.edit,PATH_CAP,k,mods);
         return;
     }
     if(k==41||k==42||((mods&68)&&k==82)){file_up();return;}
     if(k==82||k==81){file_step(k==81?1:-1);return;}
+    if(k==74||k==77){
+        if(browser.mode==FILE_VIEW)file_step(k==74?-FILE_LINES:FILE_LINES);
+        else if(browser.count){browser.sel=k==74?0:browser.count-1;file_step(0);}
+        return;
+    }
+    if(browser.mode==FILE_VIEW&&(k==75||k==78)){file_step(k==75?-file_rows():file_rows());return;}
     if(browser.mode!=FILE_LIST)return;
     if(k==40||k==88)file_open();
     else if(k==75||k==78)file_page(k==75?-1:1);

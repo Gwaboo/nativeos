@@ -1,5 +1,7 @@
 // xHCI root ports and one downstream hub tier. IRQs wake core 0, which drains the event ring,
 // debounces connections and frees device DMA only after Disable Slot.
+static void desktop_key(unsigned,unsigned);
+#include "keyboard.h"
 typedef volatile UINT32 XTrb[4];
 typedef struct {XTrb *p;unsigned tail,cycle;} XRing;
 enum {X_SLOTS=8};
@@ -14,7 +16,9 @@ typedef struct {
     UINT64 pending;
     unsigned retiring,packet,down,tt,ports,changes,waiting;
     UINT64 settle[16];
-    UINT8 held[6];
+    BootKeyboard keyboard;
+    unsigned iface,led_sent;
+    UINT64 led_pending;
 } XSlot;
 static struct {
     Device *dev;
@@ -98,7 +102,6 @@ static void xinput_post(XSlot *s){
     xwr(xc.db,s->slot*4,s->in);
 }
 static void desktop_mouse(int,int,int,int);
-static void desktop_key(unsigned,unsigned);
 static void xmouse(XSlot *s,unsigned got){
     if(!panel.pointer){panel.mx=screen.width/2;panel.my=screen.height/2;}
     panel.pointer=1;
@@ -110,10 +113,30 @@ static void xmouse(XSlot *s,unsigned got){
     panel.buttons=s->data[0]&7;
     s->keys++;desktop_mouse(panel.mx,panel.my,panel.buttons,got>=4?(int8_t)s->data[3]:0);
 }
+// Asynchronous HID SET_REPORT. Keep OUT data separate from interrupt IN.
+static unsigned lock_leds=1;
+static void xled(XSlot *s){
+    if(s->led_pending||s->led_sent==lock_leds||s->retiring||s->cls!=3||s->protocol!=1)return;
+    s->data[3072]=lock_leds;s->led_sent=lock_leds;
+    UINT64 setup=0x02000921ULL|((UINT64)s->iface<<32)|(1ULL<<48);
+    xpush(&s->ep0,setup,8,(2<<10)|64|(2<<16));
+    xpush(&s->ep0,(UINTN)(s->data+3072),1,3<<10);
+    s->led_pending=xpush(&s->ep0,0,0,(4<<10)|32|(1<<16));
+    xwr(xc.db,s->slot*4,1);
+}
+static void ui_locks(unsigned locks){
+    lock_leds=locks;
+    for(unsigned i=0;i<xc.used;i++)if(xc.slots_used[i].ready)xled(xc.slots_used+i);
+}
 static void xinput_event(UINT64 ptr,unsigned slot,unsigned result,unsigned left){
     for(unsigned i=0;i<xc.used;i++){
         XSlot *s=xc.slots_used+i;
-        if(s->slot!=slot||s->pending!=ptr||!ptr)continue;
+        if(s->slot!=slot||!ptr)continue;
+        if(s->led_pending==ptr){
+            if(result==1){s->led_pending=0;xled(s);}
+            return;
+        }
+        if(s->pending!=ptr)continue;
         s->pending=0;
         if((result!=1&&result!=13)||left>s->packet){s->ready=0;s->diag=result;return;}
         unsigned got=s->packet-left;
@@ -123,14 +146,7 @@ static void xinput_event(UINT64 ptr,unsigned slot,unsigned result,unsigned left)
             return; // Re-arm after class requests acknowledge all changes.
         }
         if(s->protocol==2&&got>=3)xmouse(s,got);
-        if(s->protocol==1&&got==8){
-            for(unsigned j=2;j<8;j++){
-                unsigned k=s->data[j],seen=0;
-                for(unsigned t=0;t<6;t++)if(k==s->held[t])seen=1;
-                if(k>=4&&!seen){desktop_key(k,s->data[0]);s->keys++;}
-            }
-            for(unsigned j=0;j<6;j++)s->held[j]=s->data[j+2];
-        }
+        if(s->protocol==1&&got==8)s->keys+=keyboard_report(&s->keyboard,s->data,ticks(),hz);
         zero(s->data,8);xinput_post(s);return;
     }
 }
@@ -313,7 +329,8 @@ static int xconfigure(XSlot *s){
     if(s->cls==8){waitms(50);return xcapacity(s);}
     if(!xctrl(s,0xb21,0,iface,0))return 0;
     if(s->retiring)return 0;
-    zero(a,8);xinput_post(s);return 1;
+    s->iface=iface;s->led_sent=~0u;
+    zero(a,8);xinput_post(s);xled(s);return 1;
 }
 static void xbind(unsigned index,unsigned port,unsigned down,unsigned speed,unsigned tt){
     if(index==xc.used)xc.used++;
@@ -394,9 +411,13 @@ static void xdetach(XSlot *s){
 static UINT64 usb_delay(UINT64 now,UINT64 delay){
     if(xc.state!=10)return delay;
     if(xc.seen!=usb_irqs)return 0;
+    for(unsigned i=0;i<xc.used;i++){
+        XSlot *s=xc.slots_used+i;
+        if(s->ready&&!s->retiring)delay=remaining(now,delay,s->keyboard.due);
+    }
     return remaining(now,delay,xc.due);
 }
-static void usb_service(void){
+static void usb_events(void){
     if(xc.state!=10)return;
     UINT64 now=ticks();
     if(xc.mode&&xc.seen==usb_irqs&&(!xc.due||now<xc.due))return;
@@ -432,6 +453,14 @@ static void usb_service(void){
         }
     }
     if((xc.events[xc.head][3]&1)==xc.cycle)xc.due=1;
+}
+static void usb_service(void){
+    usb_events();
+    if(xc.state!=10)return;
+    for(unsigned i=0;i<xc.used;i++){
+        XSlot *s=xc.slots_used+i;
+        if(s->ready&&!s->retiring&&s->keyboard.due)keyboard_tick(&s->keyboard,ticks(),hz);
+    }
 }
 static void usb_online(void){
     Device *d=pci_class(0x0c0330);

@@ -28,7 +28,7 @@ static void conceal(void){
         for(int i=0;i<APPS;i++)if(desk.full_mask&(1<<i))desk.windows[i].minimized=0;
         desk.full_mask=0;
     }
-    desk.drag=desk.menu=0;
+    desk.drag=desk.menu=0;desk.icon=-1;
 }
 static void win_action(int id,int action){
     Window *w=desk.windows+id;
@@ -46,7 +46,8 @@ static void win_action(int id,int action){
     desk.drag=desk.menu=0;
 }
 static void settings_button(int n){
-    if(desk.section==1){
+    if(!desk.section)show_app(APP_MONITOR);
+    else if(desk.section==1){
         if(n==0&&desk.wall)change_wall(0);
         if(n==1)change_wall(1);
         if(n==2)desk.clock_off=!desk.clock_off;
@@ -92,9 +93,47 @@ static void settings_history(int forward){
 }
 static void key_event(int key,int mods){
     int id=foreground();
+    if(key==68){
+        desk.key_test=!desk.key_test;desk.held_keys[0]=0;
+        if(desk.key_test)open_settings(5);
+        return;
+    }
+    if(key==57||key==71||key==83){
+        desk.locks^=key==57?2:key==71?4:1;
+        ui_locks(desk.locks);return;
+    }
+    if(desk.key_test)return;
+    if(key>=89&&key<=99&&(!(desk.locks&1)!=!!(mods&34))){
+        static const int navigation[]={77,81,78,80,0,79,74,82,75,73,76};
+        key=navigation[key-89];mods&=~34;
+        if(!key)return;
+    }
+    if(mods&KEY_REPEAT){
+        // Never repeat launcher commands, destructive actions or CPU controls.
+        if(desk.menu&&(key!=81&&key!=82))return;
+        if(id==APP_SETTINGS&&desk.section==4&&(key==79||key==80||key==16))return;
+        if(id==APP_FILES&&browser.mode==FILE_LIST&&key==76)return;
+    }
+    if(key==0xe3||key==0xe7||key==101||((mods&17)&&key==41)){
+        if(desk.menu==MENU_START)desk.menu=0;
+        else popup(MENU_START,7,task_y,0);
+        return;
+    }
+    if(mods&0x88){
+        if(key==7)conceal();
+        if(key==8)show_app(APP_FILES);
+        if(key==12)open_settings(0);
+        if(key==21)show_app(APP_CONSOLE);
+        if(id>=0&&key==82&&!desk.windows[id].full)win_action(id,1);
+        if(id>=0&&key==81)win_action(id,desk.windows[id].full?1:0);
+        return;
+    }
     if(desk.menu){
         if(key==41)desk.menu=0;
-        if(key==81||key==82)desk.item=(desk.item+menu_items()+(key==81?1:-1))%menu_items();
+        if(key==74)desk.item=0;
+        if(key==77)desk.item=menu_items()-1;
+        if(key==81||key==82||key==43)
+            desk.item=(desk.item+menu_items()+((key==82||(key==43&&(mods&34)))?-1:1))%menu_items();
         if(key==40||key==88)menu_choose();
         return;
     }
@@ -102,11 +141,25 @@ static void key_event(int key,int mods){
     if(key==41&&panel.identify){panel.identify=0;return;}
     if((mods&68)&&key==43){cycle_windows();return;}
     if((mods&68)&&key==61){if(id>=0)win_action(id,2);return;}
+    if((mods&68)&&key==44&&id>=0){
+        Bounds b=desk.windows[id].b;popup(MENU_WINDOW,b.x,b.y+TITLE_H,id);return;
+    }
+    if((mods&17)&&key==26&&id>=0){win_action(id,2);return;}
+    if((mods&68)&&!(id==APP_FILES||id==APP_SETTINGS))return;
     if(key>=59&&key<=62){show_app(key-59);return;}
     if(key==63){open_settings(0);return;}
-    if(key==69||((mods&136)&&key==7)){conceal();return;}
-    if(key==101||((mods&17)&&key==41)){popup(MENU_START,7,task_y,0);return;}
-    if(id<0)return;
+    if(key==69){conceal();return;}
+    if(id<0){
+        if(key==74)desk.icon=0;
+        if(key==77)desk.icon=APPS-1;
+        if(key==79||key==80||key==81||key==82||key==43){
+            int back=key==80||key==82||(key==43&&(mods&34));
+            desk.icon=desk.icon<0?(back?APPS-1:0):(desk.icon+APPS+(back?-1:1))%APPS;
+        }
+        if((key==40||key==88||key==44)&&desk.icon>=0)show_app(desk.icon);
+        if(key==41)desk.icon=-1;
+        return;
+    }
     if(key==67){win_action(id,1);return;}
     if(key==66){win_action(id,0);return;}
     if(id==APP_FILES){
@@ -117,7 +170,10 @@ static void key_event(int key,int mods){
         else terminal_key(key,mods);
     }else if(key==41)win_action(id,2);
     else if(id==APP_SETTINGS){
-        if(key==81||key==82)select_section((desk.section+(key==81?1:5))%6);
+        if(key==74)select_section(0);
+        else if(key==77)select_section(5);
+        else if(key==81||key==82||key==43||key==75||key==78)
+            select_section((desk.section+((key==82||key==75||(key==43&&(mods&34)))?5:1))%6);
         else if((mods&68)&&(key==80||key==79))settings_history(key==79);
         else if(desk.section==1&&(key==4||key==22||key==6))settings_button(key==4?0:key==22?1:2);
         else if(desk.section==4&&(key==80||key==79||key==16))settings_button(key==80?0:key==79?1:2);
@@ -182,6 +238,7 @@ static void settings_click(Bounds b,int x,int y){
     }
     if(x<SIDE){if(y>=CONTENT_Y+10)select_section((y-CONTENT_Y-10)/39);return;}
     x-=SIDE+26;y-=CONTENT_Y+105;
+    if(!desk.section&&hit(x,y,0,230,146,27))settings_button(0);
     if(desk.section==1&&y>=115&&y<142&&x>=0&&x<436)settings_button(x<135?0:x<270?1:2);
     if(desk.section==3&&hit(x,y,0,180,128,27))settings_button(0);
     if(desk.section==4&&y>=150&&y<177&&x>=0&&x<475)settings_button(x<125?0:x<250?1:x<355?2:3);
@@ -266,13 +323,14 @@ static void desktop_start(void){
     desktop_width=grid_x(screen.width-1)+1;
     desktop_height=grid_y(screen.height-1)+1;
     task_y=desktop_height-BAR_H;
-    const Bounds defaults[]={{176,100,744,504},{352,264,856,512},{838,386,772,496},{150,75,1456,838}};
+    const Bounds defaults[]={{176,100,744,504},{352,264,856,512},{838,386,772,496},{150,75,884,526}};
     for(int i=0;i<APPS;i++){
         Bounds b=defaults[i];
         b.x=clamp_value(b.x,1,desktop_width-b.w-1);
         b.y=clamp_value(b.y,1,task_y-b.h-1);
         desk.order[i]=i;desk.windows[i].b=b;
     }
+    desk.icon=-1;desk.locks=1;
     desk.last_row=desk.last_win=desk.last_section=desk.next_section=-1;
     desk.wall=surface->base;desk.solid=!desk.wall;
     desk.showing=1;
@@ -297,6 +355,10 @@ static void desktop_tick(void){
         if(e.key)key_event(e.key,e.mods);
         else mouse_event(e);
         desk.dirty=1;desk.events++;
+    }
+    if(desk.key_test){
+        if(foreground()!=APP_SETTINGS||desk.section!=5)desk.key_test=0;
+        else if(ui_keys(desk.held_keys))desk.dirty=1;
     }
     if(desk.dirty)desktop_draw();
 }

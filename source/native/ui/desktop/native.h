@@ -4,6 +4,33 @@ extern int lab_board(unsigned,unsigned char *,unsigned);
 extern unsigned usb_volume_type(unsigned);
 static int ui_diagnostic(unsigned code,unsigned char *buf,unsigned cap){return lab_board(code,buf,cap);}
 static unsigned long long ui_ms(void){return lab_time();}
+// Show only the keys held right now, locally, during the F11 check.
+static int ui_keys(char *out){
+    static const char *const mods[]={"L Ctrl","L Shift","L Alt","L Win","R Ctrl","R Shift","R Alt","R Win"};
+    static const char *const special[]={"Enter","Esc","Backspace","Tab","Space","-","=","[","]","\\","#",";","'","\x60",",",".","/","Caps Lock",
+        "F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","PrtSc","Scroll Lock","Pause",
+        "Insert","Home","PgUp","Delete","End","PgDn","Right","Left","Down","Up","Num Lock",
+        "Num /","Num *","Num -","Num +","Num Enter","Num 1","Num 2","Num 3","Num 4","Num 5","Num 6","Num 7",
+        "Num 8","Num 9","Num 0","Num .","ISO","Menu","Power","Num ="};
+    char buf[180]={0},*p=buf;
+    for(unsigned i=0;i<xc.used;i++){
+        XSlot *s=xc.slots_used+i;
+        if(!s->ready||s->retiring||s->cls!=3||s->protocol!=1)continue;
+        BootKeyboard *kb=&s->keyboard;
+        for(unsigned j=0;j<8&&p<buf+160;j++)if(kb->mods&(1u<<j))
+            p=append_text(append_text(p,mods[j]),"   ");
+        for(unsigned j=0;j<6&&p<buf+160;j++){
+            unsigned k=kb->held[j];
+            if(k<4)continue;
+            if(k<40)*p++="ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890"[k-4];
+            else if(k<104)p=append_text(p,special[k-40]);
+            else p=number(append_text(p,"HID "),k);
+            p=append_text(p,"   ");
+        }
+    }
+    if(same_text(out,buf))return 0;
+    copy_text(out,sizeof buf,buf);return 1;
+}
 static int ui_media(void){return xc.attached+xc.removed+xc.changes;}
 static int ui_frequency(unsigned target){
     unsigned values[4]={0};
@@ -44,6 +71,7 @@ static int desktop_report(unsigned request,unsigned char *dst,unsigned cap){
     int id=foreground();
     p=append_text(p,id<0?"Home":names[id]);
     if(id==APP_SETTINGS)p=append_text(append_text(p," / "),sections[desk.section]);
+    if(desk.menu==MENU_START)p=append_text(p," | Start open");
     p=append_text(p,desk.solid?" | Solid":" | Alpine");
     p=number(append_text(p," | events "),desk.events);
     p=number(append_text(p," | dropped "),desk.drops);

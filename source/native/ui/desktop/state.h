@@ -22,7 +22,8 @@ static struct {
     int order[APPS],menu,menu_x,menu_y,item,drag,owner,grab_x,grab_y,buttons;
     int section,last_section,next_section,solid,clock_off,dirty,requested;
     int last_target,showing;
-    int errors,events,drops,full_mask;
+    int errors,events,drops,full_mask,locks,icon,key_test;
+    char held_keys[180];
     char time[10],usb[8][64];
     unsigned devices,rx,tx,acks,up;
     const uint32_t *wall;
@@ -62,7 +63,7 @@ static int desktop_charts(void){
     for(int j=APPS-1;j>=0;j--){
         int a=desk.order[j];
         if(!shown(a))continue;
-        if(a==APP_MONITOR||(a==APP_SETTINGS&&desk.section==0))return 1;
+        if(a==APP_MONITOR)return 1;
         if(desk.windows[a].full)break;
     }
     return 0;
@@ -72,6 +73,7 @@ static void desktop_draw(void);
 static void desktop_start(void);
 static unsigned long long ui_ms(void);
 static void ui_metrics(void);
+static int ui_keys(char *out);
 static int ui_diagnostic(unsigned code,unsigned char *buf,unsigned cap);
 static int ui_frequency(unsigned target);
 static int ui_media(void);
@@ -90,19 +92,16 @@ static void change_wall(int solid){
 }
 static char hid_char(unsigned k,unsigned mods){
     int shift=mods&34;
-    if(k>=4&&k<=29)return (shift?'A':'a')+k-4;
+    if(k>=4&&k<=29)return ((!!shift^!!(desk.locks&2))?'A':'a')+k-4;
     if(k>=30&&k<=39)return (shift?"!@#$%^&*()":"1234567890")[k-30];
+    if(k>=84&&k<=87)return "/*-+"[k-84];
+    if(k>=89&&k<=99)return "1234567890."[k-89];
+    if(k==100)return shift?'|':92;
+    if(k==103)return '=';
     if(k>=44&&k<=56)return (shift?" _+{}|~:\"~<>?":" -=[]\\#;'`,./")[k-44];
     return 0;
 }
-static void line_edit(char *s,unsigned cap,int key,int mods){
-    unsigned n=str_count(s);
-    if(key==42&&n)s[n-1]=0;
-    else if(n+1<cap){
-        char c=hid_char(key,mods);
-        if(c){s[n]=c;s[n+1]=0;}
-    }
-}
+#include "edit.h"
 static void queue_input(UiInput e){
     unsigned next=(desk.tail+1)%48;
     if(!e.key&&!e.wheel&&desk.head!=desk.tail){

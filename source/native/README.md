@@ -20,7 +20,7 @@ Native is a freestanding x86-64 EFI application. The boot menu and Windows loade
 | [network](network) | Ethernet frames, ARP, ICMP, DHCP and the current TCP connection's return address |
 | [services](services) | C board and console interfaces, Rust SSH and SFTP service |
 | [filesystem](filesystem) | Volume access and filesystem adapters, including FatFs and NTFS-3G |
-| [ui](ui) | Desktop, windows, dashboard, charts and USB status |
+| [ui](ui) | Desktop, windows, settings, charts and USB status |
 | [tests](tests) | Host tests, fixtures and VM checks |
 
 The boot processor owns packet processing and display updates. Interrupts wake it. The earliest timer deadline covers charts, telemetry, USB, DHCP or TCP. Link changes invalidate the old lease and session. Native reads the NIC's own MAC from hardware. The workstation authenticates with its Ed25519 key and can change adapters without updating the Dell.
@@ -37,4 +37,4 @@ Run [check.sh](check.sh) for host checks including DHCP retries, delayed replies
 
 Files reads 16 entries per page, releases handles after each operation and refuses changes during an SFTP transfer. Text preview reads up to 3,456 bytes or 48 lines. Navigation keeps eight history entries. The local console has 96 lines of scrollback. Use SSH for administration and SFTP for uploads.
 
-The [renderer](../display/README.md) records layers shared by every desktop view. System embeds the original dashboard in a viewport. The desktop can suppress chart painting while no chart is visible. Network, hardware and clock updates keep running independently of which window has focus.
+The [renderer](../display/README.md) records layers shared by every desktop view. System shares the Settings layout. Monitor draws memory and CPU history using one chart routine. The desktop can suppress chart painting while no chart is visible. Network, hardware and clock updates keep running independently of which window has focus.

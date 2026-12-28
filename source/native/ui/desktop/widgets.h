@@ -43,6 +43,9 @@ static void desktop_base(void){
     begin_layer();
     viewport.x=screen.width-viewport.w;
     char value[50];
+    if(desk.locks&2)str(890,889,15,DESK_ACCENT,"CAPS");
+    if(!(desk.locks&1))str(853,889,15,DESK_DIM,"NAV");
+    if(desk.locks&4)str(945,889,15,DESK_ACCENT,"SCROLL");
     if(panel.identify)str(710,889,15,DESK_ACCENT,"Identified");
     if(panel.mbps)str(1034,889,15,DESK_DIM,panel.mbps==1000?"1 Gbps":"Ethernet");
     rect(1144,878,16,10,2,0xffbe88);box(1145,879,14,8,bg);
@@ -59,6 +62,7 @@ static void desktop_base(void){
     for(int k=0;k<4;k++){
         begin_layer();
         int x=48,y=39+82*k;
+        if(desk.icon==k&&foreground()<0)box(x-41,y-24,82,65,DESK_SEL);
         if(k==0){
             rect(x-15,y-12,14,7,2,0xf1962e);
             rect(x-15,y-9,30,21,3,0xe4862a);
@@ -200,10 +204,10 @@ static void draw_files(Bounds b){
         box(x-1,y-1,542,162,DESK_EDGE);box(x,y,540,160,DESK_BAR);
         label(x+20,y+35,x+522,20,FG,prompts[browser.mode-FILE_PATH]);
         box(x+18,y+53,504,36,BG);
-        int n=(int)str_count(browser.edit);
-        label(x+26,y+78,x+515,17,FG,browser.edit+(n>44?n-44:0));
-        button(x+314,y+110,88,"Cancel",0);
-        button(x+410,y+110,110,browser.mode==FILE_REMOVE?"Delete":"OK",1);
+        draw_edit(browser.editor,browser.edit,x+26,y+78,x+515,17,
+                  browser.mode!=FILE_REMOVE&&!browser.cancel&&foreground()==APP_FILES);
+        button(x+314,y+110,88,"Cancel",browser.cancel);
+        button(x+410,y+110,110,browser.mode==FILE_REMOVE?"Delete":"OK",!browser.cancel);
     }
 }
 static void draw_terminal(Bounds b){
@@ -219,46 +223,62 @@ static void draw_terminal(Bounds b){
     y=b.y+b.h-52;
     box(x-6,y-23,b.w-28,34,0x0b111f);
     label(x,y,x+20,18,GREEN,">");
-    char input[80];append_text(append_text(input,term.input),"_");
-    label(x+22,y,end,18,FG,input);
+    draw_edit(term.editor,term.input,x+22,y,end,18,foreground()==APP_CONSOLE);
     statusbar(b,"Local console     /     help for commands     /     Up to recall     /     PgUp and PgDn to scroll");
+}
+// Normalize only the populated samples, with a minimum 128 KiB range.
+// Feed RAM into the same plot path as the four CPU traces.
+static void memory_trace(const Panel *p,uint8_t *data){
+    unsigned first=HISTORY-p->points;
+    uint64_t lo=p->ram[60],hi=lo;
+    for(unsigned i=first;i<HISTORY;i++){
+        if(p->ram[i]<lo)lo=p->ram[i];
+        if(p->ram[i]>hi)hi=p->ram[i];
+    }
+    uint64_t pad=hi-lo<30?(33-(hi-lo))/2:(hi-lo)/6+1;
+    lo=lo>pad?lo-pad:0;hi+=pad;
+    for(unsigned i=0;i<HISTORY;i++)data[i]=i<first?0:(unsigned)((p->ram[i]-lo)*100/(hi-lo));
 }
 static void draw_monitor(Bounds b){
     int x=b.x+30,y=b.y+TITLE_H+48,w=b.w-60;
     char v[56];
-    label(x,y,x+290,25,FG,"Processor activity");
+    label(x,y,x+290,25,FG,"Activity");
     append_text(decimal(v,(panel.mhz+5)/10)," GHz");
     label(x+w-260,y,x+w-130,22,BLUE,panel.mhz?v:"--");
     append_text(number(v,panel.temperature)," \260C");
     label(x+w-110,y,x+w,22,WARM,panel.temperature?v:"--");
-    int step=(b.h-174)/4;
-    for(int k=0;k<4;k++){
+    int step=(b.h-158)/5;
+    uint8_t ram[HISTORY];memory_trace(&panel,ram);
+    for(int k=0;k<5;k++){
         begin_layer();
         int bottom=y+step*(k+1);
-        number(append_text(v,"Core "),k);
+        if(k==4)append_text(v,"RAM");
+        else number(append_text(v,"Core "),k);
         label(x,bottom-25,x+90,18,FG,v);
         int width=360,span=w-218;
         int base=x+115;
         int height=clamp_value(step-17,22,100);
-        unsigned c=shades[k];
+        unsigned c=k==4?0xf482ab:shades[k];
         box(base,bottom-height,span,height+1,0x0a1221);
         for(int j=1;j<6;j++)box(base+span*j/6,bottom-height,1,height,0x1d2b40);
         box(base,bottom-height/2,span,1,0x1d2b40);
-        if(panel.job[k]!=4&&panel.points){
+        if((k==4||panel.job[k]!=4)&&panel.points){
+            const uint8_t *data=k==4?ram:panel.trace[k];
             uint8_t h[425];int first=(HISTORY-panel.points)*width/60;
             for(int i=first;i<=width;i++){
                 int a=i*60/width,t=i*60%width,bb=a==60?a:a+1;
-                h[i]=(panel.trace[k][a]*(width-t)+panel.trace[k][bb]*t)*height/(width*100);
+                h[i]=(data[a]*(width-t)+data[bb]*t)*height/(width*100);
             }
             int left=dx(base),extent=dx(base+span)-left;
             viewport=(Damage){left,0,extent*1600/width,desktop_view.h};
             plot(0,bottom,first,width,h,c,0x193045);
             viewport=desktop_view;
-            append_text(number(v,panel.trace[k][HISTORY-1]),"%");
+            if(k==4)append_text(decimal(v,(unsigned)((panel.ram[60]*100+128)/256))," MiB");
+            else append_text(number(v,data[HISTORY-1]),"%");
         }else append_text(v,"Offline");
-        label(base+span+26,bottom-20,x+w,20,c,v);
+        label(base+span+13,bottom-20,x+w,k==4?16:20,c,v);
     }
-    append_text(decimal(append_text(v,"Native RAM   "),(unsigned)(panel.ram[60]*100/256))," MiB");
+    append_text(capacity(append_text(v,"Last 12 s   /   RAM auto scale   /   "),panel.ram_free*4096,0)," free");
     statusbar(b,v);
 }
 
@@ -271,68 +291,88 @@ static void draw_settings(Bounds b){
     char v[84];
     for(int j=0;j<6;j++)side_button(b.x+9,y+10+j*39,sections[j],j==desk.section);
     begin_layer();
-    if(!desk.section){
-        int l=dx(b.x+SIDE),t=dy(y);
-        viewport=(Damage){l,t,dx(b.x+b.w)-l,dy(b.y+b.h-30)-t};
-        panel_content(&panel);
-        viewport=desktop_view;
-    }else{
-        label(x,y+47,end,28,FG,sections[desk.section]);
-        box(x,y+65,end-x,1,DESK_EDGE);
-        y+=105;
-        switch(desk.section){
-        case 1:
-            number(append_text(number(v,screen.width)," x "),screen.height);
-            prop(x,y,end,"Resolution",v);
-            prop(x,y+40,end,"Renderer","CPU   /   Changed pixels");
-            prop(x,y+80,end,"Wallpaper",!desk.wall?"Unavailable":desk.solid?"Solid":"Alpine");
-            button(x,y+115,126,"Alpine",!desk.solid);
-            button(x+135,y+115,126,"Solid",desk.solid);
-            button(x+270,y+115,166,desk.clock_off?"Show clock":"Hide clock",0);
-            break;
-        case 2:
-            ui_ip(v);prop(x,y,end,"IPv4   /   DHCP",v);
-            append_text(number(v,panel.mbps)," Mbps");
-            prop(x,y+40,end,"Ethernet",panel.mbps?v:"No link");
-            prop(x,y+80,end,"SSH / SFTP",panel.ssh==2?"Connected   /   2222":panel.ssh==1?"Listening   /   2222":"Offline");
-            number(v,desk.rx);prop(x,y+120,end,"Received",v);
-            number(v,desk.tx);prop(x,y+160,end,"Sent",v);
-            number(v,desk.acks);prop(x,y+200,end,"Leases",v);
-            break;
-        case 3:
-            for(int k=0;k<4;k++){
-                if(k>=2&&!panel.drive[k])continue;
-                char name[36];
-                if(k<2)append_text(name,k?"EFI":"Workspace");
-                else number(append_text(name,"USB "),panel.drive[k]);
-                if(panel.total[k]&&(k<2||panel.state[k]==0||panel.state[k]==3)){
-                    char *s=capacity(v,panel.available[k],k==1);
-                    capacity(append_text(s," free   /   "),panel.total[k],k==1);
-                }else append_text(v,panel.state[k]==4?"Safe to remove":"Unavailable");
-                prop(x,y+k*42,end,name,v);
+    label(x,y+47,end,28,FG,sections[desk.section]);
+    box(x,y+65,end-x,1,DESK_EDGE);
+    y+=105;
+    switch(desk.section){
+    case 0:
+        prop(x,y,end,"Computer","Dell OptiPlex 3050");
+        prop(x,y+40,end,"Version","Native " NATIVE_VERSION "   /   Bare metal");
+        prop(x,y+80,end,"Processor","Intel Core i5-6500T");
+        append_text(decimal(v,(unsigned)((panel.ram[60]*100+128)/256))," MiB");
+        prop(x,y+120,end,"Native RAM",v);
+        capacity(v,panel.ram_free*4096,0);
+        prop(x,y+160,end,"Free RAM",v);
+        append_text(number(v,desk.up)," seconds");
+        prop(x,y+200,end,"Uptime",v);
+        button(x,y+230,146,"Open Monitor",0);
+        break;
+    case 1:
+        number(append_text(number(v,screen.width)," x "),screen.height);
+        prop(x,y,end,"Resolution",v);
+        prop(x,y+40,end,"Renderer","CPU   /   Changed pixels");
+        prop(x,y+80,end,"Wallpaper",!desk.wall?"Unavailable":desk.solid?"Solid":"Alpine");
+        button(x,y+115,126,"Alpine",!desk.solid);
+        button(x+135,y+115,126,"Solid",desk.solid);
+        button(x+270,y+115,166,desk.clock_off?"Show clock":"Hide clock",0);
+        break;
+    case 2:
+        ui_ip(v);prop(x,y,end,"IPv4   /   DHCP",v);
+        append_text(number(v,panel.mbps)," Mbps");
+        prop(x,y+40,end,"Ethernet",panel.mbps?v:"No link");
+        prop(x,y+80,end,"SSH / SFTP",panel.ssh==2?"Connected   /   2222":panel.ssh==1?"Listening   /   2222":"Offline");
+        number(v,desk.rx);prop(x,y+120,end,"Received",v);
+        number(v,desk.tx);prop(x,y+160,end,"Sent",v);
+        number(v,desk.acks);prop(x,y+200,end,"Leases",v);
+        break;
+    case 3:
+        for(int k=0;k<4;k++){
+            if(k>=2&&!panel.drive[k])continue;
+            char name[36];
+            if(k<2)append_text(name,k?"EFI":"Workspace");
+            else{
+                char *tag=number(append_text(name,"USB "),panel.drive[k]);
+                if(panel.state[k]==3||!panel.state[k])append_text(tag,panel.state[k]?"   RW":"   RO");
             }
-            button(x,y+180,128,"Open Files",0);
-            break;
-        case 4:
-            prop(x,y,end,"Processor","Intel Core i5-6500T");
-            append_text(number(v,panel.mhz)," MHz");
-            prop(x,y+40,end,"Active clock",panel.mhz?v:"--");
-            append_text(number(v,desk.last_target)," MHz");
-            prop(x,y+80,end,"Shared request",desk.last_target?v:"Unavailable");
-            append_text(number(v,panel.temperature)," \260C");
-            prop(x,y+120,end,"Temperature",panel.temperature?v:"--");
-            button(x,y+150,116,"-100 MHz",0);button(x+125,y+150,116,"+100 MHz",0);
-            button(x+250,y+150,96,"Max",0);button(x+355,y+150,120,"Monitor",0);
-            break;
-        case 5:
-            if(!desk.devices)label(x,y,end,18,DESK_DIM,"No USB devices");
-            for(unsigned i=0;i<desk.devices;i++)label(x,y+i*32,end,17,FG,desk.usb[i]);
+            if(panel.total[k]&&(k<2||panel.state[k]==0||panel.state[k]==3)){
+                char *s=capacity(v,panel.available[k],k==1);
+                s=capacity(append_text(s," free / "),panel.total[k],k==1);
+                if(panel.available[k]<=panel.total[k]){
+                    unsigned used=(unsigned)((panel.total[k]-panel.available[k])*100/panel.total[k]);
+                    append_text(number(append_text(s,"   "),used),"% used");
+                }
+            }else append_text(v,panel.state[k]==4?"Safe to remove":"Unavailable");
+            prop(x,y+k*42,end,name,v);
+        }
+        button(x,y+180,128,"Open Files",0);
+        break;
+    case 4:
+        prop(x,y,end,"Processor","Intel Core i5-6500T");
+        append_text(number(v,panel.mhz)," MHz");
+        prop(x,y+40,end,"Active clock",panel.mhz?v:"--");
+        append_text(number(v,desk.last_target)," MHz");
+        prop(x,y+80,end,"Shared request",desk.last_target?v:"Unavailable");
+        append_text(number(v,panel.temperature)," \260C");
+        prop(x,y+120,end,"Temperature",panel.temperature?v:"--");
+        button(x,y+150,116,"-100 MHz",0);button(x+125,y+150,116,"+100 MHz",0);
+        button(x+250,y+150,96,"Max",0);button(x+355,y+150,120,"Monitor",0);
+        break;
+    case 5:
+        if(desk.key_test){
+            prop(x,y,end,"Keyboard test","F11 to finish");
+            label(x,y+50,end,18,DESK_ACCENT,*desk.held_keys?desk.held_keys:"Press any key");
+            prop(x,y+110,end,"Caps Lock",desk.locks&2?"On":"Off");
+            prop(x,y+150,end,"Num Lock",desk.locks&1?"On":"Off");
+            prop(x,y+190,end,"Scroll Lock",desk.locks&4?"On":"Off");
             break;
         }
+        if(!desk.devices)label(x,y,end,18,DESK_DIM,"No USB devices");
+        for(unsigned i=0;i<desk.devices;i++)label(x,y+i*32,end,17,FG,desk.usb[i]);
+        break;
     }
-    static const char *const foot[]={"Live system overview","A  Alpine     S  Solid     C  Clock",
+    static const char *const foot[]={"Enter  Open Monitor","A  Alpine     S  Solid     C  Clock",
         "Link and address update automatically","Enter  Open Files",
-        "Left / Right  Adjust target     M  Max     Enter  Monitor","Live USB devices"};
+        "Left / Right  Adjust target     M  Max     Enter  Monitor","F11  Toggle keyboard test"};
     statusbar(b,foot[desk.section]);
 }
 static int menu_items(void){
