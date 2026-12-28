@@ -88,7 +88,7 @@ if [ "$count" -gt "$sent" ];then
 fi
 grep -q '[!A-Z]' "$d/debug" && break; sleep .09;done
 echo "screendump $d/screen.ppm"; sleep .3; echo quit
-} | qemu-system-x86_64 -L "$QEMU_DATA" -machine q35 -smp 4,cores=4,threads=1,sockets=1 -accel tcg -m 384 -no-reboot -nic none \
+} | qemu-system-x86_64 -L "$QEMU_DATA" -machine q35 -smp 4,cores=4,threads=1,sockets=1 -accel tcg -cpu "${NATIVE_VM_CPU:-qemu64}" -m 384 -no-reboot -nic none \
 -drive if=pflash,unit=0,format=raw,readonly=on,file="$OVMF_CODE" \
 -drive if=pflash,unit=1,format=raw,file="$d/vars.fd" \
 -drive if=none,format=raw,id=int,file="$d/hd.img" -device nvme,drive=int,serial=TestOnly,addr=7,bootindex=1 \
@@ -103,6 +103,7 @@ b=Path("source/native/build/native.efi").read_bytes()
 n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>;:&[]=(_)").partition("!")[0].split()[:16]]
 print(n)
 assert len(n)==16 and n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
+print("PASS 64-bit worker startup, per-core SIMD validation, timers and dispatch",os.environ.get("NATIVE_VM_CPU","qemu64"))
 print("PASS desktop offline, left/right Windows key, Win+D, Shift, Caps Lock, Left, End, numpad, HID F5 Settings, F2 Files, context menu and USB text preview")
 print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")
 print("PASS 10 keyboard disconnect/reconnect cycles with actual IRQ wakes and DMA reclamation")

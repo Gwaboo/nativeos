@@ -1,5 +1,5 @@
 // Install a private identity mapping after ExitBootServices and before
-// starting the APs. Only the boot CPU uses paging or writes the display.
+// starting the APs. Only the boot CPU writes the display.
 static const char *display_request="firmware";
 typedef struct { uint64_t first,end; unsigned used,tables; } DisplayRange;
 

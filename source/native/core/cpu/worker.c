@@ -1,41 +1,32 @@
-// Freestanding 32-bit code for an AP. No OS, shared runtime, global
-// pointers or floating-point state. Return after every bounded block so
-// stop and speed requests can be handled even for continuous workloads.
-#include "worker.h"
+// x86-64 bounded jobs. The boot CPU assigns work to explicit core IDs.
+#include "fir.h"
 #ifndef WORKER_TEST
 static inline uint64_t stamp(void){
     uint32_t lo,hi;
     __asm__ volatile("lfence;rdtsc;lfence":"=a"(lo),"=d"(hi)::"memory");
     return ((uint64_t)hi<<32)|lo;
 }
-#define ENTRY __attribute__((section(".entry"),regparm(1)))
-#else
-#define ENTRY
 #endif
 
 static inline uint32_t next_sample(uint32_t x){
     x^=x<<13;x^=x>>17;return x^(x<<5);
 }
-static inline void process(Worker *w,WorkerPrivate *local){
+static inline void process(Worker *w,WorkerPrivate *local,const Simd *simd){
     uint32_t x=w->value;
     if(w->active==JOB_FILTER){
-        // Five-tap low-pass FIR on a generated 16-bit sawtooth.
-        uint32_t a=local->history[0],b=local->history[1],c=local->history[2],d=local->history[3];
-        uint32_t phase=w->index;
-        for(unsigned i=0;i<JOB_BATCH;i++){
-            phase=(phase+257)&65535;
-            x+=(a+4*b+6*c+4*d+phase)>>4;
-            a=b;b=c;c=d;d=phase;
-        }
-        w->index=phase;
-        local->history[0]=a;local->history[1]=b;local->history[2]=c;local->history[3]=d;
+        uint32_t p[JOB_BATCH+4] __attribute__((aligned(32)));
+        for(unsigned i=0;i<4;i++)p[i]=local->history[i];
+        for(unsigned i=0;i<JOB_BATCH;i++)p[i+4]=(w->index+257*(i+1))&65535;
+        x+=(simd->verified&SIMD_SSE2)?fir_run(simd->selected,p):fir_scalar(p);
+        w->index=p[JOB_BATCH+3];
+        for(unsigned i=0;i<4;i++)local->history[i]=p[JOB_BATCH+i];
     }else{
         for(unsigned i=0;i<JOB_BATCH;i++)x=next_sample(x);
     }
     w->value=x;
     w->samples+=JOB_BATCH;
 }
-ENTRY unsigned worker_step(uint8_t *page){
+unsigned worker_step(uint8_t *page){
     Worker *w=(Worker *)(page+JOB_REPLY);
     WorkerPrivate *local=(WorkerPrivate *)(page+JOB_PRIVATE);
     uint32_t cmd=__atomic_load_n((uint32_t *)(page+JOB_REQUEST),__ATOMIC_ACQUIRE);
@@ -57,7 +48,7 @@ ENTRY unsigned worker_step(uint8_t *page){
     }
     if(w->active){
         uint64_t prev=w->elapsed;
-        process(w,local);
+        process(w,local,(const Simd *)(page+JOB_SIMD));
         w->elapsed=stamp()-w->started;
         w->busy+=w->elapsed-prev;
         if(w->elapsed-prev>w->worst)w->worst=w->elapsed-prev;

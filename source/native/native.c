@@ -43,6 +43,8 @@ static void fence(void){__asm__ volatile("mfence":::"memory");}
 #endif
 static void run(void) __attribute__((noreturn));
 static void run(void){
+    simd_setup(&boot_simd);
+    copy_select(boot_simd.verified);
     network_epoch=ticks();
     ui_first_frame();
     storage_start();

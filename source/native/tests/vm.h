@@ -1,11 +1,24 @@
 // Instrumented VM build only. Never run these writes against real disks.
 static void vm_check(void){
+    unsigned features=SIMD_SSE2;
+    if(cpu_leaf(1,0).c&(1u<<28)){
+        features|=SIMD_AVX;
+        if(cpu_leaf(7,0).b&32)features|=SIMD_AVX2;
+        if(cpu_leaf(1,0).c&4096)features|=SIMD_FMA;
+    }
+    if(speed_confirmed(31)!=4)stop("VM AP startup");
+    for(unsigned k=0;k<4;k++){
+        const Simd *s=k?(const Simd *)((const UINT8 *)speed_pages[k-1]+JOB_SIMD):&boot_simd;
+        if(s->bits!=64||s->enabled!=features||s->verified!=features||
+           s->selected>=FIR_PATHS||!s->cycles[s->selected])stop("VM SIMD dispatch");
+    }
     if(!policy.root)stop("VM missing cache features");
     if(frame_type!=MT_WC)stop("VM framebuffer policy");
     if(!managed||!cache_dma(nv.dma,sizeof(*nv.dma)))stop("VM RAM policy");
     if(!cache_mmio(nv.mmio,8192))stop("VM NVMe policy");
     UINT64 free_before=available;
     UINT8 latency_text[2048];
+    if(lab_board(38,latency_text,sizeof(latency_text))<160)stop("VM SIMD report");
     if(lab_board(36,latency_text,sizeof(latency_text))<500||available!=free_before)
         stop("VM memory latency");
     if(lab_board(37,latency_text,sizeof(latency_text))<100||available!=free_before)

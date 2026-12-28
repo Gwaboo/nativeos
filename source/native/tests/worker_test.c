@@ -20,6 +20,8 @@ int main(void){
     for(int i=0;i<1024;i++)a=next_sample(a);
     assert(w->value==a&&local->history[0]==123);
     *cmd=516;assert(!worker_step(page)&&w->samples==1024&&w->elapsed==1);
+    Simd *caps=(Simd *)(page+JOB_SIMD);
+    caps->verified=SIMD_SSE2;
     *cmd=770;assert(worker_step(page)&&w->samples==1024);
     uint32_t sum=0;
     for(int i=1;i<=1024;i++){
@@ -33,5 +35,20 @@ int main(void){
     *cmd=1283;for(int i=0;i<9;i++)assert(worker_step(page));
     assert(!worker_step(page)&&w->samples==10240&&w->elapsed==10&&w->busy==12);
     assert(!worker_step(page)&&!(w->seq&1)&&w->last==3&&w->ack==1283);
+    for(unsigned path=0;path<FIR_PATHS;path++){
+        if(path==FIR_AVX2&&!__builtin_cpu_supports("avx2"))continue;
+        if(path==FIR_FMA&&!__builtin_cpu_supports("fma"))continue;
+        caps->selected=path;
+        *cmd=0x702+path*512;
+        uint32_t check=0;
+        for(unsigned i=1;i<=JOB_BATCH*70;i++){
+            int taps[]={1,4,6,4,1};unsigned v=0;
+            for(unsigned j=0;j<5&&j<i;j++)v+=taps[j]*(((i-j)*257)&65535);
+            check+=v>>4;
+            if(i%JOB_BATCH==0)assert(worker_step(page)&&w->value==check&&w->samples==i);
+        }
+        *cmd+=258;
+        assert(!worker_step(page));
+    }
     puts("PASS independent worker job lifecycle, FIR reference, timing and auto-stop");
 }

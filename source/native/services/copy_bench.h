@@ -1,5 +1,6 @@
 // Compare the old scalar loop and the linked RAM copy on warm buffers.
 // Five alternating trials per size. Verification runs outside the timers.
+extern void *copy_sse2(void *,const void *,UINTN);
 extern void *__wrap_memcpy(void *,const void *,UINTN);
 __attribute__((noinline,optimize("no-tree-vectorize","no-tree-loop-distribute-patterns")))
 static void *byte_copy(void *dst,const void *src,UINTN n){
@@ -15,13 +16,16 @@ static int copy_report(Report *r){
     static const unsigned sizes[]={64,1500,4096,16384};
     int ok=1;
     SAY("Warm RAM copy | median ns per copy, 5 trials");ENDL();
-    SAY("Bytes | scalar | SSE2");ENDL();
+    unsigned paths=(boot_simd.verified&SIMD_AVX)?3:2;
+    SAY("Bytes | scalar | SSE2");
+    if(paths==3)SAY(" | Native (AVX from 128 B)");
+    ENDL();
     for(unsigned k=0;k<4&&ok;k++){
         unsigned n=sizes[k],count=1048576/n;
-        UINT64 times[2][5];
-        for(unsigned trial=0;trial<5;trial++)for(unsigned t=0;t<2;t++){
-            unsigned kind=t^(trial&1);
-            void *(*fn)(void *,const void *,UINTN)=kind?__wrap_memcpy:byte_copy;
+        UINT64 times[3][5];
+        for(unsigned trial=0;trial<5;trial++)for(unsigned t=0;t<paths;t++){
+            unsigned kind=(t+trial)%paths;
+            void *(*fn)(void *,const void *,UINTN)=kind==2?__wrap_memcpy:kind==1?copy_sse2:byte_copy;
             for(unsigned j=0;j<n;j++)src[j]=(UINT8)(j+trial+t);
             zero(dst,n);
             fence();
@@ -39,7 +43,7 @@ static int copy_report(Report *r){
         }
         if(ok){
             DEC(n);
-            for(unsigned t=0;t<2;t++){SAY(" | ");latency_ns(r,latency_ps(times[t][2],count,hz));}
+            for(unsigned t=0;t<paths;t++){SAY(" | ");latency_ns(r,latency_ps(times[t][2],count,hz));}
             ENDL();
         }
     }

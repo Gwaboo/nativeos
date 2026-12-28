@@ -2,11 +2,13 @@
 // before ExitBootServices. Only the boot processor runs the application.
 // Each sibling executes bounded jobs and handles shared speed requests.
 #include "worker.h"
+#include "simd.h"
 #ifndef LAB_SPEED_H
 #define LAB_SPEED_H
 extern const UINT8 speed_start[],speed_end[];
 static volatile UINT32 *speed_pages[3];
 static int speed_ready,wide_apic;
+static Simd boot_simd;
 static unsigned speed_sequence;
 static volatile UINT32 *local_apic;
 
@@ -98,12 +100,57 @@ static unsigned speed_confirmed(unsigned ratio){
     return count;
 }
 #include "core/timers/clock.h"
+// Enter long mode with the same four-level mapping as the boot processor.
+// CR3 is initially loaded from 32-bit code, so mirror the top level below
+// 4 GiB even when the active root lives high in RAM.
+static int worker_mapping(void){
+    UINT64 cr3,cr4;
+    __asm__ volatile("mov %%cr3,%0;mov %%cr4,%1":"=r"(cr3),"=r"(cr4));
+    if(cr4&(1ULL<<12))return 0;
+    UINT64 root=cr3&0x000ffffffffff000ULL;
+    if(!root||root>=(1ULL<<47))return 0;
+    // The SIPI trampoline must remain writable and executable after PG.
+    for(unsigned i=0;i<3;i++){
+        UINT64 a=(UINTN)speed_pages[i],table=root;
+        for(unsigned shift=39;shift>=12;shift-=9){
+            if(!table||table>=(1ULL<<47))return 0;
+            UINT64 e=((const UINT64 *)(UINTN)table)[(a>>shift)&511];
+            if((e&3)!=3||(e>>63))return 0;
+            table=e&0x000ffffffffff000ULL;
+            if(shift==12||(e&128)){
+                if(shift==39||((a^table)>>shift))return 0;
+                break;
+            }
+        }
+    }
+    UINT64 low=pages_get(1,1);
+    if(!low)return 0;
+    const unsigned stack_pages=3;
+    UINT64 stacks=pages_get(3*stack_pages,0);
+    if(!stacks){pages_put(low);return 0;}
+    cp((UINT8 *)(UINTN)low,(const UINT8 *)(UINTN)root,4096);
+    UINT32 nx=cpu_counter(0xc0000080)&0x800;
+    for(unsigned i=0;i<3;i++){
+        volatile UINT32 *p=speed_pages[i];
+        p[0x230/4]=(UINT32)low;
+        p[0x234/4]=nx;
+        p[0x238/4]=(UINT32)(UINTN)p+0x400;
+        p[0x23c/4]=24;
+        UINT64 top=stacks+(i+1)*stack_pages*4096;
+        UINT64 entry=(UINTN)worker_enter,step=(UINTN)worker_step;
+        cp((UINT8 *)p+0x248,(UINT8 *)&top,8);
+        cp((UINT8 *)p+0x260,(UINT8 *)&entry,8);
+        cp((UINT8 *)p+0x268,(UINT8 *)&step,8);
+    }
+    return 1;
+}
 static void speed_init(int test){
     if(!speed_pages[2]||!(cpu_leaf(1,0).d&512))return;
     if(!test && ((perf_result&255)!=PERF_REQUEST||!(perf_result>>24)||
        (turbo_state!=TURBO_ENABLED && turbo_state!=TURBO_ALREADY)))return;
     UINT64 base=cpu_counter(0x1b);
     if((base&0x900)!=0x900||(base&~0xfffULL)!=0xfee00000)return;
+    if(!worker_mapping())return;
     wide_apic=(base>>10)&1;
     local_apic=(volatile UINT32 *)(UINTN)0xfee00000;
     for(unsigned i=0;i<3;i++)speed_pages[i][0x204/4]=!test;

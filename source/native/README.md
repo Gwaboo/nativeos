@@ -49,11 +49,21 @@ ARP and ping replies reuse the incoming packet in place and swap slots with a fr
 
 The [controller setup](drivers/ethernet/controller.h) verifies the write-back mapping and the supported Realtek device before enabling coherent DMA. With bus mastering disabled, it clears the PCIe Enable No Snoop bit if needed and checks it by reading it back. If verification fails, the driver keeps explicit payload cache flushes. Both paths retain memory barriers at ownership changes. Run `net` to inspect the mode, swaps, lines flushed and busy checks.
 
+## 64-bit workers and SIMD
+
+Each secondary processor starts in a [private startup page](core/cpu/speed.S). The 16-bit and 32-bit stages install the GDT, PAT, PAE and long mode. [Startup](core/cpu/speed.h) mirrors the boot processor's top-level table below 4 GiB so a 32-bit CR3 load can reach the current mappings. Each worker enters the shared x86-64 image with a private 12 KiB stack. The [local timer](core/cpu/apclock.S) uses 16-byte gates and IRETQ. Interrupt handlers preserve the registers they use and leave SIMD registers alone. Workers have no preemptive task switching.
+
+[SIMD setup](core/cpu/simd.c) runs on every core. It checks CPUID, enables XSAVE when supported, preserves existing XCR0 bits and checks XMM and YMM state before trying AVX. See [Intel SDM volume 1, AVX detection](https://cdrdv2-public.intel.com/843827/253665-sdm-vol-1-dec-24.pdf#page=359). AVX2 and FMA have independent feature checks. Baseline code targets x86-64 with SSE2. Only selected functions use wider instructions.
+
+Run `simd` over SSH for per-core boot checks. Each core verifies a 256-bit copy if supported and compares the [five-tap FIR](core/cpu/fir.h) paths against a scalar checksum. Five timed batches of eight 1,024-input blocks choose the fastest verified implementation on that core. The report uses the median time per block. The boot core may run at a lower frequency before the speed request takes effect. Compare paths within each row. These timings exclude input generation and job reporting.
+
+Job placement is unchanged. Core 0 services the console and devices. Each worker accepts only its own commands. The filter keeps its history across blocks, and Xorshift32 preserves the original dependent sequence.
+
 ## RAM copies
 
-The build routes linked `memcpy` calls through the [SSE2 copy routine](core/copy.h). It handles unaligned buffers and short tails. Overlapping moves proceed backwards when the destination starts inside the source. Use these operations for ordinary RAM only.
+The build routes linked `memcpy` calls through the [RAM copy routines](core/copy.h). The boot CPU uses SSE2 until AVX passes verification. Copies of at least 128 bytes can then use 256-bit loads and aligned stores. Short copies and overlapping moves retain SSE2. Overlapping moves proceed backwards when the destination starts inside the source. Use these operations for ordinary RAM only.
 
-Run `mem copy` to compare the scalar byte loop and SSE2 on warm write-back RAM. The [benchmark](services/copy_bench.h) alternates their order over five trials per size and verifies the data outside the timed section. Each value is the median of five batch averages. These numbers describe repeated copies of the same buffers. They do not measure disk or network throughput.
+Run `mem copy` to compare the scalar byte loop, SSE2 and the selected Native routine on warm write-back RAM. The [benchmark](services/copy_bench.h) alternates their order over five trials per size and verifies the data outside the timed section. Each value is the median of five batch averages. These numbers describe repeated copies of the same buffers. They do not measure disk or network throughput.
 
 ## Development
 

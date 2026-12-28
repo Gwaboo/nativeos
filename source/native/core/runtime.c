@@ -1,7 +1,13 @@
 #include "copy.h"
+#include "cpu/simd.h"
+// Linked library callers run on the BSP. Workers use their own local dispatch.
+static unsigned wide_copy;
+void copy_select(unsigned features){wide_copy=features&SIMD_AVX;}
+void *copy_sse2(void *d,const void *s,size_t n){return copy_forward(d,s,n);}
 // Libefi also provides memcpy alongside its initialization routines.
 // Redirect linked callers without replacing any firmware services.
 void *__wrap_memcpy(void *dst,const void *src,size_t n){
+    if(wide_copy&&n>=128)return copy_avx(dst,src,n);
     return copy_forward(dst,src,n);
 }
 void *memmove(void *dst,const void *src,size_t n){

@@ -20,6 +20,8 @@ void lab_wait(uint64_t us){(void)us;}
 int lab_board(unsigned code,unsigned char *out,unsigned cap){
  extern int ws_audit(unsigned,unsigned*);
  unsigned a[8]={0};
+ if(code==38)return snprintf((char*)out,cap,"SIMD fixture\r\n");
+ if(code==37)return snprintf((char*)out,cap,"Copy fixture\r\n");
  if(code==36)return snprintf((char*)out,cap,"Latency fixture\r\n");
  if(code==23&&ws_audit(3,a))
     return snprintf((char*)out,cap,"exFAT allocation check %u entries %u unreferenced\r\n",a[0],a[2]);

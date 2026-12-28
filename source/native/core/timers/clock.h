@@ -10,7 +10,7 @@
 #define VECTOR_SPURIOUS 0xff
 typedef struct __attribute__((packed)){UINT16 limit;UINT64 base;} TablePtr;
 static UINT32 bsp_vectors[256][4] __attribute__((aligned(16)));
-static UINT32 ap_vectors[3][256][2] __attribute__((aligned(16)));
+static UINT32 ap_vectors[3][256][4] __attribute__((aligned(16)));
 static TablePtr native_table;
 extern void usb_vector(void),nv_vector(void),clock_vector(void),ether_vector(void),other_vector(void),spurious_vector(void);
 volatile UINT64 usb_irqs,nv_irqs,clock_irqs,ether_irqs,other_irqs;
@@ -92,15 +92,14 @@ static void clock_setup(void){
     clock_arm(0);
     if(!clock_irqs)return;
     clock_ready=1;
-    // 32-bit workers need 8-byte gates and a reachable IDT for each CPU.
-    if((UINTN)(ap_vectors+3)>0xffffffffu)return;
+    // APs enter the 64-bit code segment (selector 24) before LIDT.
     for(unsigned k=0;k<3;k++){
         volatile UINT32 *p=speed_pages[k];
         UINT32 base=(UINT32)(UINTN)p;
         for(unsigned j=32;j<256;j++)
-            set_gate(ap_vectors[k][j],8,base+(j==VECTOR_CLOCK?0x800:j==255?0x840:0x810));
-        UINT32 table=(UINT32)(UINTN)ap_vectors[k];
-        p[0x210/4]=2047|(table<<16);p[0x214/4]=table>>16;
+            set_gate(ap_vectors[k][j],24,base+(j==VECTOR_CLOCK?0x800:j==255?0x850:0x810));
+        TablePtr idtr={sizeof(ap_vectors[k])-1,(UINTN)ap_vectors[k]};
+        cp((UINT8 *)p+0x250,(UINT8 *)&idtr,sizeof(idtr));
         p[0x218/4]=tsc_mode?2:1;
         p[0x21c/4]=lapic_hz;
     }

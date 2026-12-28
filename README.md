@@ -2,7 +2,7 @@
 
 A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal desktop after `ExitBootServices`.
 
-[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v20.0) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v20.2) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
 
 ## Hardware discovery and portability
 
@@ -56,7 +56,8 @@ Boot **Bare Metal** and wait for **Port 2222** on the Dell. On the paired Window
 | `net` | Link speed, DHCP, RX/TX counts, errors, ping replies, DMA mode, buffer swaps, cache lines flushed and TX busy checks |
 | `board` | Model, controllers, NVMe interrupts, sleeps and timeouts |
 | `pci` or `pci bars` | PCI functions, class, revision, interrupt capabilities or assigned resources |
-| `mem copy` | Compare [scalar and SSE2 copies](source/native/README.md#ram-copies) on warm RAM. Five trials per size. |
+| `simd` | [Per-core instruction checks and FIR timings](source/native/README.md#64-bit-workers-and-simd) from boot |
+| `mem copy` | Compare [scalar, SSE2 and Native copies](source/native/README.md#ram-copies) on warm RAM. Five trials per size. |
 | `mem latency` | [Core 0 dependent reads](source/native/README.md#dependent-read-latency) across 16 KiB to 32 MiB. Briefly pauses desktop and network service. |
 | `mem` or `mem test` | Managed pages, effective cache types and worker reply size. `mem test` also checks allocation and readback. |
 | `rtc` | Current firmware clock through the UEFI runtime time service |
@@ -93,7 +94,7 @@ core 1 stop
 core 2 stop
 ```
 
-The [C worker](source/native/core/cpu/worker.c) is built as a freestanding 32-bit image embedded in Native. Each secondary processor owns its own startup page, stack, command slot and result counters. It runs a block of 1024 samples, publishes a snapshot and checks for stop and frequency changes. The reported longest block includes loop and publication overhead between samples. The two built-in workloads use generated data. New workload code requires a rebuild. SSH accepts job names only.
+The [C worker](source/native/core/cpu/worker.c) and its timer handler run in 64-bit mode. Each core selects its own verified filter implementation at boot. Job placement stays under the caller’s control. Each secondary processor owns its own startup page, stack, command slot and result counters. It runs a block of 1024 samples, publishes a snapshot and checks for stop and frequency changes. The reported longest block includes loop and publication overhead between samples. The two built-in workloads use generated data. New workload code requires a rebuild. SSH accepts job names only.
 
 ## Interrupts and deadlines
 
@@ -175,7 +176,7 @@ Register references include the [Intel processor manuals](https://www.intel.com/
 
 ## SFTP storage and Native updates
 
-Native 20.0 exposes the following mounts to an authenticated client.
+Native 20.2 exposes the following mounts to an authenticated client.
 
 | SFTP path | Dell location |
 | --- | --- |
@@ -225,8 +226,8 @@ Use the identifiers reported by this Dell. BootNext is normally consumed by firm
 
 - [Menu 10](source/menu) keeps the original 1.6-second reveal, gives the selection two seconds and fades out for 0.4 seconds. It applies the original animation deltas in order and draws its own countdown. The four-second animation target excludes firmware boot and file loading. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
 - The menu loads `Motion.bin` from `\EFI\OptiPlexLab` on the NVMe EFI system partition. The 1280 × 720 animation is centered on the display. The 256-color frames update only changed parts of the framebuffer. An unsupported video mode or unavailable animation starts Windows.
-- [Native 20.0](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the desktop and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
-- F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The preceding Native and menu builds were retained as `N199.bak` and `M09.bak` on the Dell EFI partition.
+- [Native 20.2](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the desktop and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
+- F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The preceding Native and menu builds were retained as `N201.bak` and `M09.bak` on the Dell EFI partition.
 
 ## Networking and key handling
 
@@ -243,6 +244,8 @@ The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [
 | --- | --- |
 | Menu 08 | 59.9 FPS over 300 frames at 1920 × 1080 output. Framebuffer update mean 7.39 ms, maximum 9.14 ms. Monitor synchronization was not measured. |
 | Native 11.1 | Boot processor initial APIC ID 0, framebuffer 1920 × 1080, 1 Gbps, DHCP 192.168.1.223 |
+| Native 20.2 | All four Dell cores ran 64-bit code and verified SSE2, AVX, AVX2 and FMA. All three workers selected AVX2 for FIR. Three simultaneous workers ran for roughly 3 seconds per build. Combined FIR throughput rose from 1.044 billion samples/s on 20.0 to 6.393 billion on 20.2. Independent checksums matched at start, mid-run and stop. The sampled active frequency was 2,800 MHz on both builds. |
+| Native 20.2 checks | Worker 1 measured 380 ns (SSE2), 201 ns (AVX2) and 320 ns (FMA) per 1,024-input filter block at boot. Warm 4 KiB copies took 166 ns with SSE2 and 72 ns with AVX. The 64-byte selected path took 4.21 ns versus 3.88 ns for direct SSE2. Each copy figure is the median of five reports. Three timed jobs finished in 1,000 ms with one interrupt each. SFTP matched SHA-256. Native occupied 18,236 KiB of RAM and 969,578 bytes on disk. |
 | Native 20.0 | The Dell verified 4,000 ping payloads and a 524,289-byte SFTP round trip. The NIC reported coherent DMA, zero payload flushes and zero overruns. Compared with 19.9, 32-byte ping p99 fell from 395 to 254 µs, while the maximum rose from 1.79 to 4.74 ms. Each build had 2,000 samples per size. Warm 4 KiB copies took 187 ns with SSE2 versus 1,334 ns with the scalar loop (median of five reports). Native used 18,176 KiB, down 516 KiB. |
 | Native 20.0 timing | Core 0 sampled 600 windows of 100 ms in each condition. With idle workers the largest gap was 13,973 ns and three gaps reached 10 µs. With three Xorshift workers the largest gap was 29 ns. No SMIs were counted during the samples. Network service pauses within each window. These measurements provide no bound on future delays. |
 | Native 19.9 | On the Dell, 27 latency sweeps completed in 130–135 ms each. Nine sweeps with the other cores idle at a sampled 3.1 GHz gave 1.29, 3.88, 11.53 and 65.07 ns per load for 16 KiB, 128 KiB, 2 MiB and 32 MiB respectively. Repeated at 2.8 GHz with idle workers and with three Xorshift workers. The test returned all 32 MiB of scratch memory. |
@@ -301,7 +304,8 @@ After building the menu and Native, run the storage test with QEMU x86-64, OVMF,
 
 ```sh
 bash source/native/check-storage.sh
+NATIVE_VM_CPU=max bash source/native/check-storage.sh
 unshare -n bash source/native/services/console/check-dual.sh
 ```
 
-Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-20.0.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
+Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-20.2.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.

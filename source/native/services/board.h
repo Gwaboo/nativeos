@@ -88,10 +88,12 @@ static void board_report(Report *r){
 #include "usb.h"
 #include "latency.h"
 #include "copy_bench.h"
+#include "simd_report.h"
 int lab_board(unsigned code,unsigned char *dst,unsigned cap){
     Report out={dst,0,cap},*r=&out;
     switch(code){
     case 36:if(!latency_report(r))return -(int)r->n;break;
+    case 38:simd_report(r);break;
     case 37:if(!copy_report(r))return -(int)r->n;break;
     case 30:case 31:case 32:case 33:case 34:case 35:return desktop_report(code-30,dst,cap);
     case 1:case 2:pci_report(r,code==2);break;

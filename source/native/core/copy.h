@@ -4,7 +4,7 @@
 #define LAB_COPY_H
 #include <stdint.h>
 #include <stddef.h>
-#include <emmintrin.h>
+#include <immintrin.h>
 static inline void copy_block(unsigned char *d,const unsigned char *s){
     __m128i x=_mm_loadu_si128((const __m128i *)s);
     _mm_storeu_si128((__m128i *)d,x);
@@ -19,6 +19,39 @@ static inline void *copy_forward(void *dst,const void *src,size_t n){
     }
     while(n>=16){copy_block(d,s);d+=16;s+=16;n-=16;}
     while(n--)*d++=*s++;
+    return dst;
+}
+// A 256-bit load/store needs AVX. AVX2 integer arithmetic is tested
+// separately by the FIR benchmark. Ordinary RAM, forward copies only.
+static __attribute__((target("avx"),noinline,unused)) void *copy_avx(void *dst,const void *src,size_t n){
+    unsigned char *d=dst;
+    const unsigned char *s=src;
+    if(n<128)return copy_forward(dst,src,n);
+    // memcpy only. Cover the ends once up front so the aligned middle can
+    // overlap them without reading outside either buffer or looping on bytes.
+    unsigned char *end=d+n;
+    __m256i last=_mm256_loadu_si256((const __m256i *)(s+n-32));
+    unsigned skip=(-(uintptr_t)d)&31;
+    if(skip){
+        _mm256_storeu_si256((__m256i *)d,_mm256_loadu_si256((const __m256i *)s));
+        d+=skip;s+=skip;n-=skip;
+    }
+    while(n>=128){
+        __m256i a=_mm256_loadu_si256((const __m256i *)s);
+        __m256i b=_mm256_loadu_si256((const __m256i *)(s+32));
+        __m256i c=_mm256_loadu_si256((const __m256i *)(s+64));
+        __m256i e=_mm256_loadu_si256((const __m256i *)(s+96));
+        _mm256_store_si256((__m256i *)d,a);
+        _mm256_store_si256((__m256i *)(d+32),b);
+        _mm256_store_si256((__m256i *)(d+64),c);
+        _mm256_store_si256((__m256i *)(d+96),e);
+        d+=128;s+=128;n-=128;
+    }
+    while(n>32){
+        _mm256_store_si256((__m256i *)d,_mm256_loadu_si256((const __m256i *)s));
+        d+=32;s+=32;n-=32;
+    }
+    _mm256_storeu_si256((__m256i *)(end-32),last);
     return dst;
 }
 static inline void *copy_move(void *dst,const void *src,size_t n){
