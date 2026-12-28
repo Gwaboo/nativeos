@@ -3,8 +3,8 @@
 #define LAB_PANEL_H
 #include <stdint.h>
 #include "version.h"
-enum { BG=0x09111c, FG=0xeff5fc, MUTED=0x9aaec5, BLUE=0x60c2ff,
-       GREEN=0x56deb3, RULE=0x243548, WARM=0xffbd70 };
+enum { BG=0x09111c, FG=0xeff5fc, BLUE=0x60c2ff,
+       GREEN=0x56deb3, WARM=0xffbd70 };
 #define HISTORY 61
 #include "network/phase.h"
 typedef struct {

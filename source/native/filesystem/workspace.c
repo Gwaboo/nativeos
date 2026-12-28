@@ -106,7 +106,6 @@ int ws_usb_eject(unsigned i){
 }
 int ws_idle(void){return !fh&&!dh;}
 int ws_ready(void){return ready;}
-int ws_efi_ready(void){return efi_ready;}
 int ws_close(unsigned h){
     if(!h)return 4;
     if(h==dh){dh=0;if(rootdir){rootdir=0;return 0;}return is_nt(dp)?nt_close(dp-2,1):code(f_closedir(&dir));}

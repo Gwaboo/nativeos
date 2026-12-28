@@ -8,11 +8,11 @@ A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal 
 
 Native collects PCI resources before handoff, then scans PCI segment 0 using the firmware bus list, bus 0 and bridge secondary bus numbers. It caches up to 128 functions. A BAR length of zero means firmware did not supply a verified size. `pci` lists capabilities. `board` reports the active storage interrupt mode.
 
-- Ethernet uses the lowest matching RTL8168H PCI function, checking vendor, device, revision, BAR and XID. Native reads the current MAC from the controller. Native starts a fresh DHCP exchange at boot and whenever the link returns. Other Ethernet chipsets need drivers. An absent or unsupported NIC leaves the dashboard and USB running offline.
+- Ethernet uses the lowest matching RTL8168H PCI function, checking vendor, device, revision, BAR and XID. Native reads the current MAC from the controller. Native starts a fresh DHCP exchange at boot and whenever the link returns. Other Ethernet chipsets need drivers. An absent or unsupported NIC leaves the desktop and USB running offline.
 - NVMe follows the loaded image's device path. GPT identity and geometry still restrict the boot ESP and workspace. Moving a controller does not change write permissions. A different disk needs its own provisioned layout. The first NVMe queue uses MSI-X or MSI when available. Three missed wakes switch subsequent waits to polling. The command path is synchronous.
 - [Memory policy](source/native/README.md#memory-policy) verifies the effective write-back type for the Dell page pool and checks Ethernet, NVMe and xHCI register mappings for uncached access. Native uses a private write-combining framebuffer mapping on the supported Intel graphics device.
 - The page pool uses conventional memory with write-back capability from the final UEFI map, excluding runtime regions and the first MiB. It supports up to 256 simultaneous allocations on the boot processor. The pool excludes memory reserved at boot. It does not measure installed DIMM capacity.
-- The existing CPU frequency controls, three secondary workers, Dell reset method, paired workstation, SSH credentials and disk policy need separate checks on a new PC. Discovery alone does not make another PC compatible.
+- The existing CPU frequency controls, three secondary workers, Dell reset method, SSH credentials and disk policy need separate checks on a new PC. Discovery alone does not make another PC compatible.
 
 ### USB and board services
 
@@ -33,7 +33,7 @@ Implementation references include [UEFI runtime services](https://uefi.org/specs
 
 ## Connect from the X570
 
-Boot **Bare Metal** and wait for **Port 2222** on the Dell. On the paired Windows workstation, open [OptiPlex-SSH.cmd](client/OptiPlex-SSH.cmd). The launcher runs OpenSSH with the dedicated client identity and a pinned host key. It also accepts commands piped from PowerShell.
+Boot **Bare Metal** and wait for **Port 2222** on the Dell. On the Windows workstation with the client key, open [OptiPlex-SSH.cmd](client/OptiPlex-SSH.cmd). The launcher runs OpenSSH with the dedicated client identity and a pinned host key. It also accepts commands piped from PowerShell.
 
 ```powershell
 @("status", "net", "exit") | .\client\OptiPlex-SSH.cmd
@@ -102,7 +102,7 @@ The four processors have separate interrupt tables and one-shot local timers. Na
 
 Core 0 handles several deadlines with one hardware timer. The [deadline selector](source/native/core/timers/deadlines.h) chooses the earliest wake time for network protocol work, DHCP renewal, chart refresh and status updates. The [event loop](source/native/drivers/ethernet/events.h) arms the Realtek MSI, rechecks DMA ownership and pending status, sets the local timer and sleeps. Ethernet can wake the processor early. The interrupt stubs acknowledge the local APIC and record counters. Packet handling and storage stay outside the handlers.
 
-Run `irq` twice to see deltas. The counts measure delivered interrupts, not total packets. Several packets can arrive together. The online console falls back to timed polling if it cannot configure MSI or the wake timer. DHCP and the dashboard share one-shot deadlines with the USB and Ethernet interrupt paths. NVMe startup, USB commands and some device synchronization still use polling. A long synchronous operation can postpone network service.
+Run `irq` twice to see deltas. The counts measure delivered interrupts, not total packets. Several packets can arrive together. The online console falls back to timed polling if it cannot configure MSI or the wake timer. DHCP and the desktop share one-shot deadlines with the USB and Ethernet interrupt paths. NVMe startup, USB commands and some device synchronization still use polling. A long synchronous operation can postpone network service.
 
 Each other core runs one job at a time. The one-second benchmark arms a local timer and checks elapsed TSC time at block boundaries. Continuous jobs run without a periodic scheduler interrupt. There is no general-purpose task scheduler or hard real-time guarantee.
 
@@ -255,7 +255,7 @@ Use the identifiers reported by this Dell. BootNext is normally consumed by firm
 
 ## Networking and key handling
 
-The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [console](source/native/services/console) uses [smoltcp](https://github.com/smoltcp-rs/smoltcp) and [zssh](https://github.com/TomCrypto/zssh) without an OS runtime. The server accepts one Ed25519 client identity for `lab` on TCP 2222. Any reachable client on the local /24 can attempt the SSH handshake. The user and Ed25519 public key authorize access. Native keeps an Ethernet return address only for the current TCP connection. Reconnecting from a different network adapter requires no pairing change.
+The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [console](source/native/services/console) uses [smoltcp](https://github.com/smoltcp-rs/smoltcp) and [zssh](https://github.com/TomCrypto/zssh) without an OS runtime. The server accepts one Ed25519 client identity for `lab` on TCP 2222. Any reachable client on the local /24 can attempt the SSH handshake. The user and Ed25519 public key authorize access. Native keeps an Ethernet return address only for the current TCP connection. Reconnecting from a different network adapter uses the same SSH key.
 
 - The workstation stores `lab_ed25519` and `known_hosts` under `%LOCALAPPDATA%\OptiPlexLab`. The launcher expects `192.168.1.223`. If DHCP changes, verify the new address on screen and update both the launcher and the pinned host entry.
 - On the Dell, `\EFI\OptiPlexLab\Console.key` is a separate 64-byte file containing the Dell's 32-byte Ed25519 host seed followed by the workstation's 32-byte public key. The EFI partition is unencrypted. Protect physical and administrator access to the drive. Never upload the key file. The release excludes keys and does not automatically pair a new machine. Preserve this file on updates.

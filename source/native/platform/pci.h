@@ -3,7 +3,11 @@
 #ifndef LAB_PCI_H
 #define LAB_PCI_H
 enum {MAX_DEVICES=128};
-typedef struct {UINT32 key,id,class_rev,sub,bar[6];UINT64 length[6];UINT8 msi,msix,assigned;} Device;
+typedef struct {
+    UINT32 key,id,class_rev,bar[6];
+    UINT8 msi,msix,assigned;
+    UINT64 length[6];
+} Device;
 static Device devices[MAX_DEVICES];
 static unsigned device_count,firmware_count;
 static UINT32 pci_read(UINT32 key,unsigned off){
@@ -73,7 +77,6 @@ static void pci_discover(void){
             d->id=id;d->class_rev=pci_read(key,8);
             if((hdr&127)==1)buses[(pci_read(key,24)>>8)&255]=1;
             if(!(hdr&127)){
-                d->sub=pci_read(key,0x2c);
                 for(unsigned j=0;j<6;j++){
                     UINT32 raw=pci_read(key,16+j*4);
                     if(raw!=d->bar[j])d->assigned=0;
