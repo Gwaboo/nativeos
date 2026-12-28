@@ -1,0 +1,180 @@
+// Instrumented VM build only. Never run these writes against real disks.
+static void vm_check(void){
+    extern int ws_open(const char*,unsigned,unsigned*);
+    extern int ws_close(unsigned);
+    extern int ws_io(unsigned,int,uint64_t,uint8_t*,unsigned,unsigned*);
+    if(!panel_valid||panel.phase!=NET_START||panel.ip||panel.ssh)stop("Initial dashboard");
+    dashboard_network(NET_LINK,0);
+    unsigned points=panel.points;
+    UINT64 offline_end=ticks()+hz/2;
+    while(ticks()<offline_end){service_local();network_wait(offline_end,0);}
+    if(panel.points<points+2||panel.ip||panel.ssh||panel.phase!=NET_LINK)stop("Offline dashboard");
+    if(!pci_device(nv.pci)||nv.pci!=0x80003800)stop("PCI location");
+    UINT8 us[1024]={0};
+    lab_board(11,us,1023);
+    unsigned keyboard=0,disk=0;
+    for(unsigned i=0;i<xc.used;i++){
+        XSlot *u=xc.slots_used+i;
+        if(u->ready&&u->cls==3&&u->protocol==1)keyboard++;
+        if(u->ready&&u->cls==8&&u->capacity==32*1024*1024)disk++;
+    }
+    if(!keyboard||!disk)stop((const char*)us);
+    if(!xc.mode)stop("No USB vector");
+    UINT64 hub_end=ticks()+3*hz;
+    for(;;){
+        usb_service();
+        unsigned mouse=0;
+        for(unsigned j=0;j<xc.used;j++){
+            XSlot *u=xc.slots_used+j;
+            if(u->down==1&&u->ready&&u->cls==3&&u->protocol==2)mouse++;
+        }
+        if(mouse)break;
+        UINT64 t=ticks();
+        if(t>=hub_end){zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);}
+        UINT64 wait=usb_delay(t,hub_end-t);
+        if(wait){clock_arm(wait);clock_wait(1);clock_arm(0);}
+    }
+    UINT64 free_usb=available;
+    for(unsigned test=0;test<22;test++){
+        unsigned op=(test==0||test==21)?0:(test&1)?1:2;
+        UINT8 mark=op==0?'?':op==1?'@':'+';
+        __asm__ volatile("outb %0,$0xe9"::"a"(mark));
+        UINT64 until=ticks()+3*hz,before=usb_irqs;
+        for(;;){
+            usb_service();
+            int key=0,ready=0;
+            for(unsigned i=0;i<xc.used;i++){
+                XSlot *u=xc.slots_used+i;
+                if(u->cls==3&&u->protocol==1&&u->ready){key+=u->keys;ready++;}
+            }
+            if((!op&&key)||(op==1&&!ready)||(op==2&&ready))break;
+            UINT64 t=ticks();
+            if(t>=until){
+                zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);
+            }
+            UINT64 wait=usb_delay(t,until-t);
+            if(wait){clock_arm(wait);clock_wait(1);clock_arm(0);}
+        }
+        if(usb_irqs==before)stop("No USB IRQ wake");
+        if(op==1&&available!=free_usb+5)stop("USB slot not released");
+        if(op==2&&available!=free_usb)stop("USB DMA leak");
+    }
+    if(xc.removed!=10||xc.quarantined||xc.attached!=15)stop("Slot counts");
+    __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'%'));
+    UINT64 m_end=ticks()+3*hz;
+    while(!panel.pointer||panel.mx==(int)screen.width/2){
+        UINT64 t=ticks();
+        if(t>=m_end)stop("Mouse motion failed");
+        clock_arm(m_end-t);clock_wait(1);clock_arm(0);usb_service();
+    }
+    unsigned uf=0,ud=0;UINT8 ub[7]={0};
+    cp(ub,(const UINT8*)"NVMEOK",7);
+    if(!usb_disk[0]||usb_volume_type(0)!=4||ws_open("/usb/proof.txt",26,&uf)||
+       ws_io(uf,1,0,ub,7,&ud)||ud!=7||ws_close(uf)||ws_open("/usb/proof.txt",1,&uf)||
+       ws_io(uf,0,0,ub,7,&ud)||ud!=7||!eq(ub,(const UINT8*)"NVMEOK",7)||
+       ws_close(uf)||ws_open("/usb/write.bin",26,&uf)||usb_eject(0)||
+       ws_io(uf,1,0,ub,7,&ud)||ud!=7||ws_close(uf))stop("USB FAT write or protection");
+    extern int ws_audit(unsigned,unsigned*);
+    unsigned audit[8]={0};
+    if(!ws_audit(0,audit)||audit[0]!=2||audit[2])stop("exFAT allocation check");
+    unsigned other=0;
+    if(!usb_disk[1]||ws_open("/usb2",64,&other)||!ws_open("/usb2/proof.txt",26,&uf))
+        stop("USB second mount");
+    if(ws_open("/usb/proof.txt",1,&uf))stop("USB initial open");
+    for(unsigned phase=0;phase<4;phase++){
+        UINT8 mark=(const UINT8[]){'~','^','<','>'}[phase];
+        __asm__ volatile("outb %0,$0xe9"::"a"(mark));
+        UINT64 deadline=ticks()+4*hz;
+        for(;;){
+            usb_service();
+            int mouse=0;
+            for(unsigned i=0;i<xc.used;i++){
+                XSlot *u=xc.slots_used+i;
+                if(u->down==1&&u->ready&&u->cls==3&&u->protocol==2)mouse++;
+            }
+            if(phase==0&&!mouse&&!panel.pointer)break;
+            if(phase==1&&mouse)break;
+            if(phase==2&&!usb_disk[0])break;
+            if(phase==3&&usb_disk[0])break;
+            UINT64 t=ticks();
+            if(t>=deadline){
+                zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);
+            }
+            UINT64 delay=usb_delay(t,deadline-t);
+            if(delay){clock_arm(delay);clock_wait(1);clock_arm(0);}
+        }
+    }
+    if(!ws_io(uf,0,0,ub,7,&ud)||!ws_close(uf))stop("Stale USB file handle");
+    if(ws_open("/usb/proof.txt",1,&uf)||ws_io(uf,0,0,ub,7,&ud)||
+       ud!=7||!eq(ub,(const UINT8*)"NVMEOK",7)||ws_close(uf)||
+       xc.quarantined||usb_volume_type(0)!=5)stop("USB NTFS remount");
+    if(ws_open("/usb/retained.bin",26,&uf)||ws_io(uf,1,0,ub,7,&ud)||ud!=7||
+       ws_close(uf))stop("USB NTFS write");
+    extern int ws_next(unsigned,char*,unsigned*);
+    char uname[256];unsigned attrs[3];
+    if(ws_next(other,uname,attrs)||ws_close(other)||ws_open("/usb2/second.txt",1,&uf)||
+       ws_io(uf,0,0,ub,7,&ud)||ud!=7||!eq(ub,(const UINT8*)"SECOND!",7)||ws_close(uf))
+        stop("Other USB mount changed");
+    if(!usb_eject(0)||available!=free_usb||!ws_open("/usb/proof.txt",1,&uf))stop("Eject");
+    usb_quiesce();
+    if(!memory_check())stop("Memory test failed");
+    if(!nv_irq_mode)stop("Missing vector");
+    unsigned h=0,done=0;
+    UINT8 payload[7]={'N','V','M','E','O','K',0},readback[7]={0};
+    if(ws_open("/efi/EFI/NVTest.txt",26,&h) ||
+       ws_io(h,1,0,payload,7,&done) || done!=7 || ws_close(h) ||
+       ws_open("/efi/EFI/NVTest.txt",1,&h) ||
+       ws_io(h,0,0,readback,7,&done) || done!=7 ||
+       ws_close(h) || !eq(payload,readback,7))stop("NVMe write test failed");
+    if(!nv_irqs)stop(nv_sleeps?"No NVMe interrupts":"No NVMe sleeps");
+    if(!nv_irq_mode)stop("NVMe IRQ timeout");
+    if(speed_confirmed(31)!=4 || !speed_all(12)||speed_confirmed(12)!=4||
+       !speed_all(31)||speed_confirmed(31)!=4){
+        __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)('A'+speed_ready+2*!!speed_pages[2]+4*speed_confirmed(31))));
+        stop("CPU shared request failed");
+    }
+    uint64_t result[9]={0};
+    #define CHECKJOB(cond) do{if(!(cond)){ \
+        const char *hx="0123456789abcdef"; \
+        UINT32 values[12]={__LINE__,result[1],result[2],result[4],result[5],(UINT32)hz, \
+          speed_pages[0][0x284/4],speed_pages[0][0x344/4],speed_pages[1][0x284/4],speed_pages[1][0x344/4],speed_pages[2][0x284/4],speed_pages[2][0x344/4]}; \
+        for(unsigned u=0;u<12;u++){for(int j=7;j>=0;j--)__asm__ volatile("outb %0,$0xe9"::"a"(hx[(values[u]>>(j*4))&15])); \
+        __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)' '));} \
+        __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'!'));stop("Job test failed");}}while(0)
+    CHECKJOB(clock_ready&&clock_irqs);
+    for(unsigned j=0;j<3;j++)CHECKJOB(speed_pages[j][0x220/4]>0);
+    UINT64 irq_before=clock_irqs;clock_arm(hz/500);clock_wait(1);
+    CHECKJOB(clock_irqs>irq_before);
+    UINT32 target=cpu_leaf(1,0).b>>24;
+    (void)target;
+    if(wide_apic)apic_write(0x3f0,VECTOR_ETHER);
+    else apic_write(0x300,(1u<<18)|VECTOR_ETHER);
+    clock_arm(hz/100);clock_wait(1);clock_arm(0);
+    CHECKJOB(ether_irqs>0);
+    CHECKJOB(!lab_core(0,1,result)&&!lab_core(4,0,result));
+    for(unsigned k=1;k<=3;k++)
+        CHECKJOB(lab_core(k,k,result)==1&&result[2]==k&&result[4]>0);
+    CHECKJOB(lab_core(1,2,result)==-1&&speed_all(15));
+    waitms(30);
+    for(unsigned k=1;k<=2;k++){
+        CHECKJOB(lab_core(k,0,result)==1&&result[4]>1024);
+        CHECKJOB(lab_core(k,4,result)==1&&result[2]==0);
+    }
+    waitms(1100);
+    CHECKJOB(lab_core(3,0,result)==1&&!result[2]&&result[5]>=hz);
+    CHECKJOB(speed_pages[2][0x220/4]>=2);
+    if(turbo_state!=TURBO_SKIPPED)stop("Unexpected VM Turbo change");
+    uint64_t sample[12]={0};
+    uint8_t model[48]={0};
+    if(!lab_telemetry(0,sample,model)||!sample[6]||
+       lab_telemetry(1,sample,model)||
+       !lab_telemetry(2,sample,model)||!sample[2]||sample[5]<sample[3])
+        stop("VM telemetry failed");
+    const char *ht="0123456789abcdef";
+    UINT32 info[16]={0};lab_storage(info);
+    for(int j=0;j<16;j++){
+        for(int i=7;i>=0;i--)__asm__ volatile("outb %0,$0xe9"::"a"(ht[(info[j]>>(i*4))&15]));
+        __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)' '));
+    }
+    __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'!'));
+}

@@ -1,0 +1,89 @@
+// RTL8168H on a discovered PCI function. DMA ownership and protocol
+// processing stay on the boot CPU. Interrupts only wake the idle loop.
+#ifndef LAB_EVENTS_H
+#define LAB_EVENTS_H
+#include "core/timers/deadlines.h"
+static unsigned msi_cap,msi_live,irq_stage;
+static UINT64 naps,nap_ticks,empty_waits;
+static void nic_cfg32(UINT8 offset,UINT32 value){
+    config(offset);
+    __asm__ volatile("outl %0,%w1"::"a"(value),"d"(0xcfc):"memory");
+}
+static void nic_cfg16(UINT8 offset,UINT16 value){
+    config(offset&~3u);
+    __asm__ volatile("outw %w0,%w1"::"a"(value),"d"(0xcfc+(offset&2)):"memory");
+}
+static void ether_events(void){
+    if(!clock_ready||config(0)!=RTL_ID||!(config(4)&(1u<<20)))return;
+    irq_stage=1;
+    UINT32 cap=config(0x34)&255;
+    for(unsigned i=0;i<48&&cap;i++){
+        if(cap<0x40||cap>0xfc||(cap&3))return;
+        UINT32 reg=config(cap);
+        if((reg&255)==0x11&&(reg>>31))return; // don't replace active MSI-X
+        if((reg&255)==5)msi_cap=cap;
+        cap=(reg>>8)&255;
+    }
+    if(cap||!msi_cap||msi_cap>0xe8)return;
+    irq_stage=2;
+    unsigned id=cpu_leaf(1,0).b>>24;
+    unsigned at=msi_cap,control=config(at)>>16;
+    if(id>=255||(control&1))return;
+    unsigned data=at+(control&128?12:8);
+    UINT32 address=0xfee00000u|(id<<12);
+    R16(0x3c)=0;
+    nic_cfg32(at+4,address);
+    if(control&128)nic_cfg32(at+8,0);
+    nic_cfg16(data,VECTOR_ETHER);
+    if(control&256)nic_cfg32(data+4,config(data+4)&~1u);
+    irq_stage=3;
+    if(config(at+4)!=address||(config(data)&65535)!=VECTOR_ETHER)return;
+    nic_cfg16(at+2,(control&~0x70u)|1);
+    msi_live=(config(at)>>16)&1;
+    if(msi_live)irq_stage=4;
+}
+// Called with IF clear after servicing the socket. Arm, then recheck RX.
+// An event between the last check and HLT stays pending until STI.
+static UINT64 usb_delay(UINT64 now,UINT64 delay);
+// Before DMA starts, only the local timer and USB can wake us.
+// Once started, link changes and RX use the same wake path as SSH.
+static void network_wait(UINT64 until,int enabled){
+    UINT64 start=ticks();
+    Deadlines tasks={chart_time+hz/5,paint+hz,until,0};
+    UINT64 delay=usb_delay(start,next_wait(start,tasks,hz/5));
+    if(!delay)return;
+    if(!clock_ready||(enabled&&!msi_live)){
+        if(delay>hz/10000)delay=hz/10000;
+        while(ticks()-start<delay)__asm__ volatile("pause");
+        wait_ticks+=ticks()-start;empty_waits++;return;
+    }
+    if(enabled){
+        if(!(ring->r[rd].flags&OWN))return;
+        R16(0x3c)=0x23;
+        fence();
+    }
+    if(!enabled||(!(R16(0x3e)&0x23)&&(ring->r[rd].flags&OWN))){
+        clock_arm(delay);
+        clock_wait(1);
+        clock_arm(0);
+        UINT64 elapsed=ticks()-start;
+        nap_ticks+=elapsed;wait_ticks+=elapsed;naps++;
+    }
+    if(enabled){R16(0x3c)=0;(void)R16(0x3c);}
+}
+void lab_wait(uint64_t tcp_us){
+    if(!tcp_us)return;
+    UINT64 deadline=lease_start+hz*(lease/2);
+    if(tcp_us<=200000){
+        UINT64 tcp=ticks()+tcp_us*hz/1000000;
+        if(tcp<deadline)deadline=tcp;
+    }
+    network_wait(deadline,1);
+}
+void lab_irqs(uint64_t *v){
+    v[0]=clock_ready?(tsc_mode?2:1):0;v[1]=hz;v[2]=clock_irqs;
+    if(speed_ready)for(unsigned i=0;i<3;i++)v[3+i]=speed_pages[i][0x220/4];
+    v[6]=ether_irqs;v[7]=other_irqs;v[8]=irq_stage;
+    v[9]=naps;v[10]=nap_ticks/(hz/1000);v[11]=empty_waits;v[12]=usb_irqs;
+}
+#endif

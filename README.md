@@ -2,20 +2,20 @@
 
 A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal Ethernet and display application after `ExitBootServices`.
 
-[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v17.8) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v18.1) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
 
 ## Hardware discovery and portability
 
 Native collects PCI resources before handoff, then scans PCI segment 0 using the firmware bus list, bus 0 and bridge secondary bus numbers. It caches up to 128 functions. A BAR length of zero means firmware did not supply a verified size. `pci` lists capabilities. `board` reports the active storage interrupt mode.
 
-- Ethernet uses the lowest matching RTL8168H PCI function, checking vendor, device, revision, BAR and XID. Native reads the current MAC from the controller. The saved DHCP hint applies only to the original NIC. Other Ethernet chipsets need drivers. An unsupported NIC stops startup before SSH.
+- Ethernet uses the lowest matching RTL8168H PCI function, checking vendor, device, revision, BAR and XID. Native reads the current MAC from the controller. Native starts a fresh DHCP exchange at boot and whenever the link returns. Other Ethernet chipsets need drivers. An absent or unsupported NIC leaves the dashboard and USB running offline.
 - NVMe follows the loaded image's device path. GPT identity and geometry still restrict the boot ESP and workspace. Moving a controller does not change write permissions. A different disk needs its own provisioned layout. The first NVMe queue uses MSI-X or MSI when available. Three missed wakes switch subsequent waits to polling. The command path is synchronous.
 - The page pool uses conventional write-back memory from the final UEFI map, excluding runtime regions and the first MiB. It supports up to 256 simultaneous allocations on the boot processor. The pool excludes memory reserved at boot. It does not measure installed DIMM capacity.
 - The existing CPU frequency controls, three secondary workers, Dell reset method, paired workstation, SSH credentials and disk policy need separate checks on a new PC. Discovery alone does not make another PC compatible.
 
 ### USB and board services
 
-Native starts the first xHCI controller when the bare-metal dashboard comes online. `usb` lists the interrupt mode, counters, last changed root port, devices and mount names. `irq` includes USB interrupts. `usb start` remains compatible with older clients and is a no-op when the controller is already running.
+Native starts the first xHCI controller during link negotiation, before DHCP. `usb` lists the interrupt mode, counters, last changed root port, devices and mount names. `irq` includes USB interrupts. `usb start` remains compatible with older clients and is a no-op when the controller is already running.
 
 The controller posts a port status event on connection changes. MSI or MSI-X wakes core 0. Native handles events outside the interrupt handler, allowing 100 ms for a new connection to settle. On unplug it invalidates USB file handles and waits for Disable Slot to finish before recycling the device's pages. An unconfirmed release quarantines those pages until restart. Without an interrupt vector the console loop checks the event ring. Setup and synchronous disk transfers still wait for command completion.
 
@@ -23,7 +23,7 @@ The controller posts a port status event on connection changes. MSI or MSI-X wak
 - Up to eight active slots share the controller, including hubs. One external hub tier and up to 15 downstream ports per hub are supported. The driver uses the first matching interface on a composite device. Devices requiring a vendor protocol, nested hubs and non-boot HID devices may remain unbound.
 - USB mass storage uses Bulk-Only Transport, LUN 0, 512-byte sectors and 32-bit LBAs. Native selects one data volume on each compatible disk, either directly or on a primary MBR or standard GPT partition. UAS, extended partitions and multiple simultaneous volumes on one device are unsupported. Only attach trusted media. Mount paths are reused after a drive leaves, so check `usb` and `ls /` before copying.
 - The dashboard marks writable volumes `RW` and protected volumes `RO`. The `usb` report includes write protection or failure reasons. Native checks MODE SENSE, then requires SYNCHRONIZE CACHE or an explicit caching page reporting write-through. A failed transfer or flush blocks further writes on that mount. Close files, finish the SFTP session and run `eject /usb` in SSH. Wait for `Safe to remove`. Reconnect to mount again. Power loss or removal during a write may require a filesystem check.
-- NTFS 3.x writes require a clean volume and a successful hibernation and log check. There is no automatic repair. The [NTFS adapter](source/native/ntfs) uses an 8 MiB heap for each mounted NTFS disk. The console exposes ordinary files and folders using ASCII paths. It excludes metadata, encrypted files, reparse points and named streams. System, compressed and read-only files are protected from changes.
+- NTFS 3.x writes require a clean volume and a successful hibernation and log check. There is no automatic repair. The [NTFS adapter](source/native/filesystem/ntfs) uses an 8 MiB heap for each mounted NTFS disk. The console exposes ordinary files and folders using ASCII paths. It excludes metadata, encrypted files, reparse points and named streams. System, compressed and read-only files are protected from changes.
 
 
 `sensors` shows a short package energy sample and supported temperature readings. The board's fan remains under firmware control. `watchdog` only inspects state. It never arms or reloads the timer. `sata` reads controller status without submitting disk commands. The graphics path uses the existing framebuffer. Native has no audio, Wi-Fi, Bluetooth or general GPIO driver. `poweroff` requests shutdown using UEFI runtime services. The Dell shutdown path has not been exercised.
@@ -89,19 +89,21 @@ core 1 stop
 core 2 stop
 ```
 
-The [C worker](source/native/worker.c) is built as a freestanding 32-bit image embedded in Native. Each secondary processor owns its own startup page, stack, command slot and result counters. It runs a block of 1024 samples, publishes a snapshot and checks for stop and frequency changes. The reported longest block includes loop and publication overhead between samples. The two built-in workloads use generated data. New workload code requires a rebuild. SSH accepts job names only.
+The [C worker](source/native/core/cpu/worker.c) is built as a freestanding 32-bit image embedded in Native. Each secondary processor owns its own startup page, stack, command slot and result counters. It runs a block of 1024 samples, publishes a snapshot and checks for stop and frequency changes. The reported longest block includes loop and publication overhead between samples. The two built-in workloads use generated data. New workload code requires a rebuild. SSH accepts job names only.
 
 ## Interrupts and deadlines
 
 The four processors have separate interrupt tables and one-shot local timers. Native checks delivery during startup. This Dell uses invariant TSC deadlines. QEMU uses calibrated APIC countdown timers. See [Intel SDM volume 3A, local APIC timer](https://cdrdv2-public.intel.com/835754/253668-sdm-vol-3a.pdf#page=410).
 
-Core 0 handles several deadlines with one hardware timer. The [deadline selector](source/native/deadlines.h) chooses the earliest wake time for network protocol work, DHCP renewal, chart refresh and status updates. The [event loop](source/native/events.h) arms the Realtek MSI, rechecks DMA ownership and pending status, sets the local timer and sleeps. Ethernet can wake the processor early. The interrupt stubs acknowledge the local APIC and record counters. Packet handling and storage stay outside the handlers.
+Core 0 handles several deadlines with one hardware timer. The [deadline selector](source/native/core/timers/deadlines.h) chooses the earliest wake time for network protocol work, DHCP renewal, chart refresh and status updates. The [event loop](source/native/drivers/ethernet/events.h) arms the Realtek MSI, rechecks DMA ownership and pending status, sets the local timer and sleeps. Ethernet can wake the processor early. The interrupt stubs acknowledge the local APIC and record counters. Packet handling and storage stay outside the handlers.
 
-Run `irq` twice to see deltas. The counts measure delivered interrupts, not total packets. Several packets can arrive together. The online console falls back to timed polling if it cannot configure MSI or the wake timer. Boot-time DHCP, NVMe startup, USB commands and some device synchronization still use polling. A long synchronous operation can postpone network service.
+Run `irq` twice to see deltas. The counts measure delivered interrupts, not total packets. Several packets can arrive together. The online console falls back to timed polling if it cannot configure MSI or the wake timer. DHCP and the dashboard share one-shot deadlines with the USB and Ethernet interrupt paths. NVMe startup, USB commands and some device synchronization still use polling. A long synchronous operation can postpone network service.
 
 Each other core runs one job at a time. The one-second benchmark arms a local timer and checks elapsed TSC time at block boundaries. Continuous jobs run without a periodic scheduler interrupt. There is no general-purpose task scheduler or hard real-time guarantee.
 
 ## Live display and frequency
+
+The dashboard renders before network setup. It shows link and DHCP progress in the address row. Charts, USB input and telemetry continue during link negotiation and retries. Unplugging Ethernet clears the old IP and ends any SSH or SFTP session. Once the cable is back, wait for a fresh address and Port 2222, then reconnect. An interrupted upload can leave a partial file. Verify the destination before using it.
 
 The Dell displays its DHCP address, link speed and SSH/SFTP status at the top. The next row shows the boot core's active frequency and digital temperature sensor reading. The lower section shows Native RAM alongside the Workspace, EFI and USB volumes. Storage percentages, free space and totals use the filesystem's usable capacity after overhead. A detected USB disk that cannot be mounted appears with its port and status. If more than two external disks are connected, the external rows rotate every six seconds. `usb` reports raw capacity, filesystem type, mount name and usable space over SSH.
 
@@ -139,7 +141,7 @@ Register references include the [Intel processor manuals](https://www.intel.com/
 
 ## SFTP storage and Native updates
 
-Native 17.8 exposes the following mounts to the paired workstation.
+Native 18.1 exposes the following mounts to an authenticated client.
 
 | SFTP path | Dell location |
 | --- | --- |
@@ -189,17 +191,17 @@ Use the identifiers reported by this Dell. BootNext is normally consumed by firm
 
 - [Menu 09](source/menu) keeps the original 1.6-second reveal, gives the selection two seconds and fades out for 0.4 seconds. It applies the original animation deltas in order and draws its own countdown. The four-second animation target excludes firmware boot and file loading. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
 - The menu loads `Motion.bin` from `\EFI\OptiPlexLab` on the NVMe EFI system partition. The 1280 × 720 animation is centered on the display. The 256-color frames update only changed parts of the framebuffer. An unsupported video mode or unavailable animation starts Windows.
-- [Native 17.8](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the dashboard and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
+- [Native 18.1](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the dashboard and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
 - F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The preceding Native and menu builds were retained as `N173.bak` and `M08.bak` on the Dell EFI partition.
 
 ## Networking and key handling
 
-The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [console](source/native/console) uses [smoltcp](https://github.com/smoltcp-rs/smoltcp) and [zssh](https://github.com/TomCrypto/zssh) without an OS runtime. The server accepts one Ed25519 client identity for `lab` on TCP 2222. It only processes TCP frames from the configured workstation MAC on this /24 LAN. Key authentication is required even for that MAC.
+The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [console](source/native/services/console) uses [smoltcp](https://github.com/smoltcp-rs/smoltcp) and [zssh](https://github.com/TomCrypto/zssh) without an OS runtime. The server accepts one Ed25519 client identity for `lab` on TCP 2222. Any reachable client on the local /24 can attempt the SSH handshake. The user and Ed25519 public key authorize access. Native keeps an Ethernet return address only for the current TCP connection. Reconnecting from a different network adapter requires no pairing change.
 
 - The workstation stores `lab_ed25519` and `known_hosts` under `%LOCALAPPDATA%\OptiPlexLab`. The launcher expects `192.168.1.223`. If DHCP changes, verify the new address on screen and update both the launcher and the pinned host entry.
 - On the Dell, `\EFI\OptiPlexLab\Console.key` is a separate 64-byte file containing the Dell's 32-byte Ed25519 host seed followed by the workstation's 32-byte public key. The EFI partition is unencrypted. Protect physical and administrator access to the drive. Never upload the key file. The release excludes keys and does not automatically pair a new machine. Preserve this file on updates.
 - Missing credentials, missing stack space or unavailable RDSEED leave SSH disabled. SSH setup has a 20-second deadline. TCP idle timeout is five minutes. The session ends after 15 minutes or on link loss or DHCP refresh. Reconnect if needed.
-- For the first 120 seconds, Native sends local diagnostic counters to the X570 using EtherType 0x88B5. They include menu frame timing. This is experimental lab software for the trusted LAN. Keep port 2222 off the public internet. The embedded SSH library uses classical key exchange.
+- Native no longer transmits startup diagnostics. Use the authenticated console for status and counters. This is experimental lab software for the trusted LAN. Keep port 2222 off the public internet. The embedded SSH library uses classical key exchange.
 
 ## Hardware verification
 
@@ -208,6 +210,7 @@ The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [
 | Menu 08 | 59.9 FPS over 300 frames at 1920 × 1080 output. Framebuffer update mean 7.39 ms, maximum 9.14 ms. Monitor synchronization was not measured. |
 | Native 11.1 | Boot processor initial APIC ID 0, framebuffer 1920 × 1080, 1 Gbps, DHCP 192.168.1.223 |
 | Menu 09 | Both VM boot paths passed. Timer test checks the two 60-frame numerals and all motion deltas. The Dell booted Native automatically. |
+| Native 18.1 | Dell booted at 1920 × 1080 with 1 Gbps Ethernet. SSH, SFTP workspace round trip and exFAT reads across 4 GiB passed. The VM checked offline rendering. Host tests exercised 50 simulated DHCP reconnects and changes of client MAC. |
 | Native 17.8 | Dell exFAT write tests on 17.7 included SSH, SFTP, binary comparison after eject and reboot, mkdir, rename and cleanup. Added read-only exFAT allocation checks in 17.8. NTFS writes, protected media and flush failure use synthetic images. The VM checks exFAT and NTFS through the xHCI transport, independent of the SSH test harness. |
 | Native 17.4 | The Dell mounted a 058f:6387 USB drive read-only as exFAT. SSH reported the correct large file sizes. SFTP read the first sector, across the 4 GiB boundary and the final sector of a 6,482,409,472-byte ISO. |
 | Native 17.2 | Dell xHCI MSI active. The keyboard on root port 2 reconnected and registered two local actions. Free page capacity matched the value before unplugging. Hub, mouse and USB storage tests used emulated devices. |
@@ -233,6 +236,8 @@ The isolated Linux test additionally checked a wrong key, wrong user and unknown
 
 ## Build and test
 
+See the [Native source map](source/native/README.md) for startup order, hardware policy, versioning and test boundaries.
+
 Use x86-64 Linux with GNU-EFI, GCC with freestanding -m32 support, G++ for the offline menu animation encoder, binutils with elf_i386 support, file, AddressSanitizer, UBSan, Rust and Cargo. The tested Rust version was 1.93.1. Set `EFI_PREFIX` when GNU-EFI is installed outside `/usr`. The first native build downloads the locked Rust dependencies.
 
 ```sh
@@ -246,14 +251,14 @@ bash source/recovery/build.sh
 To exercise the freestanding TCP and SSH library with temporary keys in an isolated network namespace, use a Linux environment with TUN, iproute2, OpenSSH, Python 3 and permission to create network namespaces.
 
 ```sh
-unshare -n bash source/native/console/check.sh
+unshare -n bash source/native/services/console/check.sh
 ```
 
 After building the menu and Native, run the storage test with QEMU x86-64, OVMF, Python 3, gdisk, mtools, dosfstools, exfatprogs and ntfs-3g. It uses synthetic media, a relocated NVMe device, a hot-plugged keyboard, a hub with a mouse and multiple USB disk images. It checks DMA32 pages, NVMe interrupts, ten disconnect and reconnect cycles, IRQ delivery, mouse movement, a USB drive replacement with a file open and a second drive remaining mounted. The VM writes to MBR exFAT and GPT NTFS and checks an adjacent canary partition. The isolated SSH and SFTP test checks FAT16, FAT32, exFAT and NTFS writes and independent readback. It verifies unchanged hashes on protected FAT and dirty NTFS, plus rejection of further writes after a failed flush. The four-CPU VM checks local timers, wake from HLT, a simulated interrupt on the network vector, simultaneous jobs, job completion, stops and acknowledgement of simulated targets without programming physical performance controls. The VM writes and reads a test file on its synthetic ESP after ExitBootServices. The result must match the host CRC32. Set `OVMF_CODE`, `OVMF_VARS` and `QEMU_DATA` to override the standard Linux paths.
 
 ```sh
 bash source/native/check-storage.sh
-unshare -n bash source/native/console/check-dual.sh
+unshare -n bash source/native/services/console/check-dual.sh
 ```
 
-Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-17.8.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
+Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-18.1.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.

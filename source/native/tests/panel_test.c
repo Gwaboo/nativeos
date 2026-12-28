@@ -1,0 +1,93 @@
+// Host render of the same pixels Native writes. Run with --preview for PPM.
+#include <stdint.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include <assert.h>
+#define PANEL_TEST
+#include "ui/panel.h"
+static void render(unsigned w,unsigned h,int output){
+    unsigned stride=w+7;
+    uint32_t *buf=calloc(stride*h,4);assert(buf);
+    screen=(Display){buf,w,h,stride,screen.red_first};
+    uint32_t *ram=malloc(canvas_bytes());assert(ram);
+    canvas_init(ram);panel_valid=0;writes=0;
+    Panel p={.phase=NET_ONLINE,.ssh=1,.ip=0xc0a801df,.mbps=1000,.mhz=2800,.temperature=42,
+        .total={21462253568ULL,268419072},.available={21462056960ULL,195517440}};
+    p.ram_free=4122326;
+    p.drive[2]=1;p.state[2]=3;p.total[2]=476452ULL<<20;p.available[2]=461829ULL<<20;
+    for(unsigned i=0;i<HISTORY;i++)p.ram[i]=6552+(i>=15?32:0)+(i>=30&&i<49?8:0);
+    // Illustrative history for the host-only preview and redraw test.
+    p.points=HISTORY;p.job[1]=1;p.job[2]=2;
+    for(unsigned i=0;i<HISTORY;i++){
+        p.trace[0][i]=3+(i*13%5)+(i%11==5?26:i%11==6?10:0)+(i==33?55:0);
+        p.trace[1][i]=(i>9&&i<24)||i>31?100:0;
+        p.trace[2][i]=(i>4&&i<10)||(i>23&&i<29)||i>48?100:0;
+        p.trace[3][i]=(i>17&&i<23)||(i>39&&i<45)?100:0;
+    }
+    panel_draw(&p);
+    assert(writes==(uint64_t)w*h);
+    writes=0;panel_draw(&p);assert(!writes);
+    if(output==2){
+        p.phase=NET_LINK;p.ssh=0;p.ip=p.mbps=0;
+        panel_draw(&p);
+    }
+    if(output){
+        printf("P6\n%u %u\n255\n",w,h);
+        for(unsigned y=0;y<h;y++)for(unsigned x=0;x<w;x++){
+            uint32_t rgb=buf[y*stride+x];
+            putchar(rgb>>16);putchar(rgb>>8);putchar(rgb);
+        }
+    }
+    uint32_t *old=malloc(stride*h*4);assert(old);
+    memcpy(old,buf,stride*h*4);
+    // Each link phase updates the header only and preserves chart pixels.
+    Panel original=p;
+    for(int phase=NET_START;phase<=NET_ABSENT;phase++){
+        p.phase=(NetPhase)phase;p.ssh=0;
+        p.ip=phase==NET_ONLINE?original.ip:0;
+        p.mbps=phase>=NET_OFFER&&phase<=NET_ONLINE?1000:0;
+        panel_draw(&p);
+        assert(!memcmp(buf+stride*(h/3),old+stride*(h/3),stride*(h-h/3)*4));
+        uint32_t *saved=malloc(stride*h*4);assert(saved);
+        memcpy(saved,buf,stride*h*4);panel_valid=0;panel_draw(&p);
+        assert(!memcmp(saved,buf,stride*h*4));free(saved);
+    }
+    p=original;panel_draw(&p);
+    p.pointer=1;p.mx=w-1;p.my=h-1;panel_draw(&p);
+    p.mx=0;p.my=0;p.buttons=1;panel_draw(&p);
+    p.pointer=0;p.buttons=0;panel_draw(&p);
+    assert(!memcmp(buf,old,stride*h*4));writes=0;
+    // Change only a chart. The total number of writes must equal exactly
+    // the number of changed pixels. A clear followed by a redraw fails.
+    p.trace[0][60]=87;
+    panel_draw(&p);
+    uint64_t changed=0;
+    for(unsigned j=0;j<stride*h;j++)changed+=old[j]!=buf[j];
+    assert(writes==changed&&changed&&changed<w*h/40);
+    free(old);
+    p.job[1]=4;p.job[2]=3;p.trace[0][60]=99;p.points=20;
+    p.temperature=100;p.ssh=2;p.identify=1;p.mhz=799;p.ip=0xffffffff;
+    p.available[1]=p.total[1]=0;
+    panel_draw(&p);
+    uint32_t *snapshot=malloc(stride*h*4);assert(snapshot);
+    memcpy(snapshot,buf,stride*h*4);
+    panel_valid=0;panel_draw(&p);
+    assert(!memcmp(snapshot,buf,stride*h*4));
+    for(unsigned y=0;y<h;y++)for(unsigned x=w;x<stride;x++)assert(!buf[y*stride+x]);
+    p.drive[2]=17;p.state[2]=1;p.total[2]=0;
+    p.drive[3]=2;p.total[3]=500000000000ULL;p.available[3]=123400000000ULL;
+    p.ram[60]=12000;panel_draw(&p);
+    p.drive[2]=p.drive[3]=0;p.points=1;panel_draw(&p);
+    memcpy(snapshot,buf,stride*h*4);panel_valid=0;panel_draw(&p);
+    assert(!memcmp(snapshot,buf,stride*h*4));
+    note("Restarting");
+    free(snapshot);free(buf);free(ram);
+}
+int main(int argc,char **argv){
+    if(argc==2&&!strcmp(argv[1],"--offline")){render(1920,1080,2);return 0;}
+    if(argc==2&&!strcmp(argv[1],"--preview")){render(1920,1080,1);return 0;}
+    render(640,360,0);render(1024,768,0);render(1920,1080,0);
+    screen.red_first=1;render(1366,768,0);render(3840,2160,0);
+    puts("PASS: stride, bounds, redraw equivalence, exactly one write per changed pixel");
+}

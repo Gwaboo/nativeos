@@ -1,0 +1,662 @@
+#![no_std]
+macro_rules! native_version {
+    () => { concat!(env!("CARGO_PKG_VERSION_MINOR"), ".", env!("CARGO_PKG_VERSION_PATCH")) };
+}
+mod boot;
+mod cores;
+mod files;
+mod telemetry;
+// A single-connection console. The C poller retains ownership of Ethernet,
+// link changes, DHCP, ARP and ICMP. SSH authenticates the client key.
+use core::{
+    cell::RefCell,
+    fmt::{self, Write as _},
+    future::{poll_fn, Future},
+    task::{Context, Poll, Waker},
+};
+use embedded_io_async::{ErrorKind, ErrorType, Read, Write};
+use rand_chacha::ChaCha20Rng;
+use rand_core::{Rng, SeedableRng};
+use smoltcp::{
+    iface::{Config, Interface, SocketHandle, SocketSet, SocketStorage},
+    phy::{self, Device, Medium},
+    socket::tcp,
+    time::{Duration, Instant},
+    wire::{HardwareAddress, IpCidr, Ipv4Address},
+};
+use zssh::{
+    ed25519_dalek::{SigningKey, VerifyingKey},
+    AuthMethod, Behavior, PublicKey, Request, SecretKey, Transport, TransportError,
+};
+
+unsafe extern "C" {
+    fn volume_space(index: u32, total: *mut u64, available: *mut u64) -> i32;
+    fn lab_time() -> u64;
+    // -1 means the lease or link ended. Each poll consumes at most one packet.
+    fn lab_wait(tcp_us: u64);
+    fn lab_board(code: u32, dst: *mut u8, cap: u32) -> i32;
+    fn lab_irqs(data: *mut u64);
+    fn lab_listen();
+    fn lab_read(dst: *mut u8) -> i32;
+    fn lab_send(src: *const u8, n: usize);
+    fn lab_storage(dst: *mut u32);
+    fn lab_stats(dst: *mut u32);
+    fn lab_display(event: u32);
+    fn lab_poweroff();
+    fn lab_reboot();
+    fn lab_can_reboot() -> i32;
+    fn lab_fault() -> !;
+}
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    unsafe { lab_fault() }
+}
+fn now() -> Instant {
+    Instant::from_millis(unsafe { lab_time() } as i64)
+}
+fn display(n: u32) {
+    unsafe { lab_display(n) }
+}
+struct Link<'a>(Option<&'a [u8]>);
+struct Rx<'a>(&'a [u8]);
+struct Tx;
+impl phy::RxToken for Rx<'_> {
+    fn consume<R, F: FnOnce(&[u8]) -> R>(self, f: F) -> R {
+        f(self.0)
+    }
+}
+impl phy::TxToken for Tx {
+    fn consume<R, F: FnOnce(&mut [u8]) -> R>(self, n: usize, f: F) -> R {
+        let mut data = [0; 1500];
+        let r = f(&mut data[..n]);
+        unsafe { lab_send(data.as_ptr(), n) }
+        r
+    }
+}
+impl<'b> Device for Link<'b> {
+    type RxToken<'a>
+        = Rx<'a>
+    where
+        Self: 'a;
+    type TxToken<'a>
+        = Tx
+    where
+        Self: 'a;
+    fn receive(&mut self, _: Instant) -> Option<(Rx<'_>, Tx)> {
+        self.0.take().map(|p| (Rx(p), Tx))
+    }
+    fn transmit(&mut self, _: Instant) -> Option<Tx> {
+        Some(Tx)
+    }
+    fn capabilities(&self) -> phy::DeviceCapabilities {
+        let mut c = phy::DeviceCapabilities::default();
+        c.medium = Medium::Ip;
+        c.max_transmission_unit = 1500;
+        c
+    }
+}
+
+struct Stream<'a, 'b> {
+    set: &'a RefCell<SocketSet<'b>>,
+    handle: SocketHandle,
+}
+impl ErrorType for Stream<'_, '_> {
+    type Error = ErrorKind;
+}
+impl Read for Stream<'_, '_> {
+    async fn read(&mut self, b: &mut [u8]) -> Result<usize, ErrorKind> {
+        poll_fn(|_| {
+            let mut set = self.set.borrow_mut();
+            let sock = set.get_mut::<tcp::Socket>(self.handle);
+            if b.is_empty() {
+                return Poll::Ready(Ok(0));
+            }
+            if sock.can_recv() {
+                return Poll::Ready(sock.recv_slice(b).map_err(|_| ErrorKind::ConnectionAborted));
+            }
+            if !sock.may_recv() {
+                return Poll::Ready(Ok(0));
+            }
+            Poll::Pending
+        })
+        .await
+    }
+}
+impl Write for Stream<'_, '_> {
+    async fn write(&mut self, b: &[u8]) -> Result<usize, ErrorKind> {
+        poll_fn(|_| {
+            let mut set = self.set.borrow_mut();
+            let sock = set.get_mut::<tcp::Socket>(self.handle);
+            if !sock.may_send() {
+                return Poll::Ready(Err(ErrorKind::ConnectionAborted));
+            }
+            if sock.can_send() || b.is_empty() {
+                return Poll::Ready(sock.send_slice(b).map_err(|_| ErrorKind::ConnectionAborted));
+            }
+            Poll::Pending
+        })
+        .await
+    }
+    async fn flush(&mut self) -> Result<(), ErrorKind> {
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Command {
+    Board(u32),
+    Cpu,
+    Freq(u32),
+    Core(u8, u8),
+    Temp,
+    Limits,
+    Jitter,
+    Irq,
+    Status,
+    Net,
+    Nvme,
+    Fs,
+    Identify,
+    Clear,
+    Help,
+    Exit,
+    NoReset,
+    PowerOff,
+    Reboot,
+    Boot([u8; 512], usize),
+    Files([u8; 512], usize),
+    Unknown,
+}
+fn parse(s: &str) -> Command {
+    match s.trim() {
+        "reboot" if unsafe { lab_can_reboot() } == 0 => Command::NoReset,
+        "poweroff" => Command::PowerOff,
+        "reboot" => Command::Reboot,
+        t if t.len() <= 512
+            && matches!(t.split(' ').next(), Some("ls" | "cat" | "write" | "save")) =>
+        {
+            let mut bytes = [0; 512];
+            bytes[..t.len()].copy_from_slice(t.as_bytes());
+            Command::Files(bytes, t.len())
+        }
+        t if t == "boot" || t.starts_with("boot ") => {
+            if t.len() > 512 {
+                return Command::Unknown;
+            }
+            let mut b = [0; 512];
+            b[..t.len()].copy_from_slice(t.as_bytes());
+            Command::Boot(b, t.len())
+        }
+        "cores" => Command::Core(4, 0),
+        t if t == "core" || t.starts_with("core ") => cores::parse(t),
+        "freq" => Command::Freq(0),
+        "freq max" => Command::Freq(3100),
+        t if t.starts_with("freq ") => {
+            let raw = t[5..].trim();
+            let n = raw.parse::<u32>().unwrap_or(0);
+            let ok = raw.bytes().all(|c| c.is_ascii_digit())
+                && (800..=3100).contains(&n)
+                && n % 100 == 0;
+            Command::Freq(if ok { n } else { u32::MAX })
+        }
+        "cpu" => Command::Cpu,
+        "limits" => Command::Limits,
+        "temp" => Command::Temp,
+        "pci" => Command::Board(1),
+        "pci bars" => Command::Board(2),
+        "mem" => Command::Board(3),
+        "mem test" => Command::Board(4),
+        "rtc" => Command::Board(5),
+        "sensors" => Command::Board(7),
+        "watchdog" => Command::Board(8),
+        "sata" => Command::Board(9),
+        "usb" => Command::Board(10),
+        "usb start" => Command::Board(11),
+        t if t.starts_with("eject ") || t.starts_with("check ") => {
+            let (op, mount) = t.split_once(' ').unwrap();
+            let index = match mount.as_bytes() {
+                b"/usb" => 0,
+                [b'/', b'u', b's', b'b', n @ b'2'..=b'8'] => u32::from(*n - b'1'),
+                _ => return Command::Unknown,
+            };
+            let base = if op == "eject" { 12 } else { 20 };
+            Command::Board(base + index)
+        }
+        "board" => Command::Board(6),
+        "irq" | "clocks" => Command::Irq,
+        "jitter" => Command::Jitter,
+        "status" => Command::Status,
+        "net" => Command::Net,
+        "nvme" => Command::Nvme,
+        "fs" => Command::Fs,
+        "identify" => Command::Identify,
+        "clear" => Command::Clear,
+        "help" => Command::Help,
+        "exit" | "quit" => Command::Exit,
+        _ => Command::Unknown,
+    }
+}
+struct Session<'a, 'b> {
+    stream: Stream<'a, 'b>,
+    rng: ChaCha20Rng,
+    host: SecretKey,
+    client: VerifyingKey,
+}
+impl<'a, 'b> Behavior for Session<'a, 'b> {
+    type Stream = Stream<'a, 'b>;
+    fn stream(&mut self) -> &mut Self::Stream {
+        &mut self.stream
+    }
+    type Random = ChaCha20Rng;
+    fn random(&mut self) -> &mut Self::Random {
+        &mut self.rng
+    }
+    fn host_secret_key(&self) -> &SecretKey {
+        &self.host
+    }
+    type User = ();
+    fn allow_user(&mut self, user: &str, method: &AuthMethod) -> Option<()> {
+        match method {
+            AuthMethod::PublicKey(PublicKey::Ed25519 { public_key })
+                if user == "lab" && public_key == &self.client =>
+            {
+                Some(())
+            }
+            _ => None,
+        }
+    }
+    fn allow_shell(&self) -> bool {
+        true
+    }
+    type Command = Command;
+    fn parse_command(&mut self, c: &str) -> Command {
+        parse(c)
+    }
+}
+
+struct Reply {
+    bytes: [u8; 8192],
+    status: u32,
+    len: usize,
+}
+impl fmt::Write for Reply {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let end = self.len + s.len();
+        self.bytes
+            .get_mut(self.len..end)
+            .ok_or(fmt::Error)?
+            .copy_from_slice(s.as_bytes());
+        self.len = end;
+        Ok(())
+    }
+}
+fn storage_reply(out: &mut Reply, cmd: Command) -> fmt::Result {
+    let mut a = [0u32; 16];
+    unsafe { lab_storage(a.as_mut_ptr()) };
+    if cmd == Command::Fs {
+        for (i, label) in ["Workspace", "EFI"].iter().enumerate() {
+            let (mut total, mut free) = (0u64, 0u64);
+            if unsafe { volume_space(i as u32, &mut total, &mut free) } != 0 {
+                writeln!(out, "{label} | {free} bytes free / {total} bytes usable\r")?;
+            }
+        }
+        writeln!(
+            out,
+            "GPT #4 | LABDATA 20 GiB | /workspace = L:\\workspace | {}\r",
+            if files::ready() {
+                "read/write"
+            } else {
+                "offline"
+            }
+        )?;
+    }
+    let phase = a[0] as usize;
+    let names = [
+        "not probed",
+        "PCI path",
+        "NVMe namespace or HD path",
+        "PCI class or BAR",
+        "DMA allocation",
+        "boot device identity",
+        "PCI resource",
+        "capabilities",
+        "controller disable",
+        "controller enable",
+        "controller identify",
+        "namespace identify",
+        "completion queue",
+        "submission queue",
+        "GPT",
+        "FAT32 BPB",
+        "lab directory",
+        "Menu.efi",
+        "Native.efi",
+        "Motion.bin",
+        "OK",
+    ];
+    if phase != 20 {
+        writeln!(
+            out,
+            "Boot check stopped at {} (stage {}, code {:x})\r",
+            names.get(phase).unwrap_or(&"unknown"),
+            phase,
+            a[1]
+        )?;
+    }
+    if cmd == Command::Nvme {
+        if phase < 6 {
+            return Ok(());
+        }
+        let bytes = (a[5] as u64 | ((a[6] as u64) << 32)) * a[4] as u64;
+        write!(
+            out,
+            "NVMe {:04x}:{:04x} | PCI {:02x}:{:02x}.{} | NS {}\r\n",
+            a[2] & 65535,
+            a[2] >> 16,
+            (a[15] >> 16) & 255,
+            (a[15] >> 11) & 31,
+            (a[15] >> 8) & 7,
+            a[3]
+        )?;
+        if phase >= 12 {
+            write!(
+                out,
+                "{} bytes | {} B sectors | {} reads at boot\r\n",
+                bytes, a[4], a[7]
+            )?;
+        }
+    } else if phase == 20 {
+        write!(
+            out,
+            "GPT #{} | FAT32 {} MiB | {} B clusters | read-only boot check\r\n",
+            a[8],
+            (a[9] as u64 * a[4] as u64) >> 20,
+            a[4] * a[10]
+        )?;
+        write!(
+            out,
+            "Menu.efi   {} bytes\r\nNative.efi {} bytes CRC32 {:08x}\r\nMotion.bin {} bytes\r\n",
+            a[11], a[12], a[14], a[13]
+        )?;
+    }
+    Ok(())
+}
+
+fn interrupt_report(out: &mut Reply) -> fmt::Result {
+    let mut a = [0u64; 13];
+    unsafe { lab_irqs(a.as_mut_ptr()) }
+    let mode = match a[0] {
+        2 => "TSC deadline",
+        1 => "APIC countdown",
+        _ => "unavailable",
+    };
+    writeln!(out, "TSC {} Hz | one-shot timers {mode}\r", a[1])?;
+    writeln!(
+        out,
+        "Timer IRQs | core 0 {} | core 1 {} | core 2 {} | core 3 {}\r",
+        a[2], a[3], a[4], a[5]
+    )?;
+    writeln!(
+        out,
+        "RTL8168H {} | network IRQs {} | other {} | setup {}/4\r",
+        if a[8] == 4 { "MSI" } else { "polling" },
+        a[6],
+        a[7],
+        a[8]
+    )?;
+    writeln!(out, "xHCI USB IRQs {}\r", a[12])?;
+    writeln!(
+        out,
+        "Core 0 sleeps {} | asleep {} ms | poll waits {}\r",
+        a[9], a[10], a[11]
+    )
+}
+
+fn answer(cmd: Command) -> Reply {
+    let mut out = Reply {
+        bytes: [0; 8192],
+        status: 0,
+        len: 0,
+    };
+    let mut s = [0u32; 12];
+    unsafe { lab_stats(s.as_mut_ptr()) };
+    let ip = Ipv4Address::from(s[0].to_be_bytes());
+    let _=match cmd{
+  Command::Nvme|Command::Fs=>storage_reply(&mut out,cmd),
+  Command::Board(code)=>{
+    // Negative lengths carry an error reply, independent of displayed text.
+    let n=unsafe{lab_board(code,out.bytes.as_mut_ptr(),out.bytes.len() as u32)};
+    out.len=(n.unsigned_abs() as usize).min(out.bytes.len());
+    if n<0 {out.status=1;}
+    Ok(())
+  },
+  Command::Irq=>interrupt_report(&mut out),
+  Command::Core(id,op)=>cores::answer(id,op,&mut out),
+  Command::Freq(mhz)=>telemetry::frequency(mhz,&mut out),
+  Command::Cpu|Command::Temp|Command::Limits|Command::Jitter=>telemetry::answer(cmd,&mut out),
+  Command::Status=>write!(out,"OptiPlex 3050 | Native {} | UEFI boot services exited\r\nConsole on boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\nDashboard | core 0 active clock {}\r\n",native_version!(),s[1],unsafe{lab_time()}/1000,s[2],s[3],ip,telemetry::mhz(s[11] as u64)),
+  Command::Net=>write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10]),
+  Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
+  Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
+  Command::Help=>out.write_str("board    Hardware and drivers\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nrtc      Hardware clock\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\njitter   100 ms loop gaps and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
+  Command::Boot(b,n)=>boot::answer(&b[..n],&mut out),
+  Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out){out.status=1;}Ok(())},
+  Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},
+  Command::PowerOff=>out.write_str("Powering off.\r\n"),
+  Command::Reboot=>out.write_str("Restarting Dell.\r\n"),
+  Command::Unknown=>out.write_str("Unknown command. Type help.\r\n"),
+  Command::Exit=>out.write_str("Goodbye.\r\n")
+ };
+    out
+}
+
+async fn serve<'a, 'b>(
+    opened: &core::cell::Cell<bool>,
+    reboot: &core::cell::Cell<Option<Command>>,
+    session: Session<'a, 'b>,
+) -> Result<(), TransportError<Session<'a, 'b>>> {
+    let mut packet = [0u8; 35000];
+    let mut server = Transport::new(&mut packet, session);
+    let mut channel = server.accept().await?;
+    opened.set(true);
+    display(1);
+    match channel.request() {
+        Request::Sftp => files::run(channel).await,
+        Request::Exec(cmd) => {
+            if matches!(cmd,Command::Reboot|Command::PowerOff){reboot.set(Some(cmd));}
+            let reply = answer(cmd);
+            channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
+            channel
+                .exit(if cmd == Command::Unknown {
+                    127
+                } else {
+                    reply.status
+                })
+                .await
+        }
+        Request::Shell => {
+            channel
+                .write_all_stdout(concat!("OptiPlex Lab ", native_version!(), " | type help\r\nlab> ").as_bytes())
+                .await?;
+            let mut input = [0u8; 512];
+            let mut used = 0;
+            let mut overflow = false;
+            loop {
+                // Return the complete credit to the transport before writing replies.
+                let mut buf = [0u8; 1];
+                if channel.read_exact_stdin(&mut buf).await? == 0 {
+                    break;
+                }
+                for &b in &buf {
+                    match b {
+                        b'\n' | b'\r' => {
+                            if used == 0 && !overflow {
+                                continue;
+                            }
+                            let cmd = if overflow {
+                                Command::Unknown
+                            } else {
+                                parse(core::str::from_utf8(&input[..used]).unwrap_or(""))
+                            };
+                            let reply = answer(cmd);
+                            channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
+                            if matches!(cmd,Command::Reboot|Command::PowerOff) {
+                                reboot.set(Some(cmd));
+                            }
+                            if cmd == Command::Exit || reboot.get().is_some() {
+                                return channel.exit(0).await;
+                            }
+                            used = 0;
+                            overflow = false;
+                            channel.write_all_stdout(b"lab> ").await?;
+                        }
+                        8 | 127 => used = used.saturating_sub(1),
+                        32..=126 if used < input.len() => {
+                            input[used] = b;
+                            used += 1;
+                        }
+                        _ => overflow = true,
+                    }
+                }
+            }
+            channel.exit(0).await
+        }
+    }
+}
+
+// The sole executor and poll loop. Each call services a single accepted
+// connection. Recreate the socket after close to avoid a long TIME_WAIT.
+fn pump(iface: &mut Interface, set: &RefCell<SocketSet<'_>>) -> bool {
+    let mut pkt = [0u8; 1500];
+    let n = unsafe { lab_read(pkt.as_mut_ptr()) };
+    if !(0..=1500).contains(&n) {
+        return false;
+    }
+    let mut dev = Link(if n > 0 {
+        Some(&pkt[..n as usize])
+    } else {
+        None
+    });
+    iface.poll(now(), &mut dev, &mut set.borrow_mut());
+    if n == 0 {
+        let sockets = set.borrow();
+        let delay = iface
+            .poll_delay(now(), &sockets)
+            .map(|d| d.total_micros())
+            .unwrap_or(200_000);
+        unsafe { lab_wait(delay) };
+    }
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *const [u8; 32]) {
+    let k = &*keys;
+    let Ok(client) = VerifyingKey::from_bytes(k[32..].try_into().unwrap()) else {
+        return;
+    };
+    if client.is_weak() {
+        return;
+    }
+    let mut rng = ChaCha20Rng::from_seed(*seed);
+    let mut config = Config::new(HardwareAddress::Ip);
+    config.random_seed = rng.next_u64();
+    let mut iface = Interface::new(config, &mut Link(None), now());
+    let address = Ipv4Address::from(ip.to_be_bytes());
+    iface.update_ip_addrs(|ips| {
+        let _ = ips.push(IpCidr::new(address.into(), 24));
+    });
+    let mut ctx = Context::from_waker(Waker::noop());
+    loop {
+        display(0);
+        unsafe { lab_listen() };
+        let mut rbuf = [0u8; 16384];
+        let mut tbuf = [0u8; 16384];
+        let mut socket = tcp::Socket::new(
+            tcp::SocketBuffer::new(&mut rbuf[..]),
+            tcp::SocketBuffer::new(&mut tbuf[..]),
+        );
+        socket.set_timeout(Some(Duration::from_secs(300)));
+        socket.set_nagle_enabled(false);
+        socket.set_ack_delay(None);
+        if socket.listen((address, 2222)).is_err() {
+            return;
+        }
+        let mut storage = [SocketStorage::EMPTY];
+        let mut sockets = SocketSet::new(&mut storage[..]);
+        let h = sockets.add(socket);
+        let set = RefCell::new(sockets);
+        let mut syn = None;
+        loop {
+            if !pump(&mut iface, &set) {
+                return;
+            }
+            let mut s = set.borrow_mut();
+            let tcp = s.get_mut::<tcp::Socket>(h);
+            if tcp.state() == tcp::State::Established {
+                break;
+            }
+            if tcp.state() == tcp::State::SynReceived {
+                let seen = syn.get_or_insert_with(now);
+                if now() - *seen > Duration::from_secs(8) {
+                    tcp.abort()
+                }
+            } else {
+                syn = None;
+            }
+            if !tcp.is_open() {
+                break;
+            }
+        }
+        if !set.borrow().get::<tcp::Socket>(h).may_send() {
+            continue;
+        }
+        let mut session_seed = [0u8; 32];
+        rng.fill_bytes(&mut session_seed);
+        let session = Session {
+            stream: Stream {
+                set: &set,
+                handle: h,
+            },
+            rng: ChaCha20Rng::from_seed(session_seed),
+            host: SecretKey::Ed25519 {
+                secret_key: SigningKey::from_bytes(k[..32].try_into().unwrap()),
+            },
+            client,
+        };
+        let opened = core::cell::Cell::new(false);
+        let reboot = core::cell::Cell::new(None);
+        let mut fut = core::pin::pin!(serve(&opened, &reboot, session));
+        let started = now();
+        loop {
+            if fut.as_mut().poll(&mut ctx).is_ready() {
+                break;
+            }
+            if !pump(&mut iface, &set) {
+                return;
+            }
+            if !set.borrow().get::<tcp::Socket>(h).is_open()
+                || now() - started > Duration::from_secs(if opened.get() { 900 } else { 20 })
+            {
+                break;
+            }
+        }
+        set.borrow_mut().get_mut::<tcp::Socket>(h).close();
+        let end = now() + Duration::from_secs(2);
+        while now() < end {
+            if !pump(&mut iface, &set) {
+                return;
+            }
+            let state = set.borrow().get::<tcp::Socket>(h).state();
+            if matches!(state, tcp::State::TimeWait | tcp::State::Closed) {
+                break;
+            }
+        }
+
+        match reboot.get() {
+            Some(Command::Reboot) => unsafe { lab_reboot() },
+            Some(Command::PowerOff) => unsafe { lab_poweroff() },
+            _ => (),
+        }
+    }
+}

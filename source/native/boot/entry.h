@@ -1,0 +1,60 @@
+EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
+    InitializeLib(image,sys);
+    reset_prepare(sys);
+    platform_prepare(sys);
+    EFI_LOADED_IMAGE *loaded=NULL;
+    if(EFI_ERROR(BS->HandleProtocol(image,&LoadedImageProtocol,(VOID**)&loaded)))loaded=NULL;
+    if(!screen_open(640,360))return EFI_UNSUPPORTED;
+    EFI_PHYSICAL_ADDRESS frames=0;
+    if(EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,
+        (canvas_bytes()+4095)/4096,&frames)))return EFI_OUT_OF_RESOURCES;
+    canvas_init((UINT32 *)(UINTN)frames);
+    provisioned=read_keys(loaded);
+    EFI_PHYSICAL_ADDRESS stack=0;
+    if(provisioned && !EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,2048,&stack)))
+        stack_top=(void *)(UINTN)(stack+2048*4096);
+    storage_prepare(loaded);
+    visit_pci(pci_firmware);
+    UINT64 t=ticks();if(EFI_ERROR(BS->Stall(50000)))return EFI_DEVICE_ERROR;
+    hz=(ticks()-t)*20;
+    if(hz<1000000||hz>20000000000ULL)return EFI_DEVICE_ERROR;
+    speed_prepare();
+    EFI_PHYSICAL_ADDRESS base=0xffffffffULL;
+    EFI_STATUS s=BS->AllocatePages(AllocateMaxAddress,EfiLoaderData,sizeof(Area)/4096,&base);
+    if(EFI_ERROR(s))return s;
+    ring=(Area *)(UINTN)base;
+    zero((UINT8 *)ring,sizeof(Area));
+    // Explicit Native allocations only. Do not charge firmware reservations
+    // or hardware address holes as RAM consumed by Native.
+    boot_pages=(canvas_bytes()+4095)/4096+sizeof(Area)/4096+
+               (loaded?(loaded->ImageSize+4095)/4096:0)+(stack_top?2048:0)+
+               (nv.dma?5:0)+(speed_pages[2]?3:0);
+    EFI_MEMORY_DESCRIPTOR *map=NULL;
+    UINTN bytes=0,k=0,ds=0;UINT32 ver=0;
+    Print(L"Bare Metal " NATIVE_VERSION_W L" - handing off\r\n");
+    if(BS->GetMemoryMap(&bytes,NULL,&k,&ds,&ver)!=EFI_BUFFER_TOO_SMALL)goto fail;
+    UINTN cap=bytes+65536;
+    if(EFI_ERROR(BS->AllocatePool(EfiLoaderData,cap,(VOID**)&map)))goto fail;
+    for(int i=0;i<3;i++){
+        bytes=cap;
+        s=BS->GetMemoryMap(&bytes,map,&k,&ds,&ver);
+        if(EFI_ERROR(s))break;
+        s=BS->ExitBootServices(image,k);
+        if(s==EFI_INVALID_PARAMETER)continue;
+        if(EFI_ERROR(s))break;
+        __asm__ volatile("cli":::"memory");
+        for(UINTN off=0;ds>=sizeof(*map)&&off+ds<=bytes;off+=ds){
+            EFI_MEMORY_DESCRIPTOR *m=(void *)((UINT8 *)map+off);
+            if(m->Type==EfiConventionalMemory && (m->Attribute&EFI_MEMORY_WB) &&
+               !(m->Attribute&EFI_MEMORY_RUNTIME))pages_add(m->PhysicalStart,m->NumberOfPages);
+        }
+        pci_discover();
+        Device *net=pci_network();
+        if(net){nic_key=net->key;bar=(UINT32)pci_base(net,2);}
+        run();
+    }
+    stop("ExitBootServices failed. Power cycle.");
+fail:
+    BS->FreePages(base,sizeof(Area)/4096);
+    return EFI_OUT_OF_RESOURCES;
+}

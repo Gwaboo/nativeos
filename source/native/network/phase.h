@@ -1,0 +1,2 @@
+#pragma once
+typedef enum {NET_START,NET_LINK,NET_OFFER,NET_ACK,NET_RETRY,NET_ONLINE,NET_ABSENT} NetPhase;
