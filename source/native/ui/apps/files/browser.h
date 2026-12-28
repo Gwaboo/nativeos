@@ -1,3 +1,4 @@
+static int browser_drives[8];
 // Resolve files through the same virtual mounts as SSH. Never retain a
 // filesystem handle across input events or close a remote client's handles.
 extern int ws_idle(void);
@@ -166,30 +167,30 @@ static void file_step(int n){
 }
 static void file_key(int k,int mods){
     if(browser.mode>=FILE_PATH){
-        if(k==43)browser.cancel^=1;
-        else if(k==41||((k==40||k==88)&&browser.cancel))browser.mode=FILE_LIST;
-        else if(k==40||k==88)file_apply();
+        if(k==HID_TAB)browser.cancel^=1;
+        else if(k==HID_ESC||((k==HID_ENTER||k==HID_KP_ENTER)&&browser.cancel))browser.mode=FILE_LIST;
+        else if(k==HID_ENTER||k==HID_KP_ENTER)file_apply();
         else if(browser.mode!=FILE_REMOVE&&!browser.cancel)
             line_edit(&browser.editor,browser.edit,PATH_CAP,k,mods);
         return;
     }
-    if(k==41||k==42||((mods&68)&&k==82)){file_up();return;}
-    if(k==82||k==81){file_step(k==81?1:-1);return;}
-    if(k==74||k==77){
-        if(browser.mode==FILE_VIEW)file_step(k==74?-FILE_LINES:FILE_LINES);
-        else if(browser.count){browser.sel=k==74?0:browser.count-1;file_step(0);}
+    if(k==HID_ESC||k==HID_BACKSPACE||((mods&MOD_ALT)&&k==HID_UP)){file_up();return;}
+    if(k==HID_UP||k==HID_DOWN){file_step(k==HID_DOWN?1:-1);return;}
+    if(k==HID_HOME||k==HID_END){
+        if(browser.mode==FILE_VIEW)file_step(k==HID_HOME?-FILE_LINES:FILE_LINES);
+        else if(browser.count){browser.sel=k==HID_HOME?0:browser.count-1;file_step(0);}
         return;
     }
-    if(browser.mode==FILE_VIEW&&(k==75||k==78)){file_step(k==75?-file_rows():file_rows());return;}
+    if(browser.mode==FILE_VIEW&&(k==HID_PAGE_UP||k==HID_PAGE_DOWN)){file_step(k==HID_PAGE_UP?-file_rows():file_rows());return;}
     if(browser.mode!=FILE_LIST)return;
-    if(k==40||k==88)file_open();
-    else if(k==75||k==78)file_page(k==75?-1:1);
-    else if(k==79||k==80)file_history(k==79?1:-1);
-    else if(k==76)file_prompt(FILE_REMOVE);
-    else if(mods&17){
-        if(k==15)file_prompt(FILE_PATH);
-        if(k==17)file_prompt(FILE_MKDIR);
-        if(k==21)file_list();
-        if(k==8)file_prompt(FILE_RENAME);
+    if(k==HID_ENTER||k==HID_KP_ENTER)file_open();
+    else if(k==HID_PAGE_UP||k==HID_PAGE_DOWN)file_page(k==HID_PAGE_UP?-1:1);
+    else if(k==HID_RIGHT||k==HID_LEFT)file_history(k==HID_RIGHT?1:-1);
+    else if(k==HID_DELETE)file_prompt(FILE_REMOVE);
+    else if(mods&MOD_CTRL){
+        if(k==HID_L)file_prompt(FILE_PATH);
+        if(k==HID_N)file_prompt(FILE_MKDIR);
+        if(k==HID_R)file_list();
+        if(k==HID_E)file_prompt(FILE_RENAME);
     }
 }

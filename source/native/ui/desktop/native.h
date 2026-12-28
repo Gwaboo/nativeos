@@ -62,14 +62,14 @@ static void ui_metrics(void){
            (s->protocol==2?"Mouse":"Keyboard"):"USB device");
         append_text(p,s->ejected?"   Safe to remove":s->ready?"   Ready":"   Present");
     }
-    if(shown(APP_SETTINGS)&&desk.section==4)ui_frequency(0);
+    if(shown(APP_SETTINGS)&&desk.section==SEC_CPU)ui_frequency(0);
 }
 static int desktop_report(unsigned request,unsigned char *dst,unsigned cap){
     if(request)desk.requested=request;
     char line[260];
     char *p=append_text(line,"Desktop | ");
     int id=foreground();
-    p=append_text(p,id<0?"Home":names[id]);
+    p=append_text(p,id<0?"Home":apps[id].name);
     if(id==APP_SETTINGS)p=append_text(append_text(p," / "),sections[desk.section]);
     if(desk.menu==MENU_START)p=append_text(p," | Start open");
     p=append_text(p,desk.solid?" | Solid":" | Alpine");
@@ -99,7 +99,7 @@ static unsigned desktop_wallpaper(EFI_LOADED_IMAGE *loaded){
     if(EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,count,&mem)))return 0;
     UINT32 *dst=(void *)(UINTN)mem,*src=dst;
     if(screen.width!=1920||screen.height!=1080)src=AllocatePool(BYTES);
-    int ok=src&&read_local(loaded,L"\\EFI\\OptiPlexLab\\Alpine.bgrx",(UINT8*)src,BYTES,&size)&&size==BYTES;
+    int ok=src&&read_local(loaded,PLATFORM_WALLPAPER,(UINT8*)src,BYTES,&size)&&size==BYTES;
     if(ok){
         if(src!=dst||screen.red_first){
             for(unsigned y=0;y<screen.height;y++)for(unsigned x=0;x<screen.width;x++)

@@ -1,0 +1,97 @@
+enum { SETTINGS_SIDE_STEP=39 };
+enum { OPEN_MONITOR, WALL_ALPINE, WALL_SOLID, TOGGLE_CLOCK, OPEN_FILES,
+       CPU_DOWN, CPU_UP, CPU_MAX, CPU_MONITOR, SETTING_ACTIONS };
+typedef struct {unsigned char section;Button bounds;const char *label;} SettingAction;
+static const SettingAction settings_actions[SETTING_ACTIONS]={
+    [OPEN_MONITOR]={SEC_SYSTEM, {0,230,146},"Open Monitor"},
+    [WALL_ALPINE] ={SEC_DISPLAY,{0,115,126},"Alpine"},
+    [WALL_SOLID]  ={SEC_DISPLAY,{135,115,126},"Solid"},
+    [TOGGLE_CLOCK]={SEC_DISPLAY,{270,115,166},"Hide clock"},
+    [OPEN_FILES]  ={SEC_STORAGE,{0,180,128},"Open Files"},
+    [CPU_DOWN]    ={SEC_CPU,{0,150,116},"-" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
+    [CPU_UP]      ={SEC_CPU,{125,150,116},"+" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
+    [CPU_MAX]     ={SEC_CPU,{250,150,96},"Max"},
+    [CPU_MONITOR] ={SEC_CPU,{355,150,120},"Monitor"}
+};
+static Bounds settings_body(Bounds b){
+    return (Bounds){b.x+SIDE+26,b.y+CONTENT_Y+105,b.w-SIDE-44,b.h-CONTENT_Y-135};
+}
+static void select_section(int n){
+    if(n>=0&&n<SECTIONS&&n!=desk.section){
+        desk.last_section=desk.section;desk.section=n;desk.next_section=-1;
+    }
+}
+static void open_settings(int n){
+    select_section(n);
+    show_app(APP_SETTINGS);
+}
+static void change_wall(int solid){
+    desk.solid=solid||!desk.wall;
+    canvas_background(desk.solid?NULL:desk.wall);
+}
+static void settings_history(int forward){
+    if(forward&&desk.next_section>=0){
+        desk.last_section=desk.section;desk.section=desk.next_section;desk.next_section=-1;
+    }else if(!forward&&desk.last_section>=0){
+        desk.next_section=desk.section;desk.section=desk.last_section;desk.last_section=-1;
+    }
+}
+
+static void settings_action(int action){
+    switch(action){
+    case OPEN_MONITOR:case CPU_MONITOR:show_app(APP_MONITOR);break;
+    case WALL_ALPINE:if(desk.wall)change_wall(0);break;
+    case WALL_SOLID:change_wall(1);break;
+    case TOGGLE_CLOCK:desk.clock_off=!desk.clock_off;break;
+    case OPEN_FILES:show_app(APP_FILES);break;
+    case CPU_DOWN:case CPU_UP:case CPU_MAX:
+        if(desk.last_target){
+            int step=action==CPU_UP?PLATFORM_FREQ_STEP:-PLATFORM_FREQ_STEP;
+            int target=clamp_value(desk.last_target+step,PLATFORM_FREQ_MIN,PLATFORM_FREQ_MAX);
+            ui_frequency(action==CPU_MAX?PLATFORM_FREQ_MAX:target);
+        }
+        break;
+    }
+}
+static void settings_key(int key,int mods){
+    if(key==HID_HOME)select_section(SEC_SYSTEM);
+    else if(key==HID_END)select_section(SECTIONS-1);
+    else if(key==HID_DOWN||key==HID_UP||key==HID_TAB||key==HID_PAGE_UP||key==HID_PAGE_DOWN){
+        int back=key==HID_UP||key==HID_PAGE_UP||(key==HID_TAB&&(mods&MOD_SHIFT));
+        select_section((desk.section+(back?SECTIONS-1:1))%SECTIONS);
+    }else if((mods&MOD_ALT)&&(key==HID_LEFT||key==HID_RIGHT))settings_history(key==HID_RIGHT);
+    else if(desk.section==SEC_DISPLAY){
+        if(key==HID_A)settings_action(WALL_ALPINE);
+        if(key==HID_S)settings_action(WALL_SOLID);
+        if(key==HID_C)settings_action(TOGGLE_CLOCK);
+    }else if(key==HID_ENTER||key==HID_KP_ENTER){
+        if(desk.section==SEC_SYSTEM||desk.section==SEC_CPU)settings_action(OPEN_MONITOR);
+        if(desk.section==SEC_STORAGE)settings_action(OPEN_FILES);
+    }else if(desk.section==SEC_CPU){
+        if(key==HID_LEFT)settings_action(CPU_DOWN);
+        if(key==HID_RIGHT)settings_action(CPU_UP);
+        if(key==HID_M)settings_action(CPU_MAX);
+    }
+}
+static void settings_click(Bounds b,int x,int y){
+    if(y<b.y+CONTENT_Y){
+        switch(nav_at(b,x,y)){
+        case NAV_BACK:settings_history(0);break;
+        case NAV_NEXT:settings_history(1);break;
+        case NAV_UP:select_section(SEC_SYSTEM);break;
+        case NAV_ACTION:conceal();break;
+        }
+        return;
+    }
+    if(x<b.x+SIDE){
+        select_section(side_at(b,x,y,SETTINGS_SIDE_STEP,SECTIONS));
+        return;
+    }
+    Bounds body=settings_body(b);
+    for(int i=0;i<SETTING_ACTIONS;i++){
+        const SettingAction *a=settings_actions+i;
+        if(a->section==desk.section&&contains(button_rect(body,a->bounds),x,y)){
+            settings_action(i);return;
+        }
+    }
+}

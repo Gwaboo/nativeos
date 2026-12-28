@@ -33,8 +33,27 @@ Run [check.sh](check.sh) for host checks including DHCP retries, delayed replies
 
 ## Desktop internals
 
-[Desktop](ui/desktop) owns the application state. The xHCI path queues HID input. Core 0 drains it outside the controller handler so opening a folder cannot recursively enter the USB driver. A single window per app shares focus, title bar, taskbar, resize and menu handling. The US keyboard map covers printable ASCII. The clock advances from firmware time sampled at launch.
+[Desktop](ui/desktop/desktop.h) composes the shell, windows, controls, input and applications as one freestanding C translation unit. The same composition runs in host tests. The xHCI path queues HID input. Core 0 drains it outside the controller handler so opening a folder cannot recursively enter the USB driver. A single window per app shares focus, title bar, taskbar, resize and menu handling. The US keyboard map covers printable ASCII. The clock advances from firmware time sampled at launch.
 
 Files reads 16 entries per page, releases handles after each operation and refuses changes during an SFTP transfer. Text preview reads up to 3,456 bytes or 48 lines. Navigation keeps eight history entries. The local console has 96 lines of scrollback. Use SSH for administration and SFTP for uploads.
 
 The [renderer](../display/README.md) records layers shared by every desktop view. System shares the Settings layout. Monitor draws memory and CPU history using one chart routine. The desktop can suppress chart painting while no chart is visible. Network, hardware and clock updates keep running independently of which window has focus.
+
+### Where to make a change
+
+| Area | Source |
+| --- | --- |
+| App names, colors, initial bounds and order | [App catalog](ui/apps/catalog.h) |
+| Application lifecycle and events | [App dispatch](ui/apps/apps.h) |
+| Files, Console, Monitor and Settings | [Files](ui/apps/files), [Console](ui/apps/console), [Monitor](ui/apps/monitor), [Settings](ui/apps/settings) |
+| Activation, stacking, minimize, maximize and close | [Windows](ui/windows) |
+| Reusable bounds, painting and text fields | [Controls](ui/controls) |
+| Desktop, taskbar, menus and frame submission | [Shell](ui/desktop) |
+| Event queue, keyboard shortcuts, US layout and pointer dispatch | [Input](ui/input) |
+| USB keyboard usages, modifiers and boot reports | [Key definitions](drivers/usb/keys.h) and [report decoder](drivers/usb/keyboard.h) |
+| Live measurements and device status | [Telemetry](ui/telemetry.h) and [Native adapter](ui/desktop/native.h) |
+| Model labels, CPU request range and wallpaper path | [Platform profile](platform/profile.h) |
+
+Control geometry uses logical coordinates. Buttons with negative horizontal offsets stay anchored to the right edge. Drawing and hit testing use the same rectangles. The [layout tests](tests/layout_test.c) check the gaps, edges, sidebar and dialogs at three window sizes. Changing a Settings action starts with its descriptor in [actions.h](ui/apps/settings/actions.h). Keep the keyboard and pointer paths calling the same action.
+
+The platform profile describes this build. Disk identification and permission checks stay in [optiplex.h](platform/optiplex.h). The CPU driver still validates speed requests independently. GCC uses size optimization for desktop composition and restores the previous options afterwards. The shared pixel renderer and device drivers keep their existing optimization settings.

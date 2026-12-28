@@ -147,4 +147,32 @@ int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *brand){
     }else return 0;
     return 1;
 }
+
+// The desktop consumes the same validated samples as the console.
+// Only the first sample needs a delay. Later updates use elapsed work.
+static ActiveClock previous_clock;
+static uint32_t clock_ref;
+static void cpu_monitor_start(void){
+    CpuId vendor=cpu_leaf(0,0);
+    clock_ref=0;
+    if(dell_skylake(vendor,cpu_leaf(1,0))&&vendor.a>=6&&(cpu_leaf(6,0).c&1)){
+        clock_ref=reference_mhz(vendor.a>=0x16?cpu_leaf(0x16,0).a&65535:0);
+        previous_clock=active_sample();
+        waitms(10); // Initial reading only. Updates never wake the CPU to measure.
+    }
+}
+static void cpu_monitor_sample(uint32_t *mhz,uint32_t *temperature){
+    if(clock_ref){
+        ActiveClock now=active_sample();
+        *mhz=active_mhz(previous_clock,now,clock_ref);
+        previous_clock=now;
+    }
+    uint64_t v[12]={0};
+    uint8_t brand[48]={0};
+    *temperature=0;
+    if(lab_telemetry(1,v,brand)&&(v[1]&(1u<<31))){
+        unsigned margin=(v[1]>>16)&127;
+        if(margin<v[0])*temperature=v[0]-margin;
+    }
+}
 #endif

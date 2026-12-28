@@ -24,7 +24,7 @@ static void fence(void){__asm__ volatile("mfence":::"memory");}
 #include "boot/bootvars.h"
 #include "core/cpu/telemetry.h"
 #include "core/cpu/cores.h"
-#include "ui/dashboard.h"
+#include "ui/telemetry.h"
 #include "boot/provision.h"
 #include "services/console.h"
 #include "core/interrupts/device_irq.h"
@@ -42,7 +42,7 @@ static void fence(void){__asm__ volatile("mfence":::"memory");}
 static void run(void) __attribute__((noreturn));
 static void run(void){
     network_epoch=ticks();
-    dashboard_first_frame();
+    ui_first_frame();
     storage_start();
     turbo_state=start_turbo(platform_power_allowed(nv.stage,nv.id));
 #ifdef NATIVE_VM_TEST
@@ -51,7 +51,7 @@ static void run(void){
     speed_init(0);
 #endif
     nvme_events();
-    dashboard_begin();
+    ui_begin();
 #ifdef NATIVE_VM_TEST
     vm_check();
 #endif

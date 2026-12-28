@@ -1,0 +1,98 @@
+static void prop(int x,int y,int end,const char *key,const char *value){
+    label(x,y,x+185,17,DESK_DIM,key);label(x+198,y,end,18,FG,value);
+}
+static void draw_settings(Bounds b){
+    char path[64],v[84];
+    append_text(append_text(path,"Settings  /  "),sections[desk.section]);
+    nav(b,path,"Desktop");
+    Bounds body=settings_body(b);
+    int x=body.x,y=b.y+CONTENT_Y,end=x+body.w;
+    for(int j=0;j<SECTIONS;j++){
+        Bounds r=side_rect(b,j,SETTINGS_SIDE_STEP);
+        side_button(r.x,r.y,sections[j],j==desk.section);
+    }
+    begin_layer();
+    label(x,y+47,end,28,FG,sections[desk.section]);
+    box(x,y+65,end-x,1,DESK_EDGE);
+    y=body.y;
+    switch(desk.section){
+    case SEC_SYSTEM:
+        prop(x,y,end,"Computer",PLATFORM_MODEL);
+        prop(x,y+40,end,"Version","Native " NATIVE_VERSION "   /   Bare metal");
+        prop(x,y+80,end,"Processor",PLATFORM_PROCESSOR);
+        append_text(decimal(v,(unsigned)((panel.ram[60]*100+128)/256))," MiB");
+        prop(x,y+120,end,"Native RAM",v);
+        capacity(v,panel.ram_free*4096,0);
+        prop(x,y+160,end,"Free RAM",v);
+        append_text(number(v,desk.up)," seconds");
+        prop(x,y+200,end,"Uptime",v);
+        break;
+    case SEC_DISPLAY:
+        number(append_text(number(v,screen.width)," x "),screen.height);
+        prop(x,y,end,"Resolution",v);
+        prop(x,y+40,end,"Renderer","CPU   /   Changed pixels");
+        prop(x,y+80,end,"Wallpaper",!desk.wall?"Unavailable":desk.solid?"Solid":"Alpine");
+        break;
+    case SEC_NETWORK:
+        ui_ip(v);prop(x,y,end,"IPv4   /   DHCP",v);
+        append_text(number(v,panel.mbps)," Mbps");
+        prop(x,y+40,end,"Ethernet",panel.mbps?v:"No link");
+        prop(x,y+80,end,"SSH / SFTP",panel.ssh==2?"Connected   /   2222":panel.ssh==1?"Listening   /   2222":"Offline");
+        number(v,desk.rx);prop(x,y+120,end,"Received",v);
+        number(v,desk.tx);prop(x,y+160,end,"Sent",v);
+        number(v,desk.acks);prop(x,y+200,end,"Leases",v);
+        break;
+    case SEC_STORAGE:
+        for(int k=0;k<4;k++){
+            if(k>=2&&!panel.drive[k])continue;
+            char name[36];
+            if(k<2)append_text(name,k?"EFI":"Workspace");
+            else{
+                char *tag=number(append_text(name,"USB "),panel.drive[k]);
+                if(panel.state[k]==3||!panel.state[k])append_text(tag,panel.state[k]?"   RW":"   RO");
+            }
+            if(panel.total[k]&&(k<2||panel.state[k]==0||panel.state[k]==3)){
+                char *s=capacity(v,panel.available[k],k==1);
+                s=capacity(append_text(s," free / "),panel.total[k],k==1);
+                if(panel.available[k]<=panel.total[k]){
+                    unsigned used=(unsigned)((panel.total[k]-panel.available[k])*100/panel.total[k]);
+                    append_text(number(append_text(s,"   "),used),"% used");
+                }
+            }else append_text(v,panel.state[k]==4?"Safe to remove":"Unavailable");
+            prop(x,y+k*42,end,name,v);
+        }
+        break;
+    case SEC_CPU:
+        prop(x,y,end,"Processor",PLATFORM_PROCESSOR);
+        append_text(number(v,panel.mhz)," MHz");
+        prop(x,y+40,end,"Active clock",panel.mhz?v:"--");
+        append_text(number(v,desk.last_target)," MHz");
+        prop(x,y+80,end,"Shared request",desk.last_target?v:"Unavailable");
+        append_text(number(v,panel.temperature)," \260C");
+        prop(x,y+120,end,"Temperature",panel.temperature?v:"--");
+        break;
+    case SEC_USB:
+        if(desk.key_test){
+            prop(x,y,end,"Keyboard test","F11 to finish");
+            label(x,y+50,end,18,DESK_ACCENT,*desk.held_keys?desk.held_keys:"Press any key");
+            prop(x,y+110,end,"Caps Lock",desk.locks&2?"On":"Off");
+            prop(x,y+150,end,"Num Lock",desk.locks&1?"On":"Off");
+            prop(x,y+190,end,"Scroll Lock",desk.locks&4?"On":"Off");
+            break;
+        }
+        if(!desk.devices)label(x,y,end,18,DESK_DIM,"No USB devices");
+        for(unsigned i=0;i<desk.devices;i++)label(x,y+i*32,end,17,FG,desk.usb[i]);
+        break;
+    }
+    for(int i=0;i<SETTING_ACTIONS;i++){
+        const SettingAction *a=settings_actions+i;
+        if(a->section!=desk.section)continue;
+        const char *text=i==TOGGLE_CLOCK&&desk.clock_off?"Show clock":a->label;
+        int active=(i==WALL_ALPINE&&!desk.solid)||(i==WALL_SOLID&&desk.solid);
+        paint_button(body,a->bounds,text,active);
+    }
+    static const char *const foot[]={"Enter  Open Monitor","A  Alpine     S  Solid     C  Clock",
+        "Link and address update automatically","Enter  Open Files",
+        "Left / Right  Adjust target     M  Max     Enter  Monitor","F11  Toggle keyboard test"};
+    statusbar(b,foot[desk.section]);
+}

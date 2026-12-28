@@ -41,7 +41,7 @@ static void usb_service(void);
 static void service_local(void){
     usb_service();
     desktop_tick();
-    dashboard_tick();
+    ui_tick();
 }
 int lab_read(UINT8 *dst){
     service_local();
@@ -67,7 +67,7 @@ static void online_loop(void){
     UINT64 seed[4]={0};
     lease_start=ticks();
     session_ended=0;
-    dashboard_network(NET_ONLINE,link_mbps());
+    ui_network(NET_ONLINE,link_mbps());
     if(provisioned && stack_top && new_seed(seed)){
         on_stack(addr,console_keys,seed,stack_top);
         for(int i=0;i<4;i++)((volatile UINT64 *)seed)[i]=0;

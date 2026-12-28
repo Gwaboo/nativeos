@@ -1,0 +1,70 @@
+static void drag_event(int x,int y){
+    Bounds *b=&desk.windows[desk.owner].b;
+    if(desk.drag==DRAG_MOVE){
+        b->x=clamp_value(x-desk.grab_x,0,desktop_width-b->w);
+        b->y=clamp_value(y-desk.grab_y,0,task_y-b->h-1);
+    }else if(desk.drag==DRAG_SIZE){
+        b->w=clamp_value(x-b->x+desk.grab_x,WIN_MIN_W,desktop_width-b->x);
+        b->h=clamp_value(y-b->y+desk.grab_y,WIN_MIN_H,task_y-b->y-1);
+        if(desk.owner==APP_FILES&&browser.mode<=FILE_VIEW)file_step(0);
+    }else if(desk.drag==DRAG_SCROLL){
+        int rows=file_rows(),h=rows*32;
+        int count=browser.mode==FILE_VIEW?browser.lines:browser.count;
+        browser.offset=count<=rows?0:clamp_value(y-b->y-LIST_Y,0,h-1)*(count-rows+1)/h;
+    }
+}
+
+static void mouse_event(UiInput e){
+    int x=e.x,y=e.y,edge=e.buttons&~desk.buttons;
+    desk.buttons=e.buttons;
+    if(!(e.buttons&1))desk.drag=0;
+    if(desk.drag){drag_event(x,y);return;}
+    if(desk.menu){
+        int in=hit(x,y,desk.menu_x,desk.menu_y+6,220,menu_items()*35);
+        if(in)desk.item=(y-desk.menu_y-6)/35;
+        if(edge){if(in&&(edge&1))menu_choose();else desk.menu=0;}
+        return;
+    }
+    if(e.wheel){
+        int id=foreground();
+        app_wheel(id,e.wheel);
+        return;
+    }
+    if(!(edge&3))return;
+    int right=edge&2;
+    if(y>=task_y){
+        if(x>=desktop_width-460)x-=desktop_width-1600;
+        else if(x>=293){if(right)popup(MENU_DESK,x,y,0);return;}
+        if(x<113)popup(MENU_START,7,task_y,0);
+        else if(x<293){
+            int id=clamp_value((x-116)/44,0,APPS-1);
+            if(right&&shown(id))popup(MENU_WINDOW,x,y,id);
+            else if(id==foreground())win_action(id,WIN_MINIMIZE);
+            else show_app(id);
+        }else if(x>=1140&&x<1446)open_settings(SEC_NETWORK);
+        else if(x>=1446&&x<1526)open_settings(SEC_CPU);
+        else if(x>=1582)conceal();
+        else if(right)popup(MENU_DESK,x+desktop_width-1600,y,0);
+        return;
+    }
+    for(int i=APPS-1;i>=0;i--){
+        int id=desk.order[i];
+        Window *w=desk.windows+id;Bounds b=w->b;
+        if(!shown(id)||!hit(x,y,b.x,b.y,b.w,b.h))continue;
+        focus_app(id);desk.owner=id;
+        int xx=x-b.x,yy=y-b.y;
+        if(yy<TITLE_H){
+            if(right){popup(MENU_WINDOW,x,y,id);return;}
+            if(xx>=b.w-132){win_action(id,(xx-b.w+132)/44);return;}
+            unsigned long long now=ui_ms();
+            if(desk.last_win==id&&now-desk.last_click<360){desk.last_win=-1;win_action(id,WIN_MAXIMIZE);return;}
+            desk.last_win=id;desk.last_click=now;desk.last_row=-1;
+            if(!w->full){desk.drag=DRAG_MOVE;desk.grab_x=xx;desk.grab_y=yy;}
+        }else if(!w->full&&xx>=b.w-21&&yy>=b.h-21){
+            desk.drag=DRAG_SIZE;desk.grab_x=b.w-xx;desk.grab_y=b.h-yy;
+        }else app_click(id,b,x,y,right);
+        return;
+    }
+    if(right)popup(MENU_DESK,x,y,0);
+    else if(x<124&&y>=9&&y<447)show_app((y-9)*3/328);
+}

@@ -4,7 +4,7 @@
 static void network_loop(void) __attribute__((noreturn));
 static void network_loop(void){
     if(!bar){
-        dashboard_network(NET_ABSENT,0);
+        ui_network(NET_ABSENT,0);
         usb_online();
         for(;;){service_local();network_wait(0,0);}
     }
@@ -16,7 +16,7 @@ static void network_loop(void){
         UINT64 t=ticks();
         if(t>=settled){
             if(link_mbps())break;
-            dashboard_network(NET_LINK,0);
+            ui_network(NET_LINK,0);
         }
         network_wait(t<settled?settled:limit,0);
     }
@@ -35,10 +35,10 @@ static void network_loop(void){
             acks++;
             online_loop();
             forget_lease(&a);
-            dashboard_network(NET_LINK,0);
+            ui_network(NET_LINK,0);
             continue;
         }
-        dashboard_network(a.phase,speed);
+        ui_network(a.phase,speed);
         if(!n)network_wait(a.deadline,1);
     }
 }

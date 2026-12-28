@@ -43,7 +43,7 @@ static void terminal_run(void){
     }else if(same_text(s,"exit"))desk.windows[APP_CONSOLE].visible=0;
     else if(same_text(s,"files"))show_app(APP_FILES);
     else if(same_text(s,"monitor"))show_app(APP_MONITOR);
-    else if(same_text(s,"settings"))open_settings(0);
+    else if(same_text(s,"settings"))open_settings(SEC_SYSTEM);
     else if(same_text(s,"ls")||begins(s,"ls ")){
         unsigned h,a[3];char name[257]={0};
         if(!ws_idle()||ws_open(s[2]?s+3:"/",64,&h)){terminal_line("Folder unavailable or busy");return;}
@@ -69,10 +69,10 @@ static void terminal_run(void){
     }else if(same_text(s,"cpu")||same_text(s,"temp")||same_text(s,"freq")||begins(s,"freq ")){
         if(begins(s,"freq ")){
             unsigned mhz=0;const char *t=s+5;
-            if(same_text(t,"max"))mhz=3100;
+            if(same_text(t,"max"))mhz=PLATFORM_FREQ_MAX;
             else if(str_count(t)<=4)while(*t>='0'&&*t<='9')mhz=mhz*10+(*t++-'0');
-            if((*t&&!same_text(s+5,"max"))||mhz<800||mhz>3100||mhz%100||!ui_frequency(mhz)){
-                terminal_line("Use freq 800..3100 in 100 MHz steps. Hardware may limit requests.");return;
+            if((*t&&!same_text(s+5,"max"))||mhz<PLATFORM_FREQ_MIN||mhz>PLATFORM_FREQ_MAX||mhz%PLATFORM_FREQ_STEP||!ui_frequency(mhz)){
+                terminal_line("Use freq " PROFILE_TEXT(PLATFORM_FREQ_MIN) ".." PROFILE_TEXT(PLATFORM_FREQ_MAX) " in " PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz steps. Hardware may limit requests.");return;
             }
         }
         else if(!ui_frequency(0))desk.last_target=0;
@@ -88,11 +88,11 @@ static void terminal_run(void){
     }
 }
 static void terminal_key(int k,int mods){
-    if(k==40||k==88)terminal_run();
-    else if(k==82||k==81||k==41){
-        copy_text(term.input,sizeof term.input,k==82?term.previous:"");edit_reset(&term.editor,term.input,0);
+    if(k==HID_ENTER||k==HID_KP_ENTER)terminal_run();
+    else if(k==HID_UP||k==HID_DOWN||k==HID_ESC){
+        copy_text(term.input,sizeof term.input,k==HID_UP?term.previous:"");edit_reset(&term.editor,term.input,0);
     }
-    else if(k==43){
+    else if(k==HID_TAB){
         static const char *const commands[]={"help","status","net","cpu","temp","freq","mem","fs","ls",
             "board","usb","pci","rtc","sensors","sata","watchdog","files","monitor","settings","clear","exit"};
         const char *match=NULL;
@@ -102,7 +102,24 @@ static void terminal_key(int k,int mods){
         }
         if(match){copy_text(term.input,sizeof term.input,match);edit_reset(&term.editor,term.input,0);}
     }
-    else if(k==75||k==78)term.scroll=clamp_value(term.scroll+(k==75?5:-5),0,term.written>96?95:term.written?term.written-1:0);
-    else if((mods&17)&&k==15){term.written=0;term.scroll=0;}
+    else if(k==HID_PAGE_UP||k==HID_PAGE_DOWN)term.scroll=clamp_value(term.scroll+(k==HID_PAGE_UP?5:-5),0,term.written>96?95:term.written?term.written-1:0);
+    else if((mods&MOD_CTRL)&&k==HID_L){term.written=0;term.scroll=0;}
     else line_edit(&term.editor,term.input,sizeof term.input,k,mods);
+}
+
+static void draw_terminal(Bounds b){
+    int x=b.x+20,y=b.y+TITLE_H+30,end=b.x+b.w-20;
+    int rows=clamp_value((b.h-134)/24,1,20),available_lines=term.written>96?96:term.written;
+    int last=term.written-term.scroll,first=last-rows;
+    if(first<term.written-available_lines)first=term.written-available_lines;
+    begin_layer();
+    for(int i=first;i<last;i++){
+        const char *s=term.lines[i%96];
+        label(x,y,end,17,s[0]=='>'?BLUE:FG,s);y+=24;
+    }
+    y=b.y+b.h-52;
+    box(x-6,y-23,b.w-28,34,0x0b111f);
+    label(x,y,x+20,18,GREEN,">");
+    draw_edit(term.editor,term.input,x+22,y,end,18,foreground()==APP_CONSOLE);
+    statusbar(b,"Local console     /     help for commands     /     Up to recall     /     PgUp and PgDn to scroll");
 }

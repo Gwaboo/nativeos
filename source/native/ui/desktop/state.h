@@ -1,6 +1,5 @@
 // UI state belongs to core 0. Only consume HID events outside the USB driver.
-enum { APP_FILES, APP_CONSOLE, APP_MONITOR, APP_SETTINGS, APPS };
-enum { WIN_MIN_W=732, WIN_MIN_H=472, TITLE_H=28, NAV_H=38, SIDE=176,
+enum { INPUT_QUEUE=48, WIN_MIN_W=732, WIN_MIN_H=472, TITLE_H=28, NAV_H=38, SIDE=176,
        CONTENT_Y=TITLE_H+NAV_H, LIST_Y=CONTENT_Y+39, BAR_H=33 };
 enum { DESK_BG=0x121728, DESK_BAR=0x1b2237, DESK_EDGE=0x37445d, DESK_SEL=0x303958,
        DESK_ACCENT=0xffbe88, DESK_DIM=0xa7b5ce };
@@ -14,8 +13,8 @@ typedef struct { Bounds b,restore; int visible,minimized,full; } Window;
 typedef struct { int key,mods,x,y,buttons,wheel; } UiInput;
 enum { MENU_NONE, MENU_START, MENU_DESK, MENU_FILE, MENU_WINDOW, MENU_FOLDER };
 enum { DRAG_NONE,DRAG_MOVE,DRAG_SIZE,DRAG_SCROLL };
-static const char *const names[]={"Files","Console","Monitor","Settings"};
-static const unsigned shades[]={0xffaf3c,0x79b5ff,0x43ddba,0xb8a0ff};
+#include "../apps/catalog.h"
+enum { WIN_MINIMIZE,WIN_MAXIMIZE,WIN_CLOSE };
 static const char *const sections[]={"System","Display","Network","Storage","Processor","USB"};
 static struct {
     Window windows[APPS];
@@ -27,7 +26,7 @@ static struct {
     char time[10],usb[8][64];
     unsigned devices,rx,tx,acks,up;
     const uint32_t *wall;
-    UiInput queue[48];
+    UiInput queue[INPUT_QUEUE];
     unsigned head,tail;
     unsigned long long last_click;
     int last_win,last_row;
@@ -77,46 +76,8 @@ static int ui_keys(char *out);
 static int ui_diagnostic(unsigned code,unsigned char *buf,unsigned cap);
 static int ui_frequency(unsigned target);
 static int ui_media(void);
-static void open_settings(int n){
-    if(n!=desk.section){desk.last_section=desk.section;desk.section=n;desk.next_section=-1;}
-    show_app(APP_SETTINGS);
-}
-static void select_section(int n){
-    if(n>=0&&n<6&&n!=desk.section){
-        desk.last_section=desk.section;desk.section=n;desk.next_section=-1;
-    }
-}
-static void change_wall(int solid){
-    desk.solid=solid||!desk.wall;
-    canvas_background(desk.solid?NULL:desk.wall);
-}
-static char hid_char(unsigned k,unsigned mods){
-    int shift=mods&34;
-    if(k>=4&&k<=29)return ((!!shift^!!(desk.locks&2))?'A':'a')+k-4;
-    if(k>=30&&k<=39)return (shift?"!@#$%^&*()":"1234567890")[k-30];
-    if(k>=84&&k<=87)return "/*-+"[k-84];
-    if(k>=89&&k<=99)return "1234567890."[k-89];
-    if(k==100)return shift?'|':92;
-    if(k==103)return '=';
-    if(k>=44&&k<=56)return (shift?" _+{}|~:\"~<>?":" -=[]\\#;'`,./")[k-44];
-    return 0;
-}
-#include "edit.h"
-static void queue_input(UiInput e){
-    unsigned next=(desk.tail+1)%48;
-    if(!e.key&&!e.wheel&&desk.head!=desk.tail){
-        UiInput *p=desk.queue+(desk.tail+47)%48;
-        // Keep the original press and release coordinates when a batch
-        // contains motion as well as a button transition.
-        unsigned prior=(desk.tail+46)%48;
-        int stable=(desk.head+1)%48==desk.tail ? desk.buttons==p->buttons :
-            !desk.queue[prior].key&&desk.queue[prior].buttons==p->buttons;
-        if(stable&&!p->key&&!p->wheel&&p->buttons==e.buttons){*p=e;return;}
-    }
-    if(next==desk.head){desk.drops++;desk.buttons=desk.drag=0;desk.head=desk.tail;}
-    desk.queue[desk.tail]=e;desk.tail=next;
-}
-static void desktop_key(unsigned key,unsigned mods){queue_input((UiInput){.key=key,.mods=mods});}
-static void desktop_mouse(int x,int y,int buttons,int wheel){
-    queue_input((UiInput){0,0,grid_x(x),grid_y(y),buttons,wheel});
-}
+
+static void conceal(void);
+static void win_action(int id,int action);
+static void popup(int menu,int x,int y,int owner);
+static void open_settings(int n);

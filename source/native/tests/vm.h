@@ -3,12 +3,12 @@ static void vm_check(void){
     extern int ws_open(const char*,unsigned,unsigned*);
     extern int ws_close(unsigned);
     extern int ws_io(unsigned,int,uint64_t,uint8_t*,unsigned,unsigned*);
-    if(!panel_valid||panel.phase!=NET_START||panel.ip||panel.ssh)stop("Initial dashboard");
-    dashboard_network(NET_LINK,0);
+    if(!panel_valid||panel.phase!=NET_START||panel.ip||panel.ssh)stop("Initial desktop");
+    ui_network(NET_LINK,0);
     unsigned points=panel.points;
     UINT64 offline_end=ticks()+hz/2;
     while(ticks()<offline_end){service_local();network_wait(offline_end,0);}
-    if(panel.points<points+2||panel.ip||panel.ssh||panel.phase!=NET_LINK)stop("Offline dashboard");
+    if(panel.points<points+2||panel.ip||panel.ssh||panel.phase!=NET_LINK)stop("Offline desktop");
     if(!pci_device(nv.pci)||nv.pci!=0x80003800)stop("PCI location");
     UINT8 us[1024]={0};
     lab_board(11,us,1023);

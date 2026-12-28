@@ -19,34 +19,34 @@ static void line_edit(Editor *e,char *s,unsigned cap,int key,int mods){
     if(e->pos>n||e->anchor>n)edit_reset(e,s,0);
     unsigned lo=e->pos,hi=e->anchor;
     if(lo>hi){lo=e->anchor;hi=e->pos;}
-    int ctrl=mods&17,shift=mods&34;
-    if(mods&0xcc)return;
-    if(ctrl&&key==4){edit_reset(e,s,1);return;}
-    if(key==74||key==77||key==79||key==80){
-        if(key==74)e->pos=0;
-        else if(key==77)e->pos=n;
-        else if(!shift&&lo!=hi)e->pos=key==79?hi:lo;
-        else if(ctrl)e->pos=word_edge(s,e->pos,key==79);
-        else if(key==79&&e->pos<n)e->pos++;
-        else if(key==80&&e->pos)e->pos--;
+    int ctrl=mods&MOD_CTRL,shift=mods&MOD_SHIFT;
+    if(mods&(MOD_ALT|MOD_GUI))return;
+    if(ctrl&&key==HID_A){edit_reset(e,s,1);return;}
+    if(key==HID_HOME||key==HID_END||key==HID_RIGHT||key==HID_LEFT){
+        if(key==HID_HOME)e->pos=0;
+        else if(key==HID_END)e->pos=n;
+        else if(!shift&&lo!=hi)e->pos=key==HID_RIGHT?hi:lo;
+        else if(ctrl)e->pos=word_edge(s,e->pos,key==HID_RIGHT);
+        else if(key==HID_RIGHT&&e->pos<n)e->pos++;
+        else if(key==HID_LEFT&&e->pos)e->pos--;
         if(!shift)e->anchor=e->pos;
         return;
     }
-    if(key==73&&!ctrl&&!shift){e->overwrite^=1;return;}
+    if(key==HID_INSERT&&!ctrl&&!shift){e->overwrite^=1;return;}
     char ch[2]={hid_char(key,mods),0};
     const char *insert="";
-    if(ctrl&&(key==6||key==27||key==73)){
+    if(ctrl&&(key==HID_C||key==HID_X||key==HID_INSERT)){
         if(lo==hi)return;
         for(unsigned i=lo;i<hi;i++)clipboard[i-lo]=s[i];
         clipboard[hi-lo]=0;
-        if(key!=27)return;
-    }else if((ctrl&&key==25)||(shift&&key==73)){
+        if(key!=HID_X)return;
+    }else if((ctrl&&key==HID_V)||(shift&&key==HID_INSERT)){
         if(!*clipboard)return;
         insert=clipboard;
-    }else if(key==42||key==76){
+    }else if(key==HID_BACKSPACE||key==HID_DELETE){
         if(lo==hi){
-            if(key==42&&lo)lo=ctrl?word_edge(s,lo,0):lo-1;
-            else if(key==76&&hi<n)hi=ctrl?word_edge(s,hi,1):hi+1;
+            if(key==HID_BACKSPACE&&lo)lo=ctrl?word_edge(s,lo,0):lo-1;
+            else if(key==HID_DELETE&&hi<n)hi=ctrl?word_edge(s,hi,1):hi+1;
             else return;
         }
     }else if(ch[0]&&!ctrl){
