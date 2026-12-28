@@ -2,7 +2,7 @@
 
 A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal Ethernet and display application after `ExitBootServices`.
 
-[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v17.4) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v17.8) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
 
 ## Hardware discovery and portability
 
@@ -21,7 +21,10 @@ The controller posts a port status event on connection changes. MSI or MSI-X wak
 
 - Boot keyboard F1 shows the identification banner. Esc clears it. A boot mouse moves a cursor that changes color when a button is down. The dashboard has no clickable controls.
 - Up to eight active slots share the controller, including hubs. One external hub tier and up to 15 downstream ports per hub are supported. The driver uses the first matching interface on a composite device. Devices requiring a vendor protocol, nested hubs and non-boot HID devices may remain unbound.
-- USB mass storage uses Bulk-Only Transport, LUN 0 and 512-byte sectors. Native mounts one recognized FAT12, FAT16, FAT32 or exFAT volume per compatible drive, read-only. UAS, NTFS and multiple partitions per stick are outside this driver. Paths are assigned in discovery order. A path can be reused once its drive is removed. Check `usb` and `ls /` before copying. Only connect trusted media. The read-only mass storage path checks readiness and sense data and handles bulk stalls during initial discovery. SFTP uses 64-bit file sizes and read offsets. Large transfers may require resuming with `reget` because of the 15-minute session limit.
+- USB mass storage uses Bulk-Only Transport, LUN 0, 512-byte sectors and 32-bit LBAs. Native selects one data volume on each compatible disk, either directly or on a primary MBR or standard GPT partition. UAS, extended partitions and multiple simultaneous volumes on one device are unsupported. Only attach trusted media. Mount paths are reused after a drive leaves, so check `usb` and `ls /` before copying.
+- The dashboard marks writable volumes `RW` and protected volumes `RO`. The `usb` report includes write protection or failure reasons. Native checks MODE SENSE, then requires SYNCHRONIZE CACHE or an explicit caching page reporting write-through. A failed transfer or flush blocks further writes on that mount. Close files, finish the SFTP session and run `eject /usb` in SSH. Wait for `Safe to remove`. Reconnect to mount again. Power loss or removal during a write may require a filesystem check.
+- NTFS 3.x writes require a clean volume and a successful hibernation and log check. There is no automatic repair. The [NTFS adapter](source/native/ntfs) uses an 8 MiB heap for each mounted NTFS disk. The console exposes ordinary files and folders using ASCII paths. It excludes metadata, encrypted files, reparse points and named streams. System, compressed and read-only files are protected from changes.
+
 
 `sensors` shows a short package energy sample and supported temperature readings. The board's fan remains under firmware control. `watchdog` only inspects state. It never arms or reloads the timer. `sata` reads controller status without submitting disk commands. The graphics path uses the existing framebuffer. Native has no audio, Wi-Fi, Bluetooth or general GPIO driver. `poweroff` requests shutdown using UEFI runtime services. The Dell shutdown path has not been exercised.
 
@@ -57,6 +60,8 @@ Boot **Bare Metal** and wait for **Port 2222** on the Dell. On the paired Window
 | `watchdog` | Read-only WDAT and Intel TCO status |
 | `sata` | AHCI ports, negotiated link generation and signature |
 | `usb` or `usb start` | Show USB interrupts, hot-plug events, devices and mounts |
+| `check /usb` through `check /usb8` | Compare the exFAT allocation bitmap with directory and system references without writing |
+| `eject /usb` through `eject /usb8` | Flush and unmount one drive |
 | `poweroff` | Request firmware shutdown after the SSH connection closes |
 | `nvme` | PCI device, namespace, capacity, sector size and boot read count |
 | `fs` | Free and usable bytes on both volumes, workspace status and boot file metadata |
@@ -134,13 +139,13 @@ Register references include the [Intel processor manuals](https://www.intel.com/
 
 ## SFTP storage and Native updates
 
-Native 17.4 exposes the following mounts to the paired workstation.
+Native 17.8 exposes the following mounts to the paired workstation.
 
 | SFTP path | Dell location |
 | --- | --- |
 | `/workspace` | `L:\workspace` on the dedicated 20 GiB LABDATA partition |
 | `/efi` | Root of the 260 MiB EFI system partition |
-| `/usb`, `/usb2` through `/usb8` | Compatible USB FAT or exFAT volumes, read-only while attached |
+| `/usb`, `/usb2` through `/usb8` | FAT12/16/32, exFAT and NTFS, writable when the drive and filesystem checks pass |
 
 Open [OptiPlex-SFTP.cmd](client/OptiPlex-SFTP.cmd). The initial directory is `/` and lists all mounted volumes. Use absolute paths or change directory to a mount. SSH file commands accept the same absolute paths. Relative SSH filenames continue to use the workspace.
 
@@ -150,6 +155,7 @@ get /workspace/projects/demo.bin copy.bin
 ls /efi/EFI/OptiPlexLab
 ls /usb
 get /usb/example.txt local-copy.txt
+put demo.bin /usb/demo.bin
 ```
 
 To update Native while the Dell is running bare metal, build on the X570 and upload the resulting EFI application to the existing boot path.
@@ -161,11 +167,11 @@ bye
 
 Then run `reboot` over SSH. The boot menu already loads that filename. No change to BootOrder is needed for an ordinary Native update. A download of the installed file can verify its contents before rebooting. Both mounts allow direct writes and deletes. The transfer has no signing requirement or automatic rollback. An interrupted overwrite can leave an incomplete boot file, so let the upload finish before rebooting.
 
-On the two internal mounts, SFTP v3 supports listings, reads, writes, mkdir, rename, remove and rmdir. Renames stay within a mount. Parent traversal and client drive prefixes are rejected. Use ASCII names with letters, numbers, spaces and `._-+@()`. The server allows one open file and one directory per connection. FAT32 limits each file to 4 GiB minus one byte. Files are unencrypted on disk and timestamps are fixed.
+On writable mounts, SFTP v3 supports listings, reads, writes, mkdir, rename, remove and rmdir. Renames stay within a mount and require a new destination. NTFS supports file renames only. Finish any open NTFS file before changing another on the same volume. Parent traversal and client drive prefixes are rejected. Use ASCII names with letters, numbers, spaces and `._-+@()`. The server allows one open file and one directory per connection. FAT32 limits each file to 4 GiB minus one byte. Files are unencrypted on disk. FAT timestamps are fixed. NTFS uses the firmware clock. SFTP supports 64-bit offsets for exFAT and NTFS. Large files may require resuming within the 15-minute session limit.
 
 The NVMe driver limits block access to the identified boot ESP and pinned LABDATA slice. Other disk partitions are outside these mounts. Standard files under the ESP, including Windows boot files and Console.key, are visible to the authenticated workstation. Preserve them when updating Native.
 
-The filesystem uses [FatFs R0.16](https://elm-chan.org/fsw/ff/00index_e.html). The vendored zssh 0.5.0 adds the authenticated SFTP subsystem request. See the [SFTP v3 draft](https://datatracker.ietf.org/doc/html/draft-ietf-secsh-filexfer-02).
+FAT and exFAT use [FatFs R0.16](https://elm-chan.org/fsw/ff/00index_e.html). NTFS uses a freestanding build of [NTFS-3G](https://github.com/tuxera/ntfs-3g) linked into Native. Keep its source and licenses with builds. The vendored zssh 0.5.0 adds the authenticated SFTP subsystem request. See the [SFTP v3 draft](https://datatracker.ietf.org/doc/html/draft-ietf-secsh-filexfer-02).
 
 ## UEFI boot settings over SSH
 
@@ -183,7 +189,7 @@ Use the identifiers reported by this Dell. BootNext is normally consumed by firm
 
 - [Menu 09](source/menu) keeps the original 1.6-second reveal, gives the selection two seconds and fades out for 0.4 seconds. It applies the original animation deltas in order and draws its own countdown. The four-second animation target excludes firmware boot and file loading. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
 - The menu loads `Motion.bin` from `\EFI\OptiPlexLab` on the NVMe EFI system partition. The 1280 × 720 animation is centered on the display. The 256-color frames update only changed parts of the framebuffer. An unsupported video mode or unavailable animation starts Windows.
-- [Native 17.4](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the dashboard and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
+- [Native 17.8](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the dashboard and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
 - F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The preceding Native and menu builds were retained as `N173.bak` and `M08.bak` on the Dell EFI partition.
 
 ## Networking and key handling
@@ -202,6 +208,7 @@ The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [
 | Menu 08 | 59.9 FPS over 300 frames at 1920 × 1080 output. Framebuffer update mean 7.39 ms, maximum 9.14 ms. Monitor synchronization was not measured. |
 | Native 11.1 | Boot processor initial APIC ID 0, framebuffer 1920 × 1080, 1 Gbps, DHCP 192.168.1.223 |
 | Menu 09 | Both VM boot paths passed. Timer test checks the two 60-frame numerals and all motion deltas. The Dell booted Native automatically. |
+| Native 17.8 | Dell exFAT write tests on 17.7 included SSH, SFTP, binary comparison after eject and reboot, mkdir, rename and cleanup. Added read-only exFAT allocation checks in 17.8. NTFS writes, protected media and flush failure use synthetic images. The VM checks exFAT and NTFS through the xHCI transport, independent of the SSH test harness. |
 | Native 17.4 | The Dell mounted a 058f:6387 USB drive read-only as exFAT. SSH reported the correct large file sizes. SFTP read the first sector, across the 4 GiB boundary and the final sector of a 6,482,409,472-byte ISO. |
 | Native 17.2 | Dell xHCI MSI active. The keyboard on root port 2 reconnected and registered two local actions. Free page capacity matched the value before unplugging. Hub, mouse and USB storage tests used emulated devices. |
 | Native 17.1 | 16 PCI functions. DMA32 and regular page tests passed. EFI readback matched SHA-256 with 1,201 MSI-X wakes and no timeouts. A 16 KiB SFTP workspace write and read matched. xHCI recognized a boot keyboard on port 2. |
@@ -242,11 +249,11 @@ To exercise the freestanding TCP and SSH library with temporary keys in an isola
 unshare -n bash source/native/console/check.sh
 ```
 
-After building the menu and Native, run the storage test with QEMU x86-64, OVMF, Python 3, gdisk, mtools and dosfstools. It uses synthetic media, a relocated NVMe device, a hot-plugged keyboard, a hub with a mouse and multiple USB disk images. It checks DMA32 pages, NVMe interrupts, ten disconnect and reconnect cycles, IRQ delivery, mouse movement, a USB drive replacement with a file open and a second drive remaining mounted. The isolated SSH and SFTP test checks USB FAT16 and FAT32 reads and unchanged image hashes after rejected writes. The four-CPU VM checks local timers, wake from HLT, a simulated interrupt on the network vector, simultaneous jobs, job completion, stops and acknowledgement of simulated targets without programming physical performance controls. The VM writes and reads a test file on its synthetic ESP after ExitBootServices. The result must match the host CRC32. Set `OVMF_CODE`, `OVMF_VARS` and `QEMU_DATA` to override the standard Linux paths.
+After building the menu and Native, run the storage test with QEMU x86-64, OVMF, Python 3, gdisk, mtools, dosfstools, exfatprogs and ntfs-3g. It uses synthetic media, a relocated NVMe device, a hot-plugged keyboard, a hub with a mouse and multiple USB disk images. It checks DMA32 pages, NVMe interrupts, ten disconnect and reconnect cycles, IRQ delivery, mouse movement, a USB drive replacement with a file open and a second drive remaining mounted. The VM writes to MBR exFAT and GPT NTFS and checks an adjacent canary partition. The isolated SSH and SFTP test checks FAT16, FAT32, exFAT and NTFS writes and independent readback. It verifies unchanged hashes on protected FAT and dirty NTFS, plus rejection of further writes after a failed flush. The four-CPU VM checks local timers, wake from HLT, a simulated interrupt on the network vector, simultaneous jobs, job completion, stops and acknowledgement of simulated targets without programming physical performance controls. The VM writes and reads a test file on its synthetic ESP after ExitBootServices. The result must match the host CRC32. Set `OVMF_CODE`, `OVMF_VARS` and `QEMU_DATA` to override the standard Linux paths.
 
 ```sh
 bash source/native/check-storage.sh
 unshare -n bash source/native/console/check-dual.sh
 ```
 
-Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-17.4.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
+Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-17.8.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.

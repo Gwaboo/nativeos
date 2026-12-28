@@ -17,7 +17,13 @@ extern int ws_mount(void);
 extern void console_run(uint32_t ip, const unsigned char *keys,const unsigned char *seed);
 uint64_t lab_time(void){struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts);return ts.tv_sec*1000ULL+ts.tv_nsec/1000000;}
 void lab_wait(uint64_t us){(void)us;}
-unsigned lab_board(unsigned code,unsigned char *out,unsigned cap){(void)code;(void)out;(void)cap;return 0;}
+unsigned lab_board(unsigned code,unsigned char *out,unsigned cap){
+ extern int ws_audit(unsigned,unsigned*);
+ unsigned a[8]={0};
+ if(code==23&&ws_audit(3,a))
+    return snprintf((char*)out,cap,"exFAT allocation check %u entries %u unreferenced\r\n",a[0],a[2]);
+ return 0;
+}
 void lab_irqs(uint64_t *a){a[0]=2;a[1]=2500000000ULL;a[2]=12;a[3]=1;a[4]=3;a[5]=7;a[6]=256;a[8]=4;}
 int lab_read(unsigned char *buf){
  struct pollfd p={.fd=fd,.events=POLLIN}; if(poll(&p,1,1)<=0)return 0;
@@ -41,7 +47,7 @@ int main(void){
  assert(fd>=0 && ioctl(fd,TUNSETIFF,&ifr)==0);
  if(getenv("LAB_TEST_WORKSPACE"))assert(ws_mount());
  extern int ws_usb_mount(unsigned);
- if(getenv("LAB_TEST_USB"))assert(ws_usb_mount(0)&&ws_usb_mount(1));
+ if(getenv("LAB_TEST_USB"))for(unsigned i=0;i<7;i++)assert(ws_usb_mount(i));
  console_run(0xc0000202,keys,seed);
  return 1;
 }
@@ -57,8 +63,21 @@ static int test_blocks(const char *env,int wr,uint32_t rel,unsigned count,uint8_
  if(ok&&wr)ok=fsync(d)==0;
  close(d);return ok;
 }
+void *nt_pages(unsigned n){return malloc(n*4096);}
+void nt_release(void *p){free(p);}
+uint64_t nt_walltime(void){return time(NULL);}
+static const char *const drives[]={"LAB_TEST_USB","LAB_TEST_USB2","LAB_TEST_NT","LAB_TEST_EX","LAB_TEST_PROTECTED","LAB_TEST_DIRTY","LAB_TEST_FAIL"};
+uint32_t usb_capacity(unsigned i){
+ int d=open(getenv(drives[i]),O_RDONLY);assert(d>=0);
+ off_t size=lseek(d,0,SEEK_END);close(d);return size/512;
+}
+int usb_can_write(unsigned i){return i<7&&i!=4;}
+int usb_flush(unsigned i){return i<7&&i!=4&&i!=6;}
+int usb_store(unsigned i,uint32_t s,unsigned n,const uint8_t *p){
+ return usb_can_write(i)&&test_blocks(drives[i],1,s,n,(uint8_t*)p);
+}
 int usb_blocks(unsigned i,uint32_t s,unsigned n,uint8_t *p){
- return i<2&&test_blocks(i?"LAB_TEST_USB2":"LAB_TEST_USB",0,s,n,p);
+ return i<7&&test_blocks(drives[i],0,s,n,p);
 }
 int lab_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
  return test_blocks("LAB_TEST_WORKSPACE",wr,rel,count,buf);

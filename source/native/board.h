@@ -1,4 +1,4 @@
-// Bounded, read-only diagnostics. No raw addresses accepted from the network.
+// Bounded diagnostics and USB eject. No raw addresses accepted from the network.
 typedef struct {unsigned char *dst;unsigned n,cap;} Report;
 static void say(Report *r,const char *s){
     while(*s&&r->n<r->cap)r->dst[r->n++]=*s++;
@@ -102,6 +102,24 @@ unsigned lab_board(unsigned code,unsigned char *dst,unsigned cap){
     case 8:watch_report(r);break;
     case 9:sata_report(r);break;
     case 10:case 11:usb_report(r,code==11);break;
+    default:
+        if(code>=20&&code<28){
+            extern int ws_audit(unsigned,unsigned*);
+            unsigned a[8]={0};
+            if(ws_audit(code-20,a)){
+                SAY("exFAT allocation check | entries ");DEC(a[0]);SAY(" | referenced clusters ");DEC(a[1]);
+                SAY(" | cluster bytes ");DEC(a[6]);SAY(" | first free ");DEC(a[5]);
+                SAY(" | unreferenced ");DEC(a[2]);
+                if(a[2]){SAY(" | first ");DEC(a[3]);SAY(" FAT ");HEX(a[4],8);}
+                ENDL();
+            }else{
+                SAY("Check incomplete. Requires idle exFAT with supported entries. Reads ");DEC(a[7]);ENDL();
+            }
+        }else if(code>=12&&code<20){
+            if(usb_eject(code-12))SAY("Unmounted. Safe to remove.\r\n");
+            else SAY("Eject failed. Check mount, handles and flush status.\r\n");
+        }
+        break;
     }
     return r->n;
 }

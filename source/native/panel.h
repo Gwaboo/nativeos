@@ -42,7 +42,7 @@ static void header(void){
     box(0,0,1600,900,BG);
     box(80,52,9,27,BLUE);box(95,42,9,37,BLUE);box(110,32,9,47,BLUE);
     label(143,73,465,36,FG,"OptiPlex 3050");
-    label(430,71,900,25,MUTED,"Native 17.4");
+    label(430,71,900,25,MUTED,"Native 17.8");
     box(80,103,1440,2,RULE);
 }
 static void startup_screen(void){

@@ -15,7 +15,7 @@ static void render(unsigned w,unsigned h,int output){
     Panel p={.online=1,.ssh=1,.ip=0xc0a801df,.mbps=1000,.mhz=2800,.temperature=42,
         .total={21462253568ULL,268419072},.available={21462056960ULL,195517440}};
     p.ram_free=4122326;
-    p.drive[2]=1;p.total[2]=476452ULL<<20;p.available[2]=461829ULL<<20;
+    p.drive[2]=1;p.state[2]=3;p.total[2]=476452ULL<<20;p.available[2]=461829ULL<<20;
     for(unsigned i=0;i<HISTORY;i++)p.ram[i]=6552+(i>=15?32:0)+(i>=30&&i<49?8:0);
     // Illustrative history for the host-only preview and redraw test.
     p.points=HISTORY;p.job[1]=1;p.job[2]=2;

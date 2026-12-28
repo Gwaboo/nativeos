@@ -16,7 +16,7 @@ cp -r source/display "$tmp/display"
 mkdir -p "$d/console" "$d/build"
 cp "$s/"{*.c,*.h,*.S,worker.ld,build.sh} "$d/"
 cp -r "$s/console/"{Cargo.lock,Cargo.toml,src,vendor} "$d/console/"
-cp -r "$s/fatfs" "$d/"
+cp -r "$s/ntfs" "$s/fatfs" "$d/"
 python3 - <<'PY'
 from pathlib import Path
 import os
@@ -85,9 +85,15 @@ s=p.read_text().replace('speed_init(0);','speed_init(1);').replace('    startnic
         clock_arm(m_end-t);clock_wait(1);clock_arm(0);usb_service();
     }
     unsigned uf=0,ud=0;UINT8 ub[7]={0};
-    if(!usb_disk[0]||ws_open("/usb/proof.txt",1,&uf)||
+    cp(ub,(const UINT8*)"NVMEOK",7);
+    if(!usb_disk[0]||usb_volume_type(0)!=4||ws_open("/usb/proof.txt",26,&uf)||
+       ws_io(uf,1,0,ub,7,&ud)||ud!=7||ws_close(uf)||ws_open("/usb/proof.txt",1,&uf)||
        ws_io(uf,0,0,ub,7,&ud)||ud!=7||!eq(ub,(const UINT8*)"NVMEOK",7)||
-       ws_close(uf)||!ws_open("/usb/proof.txt",26,&uf))stop("USB FAT read or protection");
+       ws_close(uf)||ws_open("/usb/write.bin",26,&uf)||usb_eject(0)||
+       ws_io(uf,1,0,ub,7,&ud)||ud!=7||ws_close(uf))stop("USB FAT write or protection");
+    extern int ws_audit(unsigned,unsigned*);
+    unsigned audit[8]={0};
+    if(!ws_audit(0,audit)||audit[0]!=2||audit[2])stop("exFAT allocation check");
     unsigned other=0;
     if(!usb_disk[1]||ws_open("/usb2",64,&other)||!ws_open("/usb2/proof.txt",26,&uf))
         stop("USB second mount");
@@ -118,12 +124,15 @@ s=p.read_text().replace('speed_init(0);','speed_init(1);').replace('    startnic
     if(!ws_io(uf,0,0,ub,7,&ud)||!ws_close(uf))stop("Stale USB file handle");
     if(ws_open("/usb/proof.txt",1,&uf)||ws_io(uf,0,0,ub,7,&ud)||
        ud!=7||!eq(ub,(const UINT8*)"NVMEOK",7)||ws_close(uf)||
-       xc.quarantined||available!=free_usb)stop("USB remount");
+       xc.quarantined||usb_volume_type(0)!=5)stop("USB NTFS remount");
+    if(ws_open("/usb/retained.bin",26,&uf)||ws_io(uf,1,0,ub,7,&ud)||ud!=7||
+       ws_close(uf))stop("USB NTFS write");
     extern int ws_next(unsigned,char*,unsigned*);
     char uname[256];unsigned attrs[3];
     if(ws_next(other,uname,attrs)||ws_close(other)||ws_open("/usb2/second.txt",1,&uf)||
        ws_io(uf,0,0,ub,7,&ud)||ud!=7||!eq(ub,(const UINT8*)"SECOND!",7)||ws_close(uf))
         stop("Other USB mount changed");
+    if(!usb_eject(0)||available!=free_usb||!ws_open("/usb/proof.txt",1,&uf))stop("Eject");
     usb_quiesce();
     if(!memory_check())stop("Memory test failed");
     if(!nv_irq_mode)stop("Missing vector");
@@ -190,12 +199,29 @@ s=s.replace('note(why);','for(const char *a=why;*a;a++)__asm__ volatile("outb %0
 p.write_text(s)
 PY
 bash "$d/build.sh" 2>"$d/buildlog" || { tail -14 "$d/buildlog";exit 1; }
-truncate -s 32M "$d/usb.img"
-mkfs.fat -F16 "$d/usb.img" >/dev/null
-printf 'NVMEOK\0' >"$d/fixture"
-mcopy -i "$d/usb.img" "$d/fixture" ::proof.txt
-cp "$d/usb.img" "$d/next.img"
-cp "$d/usb.img" "$d/second.img"
+truncate -s 32M "$d/second.img"
+mkfs.fat -F16 "$d/second.img" >/dev/null
+printf 'NVMEOK\0' >"$d/expected"
+mcopy -i "$d/second.img" "$d/expected" ::proof.txt
+truncate -s 64M "$d/ex.img"
+mkfs.exfat "$d/ex.img" >/dev/null
+# Two non-overlapping MBR partitions with an adjacent canary.
+python3 - <<'PART'
+from pathlib import Path
+import os,struct
+p=Path(os.environ["LAB_TEST_DIR"])
+b=bytearray(512);b[510:]=b'\x55\xaa'
+for j,(kind,base,n) in enumerate([(7,2048,131072),(239,133120,2048)]):
+    struct.pack_into('<B3xII',b,450+j*16,kind,base,n)
+with (p/'usb.img').open('wb') as f:
+    f.write(b);f.seek(1048576);f.write((p/'ex.img').read_bytes());f.write(b'X'*1048576)
+PART
+truncate -s 64M "$d/nt.img"
+mkntfs -FQ -s 512 "$d/nt.img" >/dev/null 2>&1
+ntfscp -f "$d/nt.img" "$d/expected" /proof.txt
+truncate -s 66M "$d/next.img"
+sgdisk -o -n 1:2048:+64M -t 1:0700 "$d/next.img" >/dev/null
+dd if="$d/nt.img" of="$d/next.img" bs=1M seek=1 conv=notrunc status=none
 printf 'SECOND!' >"$d/fixture"
 mcopy -i "$d/second.img" "$d/fixture" ::second.txt
 truncate -s 288M "$d/hd.img"
@@ -236,7 +262,7 @@ echo "screendump $d/screen.ppm"; sleep .3; echo quit
 -drive if=pflash,unit=1,format=raw,file="$d/vars.fd" \
 -drive if=none,format=raw,id=int,file="$d/hd.img" -device nvme,drive=int,serial=TestOnly,addr=7,bootindex=1 \
 -device qemu-xhci,addr=5,id=x -device usb-kbd,id=keyboard,bus=x.0,port=1 -drive if=none,file="$d/usb.img",id=stick,format=raw \
--drive if=none,file="$d/second.img",id=second,format=raw -device usb-storage,id=drive3,drive=second,bus=x.0,port=4 \
+-drive if=none,file="$d/second.img",id=second,format=raw,readonly=on -device usb-storage,id=drive3,drive=second,bus=x.0,port=4 \
 -drive if=none,file="$d/next.img",id=next,format=raw -device usb-hub,id=hub,bus=x.0,port=3 -device usb-mouse,id=mouse,bus=x.0,port=3.1 -device usb-storage,id=drive1,drive=stick,bus=x.0,port=2 -display none -serial file:"$d/log" -debugcon file:"$d/debug" -monitor stdio >"$d/mon" 2>&1 || { tail -c 240 "$d/mon";exit 1; }
 tail -c 180 "$d/log"; echo;cat "$d/debug";echo
 python3 - <<'PY'
@@ -251,9 +277,17 @@ print("PASS 10 keyboard disconnect/reconnect cycles with actual IRQ wakes and DM
 print("PASS external USB hub child enumeration and mouse unplug/reconnect")
 print("PASS USB mouse movement and visible cursor")
 print("PASS two USB mounts, preserved open directory across replacement")
-print("PASS USB FAT16 read, write rejection, replacement disk and stale handle rejection")
+print("PASS USB MBR exFAT and GPT NTFS read/write/flush, eject, read-only guard, replacement disk and stale handle rejection")
 print("PASS xHCI command ring, HID F1 key and USB BOT READ CAPACITY")
 print("PASS timers on 4 CPUs, HLT wake and simulated Ethernet interrupt delivery")
 print("PASS concurrent AP jobs, speed change, stops and timed completion")
 print("PASS post-EBS NVMe GPT FAT32 Native CRC32 %08x"%n[14])
 PY
+
+dd if="$d/usb.img" of="$d/after.ex" bs=1M skip=1 count=64 status=none
+fsck.exfat -n "$d/after.ex"
+tail -c 1048576 "$d/usb.img" | python3 -c 'import sys;assert sys.stdin.buffer.read()==b"X"*1048576'
+dd if="$d/next.img" of="$d/after.nt" bs=1M skip=1 count=64 status=none
+ntfsfix -n "$d/after.nt"
+ntfscat "$d/after.nt" /retained.bin | cmp - "$d/expected"
+echo 'PASS independent readback and adjacent partition unchanged'

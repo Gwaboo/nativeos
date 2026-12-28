@@ -7,7 +7,8 @@ typedef struct {
     unsigned diag,slot,port,speed,vid,pid,cls,protocol,in,out,ready,keys;
     UINT64 capacity;
     UINT32 sector_size,tag;
-    unsigned phase,sense,stalls;
+    unsigned phase,sense,stalls,writable,ejected,protection,cache,mode;
+    unsigned failed_io,failed_phase,failed_lba,failed_result,writes,slowest;
     UINT8 *input,*output,*data;
     XRing ep0,rx,tx;
     UINT64 pending;
@@ -127,12 +128,12 @@ static void xinput_event(UINT64 ptr,unsigned slot,unsigned result,unsigned left)
         zero(s->data,8);xinput_post(s);return;
     }
 }
-static unsigned xevent(UINT64 target,unsigned type,unsigned *slot,unsigned *residual){
+static unsigned xevent_limit(UINT64 target,unsigned type,unsigned *slot,unsigned *residual,UINT64 limit){
     UINT64 t=ticks();
     for(unsigned scanned=0;scanned<256;){
         volatile UINT32 *p=xc.events[xc.head];
         if((p[3]&1)!=xc.cycle){
-            if(!target||ticks()-t>hz/2)return 0;
+            if(!target||ticks()-t>limit)return 0;
             __asm__ volatile("pause");continue;
         }
         fence();
@@ -155,6 +156,9 @@ static unsigned xevent(UINT64 target,unsigned type,unsigned *slot,unsigned *resi
         if(kind==32)xinput_event(ptr,id,result,status&0xffffff);
     }
     return 0;
+}
+static unsigned xevent(UINT64 target,unsigned type,unsigned *slot,unsigned *residual){
+    return xevent_limit(target,type,slot,residual,hz/2);
 }
 static int xcmd(unsigned type,unsigned slot,UINT64 input,unsigned *id){
     UINT64 p=xpush(&xc.command,input,0,(type<<10)|(slot<<24));
@@ -241,17 +245,66 @@ static void xendpoint(XSlot *s,XRing *r,unsigned ep,unsigned type,unsigned bytes
 extern void ws_usb_remove(unsigned);
 extern int ws_usb_mount(unsigned);
 static XSlot *usb_disk[X_SLOTS];
-// Read-only BOT mounts, fixed LUN and bounded READ(10) transfers.
+void *nt_pages(unsigned n){return (void*)(UINTN)pages_get(n,0);}
+void nt_release(void *p){pages_put((UINTN)p);}
+uint64_t nt_walltime(void){
+    EFI_TIME t={0};
+    if(!RT||!RT->GetTime||EFI_ERROR(RT->GetTime(&t,NULL))||t.Year<1970||t.Year>9999||
+       !t.Month||t.Month>12||!t.Day||t.Day>31)return 0;
+    unsigned y=t.Year-(t.Month<=2),mo=t.Month>2?t.Month-3:t.Month+9;
+    uint64_t days=y*365+y/4-y/100+y/400+(153*mo+2)/5+t.Day-1-719468;
+    return days*86400+t.Hour*3600+t.Minute*60+t.Second;
+}
+extern unsigned usb_writable(unsigned);
+extern const char *usb_readonly_reason(unsigned);
+extern int ws_usb_eject(unsigned);
+uint32_t usb_capacity(unsigned i){
+    return i<X_SLOTS&&usb_disk[i]?usb_disk[i]->capacity/512:0;
+}
+int usb_can_write(unsigned i){
+    return i<X_SLOTS&&usb_disk[i]&&usb_disk[i]->writable&&!usb_disk[i]->retiring;
+}
+int usb_flush(unsigned i){
+    if(!usb_can_write(i))return 0;
+    XSlot *s=usb_disk[i];
+    if(s->cache==2)return 1; // The drive explicitly reported WCE=0.
+    int rc=bot_request(s,0x35,0,0,NULL);
+    if(!rc)bot_sense(s);
+    return rc==1;
+}
+// Fixed LUN and bounded READ/WRITE(10) transfers.
 // DMA stays in the device's own page until the tag and residue are checked.
-int usb_blocks(unsigned drive,UINT32 sector,unsigned count,UINT8 *dst){
+static int usb_transfer(unsigned drive,UINT32 sector,unsigned count,UINT8 *dst,int wr){
     XSlot *s=drive<X_SLOTS?usb_disk[drive]:NULL;
     if(!s||s->retiring||!s->ready||s->sector_size!=512||!count||
        (UINT64)sector+count>s->capacity/512)return 0;
     while(count){
         unsigned n=count>8?8:count;
-        if(bot_request(s,0x28,sector,n*512,dst)!=1)return 0;
+        UINT64 start=ticks();
+        int rc=bot_request(s,wr?0x2a:0x28,sector,n*512,dst);
+        if(rc!=1){
+            s->failed_phase=s->phase;
+            s->failed_io=wr?2:1;s->failed_lba=sector;s->failed_result=rc?2:1;
+            if(!rc)bot_sense(s);
+            return 0;
+        }
+        if(wr){
+            s->writes++;
+            unsigned elapsed=(ticks()-start)/(hz/1000);
+            if(elapsed>s->slowest)s->slowest=elapsed;
+        }
         sector+=n;count-=n;dst+=n*512;
     }
+    return 1;
+}
+int usb_blocks(unsigned i,uint32_t s,unsigned n,uint8_t *b){return usb_transfer(i,s,n,b,0);}
+int usb_store(unsigned i,uint32_t s,unsigned n,const uint8_t *b){
+    return usb_can_write(i)&&usb_transfer(i,s,n,(uint8_t*)b,1);
+}
+static int usb_eject(unsigned i){
+    if(i>=X_SLOTS||!usb_disk[i]||!ws_usb_eject(i))return 0;
+    usb_disk[i]->ejected=1;
+    usb_disk[i]=NULL;
     return 1;
 }
 static void xmount(XSlot *s){
@@ -461,7 +514,7 @@ static void usb_online(void){
 extern unsigned usb_volume_type(unsigned);
 static const char *usb_format(unsigned k){
     unsigned t=usb_volume_type(k);
-    return t==1?"FAT12":t==2?"FAT16":t==3?"FAT32":t==4?"exFAT":"unknown";
+    return t==1?"FAT12":t==2?"FAT16":t==3?"FAT32":t==4?"exFAT":t==5?"NTFS":"unknown";
 }
 static void usb_panel(void){
     unsigned list[X_SLOTS],count=0;
@@ -477,10 +530,10 @@ static void usb_panel(void){
         if(index>=count)continue;
         XSlot *s=xc.slots_used+list[index];
         panel.drive[row]=s->port;panel.total[row]=s->capacity;
-        panel.state[row]=s->ready?2:1;
+        panel.state[row]=s->ejected?4:s->ready?2:1;
         for(unsigned k=0;k<X_SLOTS;k++)if(s==usb_disk[k]){
             if(volume_space(k+2,&panel.total[row],&panel.available[row])){
-                panel.drive[row]=k+1;panel.state[row]=0;
+                panel.drive[row]=k+1;panel.state[row]=usb_writable(k)?3:0;
             }
         }
     }
@@ -519,15 +572,29 @@ static void usb_report(Report *r,int start){
                 SAY(" storage | MiB ");DEC(s->capacity>>20);
                 if(!s->ready||s->diag){SAY(" phase ");DEC(s->phase);SAY(" sense ");HEX(s->sense,6);}
                 if(s->stalls){SAY(" recovered stalls ");DEC(s->stalls);}
+                if(s->writes){SAY(" writes ");DEC(s->writes);SAY(" max ms ");DEC(s->slowest);}
+                if(s->failed_io){
+                    SAY(s->failed_io==2?" write":" read");SAY(" LBA ");DEC(s->failed_lba);
+                    SAY(" stage ");DEC(s->failed_phase&15);
+                    SAY(s->failed_result==1?" sense ":" transport ");HEX(s->failed_result==1?s->sense:s->diag,6);
+                }
                 for(unsigned k=0;k<X_SLOTS;k++)if(s==usb_disk[k]){
-                    SAY(" /usb");if(k)DEC(k+1);SAY(" read-only ");SAY(usb_format(k));
+                    SAY(" /usb");if(k)DEC(k+1);SAY(usb_writable(k)?" read-write ":" read-only ");SAY(usb_format(k));
+                    if(!usb_writable(k)){
+                        SAY(" (");SAY(usb_readonly_reason(k));
+                        if(!s->writable){
+                            SAY(" | ");SAY(s->protection==2?"write protected":s->protection==1?"flush unsupported":"mode unknown");
+                            SAY(" | mode ");HEX(s->mode,8);SAY(" sense ");HEX(s->sense,6);
+                        }
+                        SAY(")");
+                    }else SAY(s->cache==2?" | write-through":" | sync");
                     uint64_t total=0,free_bytes=0;
                     if(volume_space(k+2,&total,&free_bytes)){
                         SAY(" | free ");DEC(free_bytes>>20);SAY(" / ");DEC(total>>20);SAY(" MiB");
                     }
                 }
             }
-            SAY(s->ready?" ready":" unbound");if(s->diag){SAY(" code ");DEC(s->diag);}
+            SAY(s->ejected?" ejected":s->ready?" ready":" unbound");if(s->diag){SAY(" code ");DEC(s->diag);}
         }
         ENDL();
     }
@@ -535,6 +602,9 @@ static void usb_report(Report *r,int start){
 
 static void usb_quiesce(void){
     if(xc.state>=5){
+        extern void ws_end(void);
+        ws_end();
+        for(unsigned i=0;i<X_SLOTS;i++)if(usb_disk[i])usb_eject(i);
         xwr(xc.op,0,0);
         xwait(xc.op,4,1,1);
     }

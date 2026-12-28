@@ -3,7 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'if [ -n "${srv:-}" ]; then kill "$srv" 2>/dev/null || true; fi; rm -rf -- "$tmp"' EXIT
-gcc -Wall -O2 tun.c ../workspace.c ../fatfs/ff.c "${CARGO_TARGET_DIR:-../build/cargo}/release/liblabconsole.a" -o "$tmp/server"
+bash ../ntfs/build.sh "$tmp/nt.o"
+gcc -Wall -O2 tun.c "$tmp/nt.o" ../workspace.c ../fatfs/ff.c "${CARGO_TARGET_DIR:-../build/cargo}/release/liblabconsole.a" -o "$tmp/server"
 cd "$tmp"
 for key in host good other; do ssh-keygen -q -t ed25519 -f "$key" -N ''; done
 python3 - <<'PY'

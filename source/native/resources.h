@@ -47,16 +47,16 @@ static void draw_volumes(const Panel *p,int all){
         box(591,y-32,933,42,BG);
         if(i>=2&&!p->drive[i])continue;
         if(i<2)append_text(val,i?"EFI":"Workspace");
-        else if(p->state[i]){
+        else if(p->state[i]&&p->state[i]!=3){
             number(append_text(val,"USB port "),p->drive[i]);
         }else{
             char *q=append_text(val,"/usb");
             if(p->drive[i]>1)q=number(q,p->drive[i]);
-            append_text(q,"  RO");
+            append_text(q,p->state[i]==3?"  RW":"  RO");
         }
         label(596,y,818,26,i>=2?GREEN:FG,val);
-        if(!total||avail>total||p->state[i]){
-            const char *status=p->state[i]==1?"Device not ready":p->state[i]==2?"Not mounted":"Unavailable";
+        if(!total||avail>total||(p->state[i]&&p->state[i]!=3)){
+            const char *status=p->state[i]==1?"Device not ready":p->state[i]==2?"Not mounted":p->state[i]==4?"Safe to remove":"Unavailable";
             label(830,y,1290,24,WARM,status);
             if(total){capacity(val,total,0);label(1340,y,1520,25,MUTED,val);}
             continue;

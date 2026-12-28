@@ -1,0 +1,17 @@
+# Freestanding NTFS for Native
+
+The pinned [NTFS-3G source](https://deb.debian.org/debian/pool/main/n/ntfs-3g/ntfs-3g_2026.12.17.orig.tar.gz) is the upstream tarball mirrored by Debian. The SHA-256 in build.sh matches the [source package manifest](https://deb.debian.org/debian/pool/main/n/ntfs-3g/ntfs-3g_2026.12.17-1.dsc). See COPYING, COPYING.LIB and the individual source headers for attribution and terms. Preserve the full source and license notices when sharing builds. Review the applicable GPL terms before distributing a linked image.
+
+The x86-64 Linux build uses the checked-in configuration generated with
+
+```sh
+./configure --disable-ntfs-3g --disable-ntfsprogs --disable-shared --enable-static --disable-crypto --disable-ldconfig --disable-plugins
+```
+
+The build extracts into a temporary directory, removes the unused locale conversion fallback in unistr.c and selects library functions with the linker. The adapter includes volume.c to reuse the log consistency check before allowing writes. It never opens a Unix device, starts FUSE, runs repair or replays a log. Native supplies the only block transport and uses the same 512-byte bounded USB volume for both filesystem engines.
+
+Each NTFS volume owns an 8 MiB heap from the post-boot page pool. The boot CPU serializes calls. There are no heap users in interrupt handlers or on worker CPUs. The hosted tests link the same adapter and allocator with regular-file disk images. The API is private to workspace.c, which validates paths, indices, handles, mount lifetimes and SFTP flags.
+
+Use trusted drives. Native has no process isolation. Only attach a clean, fully shut-down NTFS data volume. Query `usb` to check its status. Mount discovery is read-only. Mutations require a clean NTFS 3.x volume, a successful hibernation and log check, device write permission and flush support or explicitly disabled write caching. Files use their unnamed data stream. Metadata, encrypted files and reparse points are excluded. Names are limited to the console ASCII subset. System, compressed and read-only files cannot be edited. A rename links the new filename before removing the old one, so an interruption can leave both names. Directory renames are unsupported.
+
+Mutations mark the volume dirty, flush on completion and clear the marker after synchronizing metadata. If a write fails, stop using the volume and check it with the owning system. These operations are not power-loss atomic. Before unplugging a drive, close the client and use the SSH eject command for that mount.
