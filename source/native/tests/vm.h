@@ -116,6 +116,25 @@ static void vm_check(void){
             clock_arm(hz/30);clock_wait(1);clock_arm(0);
         }
     }
+    // Route a real emulated HID wheel report through xHCI to About.
+    open_settings(SEC_ABOUT);
+    win_action(APP_SETTINGS,WIN_MAXIMIZE);
+    Scroll range=app_scroll(APP_SETTINGS);
+    if(range.limit<2)stop("Short About page");
+    int initial_row=range.limit/2;
+    scroll_to(range,initial_row);
+    desktop_draw();
+    __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'{'));
+    UINT64 wheel_end=ticks()+3*hz;
+    while(about.offset==initial_row){
+        usb_service();desktop_tick();
+        if(ticks()>=wheel_end){
+            zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);
+        }
+        clock_arm(hz/30);clock_wait(1);clock_arm(0);
+    }
+    if(desk.section!=SEC_ABOUT||desk.errors)stop("About scroll");
+    win_action(APP_SETTINGS,WIN_CLOSE);
     desk.menu=0;file_go("/usb2");
     for(int j=0;j<browser.count;j++)
         if(same_text(browser.items[j].name,"second.txt")||same_text(browser.items[j].name,"SECOND.TXT"))browser.sel=j;

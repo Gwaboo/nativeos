@@ -8,9 +8,7 @@ static void drag_event(int x,int y){
         b->h=clamp_value(y-b->y+desk.grab_y,WIN_MIN_H,task_y-b->y-1);
         if(desk.owner==APP_FILES&&browser.mode<=FILE_VIEW)file_step(0);
     }else if(desk.drag==DRAG_SCROLL){
-        int rows=file_rows(),h=rows*32;
-        int count=browser.mode==FILE_VIEW?browser.lines:browser.count;
-        browser.offset=count<=rows?0:clamp_value(y-b->y-LIST_Y,0,h-1)*(count-rows+1)/h;
+        scroll_drag(app_scroll(desk.owner),y);
     }
 }
 
@@ -26,8 +24,13 @@ static void mouse_event(UiInput e){
         return;
     }
     if(e.wheel){
-        int id=foreground();
-        app_wheel(id,e.wheel);
+        // Scroll the topmost window under the pointer without stealing focus.
+        for(int i=APPS-1;i>=0;i--){
+            int id=desk.order[i];
+            if(shown(id)&&contains(desk.windows[id].b,x,y)){
+                app_wheel(id,e.wheel,x);break;
+            }
+        }
         return;
     }
     if(!(edge&3))return;

@@ -18,6 +18,8 @@ static Bounds settings_body(Bounds b){
 }
 static void select_section(int n){
     if(n>=0&&n<SECTIONS&&n!=desk.section){
+        about.next=0;
+        if(n==SEC_ABOUT)about.offset=0;
         desk.last_section=desk.section;desk.section=n;desk.next_section=-1;
     }
 }
@@ -30,6 +32,7 @@ static void change_wall(int solid){
     canvas_background(desk.solid?NULL:desk.wall);
 }
 static void settings_history(int forward){
+    about.next=0;
     if(forward&&desk.next_section>=0){
         desk.last_section=desk.section;desk.section=desk.next_section;desk.next_section=-1;
     }else if(!forward&&desk.last_section>=0){
@@ -54,6 +57,14 @@ static void settings_action(int action){
     }
 }
 static void settings_key(int key,int mods){
+    if(desk.section==SEC_ABOUT&&!(mods&(MOD_ALT|MOD_CTRL))){
+        Bounds b=desk.windows[APP_SETTINGS].b;
+        if(key==HID_SPACE){
+            if(!(mods&KEY_REPEAT))about_toggle(b);
+            return;
+        }
+        if(scroll_key(about_scroll(b),key)){about.next=0;return;}
+    }
     if(key==HID_HOME)select_section(SEC_SYSTEM);
     else if(key==HID_END)select_section(SECTIONS-1);
     else if(key==HID_DOWN||key==HID_UP||key==HID_TAB||key==HID_PAGE_UP||key==HID_PAGE_DOWN){
@@ -85,6 +96,11 @@ static void settings_click(Bounds b,int x,int y){
     }
     if(x<b.x+SIDE){
         select_section(side_at(b,x,y,SETTINGS_SIDE_STEP,SECTIONS));
+        return;
+    }
+    if(desk.section==SEC_ABOUT){
+        if(contains(button_rect(b,about_play),x,y))about_toggle(b);
+        else about.next=0;
         return;
     }
     Bounds body=settings_body(b);

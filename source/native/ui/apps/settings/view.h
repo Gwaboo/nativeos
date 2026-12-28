@@ -12,6 +12,7 @@ static void draw_settings(Bounds b){
         side_button(r.x,r.y,sections[j],j==desk.section);
     }
     begin_layer();
+    if(desk.section==SEC_ABOUT){draw_about(b);return;}
     label(x,y+47,end,28,FG,sections[desk.section]);
     box(x,y+65,end-x,1,DESK_EDGE);
     y=body.y;

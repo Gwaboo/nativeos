@@ -71,6 +71,12 @@ static int desktop_report(unsigned request,unsigned char *dst,unsigned cap){
     int id=foreground();
     p=append_text(p,id<0?"Home":apps[id].name);
     if(id==APP_SETTINGS)p=append_text(append_text(p," / "),sections[desk.section]);
+    if(id==APP_SETTINGS&&desk.section==SEC_ABOUT){
+        Scroll s=about_scroll(desk.windows[id].b);
+        p=number(append_text(p," | row "),s.top+1);
+        p=number(append_text(p," / "),about.count);
+        if(about.next)p=append_text(p," | auto-scroll");
+    }
     if(desk.menu==MENU_START)p=append_text(p," | Start open");
     p=append_text(p,desk.solid?" | Solid":" | Alpine");
     p=number(append_text(p," | events "),desk.events);

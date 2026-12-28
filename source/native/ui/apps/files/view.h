@@ -11,7 +11,12 @@ static Bounds file_dialog(Bounds b){
 }
 enum { DIALOG_CANCEL,DIALOG_APPLY,DIALOG_BUTTONS };
 static const Button dialog_buttons[DIALOG_BUTTONS]={{314,110,88},{410,110,110}};
+static Scroll file_scroll(Bounds b){
+    if(browser.mode>FILE_VIEW)return (Scroll){0};
+    return scroll_rows(b,b.y+LIST_Y,32,file_rows(),browser.mode==FILE_VIEW?browser.lines:browser.count,&browser.offset,0);
+}
 static void draw_files(Bounds b){
+    Scroll scroll=file_scroll(b);
     char path[100];const char *view=browser.path;
     unsigned n=str_count(view);
     if(n>96){append_text(append_text(path,"..."),view+n-93);view=path;}
@@ -58,7 +63,7 @@ static void draw_files(Bounds b){
             label(edge-112,yy+21,edge-6,15,DESK_DIM,val);
         }
     }
-    scrollbar(edge,b.y+LIST_Y,rows*32,browser.offset,browser.mode==FILE_VIEW?browser.lines:browser.count,rows);
+    scroll_draw(scroll);
     statusbar(b,browser.status);
     if(browser.mode>=FILE_PATH){
         static const char *const prompts[]={"Open folder","New folder","Rename","Delete permanently?"};
@@ -97,12 +102,6 @@ static void file_click(Bounds b,int x,int y,int right){
         return;
     }
     int rows=file_rows();
-    if(xx>=b.w-25&&yy>=LIST_Y&&yy<LIST_Y+rows*32){
-        desk.drag=DRAG_SCROLL;desk.owner=APP_FILES;
-        int count=browser.mode==FILE_VIEW?browser.lines:browser.count;
-        browser.offset=count<=rows?0:(yy-LIST_Y)*(count-rows)/(rows*32);
-        return;
-    }
     if(browser.mode==FILE_VIEW){file_up();return;}
     if(yy<LIST_Y){
         switch(button_at(b,file_buttons,FILE_BUTTONS,x,y)){

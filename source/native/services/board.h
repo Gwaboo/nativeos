@@ -93,6 +93,7 @@ int lab_board(unsigned code,unsigned char *dst,unsigned cap){
     Report out={dst,0,cap},*r=&out;
     switch(code){
     case 36:if(!latency_report(r))return -(int)r->n;break;
+    case 39:return desktop_report(6,dst,cap);
     case 38:simd_report(r);break;
     case 37:if(!copy_report(r))return -(int)r->n;break;
     case 30:case 31:case 32:case 33:case 34:case 35:return desktop_report(code-30,dst,cap);

@@ -71,6 +71,7 @@ if [ "$count" -gt "$sent" ];then
     '<') echo "device_del drive1";;
     '>') echo "device_add usb-storage,id=drive2,drive=next,bus=x.0,port=2";;
     '%') echo "mouse_move 20 10";;
+    '{') echo "mouse_move 0 0 1";;
     '?') echo "sendkey f1";;
     '[') echo "sendkey meta_l";;
     ']') echo "sendkey meta_r";;
@@ -100,7 +101,7 @@ python3 - <<'PY'
 from pathlib import Path
 import zlib,os
 b=Path("source/native/build/native.efi").read_bytes()
-n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>;:&[]=(_)").partition("!")[0].split()[:16]]
+n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>;:&[]=(_){").partition("!")[0].split()[:16]]
 print(n)
 assert len(n)==16 and n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
 print("PASS 64-bit worker startup, per-core SIMD validation, timers and dispatch",os.environ.get("NATIVE_VM_CPU","qemu64"))
@@ -108,7 +109,7 @@ print("PASS desktop offline, left/right Windows key, Win+D, Shift, Caps Lock, Le
 print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")
 print("PASS 10 keyboard disconnect/reconnect cycles with actual IRQ wakes and DMA reclamation")
 print("PASS external USB hub child enumeration and mouse unplug/reconnect")
-print("PASS USB mouse movement and visible cursor")
+print("PASS USB mouse movement, visible cursor and About wheel")
 print("PASS two USB mounts, preserved open directory across replacement")
 print("PASS USB MBR exFAT and GPT NTFS read/write/flush, eject, read-only guard, replacement disk and stale handle rejection")
 print("PASS xHCI command ring, HID F1 key and USB BOT READ CAPACITY")

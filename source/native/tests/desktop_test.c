@@ -64,6 +64,46 @@ static void keyboard_checks(void){
     printf("PASS standard HID usages 4..103, eight modifiers, rollover, repeat, locks, numpad, text editing and F11\n");
 }
 static void click(int x,int y){pointer(x,y,1);pointer(x,y,0);}
+static void scroll_checks(void){
+    key(HID_F6,0);
+    Window *w=&desk.windows[APP_SETTINGS];
+    Bounds b=w->b,side=side_rect(b,SEC_ABOUT,SETTINGS_SIDE_STEP);
+    click(side.x+20,side.y+12);
+    assert(desk.section==SEC_ABOUT&&!about.next&&!about.offset);
+    Scroll s=app_scroll(APP_SETTINGS);
+    assert(s.limit>0&&s.top==0&&s.thumb>0);
+    assert(about.line[about.count-1].block==ABOUT_BLOCKS-1);
+    snap("About");
+    key(HID_PAGE_DOWN,0);assert(about.offset==s.rows);
+    key(HID_END,0);assert(about.offset==s.limit);
+    snap("About-end");
+    key(HID_HOME,0);assert(!about.offset);
+    key(HID_SPACE,0);key(HID_SPACE,KEY_REPEAT);assert(about.next);
+    tick+=2700;desktop_tick();assert(about.offset==1);
+    int x=s.track.x+9;
+    desktop_mouse(x*desktop_view.w/1600,(s.track.y+6)*desktop_view.h/900,0,-1);
+    desktop_tick();assert(about.offset==4&&!about.next);
+    click(x,s.track.y+s.track.h-5);
+    assert(about.offset==s.rows+4);
+    s=app_scroll(APP_SETTINGS);
+    pointer(x,scroll_thumb(s)+4,1);assert(desk.drag==DRAG_SCROLL);
+    pointer(x,s.track.y+s.track.h+8,1);pointer(x,s.track.y+s.track.h+8,0);
+    assert(about.offset==s.limit&&!desk.drag);
+    Bounds play=button_rect(b,about_play);
+    click(play.x+6,play.y+8);assert(about.next&&!about.offset);
+    for(int i=0;i<170&&about.next;i++){tick+=2700;desktop_tick();assert(panel_valid);}
+    assert(!about.next&&about.offset==s.limit);
+    key(HID_HOME,0);key(HID_TAB,MOD_SHIFT);assert(desk.section==SEC_USB);
+    key(HID_TAB,0);key(HID_DOWN,0);assert(about.offset==1);
+    key(HID_LEFT,MOD_ALT);assert(desk.section==SEC_USB);
+    key(HID_RIGHT,MOD_ALT);assert(desk.section==SEC_ABOUT&&about.offset==1);
+    key(HID_F10,0);snap("About-full");key(HID_F10,0);
+    w->b.w=WIN_MIN_W;w->b.h=WIN_MIN_H;key(HID_HOME,0);snap("About-small");
+    assert(about.line[about.count-1].block==ABOUT_BLOCKS-1);
+    w->b=b;key(HID_SPACE,0);key(HID_F9,0);assert(!about.next);
+    key(HID_F6,0);key(HID_ESC,0);
+    puts("PASS About reflow, wheel, page clicks, thumb capture, auto-scroll, navigation and pause");
+}
 int main(int argc,char **argv){
     unsigned w=1920,h=1080;
     size_t bytes=w*h*4;
@@ -129,7 +169,7 @@ int main(int argc,char **argv){
     key(60,0);key(11,0);key(8,0);key(15,0);key(19,0);key(40,0);
     assert(same_text(term.previous,"help"));snap("Console");
     key(61,0);key(62,0);key(63,0);assert(foreground()==APP_SETTINGS);
-    for(int i=0;i<6;i++){assert(desk.section==i);key(81,0);}
+    for(int i=0;i<SECTIONS;i++){assert(desk.section==i);key(HID_TAB,0);}
     key(81,0);key(22,0);assert(desk.solid);key(4,0);assert(!desk.solid);
     key(63,0);key(43,4);assert(foreground()!=APP_SETTINGS);
     key(61,4);assert(!desk.windows[APP_MONITOR].visible);
@@ -148,7 +188,16 @@ int main(int argc,char **argv){
     panel.points=61;popup(MENU_START,7,task_y,0);desktop_draw();assert(panel_valid);
     for(int i=0;i<FILE_LINES;i++)memset(browser.preview[i],'i',72),browser.preview[i][72]=0;
     browser.lines=FILE_LINES;browser.mode=FILE_VIEW;desktop_draw();assert(panel_valid);
+    select_section(SEC_ABOUT);desktop_draw();
+    printf("About stress %u commands, %u rows, %u visible\n",recording->used,about.count,app_scroll(APP_SETTINGS).rows);
+    assert(panel_valid);
+    for(int at=0;at<=app_scroll(APP_SETTINGS).limit;at++){
+        about.offset=at;desktop_draw();assert(panel_valid);
+    }
     printf("Stress frame %u commands, %u layers\n",recording->used,recording->nlayers);
+    desk.menu=0;desk.last_click=0;
+    for(int i=0;i<APPS;i++){win_action(i,WIN_CLOSE);desk.windows[i].b=apps[i].initial;}
+    scroll_checks();
     // Reject an oversized frame without modifying the visible image.
     writes=0;begin_frame();
     for(unsigned i=0;i<=MAX_OPS;i++)box(0,0,12,12,FG);

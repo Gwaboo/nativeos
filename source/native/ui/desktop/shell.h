@@ -48,6 +48,7 @@ static void desktop_tick(void){
         int r=desk.requested;desk.requested=0;
         if(r==5){if(foreground()>=0)conceal();desk.menu=0;}
         else if(r==4)open_settings(SEC_SYSTEM);
+        else if(r==6)open_settings(SEC_ABOUT);
         else show_app(r-1);
         desk.dirty=1;
     }

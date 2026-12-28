@@ -45,7 +45,7 @@ label(80, 180, 600, 28, 0x56deb3, link_status);
 int ok = present_frame(0, raster_span);
 ```
 
-The compositor reconstructs the old and new appearance of each changed region from commands and the optional wallpaper. It clips rectangles to the screen and skips spans already covered by earlier rectangles. The CPU backend compares strips in RAM. It never needs to read back from the hardware framebuffer. The current implementation allows 64 layers, 5,120 operations and ten plots of up to 425 samples per recorded scene. Each glyph consumes one operation. Keep large static images in the base layer.
+The compositor reconstructs the old and new appearance of each changed region from commands and the optional wallpaper. It clips rectangles to the screen and skips spans already covered by earlier rectangles. The CPU backend compares strips in RAM. It never needs to read back from the hardware framebuffer. The current implementation allows 64 layers, 6,144 operations and ten plots of up to 425 samples per recorded scene. Each glyph consumes one operation. Keep large static images in the base layer.
 
 ## Prepared animation
 
@@ -55,11 +55,11 @@ The menu submits its changed 16-pixel tiles and countdown rows using `display_sp
 
 | Allocation | Previous dashboard | Shared renderer | With optional wallpaper |
 | --- | ---: | ---: | ---: |
-| Page allocation for renderer | 16,212 KiB | 180 KiB | 180 KiB |
+| Page allocation for renderer | 16,212 KiB | 212 KiB | 212 KiB |
 | Optional 32-bit wallpaper | 0 | 0 | 8,100 KiB |
-| Total | 16,212 KiB | 180 KiB | 8,1180 KiB |
+| Total | 16,212 KiB | 212 KiB | 8,312 KiB |
 
-The 180,336-byte canvas includes both command lists, chart samples, damage rectangles and 2,048 bytes of strip storage. Forty-five 4 KiB pages cover this canvas. These figures exclude application state, stack, image decoding, EFI code, the firmware-provided framebuffer and the separate menu animation asset. The hardware display surface already exists. Its pitch may include padding.
+The 213,104-byte canvas includes both command lists, chart samples, damage rectangles and 2,048 bytes of strip storage. Fifty-three 4 KiB pages cover this canvas. These figures exclude application state, stack, image decoding, EFI code, the firmware-provided framebuffer and the separate menu animation asset. The hardware display surface already exists. Its pitch may include padding.
 
 ## Backend boundary
 

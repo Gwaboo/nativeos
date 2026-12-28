@@ -1,5 +1,45 @@
 // Independent pointer tests. Gaps must never trigger a neighboring action.
 #include "desktop_fixture.h"
+#include "drivers/usb/wheel.h"
+static void wheel_checks(void){
+    uint8_t desc[]={0x05,1,0x09,2,0xa1,1,0x05,9,0x19,1,0x29,3,0x75,1,0x95,3,0x81,2,
+        0x75,5,0x95,1,0x81,1,0x05,1,0x09,0x30,0x09,0x31,0x09,0x38,0x75,8,0x95,3,0x81,6,0xc0};
+    assert(mouse_report(desc,sizeof desc,4)==0);
+    assert(mouse_report(desc,sizeof desc,3)<0);
+    for(unsigned i=0;i<sizeof desc-1;i++)assert(mouse_report(desc,i,8)<0);
+    desc[31]=0x32;assert(mouse_report(desc,sizeof desc,8)<0);
+    desc[31]=0x38;
+    uint8_t numbered[sizeof desc+2]={0x85,3};
+    memcpy(numbered+2,desc,sizeof desc);
+    assert(mouse_report(numbered,sizeof numbered,5)==3&&mouse_report(numbered,sizeof numbered,4)<0);
+    desc[33]=16;assert(mouse_report(desc,sizeof desc,8)<0);
+    puts("PASS HID wheel layout, report ID, truncation and incompatible axes");
+}
+static void scroll_checks(void){
+    Bounds b=apps[APP_CONSOLE].initial;
+    desk.windows[APP_CONSOLE].b=b;
+    for(int j=0;j<220;j++)terminal_line("Text");
+    Scroll s=app_scroll(APP_CONSOLE);
+    assert(s.top==s.limit&&s.limit==96-s.rows);
+    terminal_key(HID_PAGE_UP,0);assert(term.scroll==s.rows);
+    terminal_key(HID_HOME,MOD_CTRL);assert(term.scroll==s.limit);
+    terminal_line("New");assert(!term.scroll);
+    terminal_key(HID_L,MOD_CTRL);assert(!app_scroll(APP_CONSOLE).limit);
+    desk.windows[APP_FILES].b=b;
+    browser.mode=FILE_LIST;browser.count=16;browser.sel=0;
+    app_wheel(APP_FILES,-1,b.x+400);assert(browser.offset==3&&!browser.sel);
+    file_step(1);assert(browser.offset==1&&browser.sel==1);
+    browser.mode=FILE_VIEW;browser.lines=48;
+    s=app_scroll(APP_FILES);
+    assert(scroll_press(s,APP_FILES,s.track.x,scroll_thumb(s)+1));
+    scroll_drag(s,s.track.y+s.track.h+10);assert(browser.offset==s.limit);
+    browser.lines=2;
+    s=app_scroll(APP_FILES);assert(!s.limit&&!browser.offset);
+    assert(!scroll_press(s,APP_FILES,s.track.x,s.track.y));
+    browser.mode=FILE_REMOVE;assert(!app_scroll(APP_FILES).position);
+    assert(!app_scroll(APP_MONITOR).position);
+    puts("PASS Files, preview and Console ranges, follow latest, overflow and modal isolation");
+}
 
 static void check_controls(Bounds b){
     for(int i=0;i<FILE_BUTTONS;i++){
@@ -56,6 +96,7 @@ static void check_controls(Bounds b){
     assert(!opened);
 }
 int main(void){
+    wheel_checks();scroll_checks();
     check_controls((Bounds){10,51,WIN_MIN_W,WIN_MIN_H});
     check_controls(apps[APP_SETTINGS].initial);
     check_controls((Bounds){0,0,2560,1406});

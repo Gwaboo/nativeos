@@ -87,6 +87,10 @@ static void terminal_run(void){
         terminal_line("Unknown command. Type help.");
     }
 }
+static Scroll console_scroll(Bounds b){
+    int rows=clamp_value((b.h-134)/24,1,20);
+    return scroll_rows(b,b.y+TITLE_H+12,24,rows,term.written>96?96:term.written,&term.scroll,1);
+}
 static void terminal_key(int k,int mods){
     if(k==HID_ENTER||k==HID_KP_ENTER)terminal_run();
     else if(k==HID_UP||k==HID_DOWN||k==HID_ESC){
@@ -102,21 +106,24 @@ static void terminal_key(int k,int mods){
         }
         if(match){copy_text(term.input,sizeof term.input,match);edit_reset(&term.editor,term.input,0);}
     }
-    else if(k==HID_PAGE_UP||k==HID_PAGE_DOWN)term.scroll=clamp_value(term.scroll+(k==HID_PAGE_UP?5:-5),0,term.written>96?95:term.written?term.written-1:0);
+    else if(k==HID_PAGE_UP||k==HID_PAGE_DOWN||((mods&MOD_CTRL)&&(k==HID_HOME||k==HID_END)))
+        scroll_key(console_scroll(desk.windows[APP_CONSOLE].b),k);
     else if((mods&MOD_CTRL)&&k==HID_L){term.written=0;term.scroll=0;}
     else line_edit(&term.editor,term.input,sizeof term.input,k,mods);
 }
 
 static void draw_terminal(Bounds b){
     int x=b.x+20,y=b.y+TITLE_H+30,end=b.x+b.w-20;
-    int rows=clamp_value((b.h-134)/24,1,20),available_lines=term.written>96?96:term.written;
+    Scroll scroll=console_scroll(b);
+    int rows=scroll.rows,available_lines=term.written>96?96:term.written;
     int last=term.written-term.scroll,first=last-rows;
     if(first<term.written-available_lines)first=term.written-available_lines;
     begin_layer();
     for(int i=first;i<last;i++){
         const char *s=term.lines[i%96];
-        label(x,y,end,17,s[0]=='>'?BLUE:FG,s);y+=24;
+        label(x,y,end-8,17,s[0]=='>'?BLUE:FG,s);y+=24;
     }
+    scroll_draw(scroll);
     y=b.y+b.h-52;
     box(x-6,y-23,b.w-28,34,0x0b111f);
     label(x,y,x+20,18,GREEN,">");

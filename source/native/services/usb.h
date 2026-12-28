@@ -30,7 +30,7 @@ static void usb_report(Report *r,int start){
             if(s->port!=i)continue;
             if(s->down){ENDL();SAY("    Hub port ");DEC(s->down);SAY(" speed ID ");DEC(s->speed);}
             SAY(" ");HEX(s->vid,4);SAY(":");HEX(s->pid,4);
-            if(s->cls==3&&s->protocol==2){SAY(" mouse | reports ");DEC(s->keys);}
+            if(s->cls==3&&s->protocol==2){SAY(s->wheel_report?" mouse | wheel | reports ":" mouse | reports ");DEC(s->keys);}
             else if(s->cls==3){SAY(" keyboard | local actions ");DEC(s->keys);}
             else if(s->cls==9){SAY(" hub | ports ");DEC(s->ports);}
             else if(s->cls==8){

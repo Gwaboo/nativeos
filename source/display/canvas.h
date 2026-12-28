@@ -4,7 +4,7 @@
 #ifndef LAB_CANVAS_H
 #define LAB_CANVAS_H
 #include "strips.h"
-enum { MAX_LAYERS=64, MAX_OPS=5120, PLOTS=10, SAMPLES=425 };
+enum { MAX_LAYERS=64, MAX_OPS=6144, PLOTS=10, SAMPLES=425 };
 enum { FILL, LETTER, TRACE, POINTER };
 typedef struct {
     int16_t x,y,w,h;

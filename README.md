@@ -2,7 +2,7 @@
 
 A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal desktop after `ExitBootServices`.
 
-[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v20.2) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v20.3) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
 
 ## Hardware discovery and portability
 
@@ -116,7 +116,7 @@ Native opens on the desktop. At 1080p Files opens at 558 × 378 pixels. The titl
 | F2 | Files |
 | F3 | Local console. Type `help` for commands |
 | F4 | Monitor with one live graph per core |
-| F5 | Settings. Up and Down select System, Display, Network, Storage, Processor or USB |
+| F5 | Settings. Tab and Shift+Tab move between System, Display, Network, Storage, Processor, USB and About |
 | F6 | Jump to Settings → System. Enter opens Monitor |
 | Win+E / Win+I / Win+R | Files / Settings / local Console |
 | Win+Up / Win+Down | Maximize / restore or minimize |
@@ -126,13 +126,17 @@ Native opens on the desktop. At 1080p Files opens at 558 × 378 pixels. The titl
 | F12 or Win+D | Hide the current windows or restore them |
 | Alt+Tab / Alt+F4 | Switch / close |
 
+Press **Win+I** then **End** to open Settings → About. The text wraps to the window. Use the wheel, arrows, Page Up, Page Down, Home and End to read it. Click **Auto-scroll** or press **Space** to start or pause. Manual scrolling, leaving About or reaching the last line stops automatic movement. Press F6 to return to System.
+
+The scrollbar appears on the right when content exceeds the available rows in About, Files, previews and Console. Click the track to move a page or drag the thumb. The wheel scrolls the window under the pointer without taking focus. Console follows new output and supports Page Up, Page Down, Ctrl+Home and Ctrl+End.
+
 Files and Settings share navigation controls. In Files, double-click or press Enter to open, Backspace to go up, Left or Right for history and Page Up or Page Down to change pages. Ctrl+L edits the path and Ctrl+A selects the contents. Ctrl+R refreshes. Ctrl+N makes a folder, Ctrl+E renames and Delete asks for permanent removal. Changes are limited to the workspace and writable USB folders. EFI is list-only in the local Files window. The local console is a built-in command interpreter. Neither app requires a network session.
 
 The standard USB boot keyboard layout uses US English. Both sets of modifiers work. Caps Lock inverts Shift for letters. Num Lock starts on and Shift reverses keypad mode. With Num Lock off the keypad uses arrows, Home, End, Insert, Delete and paging. Arrow keys also select desktop icons. Enter opens the selection. Repeat starts after 400 ms and runs at about 30 presses per second for text and navigation. Lock LEDs depend on keyboard support.
 
 Text fields in Files and Console support arrows, Home, End, Shift selection, Ctrl+Left/Right by word, Insert overwrite, Delete, Backspace and Ctrl+A/C/X/V. The clipboard is local text only. Console Tab completes a unique command prefix. F11 shows currently held keys locally and suspends app shortcuts. Press F11 again to finish. Some keys such as Print Screen and Pause have no desktop action. Media keys, vendor Fn layers and non-boot HID reports are outside this driver.
 
-Over SSH, `desktop` reports the visible app, wallpaper, input counters and frame errors. Use `desktop files`, `desktop console`, `desktop monitor`, `desktop settings` or `desktop show` to queue a view change. The last command returns to the desktop.
+Over SSH, `desktop` reports the visible app, wallpaper, input counters and frame errors. Use `desktop files`, `desktop console`, `desktop monitor`, `desktop settings`, `desktop about` or `desktop show` to queue a view change. The last command returns to the desktop.
 
 The release includes `EFI/OptiPlexLab/Alpine.bgrx`. Put it beside Native.efi for the 1920 × 1080 wallpaper. Each pixel takes four bytes in blue, green, red, unused order. If absent or invalid in length, Native starts with a solid background. Switching to Solid in Display keeps the image in memory for instant switching. Display preferences reset on reboot.
 
@@ -146,7 +150,7 @@ RAM and core graphs sample every 200 ms and keep twelve seconds of history. The 
 
 Core 0 reports time outside the empty receive wait. The worker graphs report the fraction spent running jobs. The state can change before the next percentage sample. Speed, temperature and storage refresh about once per second.
 
-The [shared C renderer](source/display/README.md) writes horizontal spans for both the boot animation and live graphics. The menu sends prepared changes. Native records drawing instructions, reconstructs changed areas in two small strips and writes only pixels that differ. The renderer reserves 180 KiB plus 8,100 KiB for the optional wallpaper at 1080p. The CPU output backend has no vertical blank synchronization. Active Clock averages the speed of core 0 while awake using the APERF and MPERF deltas between telemetry updates. The same reading is available in `status`. Insufficient samples appear as `--`. The load graph continues to include the time spent asleep. Read `freq` for the configured target.
+The [shared C renderer](source/display/README.md) writes horizontal spans for both the boot animation and live graphics. The menu sends prepared changes. Native records drawing instructions, reconstructs changed areas in two small strips and writes only pixels that differ. The renderer reserves 212 KiB plus 8,100 KiB for the optional wallpaper at 1080p. The CPU output backend has no vertical blank synchronization. Active Clock averages the speed of core 0 while awake using the APERF and MPERF deltas between telemetry updates. The same reading is available in `status`. Insufficient samples appear as `--`. The load graph continues to include the time spent asleep. Read `freq` for the configured target.
 
 Native enables Turbo Boost and requests the stock 31× target at startup on this Dell's i5-6500T. It checks the boot device, CPU identity and supported power controls first. It leaves the CPU's Turbo ratio table, PROCHOT, temperature and power limits intact. The Windows startup task runs separately.
 
@@ -176,7 +180,7 @@ Register references include the [Intel processor manuals](https://www.intel.com/
 
 ## SFTP storage and Native updates
 
-Native 20.2 exposes the following mounts to an authenticated client.
+Native 20.3 exposes the following mounts to an authenticated client.
 
 | SFTP path | Dell location |
 | --- | --- |
@@ -226,8 +230,8 @@ Use the identifiers reported by this Dell. BootNext is normally consumed by firm
 
 - [Menu 10](source/menu) keeps the original 1.6-second reveal, gives the selection two seconds and fades out for 0.4 seconds. It applies the original animation deltas in order and draws its own countdown. The four-second animation target excludes firmware boot and file loading. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
 - The menu loads `Motion.bin` from `\EFI\OptiPlexLab` on the NVMe EFI system partition. The 1280 × 720 animation is centered on the display. The 256-color frames update only changed parts of the framebuffer. An unsupported video mode or unavailable animation starts Windows.
-- [Native 20.2](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the desktop and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
-- F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The preceding Native and menu builds were retained as `N201.bak` and `M09.bak` on the Dell EFI partition.
+- [Native 20.3](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the desktop and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
+- F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The preceding Native and menu builds were retained as `N202.bak` and `M09.bak` on the Dell EFI partition.
 
 ## Networking and key handling
 
@@ -244,6 +248,7 @@ The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [
 | --- | --- |
 | Menu 08 | 59.9 FPS over 300 frames at 1920 × 1080 output. Framebuffer update mean 7.39 ms, maximum 9.14 ms. Monitor synchronization was not measured. |
 | Native 11.1 | Boot processor initial APIC ID 0, framebuffer 1920 × 1080, 1 Gbps, DHCP 192.168.1.223 |
+| Native 20.3 | The Dell opened Settings → About at row 1 of 58 with zero frame errors. Host tests exercised reflow, drag, page clicks, keyboard navigation, automatic scrolling and pause. QEMU delivered a USB wheel event to About. Physical mouse testing is pending. The new build used 18,276 KiB on the Dell. |
 | Native 20.2 | All four Dell cores ran 64-bit code and verified SSE2, AVX, AVX2 and FMA. All three workers selected AVX2 for FIR. Three simultaneous workers ran for roughly 3 seconds per build. Combined FIR throughput rose from 1.044 billion samples/s on 20.0 to 6.393 billion on 20.2. Independent checksums matched at start, mid-run and stop. The sampled active frequency was 2,800 MHz on both builds. |
 | Native 20.2 checks | Worker 1 measured 380 ns (SSE2), 201 ns (AVX2) and 320 ns (FMA) per 1,024-input filter block at boot. Warm 4 KiB copies took 166 ns with SSE2 and 72 ns with AVX. The 64-byte selected path took 4.21 ns versus 3.88 ns for direct SSE2. Each copy figure is the median of five reports. Three timed jobs finished in 1,000 ms with one interrupt each. SFTP matched SHA-256. Native occupied 18,236 KiB of RAM and 969,578 bytes on disk. |
 | Native 20.0 | The Dell verified 4,000 ping payloads and a 524,289-byte SFTP round trip. The NIC reported coherent DMA, zero payload flushes and zero overruns. Compared with 19.9, 32-byte ping p99 fell from 395 to 254 µs, while the maximum rose from 1.79 to 4.74 ms. Each build had 2,000 samples per size. Warm 4 KiB copies took 187 ns with SSE2 versus 1,334 ns with the scalar loop (median of five reports). Native used 18,176 KiB, down 516 KiB. |
@@ -308,4 +313,4 @@ NATIVE_VM_CPU=max bash source/native/check-storage.sh
 unshare -n bash source/native/services/console/check-dual.sh
 ```
 
-Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-20.2.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
+Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-20.3.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.

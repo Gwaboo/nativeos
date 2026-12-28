@@ -27,14 +27,6 @@ static void statusbar(Bounds b,const char *message){
     begin_layer();
     label(b.x+16,b.y+b.h-10,b.x+b.w-26,15,DESK_DIM,message);
 }
-static void scrollbar(int x,int y,int h,int start,int count,int rows){
-    if(count<=rows)return;
-    box(x,y,6,h,DESK_EDGE);
-    start=clamp_value(start,0,count-rows);
-    int length=h*rows/count;
-    box(x,y+(h-length)*start/(count-rows),6,length,DESK_DIM);
-}
-
 static void paint_button(Bounds b,Button spec,const char *s,int active){
     Bounds r=button_rect(b,spec);
     button(r.x,r.y,r.w,s,active);

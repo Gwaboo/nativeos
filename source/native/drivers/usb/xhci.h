@@ -2,6 +2,7 @@
 // debounces connections and frees device DMA only after Disable Slot.
 static void desktop_key(unsigned,unsigned);
 #include "keyboard.h"
+#include "wheel.h"
 typedef volatile UINT32 XTrb[4];
 typedef struct {XTrb *p;unsigned tail,cycle;} XRing;
 enum {X_SLOTS=8};
@@ -17,7 +18,7 @@ typedef struct {
     unsigned retiring,packet,down,tt,ports,changes,waiting;
     UINT64 settle[16];
     BootKeyboard keyboard;
-    unsigned iface,led_sent;
+    unsigned iface,led_sent,mouse_id,wheel_report;
     UINT64 led_pending;
 } XSlot;
 static struct {
@@ -103,15 +104,20 @@ static void xinput_post(XSlot *s){
 }
 static void desktop_mouse(int,int,int,int);
 static void xmouse(XSlot *s,unsigned got){
+    const UINT8 *data=s->data;
+    if(s->mouse_id){
+        if(got<5||*data!=s->mouse_id)return;
+        data++;got--;
+    }
     if(!panel.pointer){panel.mx=screen.width/2;panel.my=screen.height/2;}
     panel.pointer=1;
-    panel.mx+=(int8_t)s->data[1];panel.my+=(int8_t)s->data[2];
+    panel.mx+=(int8_t)data[1];panel.my+=(int8_t)data[2];
     if(panel.mx<0)panel.mx=0;
     if(panel.my<0)panel.my=0;
     if((unsigned)panel.mx>=screen.width)panel.mx=screen.width-1;
     if((unsigned)panel.my>=screen.height)panel.my=screen.height-1;
-    panel.buttons=s->data[0]&7;
-    s->keys++;desktop_mouse(panel.mx,panel.my,panel.buttons,got>=4?(int8_t)s->data[3]:0);
+    panel.buttons=data[0]&7;
+    s->keys++;desktop_mouse(panel.mx,panel.my,panel.buttons,got>=4?(int8_t)data[3]:0);
 }
 // Asynchronous HID SET_REPORT. Keep OUT data separate from interrupt IN.
 static unsigned lock_leds=1;
@@ -275,7 +281,7 @@ static int xconfigure(XSlot *s){
     if(!xctrl(s,0x680,0x200,0,9)||a[0]!=9||a[1]!=2)return 0;
     unsigned n=u16le(a+2),cfg=a[5];
     if(n<18||n>4096||!cfg||!xctrl(s,0x680,0x200,0,n))return 0;
-    unsigned iface=0,m_in=0,m_out=0,interval=0;
+    unsigned iface=0,m_in=0,m_out=0,interval=0,report_bytes=0;
     for(unsigned i=9;i+2<=n;){
         UINT8 *b=a+i;
         if(b[0]<2||i+b[0]>n)return 0;
@@ -284,6 +290,8 @@ static int xconfigure(XSlot *s){
             if(!b[3]&&((b[5]==3&&b[6]==1&&(b[7]==1||b[7]==2))||(b[5]==8&&b[6]==6&&b[7]==80)||(b[5]==9&&!s->down))){
                 iface=b[2];s->cls=b[5];s->protocol=b[7];
             }
+        }else if(b[1]==0x21&&b[0]>=9&&s->cls==3&&s->protocol==2&&b[5]&&b[6]==0x22){
+            report_bytes=u16le(b+7);
         }else if(b[1]==5&&b[0]>=7&&s->cls){
             unsigned ep=(b[2]&15)*2+(b[2]>>7),size=u16le(b+4)&2047;
             if(ep<2||!size||size>1024)return 0;
@@ -333,7 +341,14 @@ static int xconfigure(XSlot *s){
     }
     if(!xctrl(s,0x900,cfg,0,0))return 0;
     if(s->cls==8){waitms(50);return xcapacity(s);}
-    if(!xctrl(s,0xb21,0,iface,0))return 0;
+    if(s->packet>=4&&report_bytes&&report_bytes<=512){
+        zero(a,report_bytes);
+        if(xctrl(s,0x681,0x2200,iface,report_bytes)){
+            int id=mouse_report(a,report_bytes,s->packet);
+            if(id>=0){s->mouse_id=(unsigned)id;s->wheel_report=1;}
+        }
+    }
+    if(s->retiring||!xctrl(s,0xb21,s->wheel_report,iface,0))return 0;
     if(s->retiring)return 0;
     s->iface=iface;s->led_sent=~0u;
     zero(a,8);xinput_post(s);xled(s);return 1;
