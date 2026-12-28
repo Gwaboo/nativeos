@@ -43,6 +43,7 @@ pub fn answer(cmd: Command, out: &mut Reply) -> fmt::Result {
     let mode = match cmd {
         Command::Cpu => 0,
         Command::Temp => 1,
+        Command::Limits => 3,
         _ => 2,
     };
     let mut values = [0u64; 12];
@@ -69,7 +70,7 @@ pub fn answer(cmd: Command, out: &mut Reply) -> fmt::Result {
             writeln!(out, "Native uses 1 boot processor | APIC ID {}\r", v[1])?;
             writeln!(
                 out,
-                "Base {} | max {} | 10 ms active average {}\r",
+                "CPUID base {} | max {} | 10 ms active average {}\r",
                 mhz(v[4]),
                 mhz(v[5]),
                 mhz(v[8])
@@ -79,6 +80,25 @@ pub fn answer(cmd: Command, out: &mut Reply) -> fmt::Result {
                 "TSC ~{} Hz | invariant {}\r",
                 v[6],
                 if v[7] != 0 { "yes" } else { "unreported" }
+            )
+        }
+        Command::Limits => {
+            writeln!(
+                out,
+                "Active samples out of 100 over 10 ms | APERF/time ~{} | non-turbo ratio {}x\r",
+                mhz(v[10]),
+                v[11]
+            )?;
+            writeln!(out,"External PROCHOT limit {} | external PROCHOT/FORCEPR input {} | CPU thermal limit {}\r",v[0],v[1],v[2])?;
+            writeln!(
+                out,
+                "PL1 {} | PL2 {} | VR thermal {} | VR current {}\r",
+                v[3], v[4], v[5], v[6]
+            )?;
+            writeln!(
+                out,
+                "Live reasons OR 0x{:04x} | sticky log 0x{:04x} | core status 0x{:04x}\r",
+                v[7], v[8], v[9]
             )
         }
         Command::Temp => {

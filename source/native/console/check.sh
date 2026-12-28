@@ -57,3 +57,7 @@ grep 'median 20 ns | p99 >=410 ns' gaps
 grep 'Max 10000 ns (25000 TSC ticks)' gaps
 grep 'SMIs during sample 2' gaps
 echo 'PASS telemetry over SSH'
+client -i good lab@192.0.2.2 limits >limits
+grep 'External PROCHOT limit 0 ' limits
+grep 'PL1 17 | PL2 0' limits
+grep 'Live reasons OR 0x0400 | sticky log 0x0001' limits

@@ -79,7 +79,7 @@ static void jitter_report(uint64_t *v,int supported){
     v[3]=percentile(&g,50);v[4]=percentile(&g,99);
     v[5]=g.worst;v[6]=g.us1;v[7]=g.us10;v[8]=g.us100;
 }
-// Callers zero-initialize v[12] and brand[48]. Mode 0=CPU, 1=DTS, 2=gaps.
+// Callers zero-initialize v[12] and brand[48]. Mode 0=CPU, 1=DTS, 2=gaps, 3=limits.
 int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *brand){
     CpuId vendor=cpu_leaf(0,0),cpu=cpu_leaf(1,0),power={0};
     if(vendor.a>=6)power=cpu_leaf(6,0);
@@ -93,6 +93,34 @@ int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *brand){
         if(!v[0]||v[0]>127)return 0;
     }else if(mode==2 && (cpu.d&16) && hz>=1000000 && hz<=20000000000ULL){
         jitter_report(v,supported);
+    }else if(mode==3){
+        if(!supported||!(power.a&1))return 0;
+        // Skylake-S: live reason bits in the low word, sticky log above.
+        // Observe a short busy interval without writing or clearing any MSR.
+        uint64_t start=ordered_time();
+        uint64_t aperf=(power.c&1)?cpu_counter(0xe8):0;
+        for(unsigned i=0;i<100;i++){
+            uint32_t reasons=(uint32_t)cpu_counter(0x64f);
+            uint32_t status=(uint32_t)cpu_counter(0x19c);
+            v[0]+=reasons&1;
+            v[1]+=(status>>2)&1;
+            v[2]+=(reasons>>1)&1;
+            v[3]+=(reasons>>10)&1;
+            v[4]+=(reasons>>11)&1;
+            v[5]+=(reasons>>6)&1;
+            v[6]+=(reasons>>7)&1;
+            v[7]|=reasons&0xffff;
+            v[8]=reasons>>16;
+            v[9]=status&0xffff;
+            while(ordered_time()-start<(i+1)*hz/10000)__asm__ volatile("pause");
+        }
+        if(power.c&1){
+            uint64_t cycles=cpu_counter(0xe8)-aperf;
+            uint64_t elapsed=ordered_time()-start;
+            if(elapsed && cycles<1000000000)
+                v[10]=(cycles*((hz+500)/1000)/elapsed+500)/1000;
+        }
+        v[11]=(cpu_counter(0xce)>>8)&255;
     }else return 0;
     return 1;
 }
