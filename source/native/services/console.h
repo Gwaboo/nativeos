@@ -25,6 +25,7 @@ void lab_stats(UINT32 *s){
     s[0]=addr;s[1]=b>>24;s[2]=screen.width;s[3]=screen.height;
     s[4]=link_mbps();s[5]=acks;
     s[6]=frames;s[7]=sent;s[8]=dropped;s[9]=overflows;s[10]=icmp_out;s[11]=panel.mhz;
+    s[12]=dma_coherent;s[13]=swaps;s[14]=flush_lines;s[15]=tx_busy;
 }
 void lab_display(UINT32 event){
     if(event<2)panel.ssh=event+1;
@@ -43,24 +44,34 @@ static void service_local(void){
     desktop_tick();
     ui_tick();
 }
-int lab_read(UINT8 *dst){
+int lab_read(const UINT8 **dst){
     service_local();
     if(link_changed()||!link_mbps()||(ticks()-lease_start)/hz>=lease/2){
         session_ended=1;
         return -1;
     }
-    UINTN n=receive();
+    // smoltcp needs a free reply slot paired with each incoming token.
+    if(dst&&(ring->t[wr].flags&OWN))return 0;
+    UINT8 *packet;
+    UINTN n=receive(&packet);
     if(!n)return 0;
     if(dst){
-        int len=tcp_input(n,dst);
-        if(len)return len;
+        int len=tcp_input(packet,n);
+        if(len){*dst=packet+14;return len;}
     }
-    UINTN ans=respond(n);
-    if(ans && send(ans) && be16(tx+12)==0x0800)icmp_out++;
+    UINTN ans=respond(packet,n);
+    int echo=ans&&be16(packet+12)==0x0800;
+    if(ans&&send_reply(ans)&&echo)icmp_out++;
+    release_rx();
     return 0;
 }
-void lab_send(const UINT8 *ip,UINTN n){
-    if(tcp_output(ip,n))send(n+14);
+void lab_release(void){release_rx();}
+UINT8 *lab_tx(void){
+    UINT8 *buf=tx_buffer();
+    return buf?buf+14:NULL;
+}
+void lab_send(UINTN n){
+    if(tcp_output(ring->out[wr],n))send(n+14);
 }
 extern void on_stack(UINT32 ip,const UINT8 *keys,const UINT64 *seed,void *top);
 static void online_loop(void){

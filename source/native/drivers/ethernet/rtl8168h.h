@@ -45,7 +45,7 @@ static void eri_put(UINT32 offset,UINT32 mask,UINT32 value){
 static void queue_setup(void){
     R8(0x50)=0xc0;
     R8(0xec)=0x3f;
-    R16(0xe2)=0; // no interrupt moderation in the polling driver
+    R16(0xe2)=0; // no interrupt moderation
     R32(0x20)=(UINTN)ring->t;R32(0x24)=0;
     R32(0xe4)=(UINTN)ring->r;R32(0xe8)=0;
     R32(0x40)=(3u<<24)|(7u<<8)|(1u<<7);

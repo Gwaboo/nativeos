@@ -13,11 +13,11 @@ int main(void){
     assert(fwrite(h,4,6,stdout)==6);
     xid=0x10205060;
     for(int i=0;i<2;i++){
-        request(i);writeframe(tx);
+        request(tx,i);writeframe(tx);
         reply(i?5:2);put32(rx+293,43200);put32(rx+26,0xc0a80101);
         put16(rx+24,0);put16(rx+24,checksum(rx+14,20,0));
         put16(rx+40,checksum(rx+34,308,17+308+be16(rx+26)+be16(rx+28)+be16(rx+30)+be16(rx+32)));
-        assert(dhcp(342,i));writeframe(rx);
+        assert(dhcp(rx,342,i));writeframe(rx);
     }
     return 0;
 }

@@ -1,10 +1,11 @@
-#include <stddef.h>
+#include "copy.h"
+// Libefi also provides memcpy alongside its initialization routines.
+// Redirect linked callers without replacing any firmware services.
+void *__wrap_memcpy(void *dst,const void *src,size_t n){
+    return copy_forward(dst,src,n);
+}
 void *memmove(void *dst,const void *src,size_t n){
-    unsigned char *d=dst;
-    const unsigned char *s=src;
-    if((size_t)d<(size_t)s){for(size_t i=0;i<n;i++)d[i]=s[i];}
-    else{while(n){--n;d[n]=s[n];}}
-    return dst;
+    return copy_move(dst,src,n);
 }
 int bcmp(const void *x,const void *y,size_t n){
     const unsigned char *a=x,*b=y;

@@ -96,12 +96,30 @@ static int link_changed(void){
     R16(0x3e)=0x20;
     return 1;
 }
+static void nic_cfg16(UINT8 offset,UINT16 value);
+// With bus mastering still off, require snooped PCIe traffic before using
+// the Intel WB fast path. Only change Device Control, never its W1C status.
+static int nic_snooped(void){
+    if(!policy.root||!cache_dma(ring,sizeof(*ring))||config(0)!=RTL_ID||
+       chip!=RTL_XID||(config(4)&0x100004)!=0x100000)return 0;
+    unsigned off=config(0x34)&255;
+    for(unsigned i=0;i<48&&off>=64&&off<=0xf4&&!(off&3);i++){
+        UINT32 cap=config(off);
+        if((cap&255)==0x10){
+            UINT16 ctl=config(off+8);
+            if(ctl==0xffff)return 0;
+            if(ctl&0x800)nic_cfg16(off+8,ctl&~0x800u);
+            return !(config(off+8)&0x800);
+        }
+        off=(cap>>8)&255;
+    }
+    return 0;
+}
 static void nic_enable(UINT16 cmd){
     soft_reset();
-    for(unsigned i=0;i<NR;i++)refill(i);
-    ring->t[NT-1].flags=END;
-    fence();
     queue_setup();
+    dma_coherent=nic_snooped();
+    ring_init();
     command(cmd|4);
     if(!(config(4)&4))stop("PCI bus master unavailable");
     R8(0x37)=12;

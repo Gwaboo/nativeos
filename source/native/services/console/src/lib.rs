@@ -37,8 +37,10 @@ unsafe extern "C" {
     fn lab_board(code: u32, dst: *mut u8, cap: u32) -> i32;
     fn lab_irqs(data: *mut u64);
     fn lab_listen();
-    fn lab_read(dst: *mut u8) -> i32;
-    fn lab_send(src: *const u8, n: usize);
+    fn lab_read(dst: *mut *const u8) -> i32;
+    fn lab_release();
+    fn lab_tx() -> *mut u8;
+    fn lab_send(n: usize);
     fn lab_storage(dst: *mut u32);
     fn lab_stats(dst: *mut u32);
     fn lab_display(event: u32);
@@ -59,17 +61,30 @@ fn display(n: u32) {
 }
 struct Link<'a>(Option<&'a [u8]>);
 struct Rx<'a>(&'a [u8]);
-struct Tx;
+struct Tx<'a>(&'a mut [u8]);
+impl Link<'_> {
+    fn tx(&mut self) -> Option<Tx<'_>> {
+        // Only this foreground Device can reserve a free TX slot. The
+        // exclusive borrow keeps it unique until consume or token drop.
+        let p = unsafe { lab_tx() };
+        if p.is_null() {
+            return None;
+        }
+        Some(Tx(unsafe { core::slice::from_raw_parts_mut(p, 1500) }))
+    }
+}
 impl phy::RxToken for Rx<'_> {
     fn consume<R, F: FnOnce(&[u8]) -> R>(self, f: F) -> R {
         f(self.0)
     }
 }
-impl phy::TxToken for Tx {
+impl phy::TxToken for Tx<'_> {
     fn consume<R, F: FnOnce(&mut [u8]) -> R>(self, n: usize, f: F) -> R {
-        let mut data = [0; 1500];
-        let r = f(&mut data[..n]);
-        unsafe { lab_send(data.as_ptr(), n) }
+        let data = &mut self.0[..n];
+        data.fill(0);
+        let r = f(data);
+        // The device owns the buffer after this call. No further accesses.
+        unsafe { lab_send(n) }
         r
     }
 }
@@ -79,14 +94,15 @@ impl<'b> Device for Link<'b> {
     where
         Self: 'a;
     type TxToken<'a>
-        = Tx
+        = Tx<'a>
     where
         Self: 'a;
-    fn receive(&mut self, _: Instant) -> Option<(Rx<'_>, Tx)> {
-        self.0.take().map(|p| (Rx(p), Tx))
+    fn receive(&mut self, _: Instant) -> Option<(Rx<'_>, Tx<'_>)> {
+        let packet = self.0.take()?;
+        Some((Rx(packet), self.tx()?))
     }
-    fn transmit(&mut self, _: Instant) -> Option<Tx> {
-        Some(Tx)
+    fn transmit(&mut self, _: Instant) -> Option<Tx<'_>> {
+        self.tx()
     }
     fn capabilities(&self) -> phy::DeviceCapabilities {
         let mut c = phy::DeviceCapabilities::default();
@@ -207,6 +223,7 @@ fn parse(s: &str) -> Command {
         "mem" => Command::Board(3),
         "mem test" => Command::Board(4),
         "mem latency" => Command::Board(36),
+        "mem copy" => Command::Board(37),
         "rtc" => Command::Board(5),
         "sensors" => Command::Board(7),
         "watchdog" => Command::Board(8),
@@ -425,7 +442,7 @@ fn answer(cmd: Command) -> Reply {
         status: 0,
         len: 0,
     };
-    let mut s = [0u32; 12];
+    let mut s = [0u32; 16];
     unsafe { lab_stats(s.as_mut_ptr()) };
     let ip = Ipv4Address::from(s[0].to_be_bytes());
     let _=match cmd{
@@ -442,10 +459,10 @@ fn answer(cmd: Command) -> Reply {
   Command::Freq(mhz)=>telemetry::frequency(mhz,&mut out),
   Command::Cpu|Command::Temp|Command::Limits|Command::Jitter=>telemetry::answer(cmd,&mut out),
   Command::Status=>write!(out,"OptiPlex 3050 | Native {} | UEFI boot services exited\r\nConsole on boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\nDesktop | core 0 active clock {}\r\n",native_version!(),s[1],unsafe{lab_time()}/1000,s[2],s[3],ip,telemetry::mhz(s[11] as u64)),
-  Command::Net=>write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10]),
+  Command::Net=>write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\nDMA {} | RX/TX swaps {} | lines flushed {} | TX busy {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10],if s[12]!=0{"coherent"}else{"explicit sync"},s[13],s[14],s[15]),
   Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
-  Command::Help=>out.write_str("desktop  Display state or files, console, monitor, settings, show\r\nboard    Hardware and drivers\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (pauses network service)\r\nrtc      Hardware clock\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\njitter   100 ms loop gaps and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
+  Command::Help=>out.write_str("desktop  Display state or files, console, monitor, settings, show\r\nboard    Hardware and drivers\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (pauses network service)\r\nrtc      Hardware clock\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\njitter   100 ms loop gaps and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
   Command::Boot(b,n)=>boot::answer(&b[..n],&mut out),
   Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out){out.status=1;}Ok(())},
   Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},
@@ -534,18 +551,25 @@ async fn serve<'a, 'b>(
 // The sole executor and poll loop. Each call services a single accepted
 // connection. Recreate the socket after close to avoid a long TIME_WAIT.
 fn pump(iface: &mut Interface, set: &RefCell<SocketSet<'_>>) -> bool {
-    let mut pkt = [0u8; 1500];
-    let n = unsafe { lab_read(pkt.as_mut_ptr()) };
-    if !(0..=1500).contains(&n) {
+    let mut pkt = core::ptr::null();
+    let n = unsafe { lab_read(&mut pkt) };
+    if n < 0 {
         return false;
     }
-    let mut dev = Link(if n > 0 {
-        Some(&pkt[..n as usize])
+    if n > 0 {
+        // A positive result loans exactly one DMA slot. smoltcp can
+        // inspect its IP bytes only inside poll, even if it skips receive.
+        if n > 1500 || pkt.is_null() {
+            unsafe { lab_release() };
+            return false;
+        }
+        {
+            let bytes = unsafe { core::slice::from_raw_parts(pkt, n as usize) };
+            iface.poll(now(), &mut Link(Some(bytes)), &mut set.borrow_mut());
+        }
+        unsafe { lab_release() };
     } else {
-        None
-    });
-    iface.poll(now(), &mut dev, &mut set.borrow_mut());
-    if n == 0 {
+        iface.poll(now(), &mut Link(None), &mut set.borrow_mut());
         let sockets = set.borrow();
         let delay = iface
             .poll_delay(now(), &sockets)

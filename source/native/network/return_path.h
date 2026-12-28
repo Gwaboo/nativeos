@@ -7,8 +7,8 @@ void lab_listen(void){
     established_path=(TcpPath){0};
     candidate_path=(TcpPath){0};
 }
-static int tcp_input(UINTN n,UINT8 *dst){
-    int len=ipv4(n,6);
+static int tcp_input(const UINT8 *rx,UINTN n){
+    int len=ipv4(rx,n,6);
     if(len<20||len>1480||!eq(rx,mac,6)||get32(rx+30)!=addr||
        be16(rx+36)!=2222||!rx[26]||rx[26]>=224)return 0;
     if(!established_path.port&&(rx[47]&0x17)==2){
@@ -16,10 +16,10 @@ static int tcp_input(UINTN n,UINT8 *dst){
         candidate_path.port=be16(rx+34);
         cp(candidate_path.hop,rx+6,6);
     }
-    cp(dst,rx+14,len+20);
     return len+20;
 }
-static int tcp_output(const UINT8 *ip,UINTN n){
+static int tcp_output(UINT8 *tx,UINTN n){
+    const UINT8 *ip=tx+14;
     if(n<40||n>1500||ip[0]!=0x45||ip[9]!=6||get32(ip+12)!=addr||
        be16(ip+20)!=2222||!be16(ip+22))return 0;
     if(!established_path.port&&(ip[33]&0x17)==0x12&&
@@ -27,6 +27,5 @@ static int tcp_output(const UINT8 *ip,UINTN n){
         established_path=candidate_path;
     if(established_path.ip!=get32(ip+16)||established_path.port!=be16(ip+22))return 0;
     cp(tx,established_path.hop,6);cp(tx+6,mac,6);put16(tx+12,0x0800);
-    cp(tx+14,ip,n);
     return 1;
 }

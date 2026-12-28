@@ -18,14 +18,14 @@ int main(int argc,char **argv){
         assert(fread(h,4,4,p)==4 && h[2]==342 && fread(rx,1,342,p)==342);
         if(i==0)xid=get32(rx+46);
         if(i%2==0){
-            assert(request(i/2)==342 && eq(rx,tx,342));
+            assert(request(tx,i/2)==342 && eq(rx,tx,342));
             printf("%s matches byte for byte\n",i?"Request":"Discover");
         }else{
-            int ok=dhcp(342,i/2);
+            int ok=dhcp(rx,342,i/2);
             printf("Frame %d accepted %d, IP %08x, lease %u\n",i+1,ok,addr,lease);
             assert(ok && addr==0xc0a801df && server==0xc0a80101);
         }
-        assert(!respond(342));
+        assert(!respond(rx,342));
     }
     assert(lease==43200);
     fclose(p);

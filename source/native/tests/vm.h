@@ -8,6 +8,8 @@ static void vm_check(void){
     UINT8 latency_text[2048];
     if(lab_board(36,latency_text,sizeof(latency_text))<500||available!=free_before)
         stop("VM memory latency");
+    if(lab_board(37,latency_text,sizeof(latency_text))<100||available!=free_before)
+        stop("VM memory copy");
     extern int ws_open(const char*,unsigned,unsigned*);
     extern int ws_close(unsigned);
     extern int ws_io(unsigned,int,uint64_t,uint8_t*,unsigned,unsigned*);

@@ -36,17 +36,24 @@ typedef size_t UINTN;
 #include "../../network/wire.h"
 #include "../../network/return_path.h"
 static uint8_t hop[6]={2,0,0,1,2,0};
-int lab_read(unsigned char *buf){
+static UINT8 rx[1536],tx[1536];
+static int borrowed;
+int lab_read(const unsigned char **buf){
+ assert(!borrowed);
  struct pollfd p={.fd=fd,.events=POLLIN}; if(poll(&p,1,1)<=0)return 0;
  int n=read(fd,rx+14,1500);
  if(n<40||rx[23]!=6)return 0;
  if((rx[47]&0x17)==2&&!established_path.port)hop[5]++;
  addr=0xc0000202;mac[0]=2;mac[5]=2;
  cp(rx,mac,6);cp(rx+6,hop,6);put16(rx+12,0x800);
- return tcp_input(n+14,buf);
+ int size=tcp_input(rx,n+14);
+ if(size){borrowed=1;*buf=rx+14;}
+ return size;
 }
-void lab_send(const unsigned char *pkt,size_t len){
- if(!tcp_output(pkt,len))return;
+void lab_release(void){assert(borrowed);borrowed=0;}
+unsigned char *lab_tx(void){return tx+14;}
+void lab_send(size_t len){
+ if(!tcp_output(tx,len))return;
  assert(eq(tx,hop,6));
  assert(write(fd,tx+14,len)==(ssize_t)len);
 }

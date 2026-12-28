@@ -29,8 +29,10 @@ static void network_loop(void){
         int changed=link_changed();
         unsigned speed=link_mbps();
         if(!speed||changed)forget_lease(&a);
-        UINTN n=receive();
-        if(speed)dhcp_step(&a,ticks(),n);
+        UINT8 *packet;
+        UINTN n=receive(&packet);
+        if(speed)dhcp_step(&a,ticks(),packet,n);
+        if(n)release_rx();
         if(a.phase==NET_ONLINE){
             acks++;
             online_loop();

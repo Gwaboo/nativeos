@@ -15,8 +15,7 @@ static UINT32 get32(const UINT8 *s){return ((UINT32)be16(s)<<16)|be16(s+2);}
 static UINT8 direct;
 static UINT32 xid,addr,server,lease;
 static const UINT8 broadcast[6]={255,255,255,255,255,255};
-static UINT8 tx[1536],rx[2048];
-static UINTN request(int selecting){
+static UINTN request(UINT8 *tx,int selecting){
     zero(tx,342);
     cp(tx,broadcast,6); cp(tx+6,mac,6); put16(tx+12,0x0800);
     UINT8 *ip=tx+14,*udp=tx+34,*b=tx+42;
@@ -36,16 +35,16 @@ static UINTN request(int selecting){
     *o++=55;*o++=3;*o++=1;*o++=3;*o++=51;*o=255;
     return 342;
 }
-static int ipv4(UINTN n,UINT8 protocol){
-    UINT8 *ip=rx+14;
+static int ipv4(const UINT8 *rx,UINTN n,UINT8 protocol){
+    const UINT8 *ip=rx+14;
     if(n<34||be16(rx+12)!=0x0800||ip[0]!=0x45||ip[9]!=protocol||
        (be16(ip+6)&0x3fff)||checksum(ip,20,0))return 0;
     UINTN len=be16(ip+2);
     return len>=20 && len+14<=n?(int)len-20:0;
 }
-static int dhcp(UINTN n,int selecting){
-    int ul=ipv4(n,17);
-    UINT8 *udp=rx+34,*b=rx+42;
+static int dhcp(const UINT8 *rx,UINTN n,int selecting){
+    int ul=ipv4(rx,n,17);
+    const UINT8 *udp=rx+34,*b=rx+42;
     if(ul<248 || be16(udp)!=67 || be16(udp+2)!=68 || be16(udp+4)!=ul ||
        (be16(udp+6) && checksum(udp,ul,17+ul+be16(rx+26)+be16(rx+28)+be16(rx+30)+be16(rx+32))) ||
        b[0]!=2||b[1]!=1||b[2]!=6||get32(b+4)!=xid||!eq(b+28,mac,6)||
@@ -72,20 +71,21 @@ static int dhcp(UINTN n,int selecting){
     return 0;
 }
 // Only answer ARP for this lease and unicast ICMP echo. No command handler.
-static UINTN respond(UINTN n){
+static UINTN respond(UINT8 *rx,UINTN n){
     if(n<42 || n>1514 || (rx[6]&1) || eq(rx+6,mac,6))return 0;
     if(be16(rx+12)==0x806 && be16(rx+14)==1 && be16(rx+16)==0x800 &&
        be16(rx+18)==0x604 && be16(rx+20)==1 && get32(rx+38)==addr && eq(rx+6,rx+22,6)){
-        cp(tx,rx+6,6);cp(tx+6,mac,6);cp(tx+12,rx+12,8);put16(tx+20,2);
-        cp(tx+22,mac,6);put32(tx+28,addr);cp(tx+32,rx+22,10);
+        cp(rx,rx+6,6);cp(rx+6,mac,6);put16(rx+20,2);
+        cp(rx+32,rx+22,10);
+        cp(rx+22,mac,6);put32(rx+28,addr);
         return 42;
     }
-    int len=ipv4(n,1);
+    int len=ipv4(rx,n,1);
     if(len<8||!eq(rx,mac,6)||get32(rx+30)!=addr||!rx[26]||rx[26]>=224||
         be16(rx+34)!=0x800||checksum(rx+34,len,0))return 0;
-    cp(tx,rx+6,6);cp(tx+6,mac,6);cp(tx+12,rx+12,22+len);
-    cp(tx+30,rx+26,4);put32(tx+26,addr);tx[22]=64;
-    put16(tx+24,0);put16(tx+24,checksum(tx+14,20,0));
-    tx[34]=0;put16(tx+36,0);put16(tx+36,checksum(tx+34,len,0));
+    cp(rx,rx+6,6);cp(rx+6,mac,6);
+    cp(rx+30,rx+26,4);put32(rx+26,addr);rx[22]=64;
+    put16(rx+24,0);put16(rx+24,checksum(rx+14,20,0));
+    rx[34]=0;put16(rx+36,0);put16(rx+36,checksum(rx+34,len,0));
     return 34+len;
 }

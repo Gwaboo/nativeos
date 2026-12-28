@@ -41,9 +41,19 @@ Run `mem latency` over SSH. This is an on-demand core 0 test. The desktop and ne
 
 The [report](services/latency.h) lists data and unified cache capacities from [CPUID leaf 4](https://cdrdv2-public.intel.com/821612/248966-Optimization-Reference-Manual-V1-050.pdf#page=354). Working sets probe the hierarchy indirectly. The timings include any hits in other levels and address translation overhead. For a comparison, repeat with the same desktop and CPU settings, first with idle workers and then with workers running a defined workload.
 
-## Realtek receive
+## Ethernet DMA
 
-[DMA receive](drivers/ethernet/dma.h) follows the ownership sequence used by [r8168](https://github.com/mtorromeo/r8168/blob/master/src/r8168_n.c) and [r8169](https://github.com/torvalds/linux/blob/master/drivers/net/ethernet/realtek/r8169_main.c). If OWN is set, the NIC still owns the descriptor and the caller can return to event handling. Once OWN clears, Native orders memory accesses, validates status and length, synchronizes the DMA buffer, copies the frame once and returns the descriptor to the NIC. The destination MAC is handled by the network stack. No timer or MAC-based retry gates the copy.
+The [Realtek driver](drivers/ethernet/dma.h) uses 256 receive and eight transmit descriptors. Each packet has its own 2,048-byte slot with 256 bytes of headroom. The receive path follows the ownership sequence in [r8168](https://github.com/mtorromeo/r8168/blob/master/src/r8168_n.c) and [r8169](https://github.com/torvalds/linux/blob/master/drivers/net/ethernet/realtek/r8169_main.c). Once the NIC clears OWN, core 0 checks frame status and length. The TCP stack borrows the receive buffer until its poll finishes. Core 0 then returns the descriptor to the NIC, including when the stack discards a frame.
+
+ARP and ping replies reuse the incoming packet in place and swap slots with a free transmit descriptor. The TCP stack builds outbound IP packets in transmit slots. TCP socket buffers and SSH encryption still use separate storage. A busy TX check means the next descriptor belongs to the NIC. The TCP stack can retry when the slot becomes available.
+
+The [controller setup](drivers/ethernet/controller.h) verifies the write-back mapping and the supported Realtek device before enabling coherent DMA. With bus mastering disabled, it clears the PCIe Enable No Snoop bit if needed and checks it by reading it back. If verification fails, the driver keeps explicit payload cache flushes. Both paths retain memory barriers at ownership changes. Run `net` to inspect the mode, swaps, lines flushed and busy checks.
+
+## RAM copies
+
+The build routes linked `memcpy` calls through the [SSE2 copy routine](core/copy.h). It handles unaligned buffers and short tails. Overlapping moves proceed backwards when the destination starts inside the source. Use these operations for ordinary RAM only.
+
+Run `mem copy` to compare the scalar byte loop and SSE2 on warm write-back RAM. The [benchmark](services/copy_bench.h) alternates their order over five trials per size and verifies the data outside the timed section. Each value is the median of five batch averages. These numbers describe repeated copies of the same buffers. They do not measure disk or network throughput.
 
 ## Development
 
