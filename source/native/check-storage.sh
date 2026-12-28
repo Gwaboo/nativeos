@@ -24,6 +24,16 @@ s=p.read_text().replace("nv.id!=0x503015b7||nv.pci!=0x80010000","nv.id!=0x00101b
 p.write_text(s)
 p=d/'native.c'
 s=p.read_text().replace('    startnic();',r'''
+    extern int ws_open(const char*,unsigned,unsigned*);
+    extern int ws_close(unsigned);
+    extern int ws_io(unsigned,int,uint64_t,uint8_t*,unsigned,unsigned*);
+    unsigned h=0,done=0;
+    UINT8 payload[7]={'N','V','M','E','O','K',0},readback[7]={0};
+    if(ws_open("/efi/EFI/NVTest.txt",26,&h) ||
+       ws_io(h,1,0,payload,7,&done) || done!=7 || ws_close(h) ||
+       ws_open("/efi/EFI/NVTest.txt",1,&h) ||
+       ws_io(h,0,0,readback,7,&done) || done!=7 ||
+       ws_close(h) || !eq(payload,readback,7))stop("NVMe write test failed");
     const char *ht="0123456789abcdef";
     UINT32 info[16]={0};lab_storage(info);
     for(int j=0;j<16;j++){
@@ -55,7 +65,7 @@ echo "screendump $d/screen.ppm"; sleep .3; echo quit
 } | qemu-system-x86_64 -L "$QEMU_DATA" -machine q35 -accel tcg -m 384 -no-reboot -nic none \
 -drive if=pflash,unit=0,format=raw,readonly=on,file="$OVMF_CODE" \
 -drive if=pflash,unit=1,format=raw,file="$d/vars.fd" \
--drive if=none,format=raw,id=int,file="$d/hd.img",readonly=on -device nvme,drive=int,serial=TestOnly,addr=4,bootindex=1 \
+-drive if=none,format=raw,id=int,file="$d/hd.img" -device nvme,drive=int,serial=TestOnly,addr=4,bootindex=1 \
 -display none -serial file:"$d/log" -debugcon file:"$d/debug" -monitor stdio >"$d/mon" 2>&1 || { tail -c 240 "$d/mon";exit 1; }
 tail -c 180 "$d/log"; echo;cat "$d/debug";echo
 python3 - <<'PY'

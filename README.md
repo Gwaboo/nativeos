@@ -2,7 +2,7 @@
 
 A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a small, single-processor Ethernet and display application after `ExitBootServices`.
 
-[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v11.1) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v12.1) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
 
 ## Connect from the X570
 
@@ -17,7 +17,7 @@ Boot **Bare Metal** and wait for **SSH 2222** on the Dell. On the paired Windows
 | `status` | Build, initial APIC ID, uptime, framebuffer resolution and current lease |
 | `net` | Link speed, DHCP, RX/TX counts, errors and ping replies |
 | `nvme` | PCI device, namespace, capacity, sector size and boot read count |
-| `fs` | Workspace status and read-only checks of the boot files |
+| `fs` | Workspace status and boot file metadata |
 | `ls [dir]` | List workspace entries |
 | `cat file` | Preview up to 4096 bytes of text |
 | `write file text` or `save file text` | Create or replace a text file. Use names without spaces for these commands |
@@ -29,28 +29,55 @@ Boot **Bare Metal** and wait for **SSH 2222** on the Dell. On the paired Windows
 
 One connection at a time. SSH supports single commands and a prompt without a PTY (`-T`). Close SSH with `exit` before starting SFTP. Commands are limited to the table above. There is no OS shell, port forwarding, raw disk access or executable loader.
 
-## Persistent workspace
+## SFTP storage and Native updates
 
-Open [OptiPlex-SFTP.cmd](client/OptiPlex-SFTP.cmd) on the paired workstation. The virtual root `/` maps to `L:\workspace` in Windows on this Dell. Use `projects`, `data`, `logs` and `tests` or create other folders. For example, from a local folder containing `demo.bin`, run the following commands in SFTP.
+Native 12.1 exposes two writable mounts to the paired workstation.
+
+| SFTP path | Dell location |
+| --- | --- |
+| `/workspace` | `L:\workspace` on the dedicated 20 GiB LABDATA partition |
+| `/efi` | Root of the 260 MiB EFI system partition |
+
+Open [OptiPlex-SFTP.cmd](client/OptiPlex-SFTP.cmd). The initial directory is `/` and lists both mounts. Use absolute paths or change directory to a mount. SSH file commands accept the same absolute paths. Relative SSH filenames continue to use the workspace.
 
 ```text
-put demo.bin projects/demo.bin
-ls projects
-get projects/demo.bin copy.bin
+put demo.bin /workspace/projects/demo.bin
+get /workspace/projects/demo.bin copy.bin
+ls /efi/EFI/OptiPlexLab
+```
+
+To update Native while the Dell is running bare metal, build on the X570 and upload the resulting EFI application to the existing boot path.
+
+```text
+put native.efi /efi/EFI/OptiPlexLab/Native.efi
 bye
 ```
 
-SFTP v3 supports directory listings, reads and writes, mkdir, rename, remove and rmdir. Use absolute paths from `/` to navigate. Parent segments and drive letters are rejected. Use ASCII names with letters, numbers, spaces and `._-+@()`. The console accepts 512 bytes per line. SFTP allows one open file and one directory per connection, sequential uploads and packets up to 128 KiB. FAT32 limits each file to 4 GiB minus one byte. Timestamps are fixed. Files are unencrypted on disk. Uploads write directly, so an interrupted overwrite can leave a partial file. Use a new name, close, download and verify important transfers before deleting old copies.
+Then run `reboot` over SSH. The boot menu already loads that filename. No change to BootOrder is needed for an ordinary Native update. A download of the installed file can verify its contents before rebooting. Both mounts allow direct writes and deletes. The transfer has no signing requirement or automatic rollback. An interrupted overwrite can leave an incomplete boot file, so let the upload finish before rebooting.
 
-Native 11.1 runs polled NVMe I/O on the boot CPU after `ExitBootServices`. It checks the expected Dell controller and boot volume, primary and backup GPT tables, partition 4 GUID, bounds and FAT32 geometry. The block driver only accepts writes inside the pinned 20 GiB LABDATA partition. The ESP reader checks specific boot assets and exposes only metadata. No SFTP upload changes Native or starts automatically. Install a verified Native build separately from Windows and preserve the keys and menu.
+SFTP v3 supports listings, reads, writes, mkdir, rename, remove and rmdir. Renames stay within a mount. Parent traversal and client drive prefixes are rejected. Use ASCII names with letters, numbers, spaces and `._-+@()`. The server allows one open file and one directory per connection. FAT32 limits each file to 4 GiB minus one byte. Files are unencrypted on disk and timestamps are fixed.
 
-The filesystem uses [FatFs R0.16](https://elm-chan.org/fsw/ff/00index_e.html) with a single volume, ASCII conversion and synchronous NVMe writes. The vendored zssh 0.5.0 adds the authenticated SFTP subsystem request. See the [SFTP v3 draft](https://datatracker.ietf.org/doc/html/draft-ietf-secsh-filexfer-02) and [ACPI reset mechanism](https://uefi.org/htmlspecs/ACPI_Spec_6_4_html/04_ACPI_Hardware_Specification/ACPI_Hardware_Specification.html).
+The NVMe driver limits block access to the identified boot ESP and pinned LABDATA slice. Other disk partitions are outside these mounts. Standard files under the ESP, including Windows boot files and Console.key, are visible to the authenticated workstation. Preserve them when updating Native.
+
+The filesystem uses [FatFs R0.16](https://elm-chan.org/fsw/ff/00index_e.html). The vendored zssh 0.5.0 adds the authenticated SFTP subsystem request. See the [SFTP v3 draft](https://datatracker.ietf.org/doc/html/draft-ietf-secsh-filexfer-02).
+
+## UEFI boot settings over SSH
+
+`boot` and `boot verify` read BootCurrent, BootNext, BootOrder and the descriptions of referenced Boot#### entries. `boot entry 0002` reads one entry. The following commands write settings and immediately read them back.
+
+| Command | Action |
+| --- | --- |
+| `boot next 0002` | Select an existing active entry for the next boot |
+| `boot clear-next` | Clear that override |
+| `boot order 0002 0001 ...` | Replace BootOrder using existing active entries |
+
+Use the identifiers reported by this Dell. BootNext is normally consumed by firmware on reboot. These commands use UEFI runtime variable services after ExitBootServices. They do not edit ACPI tables, Secure Boot keys or the motherboard BIOS image.
 
 ## Boot and recovery
 
 - [Menu 08](source/menu) plays a two-second introduction followed by a three-second countdown. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
 - The menu loads `Motion.bin` from `\EFI\OptiPlexLab` on the NVMe EFI system partition. The 1280 × 720 animation is centered on the display. The 256-color frames update only changed parts of the framebuffer. An unsupported video mode or unavailable animation starts Windows.
-- [Native 11.1](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor writes text pixels and polls the Realtek RTL8168H. The application starts no additional CPUs. It has no Intel graphics modesetting driver.
+- [Native 12.1](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor writes text pixels and polls the Realtek RTL8168H. The application starts no additional CPUs. It has no Intel graphics modesetting driver.
 - F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The previous native binary is saved locally as `N10.bak` on the EFI partition and `C:\ProgramData\OptiPlexLab-01\Native11\Native10.efi` in Windows.
 
 ## Networking and key handling
@@ -68,6 +95,8 @@ The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [
 | --- | --- |
 | Menu 08 | 59.9 FPS over 300 frames at 1920 × 1080 output. Framebuffer update mean 7.39 ms, maximum 9.14 ms. Monitor synchronization was not measured. |
 | Native 11.1 | Boot processor initial APIC ID 0, framebuffer 1920 × 1080, 1 Gbps, DHCP 192.168.1.223 |
+| Native 12.1 update | Uploaded over SFTP to /efi/EFI/OptiPlexLab/Native.efi while running Native 12, rebooted over SSH, returned as Native 12.1 and matched the uploaded file SHA-256. |
+| Native 12.1 boot variables | BootNext write/read-back verified, consumed on reboot. BootOrder rewritten with its existing values and read-back verified. |
 | Native 11.1 persistence | SSH reboot returned to Native with fresh uptime. SFTP downloads of two 198,113-byte copies matched the source SHA-256. |
 | Native 09 SSH regression baseline | Pinned OpenSSH login, interactive commands, display banner on/off and reconnects succeeded. A keyless login was denied. |
 | Native 09 concurrent ICMP baseline | First run verified 1,023/1,024 while the Dell counted 1,024 sent. Second run verified 1,024/1,024 during 18 SSH reconnects. Zero reported RX errors or overruns. |
@@ -92,10 +121,11 @@ To exercise the freestanding TCP and SSH library with temporary keys in an isola
 unshare -n bash source/native/console/check.sh
 ```
 
-After building the menu and Native, run the storage test with QEMU x86-64, OVMF, Python 3, gdisk, mtools and dosfstools. It uses an isolated temporary disk image and substitutes QEMU's controller identity only in the disposable test build. The VM disk is read-only. The result must match the host CRC32. Set `OVMF_CODE`, `OVMF_VARS` and `QEMU_DATA` to override the standard Linux paths.
+After building the menu and Native, run the storage test with QEMU x86-64, OVMF, Python 3, gdisk, mtools and dosfstools. It uses an isolated temporary disk image and substitutes QEMU's controller identity only in the disposable test build. The VM writes and reads a test file on its synthetic ESP after ExitBootServices. The result must match the host CRC32. Set `OVMF_CODE`, `OVMF_VARS` and `QEMU_DATA` to override the standard Linux paths.
 
 ```sh
 bash source/native/check-storage.sh
+unshare -n bash source/native/console/check-dual.sh
 ```
 
-Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-11.1.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
+Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-12.1.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.

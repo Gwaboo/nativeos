@@ -1,4 +1,5 @@
 #![no_std]
+mod boot;
 mod files;
 // A single-connection console. The C poller retains ownership of Ethernet,
 // link changes, DHCP, ARP and ICMP. Only workstation TCP reaches this stack.
@@ -142,6 +143,7 @@ enum Command {
     Exit,
     NoReset,
     Reboot,
+    Boot([u8; 512], usize),
     Files([u8; 512], usize),
     Unknown,
 }
@@ -155,6 +157,14 @@ fn parse(s: &str) -> Command {
             let mut bytes = [0; 512];
             bytes[..t.len()].copy_from_slice(t.as_bytes());
             Command::Files(bytes, t.len())
+        }
+        t if t == "boot" || t.starts_with("boot ") => {
+            if t.len() > 512 {
+                return Command::Unknown;
+            }
+            let mut b = [0; 512];
+            b[..t.len()].copy_from_slice(t.as_bytes());
+            Command::Boot(b, t.len())
         }
         "status" => Command::Status,
         "net" => Command::Net,
@@ -227,7 +237,7 @@ fn storage_reply(out: &mut Reply, cmd: Command) -> fmt::Result {
     if cmd == Command::Fs {
         writeln!(
             out,
-            "GPT #4 | LABDATA 20 GiB | / = L:\\workspace | {}\r",
+            "GPT #4 | LABDATA 20 GiB | /workspace = L:\\workspace | {}\r",
             if files::ready() {
                 "read/write"
             } else {
@@ -318,11 +328,12 @@ fn answer(cmd: Command) -> Reply {
     let ip = Ipv4Address::from(s[0].to_be_bytes());
     let _=match cmd{
   Command::Nvme|Command::Fs=>storage_reply(&mut out,cmd),
-  Command::Status=>write!(out,"OptiPlex 3050 | Native 11.1 | UEFI boot services exited\r\nOne boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\n",s[1],unsafe{lab_time()}/1000,s[2],s[3],ip),
+  Command::Status=>write!(out,"OptiPlex 3050 | Native 12.1 | UEFI boot services exited\r\nOne boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\n",s[1],unsafe{lab_time()}/1000,s[2],s[3],ip),
   Command::Net=>write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10]),
   Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
-  Command::Help=>out.write_str("status   System and uptime\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
+  Command::Help=>out.write_str("status   System and uptime\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
+  Command::Boot(b,n)=>boot::answer(&b[..n],&mut out),
   Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out){out.status=1;}Ok(())},
   Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},
   Command::Reboot=>out.write_str("Restarting Dell.\r\n"),
@@ -358,7 +369,7 @@ async fn serve<'a, 'b>(
         }
         Request::Shell => {
             channel
-                .write_all_stdout(b"OptiPlex Lab 11.1 | type help\r\nlab> ")
+                .write_all_stdout(b"OptiPlex Lab 12.1 | type help\r\nlab> ")
                 .await?;
             let mut input = [0u8; 512];
             let mut used = 0;

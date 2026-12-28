@@ -1,30 +1,30 @@
-// Single CPU, one client, one file and one directory cursor. The only block
-// device visible to FatFs is the bounded LABDATA slice.
+// Single CPU and one client. Virtual mounts expose two bounded FAT32 slices.
 #include <stdint.h>
 #include <string.h>
 #include "fatfs/ff.h"
 #include "fatfs/diskio.h"
 extern int lab_blocks(int,uint32_t,unsigned,uint8_t*);
-DSTATUS disk_initialize(BYTE p){return p?STA_NOINIT:0;}
+extern int esp_blocks(int,uint32_t,unsigned,uint8_t*);
+DSTATUS disk_initialize(BYTE p){return p>1?STA_NOINIT:0;}
 DSTATUS disk_status(BYTE p){return disk_initialize(p);}
 DRESULT disk_ioctl(BYTE p,BYTE cmd,void *b){
     (void)b;
-    return !p&&cmd==CTRL_SYNC?RES_OK:RES_PARERR; // synchronous FUA writes
+    return p<=1&&cmd==CTRL_SYNC?RES_OK:RES_PARERR; // synchronous FUA writes
 }
 DRESULT disk_read(BYTE p,BYTE *b,LBA_t s,UINT n){
-    return !p&&lab_blocks(0,s,n,b)?RES_OK:RES_ERROR;
+    return (p==0?lab_blocks(0,s,n,b):p==1?esp_blocks(0,s,n,b):0)?RES_OK:RES_ERROR;
 }
 DRESULT disk_write(BYTE p,const BYTE *b,LBA_t s,UINT n){
-    return !p&&lab_blocks(1,s,n,(BYTE*)b)?RES_OK:RES_ERROR;
+    return (p==0?lab_blocks(1,s,n,(BYTE*)b):p==1?esp_blocks(1,s,n,(BYTE*)b):0)?RES_OK:RES_ERROR;
 }
 // ASCII subset of the code page, including long names.
 WCHAR ff_oem2uni(WCHAR c,WORD cp){(void)cp;return c<128?c:0;}
 WCHAR ff_uni2oem(DWORD c,WORD cp){(void)cp;return c<128?c:0;}
 DWORD ff_wtoupper(DWORD c){return c>='a'&&c<='z'?c-32:c;}
-static FATFS fs;
+static FATFS fs,efi_fs;
 static FIL file;
 static DIR dir;
-static unsigned ready,fh,dh,serial,access_mode;
+static unsigned ready,efi_ready,fh,dh,serial,access_mode,rootdir,root_index;
 static unsigned next(void){if(!++serial)serial++;return serial;}
 static int code(FRESULT r){
     switch(r){
@@ -40,12 +40,15 @@ int ws_mount(void){
     ready=f_mount(&fs,"",1)==FR_OK && fs.fs_type==FS_FAT32 && !fs.volbase &&
         fs.csize==32 && f_getlabel("",label,0)==FR_OK &&
         !memcmp(label,"LABDATA",8) && f_stat("/workspace",&f)==FR_OK && (f.fattrib&AM_DIR);
+    efi_ready=f_mount(&efi_fs,"1:",1)==FR_OK && efi_fs.fs_type==FS_FAT32 &&
+        !efi_fs.volbase && f_stat("1:/EFI/OptiPlexLab/Native.efi",&f)==FR_OK;
     return ready;
 }
 int ws_ready(void){return ready;}
+int ws_efi_ready(void){return efi_ready;}
 int ws_close(unsigned h){
     if(!h)return 4;
-    if(h==dh){dh=0;return code(f_closedir(&dir));}
+    if(h==dh){dh=0;if(rootdir){rootdir=0;return 0;}return code(f_closedir(&dir));}
     if(h!=fh)return 4;
     fh=0;
     return code(f_close(&file));
@@ -54,31 +57,55 @@ void ws_end(void){
     if(fh)ws_close(fh);
     if(dh)ws_close(dh);
 }
-// Paths are built from validated components in files.rs. No other volume,
-// drive letters, parent segments, or backslashes are accepted.
-static int valid(const char *s){
-    if(!ready||memcmp(s,"/workspace",10)||(s[10]&&s[10]!='/'))return 0;
-    for(const char *p=s+10;*p;p++){
-        if(*p==':'||*p=='\\'||(*p=='/'&&p[1]=='.'&&
-           (!p[2]||p[2]=='/'||(p[2]=='.'&&(!p[3]||p[3]=='/')))))return 0;
+// Resolve only /workspace and /efi. Never interpret client drive prefixes.
+static int resolve(const char *s,char *dst){
+    if(!s||s[0]!='/')return 0;
+    unsigned n=0;
+    while(s[n]&&n<512)n++;
+    if(n>=512)return 0;
+    for(unsigned i=0;i<n;i++){
+        unsigned c=(unsigned char)s[i];
+        if(c<32||c>126||c==':'||c=='\\')return 0;
+        if(c=='/'&&s[i+1]=='.'&&(!s[i+2]||s[i+2]=='/'||
+           (s[i+2]=='.'&&(!s[i+3]||s[i+3]=='/'))))return 0;
     }
+    const char *tail;
+    if(n>=10&&!memcmp(s,"/workspace",10)&&(!s[10]||s[10]=='/')){
+        if(!ready)return 0;
+        dst[0]='0';dst[1]=':';tail=s;
+    }else if(n>=4&&!memcmp(s,"/efi",4)&&(!s[4]||s[4]=='/')){
+        if(!efi_ready)return 0;
+        dst[0]='1';dst[1]=':';tail=s+4;
+    }else return 0;
+    unsigned i=2;
+    if(!*tail)dst[i++]='/';
+    while(*tail)dst[i++]=*tail++;
+    dst[i]=0;
     return 1;
 }
+static int mount_root(const char *s){
+    return !strcmp(s,"/")||!strcmp(s,"/workspace")||!strcmp(s,"/efi");
+}
 int ws_open(const char *s,unsigned flags,unsigned *out){
-    if(!valid(s))return 3;
+    char path[520];
+    if(!strcmp(s,"/")){
+        if(flags!=64||dh)return 3;
+        rootdir=1;root_index=0;*out=dh=next();return 0;
+    }
+    if(!resolve(s,path))return 3;
     if(flags==64){
         if(dh)return 4;
-        int r=code(f_opendir(&dir,s));
+        int r=code(f_opendir(&dir,path));
         if(!r)*out=dh=next();
         return r;
     }
-    if(fh||!s[10])return 4;
+    if(fh||mount_root(s))return 4;
     if(!(flags&3)||flags&~63||((flags&60)&&!(flags&2))||
        ((flags&32)&&!(flags&8)))return 8;
     BYTE mode=flags&3;
     if(flags&32)mode|=FA_CREATE_NEW;
     else if(flags&8)mode|=(flags&16)?FA_CREATE_ALWAYS:FA_OPEN_ALWAYS;
-    FRESULT r=f_open(&file,s,mode);
+    FRESULT r=f_open(&file,path,mode);
     if(r)return code(r);
     if((flags&16)&&!(flags&8)&&(r=f_truncate(&file))){f_close(&file);return code(r);}
     access_mode=flags;
@@ -107,14 +134,28 @@ int ws_stat(const char *s,unsigned h,unsigned *a){
         if(h==dh){a[0]=0;a[1]=0040755;return 0;}
         return 4;
     }
-    if(!s||!valid(s))return 3;
+    if(!s)return 3;
+    if(mount_root(s)){
+        if((!strcmp(s,"/workspace")&&!ready)||(!strcmp(s,"/efi")&&!efi_ready))return 4;
+        a[0]=0;a[1]=0040755;return 0;
+    }
+    char path[520];
+    if(!resolve(s,path))return 3;
     FILINFO f;
-    int r=code(f_stat(s,&f));
+    int r=code(f_stat(path,&f));
     if(!r)attrs(&f,a);
     return r;
 }
 int ws_next(unsigned h,char *name,unsigned *a){
     if(!h||dh!=h)return 4;
+    if(rootdir){
+        while(root_index<2){
+            unsigned i=root_index++;
+            if(i?!efi_ready:!ready)continue;
+            strcpy(name,i?"efi":"workspace");a[0]=0;a[1]=0040755;return 0;
+        }
+        return 1;
+    }
     FILINFO f;
     int r=code(f_readdir(&dir,&f));
     if(r)return r;
@@ -125,13 +166,14 @@ int ws_next(unsigned h,char *name,unsigned *a){
     return 0;
 }
 int ws_change(unsigned op,const char *s,const char *to){
-    if(!valid(s)||!s[10])return 3;
-    if(op==14)return code(f_mkdir(s));
-    if(op==18)return valid(to)&&to[10]?code(f_rename(s,to)):3;
+    char path[520],dest[520];
+    if(!resolve(s,path)||mount_root(s))return 3;
+    if(op==14)return code(f_mkdir(path));
+    if(op==18)return to&&resolve(to,dest)&&!mount_root(to)&&dest[0]==path[0]?code(f_rename(path,dest)):3;
     FILINFO f;
-    int r=code(f_stat(s,&f));
+    int r=code(f_stat(path,&f));
     if(r)return r;
     if((op==15&&!(f.fattrib&AM_DIR))||(op==13&&(f.fattrib&AM_DIR)))return 4;
-    return op==13||op==15?code(f_unlink(s)):8;
+    return op==13||op==15?code(f_unlink(path)):8;
 }
-void ws_disable(void){ready=0;}
+void ws_disable(void){ready=efi_ready=0;}

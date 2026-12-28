@@ -1,10 +1,11 @@
-// Single boot CPU. The ESP probe is read-only. LABDATA is the only write target.
+// Polled NVMe I/O limited to the pinned LABDATA and boot ESP partitions.
 #ifndef LAB_STORAGE_H
 #define LAB_STORAGE_H
 #include "volume.h"
 #include "labdisk.h"
 extern int ws_mount(void);
 static int lab_enabled;
+static int esp_enabled;
 
 enum { QDEPTH=16 };
 typedef struct {
@@ -97,7 +98,7 @@ static int wait_ready(UINT32 ready){
     return 0;
 }
 // No general command interface. All queue parameters and transfer lengths are fixed.
-enum Operation {IDENTIFY_CTRL,IDENTIFY_NS,CREATE_CQ,CREATE_SQ,READ_SECTOR,LAB_READ,LAB_WRITE};
+enum Operation {IDENTIFY_CTRL,IDENTIFY_NS,CREATE_CQ,CREATE_SQ,READ_SECTOR,LAB_READ,LAB_WRITE,ESP_READ,ESP_WRITE};
 static int submit_nv(enum Operation op,UINT64 lba,unsigned n){
     if(nv.err||(nv.stage!=20&&ticks()-nv.started>=8*hz))return 0;
     unsigned q=op>=READ_SECTOR;
@@ -121,6 +122,14 @@ static int submit_nv(enum Operation op,UINT64 lba,unsigned n){
         sq[0]=op==LAB_WRITE?1:2;
         sq[1]=nv.ns;sq[10]=(UINT32)lba;sq[11]=lba>>32;
         sq[12]=(n-1)|(op==LAB_WRITE?(1u<<30):0); // force unit access
+        break;
+    case ESP_READ: case ESP_WRITE:
+        if(!esp_enabled||nv.stage!=20||!n||n>8||
+           lba>=nv.vol.disk.count||n>nv.vol.disk.count-lba)return 0;
+        lba+=nv.vol.disk.first;
+        sq[0]=op==ESP_WRITE?1:2;
+        sq[1]=nv.ns;sq[10]=(UINT32)lba;sq[11]=lba>>32;
+        sq[12]=(n-1)|(op==ESP_WRITE?(1u<<30):0);
         break;
     case READ_SECTOR:
         if(lba>=nv.vol.disk.blocks)return 0;
@@ -153,6 +162,17 @@ int lab_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
         unsigned n=count>8?8:count;
         if(wr)cp(nv.dma->data,buf,n*512);
         if(!submit_nv(wr?LAB_WRITE:LAB_READ,rel,n))return 0;
+        if(!wr)cp(buf,nv.dma->data,n*512);
+        buf+=n*512;rel+=n;count-=n;
+    }
+    return 1;
+}
+int esp_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
+    if(!esp_enabled||!count||rel>=nv.vol.disk.count||count>nv.vol.disk.count-rel)return 0;
+    while(count){
+        unsigned n=count>8?8:count;
+        if(wr)cp(nv.dma->data,buf,n*512);
+        if(!submit_nv(wr?ESP_WRITE:ESP_READ,rel,n))return 0;
         if(!wr)cp(buf,nv.dma->data,n*512);
         buf+=n*512;rel+=n;count-=n;
     }
@@ -220,13 +240,14 @@ static void storage_start(void){
     d->read_one=storage_sector;
     unsigned check=check_volume(&nv.vol);
     nv.stage=check?13+check:20;
+    esp_enabled=!check;
     if(!check && lab_layout(d)){
         lab_enabled=1;
-        if(!ws_mount())lab_enabled=0;
     }
+    if(!check && !ws_mount())lab_enabled=0;
 }
 static const char *storage_label(void){
-    if(lab_enabled)return "NVMe  LABDATA  20 GiB    SSH / SFTP";
+    if(lab_enabled)return "NVMe  Workspace + EFI    SSH / SFTP";
     if(nv.stage==20)return "NVMe  Boot OK    LABDATA unavailable";
     if(nv.stage>=14)return "NVMe   Volume check failed     See SSH fs";
     return "NVMe   Unavailable     See SSH nvme";

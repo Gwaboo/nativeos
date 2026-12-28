@@ -21,3 +21,11 @@ char *strchr(const char *s,int ch){
     do{if(*s==(char)ch)return (char *)s;}while(*s++);
     return NULL;
 }
+
+int strcmp(const char *a,const char *b){
+    while(*a && *a==*b){a++;b++;}
+    return (unsigned char)*a-(unsigned char)*b;
+}
+char *strcpy(char *d,const char *s){
+    char *out=d;while((*d++=*s++)){}return out;
+}

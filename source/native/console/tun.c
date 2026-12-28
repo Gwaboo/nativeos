@@ -1,6 +1,7 @@
 // Isolated Linux test harness for the exact freestanding SSH/TCP library.
 #include <unistd.h>
 #include <stdint.h>
+#include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -12,6 +13,7 @@
 #include <poll.h>
 #include <assert.h>
 static int fd;
+extern int ws_mount(void);
 extern void console_run(uint32_t ip, const unsigned char *keys,const unsigned char *seed);
 uint64_t lab_time(void){struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts);return ts.tv_sec*1000ULL+ts.tv_nsec/1000000;}
 int lab_read(unsigned char *buf){
@@ -34,12 +36,42 @@ int main(void){
  fd=open("/dev/net/tun",O_RDWR);
  struct ifreq ifr={.ifr_name="labtun",.ifr_flags=IFF_TUN|IFF_NO_PI};
  assert(fd>=0 && ioctl(fd,TUNSETIFF,&ifr)==0);
+ if(getenv("LAB_TEST_WORKSPACE"))assert(ws_mount());
  console_run(0xc0000202,keys,seed);
  return 1;
 }
-// No storage device or actual reset in this network-only harness.
-int lab_blocks(int write_op,uint32_t rel,unsigned count,uint8_t *buf){
- (void)write_op;(void)rel;(void)count;(void)buf;return 0;
+
+// Optional regular-file images for isolated integration tests.
+static int test_blocks(const char *env,int wr,uint32_t rel,unsigned count,uint8_t *buf){
+ const char *path=getenv(env);if(!path)return 0;
+ int d=open(path,O_RDWR);if(d<0)return 0;
+ off_t size=lseek(d,0,SEEK_END),off=(off_t)rel*512;
+ size_t len=(size_t)count*512;
+ int ok=count && off<=size && len<=(uint64_t)(size-off);
+ if(ok)ok=(wr?pwrite(d,buf,len,off):pread(d,buf,len,off))==(ssize_t)len;
+ if(ok&&wr)ok=fsync(d)==0;
+ close(d);return ok;
 }
-void lab_reboot(void){fprintf(stderr,"mock reboot\n");}
+int lab_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
+ return test_blocks("LAB_TEST_WORKSPACE",wr,rel,count,buf);
+}
+int esp_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
+ return test_blocks("LAB_TEST_ESP",wr,rel,count,buf);
+}
+void lab_reboot(void){fprintf(stderr,"mock reboot\\n");}
 int lab_can_reboot(void){return 1;}
+static uint16_t test_order[2]={0,1},test_next;
+static int test_has_next;
+int lab_boot_read(unsigned kind,unsigned id,uint8_t *b,unsigned cap,uint32_t *attr){
+ *attr=7;
+ if(kind==0&&cap>=4){memcpy(b,test_order,4);return 4;}
+ if(kind==1&&test_has_next&&cap>=2){memcpy(b,&test_next,2);return 2;}
+ if(kind==2&&cap>=2){b[0]=b[1]=0;return 2;}
+ if(kind==3&&id<2&&cap>=12){memset(b,0,12);b[0]=1;b[6]='T';return 12;}
+ return -1;
+}
+int lab_boot_write(unsigned kind,const uint8_t *b,unsigned n){
+ if(kind==0&&n==4){memcpy(test_order,b,4);return 0;}
+ if(kind==1&&(n==2||n==0)){test_has_next=n!=0;if(n)memcpy(&test_next,b,2);return 0;}
+ return 1;
+}

@@ -39,8 +39,12 @@ fn component(b: &[u8]) -> bool {
 struct Path([u8; 512], usize);
 impl Path {
     fn new(b: &[u8]) -> Res<Self> {
-        let mut p = Self([0; 512], 10);
-        p.0[..10].copy_from_slice(b"/workspace");
+        let mut p = Self([0; 512], 0);
+        // Relative file paths preserve the original workspace convention.
+        if !b.starts_with(b"/") && !b.is_empty() && b != b"." {
+            p.0[..10].copy_from_slice(b"/workspace");
+            p.1 = 10;
+        }
         for v in b.split(|x| *x == b'/') {
             if v.is_empty() || v == b"." {
                 continue;
@@ -53,17 +57,17 @@ impl Path {
             p.0[p.1..p.1 + v.len()].copy_from_slice(v);
             p.1 += v.len();
         }
+        if p.1 == 0 {
+            p.0[0] = b'/';
+            p.1 = 1;
+        }
         Ok(p)
     }
     fn ptr(&self) -> *const u8 {
         self.0.as_ptr()
     }
     fn virtual_name(&self) -> &[u8] {
-        if self.1 == 10 {
-            b"/"
-        } else {
-            &self.0[10..self.1]
-        }
+        &self.0[..self.1]
     }
     fn open(&self, flags: u32) -> Res<u32> {
         let mut h = 0;
