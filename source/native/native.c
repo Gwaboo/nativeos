@@ -286,10 +286,11 @@ static void startnic(void){
 #include "console.h"
 #include "reset.h"
 #include "bootvars.h"
+#include "telemetry.h"
 static void run(void) __attribute__((noreturn));
 static void run(void){
     for(UINTN y=0;y<sh;y++)for(UINTN x=0;x<sw;x++)fb[y*stride+x]=0x07101b;
-    line(0,"OPTIPLEX 3050    /    BARE METAL     12.1");
+    line(0,"OPTIPLEX 3050    /    BARE METAL     13");
     line(1,"UEFI boot services ended     Boot CPU only");
     line(8,"Power cycle  /  F12 for Windows NVMe");
     line(3,"RTL8168     Checking adapter");
@@ -418,7 +419,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     zero((UINT8 *)ring,sizeof(Area));
     EFI_MEMORY_DESCRIPTOR *map=NULL;
     UINTN bytes=0,k=0,ds=0;UINT32 ver=0;
-    Print(L"Bare Metal 12.1 - handing off\r\n");
+    Print(L"Bare Metal 13 - handing off\r\n");
     if(BS->GetMemoryMap(&bytes,NULL,&k,&ds,&ver)!=EFI_BUFFER_TOO_SMALL)goto fail;
     UINTN cap=bytes+65536;
     if(EFI_ERROR(BS->AllocatePool(EfiLoaderData,cap,(VOID**)&map)))goto fail;

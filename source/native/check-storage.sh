@@ -34,6 +34,12 @@ s=p.read_text().replace('    startnic();',r'''
        ws_open("/efi/EFI/NVTest.txt",1,&h) ||
        ws_io(h,0,0,readback,7,&done) || done!=7 ||
        ws_close(h) || !eq(payload,readback,7))stop("NVMe write test failed");
+    uint64_t sample[12]={0};
+    uint8_t model[48]={0};
+    if(!lab_telemetry(0,sample,model)||!sample[6]||
+       lab_telemetry(1,sample,model)||
+       !lab_telemetry(2,sample,model)||!sample[2]||sample[5]<sample[3])
+        stop("VM telemetry failed");
     const char *ht="0123456789abcdef";
     UINT32 info[16]={0};lab_storage(info);
     for(int j=0;j<16;j++){

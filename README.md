@@ -2,7 +2,7 @@
 
 A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a small, single-processor Ethernet and display application after `ExitBootServices`.
 
-[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v12.1) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v13) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
 
 ## Connect from the X570
 
@@ -15,6 +15,9 @@ Boot **Bare Metal** and wait for **SSH 2222** on the Dell. On the paired Windows
 | Command | Result |
 | --- | --- |
 | `status` | Build, initial APIC ID, uptime, framebuffer resolution and current lease |
+| `cpu` | Model, available cores, active boot processor, clock limits and measured frequency |
+| `temp` | Boot core and package temperature, headroom to TjMax and current thermal status |
+| `jitter` | Sample boot processor timing for 100 ms and count SMIs |
 | `net` | Link speed, DHCP, RX/TX counts, errors and ping replies |
 | `nvme` | PCI device, namespace, capacity, sector size and boot read count |
 | `fs` | Workspace status and boot file metadata |
@@ -29,9 +32,17 @@ Boot **Bare Metal** and wait for **SSH 2222** on the Dell. On the paired Windows
 
 One connection at a time. SSH supports single commands and a prompt without a PTY (`-T`). Close SSH with `exit` before starting SFTP. Commands are limited to the table above. There is no OS shell, port forwarding, raw disk access or executable loader.
 
+## CPU measurements
+
+Run `cpu`, `temp` or `jitter` in the SSH prompt. The clock estimate uses the change in APERF and MPERF over a 10 ms active sample. The timestamp counter (TSC) is calibrated at boot. Native only reads model-specific registers on the matched Skylake processor with the relevant CPU features. Unsupported measurements and invalid temperature readings are reported as unavailable.
+
+`jitter` records intervals between consecutive fenced timestamp reads on the boot processor. Each interval includes the cost of sampling and updating the histogram. Network polling pauses while the sample runs. The median and 99th percentile use one-tick bins up to 1023 ticks, with a final overflow bin. The maximum uses the full counter difference. Counts at 1, 10 and 100 microseconds are cumulative. The SMI count covers the whole sample and cannot identify the cause of any individual gap. The observed maximum is specific to that run and provides no timing guarantee.
+
+Register references include the [Intel processor manuals](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html), [Linux coretemp](https://github.com/torvalds/linux/blob/master/drivers/hwmon/coretemp.c) and [turbostat](https://github.com/torvalds/linux/blob/master/tools/power/x86/turbostat/turbostat.c).
+
 ## SFTP storage and Native updates
 
-Native 12.1 exposes two writable mounts to the paired workstation.
+Native 13 exposes two writable mounts to the paired workstation.
 
 | SFTP path | Dell location |
 | --- | --- |
@@ -77,7 +88,7 @@ Use the identifiers reported by this Dell. BootNext is normally consumed by firm
 
 - [Menu 08](source/menu) plays a two-second introduction followed by a three-second countdown. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
 - The menu loads `Motion.bin` from `\EFI\OptiPlexLab` on the NVMe EFI system partition. The 1280 × 720 animation is centered on the display. The 256-color frames update only changed parts of the framebuffer. An unsupported video mode or unavailable animation starts Windows.
-- [Native 12.1](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor writes text pixels and polls the Realtek RTL8168H. The application starts no additional CPUs. It has no Intel graphics modesetting driver.
+- [Native 13](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor writes text pixels and polls the Realtek RTL8168H. The application starts no additional CPUs. It has no Intel graphics modesetting driver.
 - F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The previous native binary is saved locally as `N10.bak` on the EFI partition and `C:\ProgramData\OptiPlexLab-01\Native11\Native10.efi` in Windows.
 
 ## Networking and key handling
@@ -95,6 +106,9 @@ The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [
 | --- | --- |
 | Menu 08 | 59.9 FPS over 300 frames at 1920 × 1080 output. Framebuffer update mean 7.39 ms, maximum 9.14 ms. Monitor synchronization was not measured. |
 | Native 11.1 | Boot processor initial APIC ID 0, framebuffer 1920 × 1080, 1 Gbps, DHCP 192.168.1.223 |
+| Native 13 CPU | i5-6500T, 4 cores and 4 threads, APIC 0 running. CPUID reported 800 MHz base and 3100 MHz maximum. The 10 ms active estimate was 800 MHz. [Intel lists a 2500 MHz base](https://www.intel.com/content/www/us/en/products/sku/88183/intel-core-i56500t-processor-6m-cache-up-to-3-10-ghz/specifications.html). The reason for the difference is unresolved. |
+| Native 13 temperature | Boot core 27 C, package 29 C before the repeated timing test. TjMax 100 C. |
+| Native 13 timing | 100 separate 100 ms samples, 137,037,908 loop intervals, 73 ns median in each window, 80 ns largest gap within this series. No SMI count change in the timed windows. An earlier single run had a 91 ns maximum. |
 | Native 12.1 update | Uploaded over SFTP to /efi/EFI/OptiPlexLab/Native.efi while running Native 12, rebooted over SSH, returned as Native 12.1 and matched the uploaded file SHA-256. |
 | Native 12.1 boot variables | BootNext write/read-back verified, consumed on reboot. BootOrder rewritten with its existing values and read-back verified. |
 | Native 11.1 persistence | SSH reboot returned to Native with fresh uptime. SFTP downloads of two 198,113-byte copies matched the source SHA-256. |
@@ -128,4 +142,4 @@ bash source/native/check-storage.sh
 unshare -n bash source/native/console/check-dual.sh
 ```
 
-Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-12.1.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
+Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-13.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.

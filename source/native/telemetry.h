@@ -1,0 +1,99 @@
+// Native 13. Read-only measurements on the boot processor.
+// See Intel SDM vol. 2 CPUID/RDTSC and vol. 4 Skylake MSRs.
+#ifndef LAB_TELEMETRY_H
+#define LAB_TELEMETRY_H
+#include "gap.h"
+
+typedef struct { uint32_t a,b,c,d; } CpuId;
+static CpuId cpu_leaf(uint32_t leaf,uint32_t sub){
+    CpuId r;
+    __asm__ volatile("cpuid":"=a"(r.a),"=b"(r.b),"=c"(r.c),"=d"(r.d)
+                     :"a"(leaf),"c"(sub):"memory");
+    return r;
+}
+static inline uint64_t ordered_time(void){
+    uint32_t a,d;
+    __asm__ volatile("lfence; rdtsc; lfence":"=a"(a),"=d"(d)::"memory");
+    return ((uint64_t)d<<32)|a;
+}
+static inline uint64_t cpu_counter(uint32_t reg){
+    uint32_t a,d;
+    __asm__ volatile("rdmsr":"=a"(a),"=d"(d):"c"(reg):"memory");
+    return ((uint64_t)d<<32)|a;
+}
+// CPUID, model and virtualization checks precede every path to RDMSR.
+// No client-controlled register numbers and no changes to CPU settings.
+static int dell_skylake(CpuId vendor,CpuId cpu){
+    return vendor.b==0x756e6547 && vendor.d==0x49656e69 && vendor.c==0x6c65746e &&
+           cpu.a==0x506e3 && (cpu.d&(1u<<5)) && !(cpu.c&(1u<<31));
+}
+static void cpu_report(uint64_t *v,uint8_t *brand,CpuId vendor,CpuId cpu,
+                       CpuId power,int supported){
+    uint32_t ext=cpu_leaf(0x80000000,0).a;
+    if(ext>=0x80000004){
+        for(unsigned i=0;i<3;i++){
+            CpuId b=cpu_leaf(0x80000002+i,0);
+            const uint8_t *s=(const uint8_t*)&b;
+            for(unsigned j=0;j<16;j++)brand[i*16+j]=s[j];
+        }
+    }
+    v[0]=cpu.a;v[1]=cpu.b>>24;
+    if(vendor.a>=0xb){
+        unsigned smt=cpu_leaf(0xb,0).b&65535;
+        unsigned logical=cpu_leaf(0xb,1).b&65535;
+        if(smt&&logical&&!(logical%smt)){v[2]=logical/smt;v[3]=logical;}
+    }
+    if(vendor.a>=0x16){
+        CpuId freq=cpu_leaf(0x16,0);
+        v[4]=freq.a&65535;v[5]=freq.b&65535;
+    }
+    v[6]=hz;
+    v[7]=ext>=0x80000007 && (cpu_leaf(0x80000007,0).d&(1u<<8));
+    if(supported && (power.c&1)){
+        uint64_t m=cpu_counter(0xe7),a=cpu_counter(0xe8);
+        uint64_t t=ordered_time();
+        while(ordered_time()-t<hz/100)__asm__ volatile("pause");
+        a=cpu_counter(0xe8)-a;m=cpu_counter(0xe7)-m;
+        uint64_t ref=v[4]?v[4]:(hz+500000)/1000000;
+        if(m && m<hz && a && a<4*hz)v[8]=(a*ref+m/2)/m;
+    }
+}
+static void jitter_report(uint64_t *v,int supported){
+    Gaps g={0};
+    uint64_t per_us=(hz+999999)/1000000;
+    uint64_t window=hz/10;
+    // Warm the code and histogram before the timed interval.
+    for(unsigned i=0;i<1024;i++)(void)ordered_time();
+    uint32_t smi=supported?(uint32_t)cpu_counter(0x34):0;
+    uint64_t start=ordered_time(),last=start;
+    do{
+        uint64_t now=ordered_time();
+        add_gap(&g,now-last,per_us);
+        last=now;
+    }while(last-start<window);
+    if(supported){
+        v[9]=1;
+        v[10]=(uint32_t)(cpu_counter(0x34)-smi);
+    }
+    v[0]=hz;v[1]=last-start;v[2]=g.count;
+    v[3]=percentile(&g,50);v[4]=percentile(&g,99);
+    v[5]=g.worst;v[6]=g.us1;v[7]=g.us10;v[8]=g.us100;
+}
+// Callers zero-initialize v[12] and brand[48]. Mode 0=CPU, 1=DTS, 2=gaps.
+int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *brand){
+    CpuId vendor=cpu_leaf(0,0),cpu=cpu_leaf(1,0),power={0};
+    if(vendor.a>=6)power=cpu_leaf(6,0);
+    int supported=dell_skylake(vendor,cpu);
+    if(mode==0)cpu_report(v,brand,vendor,cpu,power,supported);
+    else if(mode==1){
+        if(!supported||!(power.a&1))return 0;
+        v[0]=(cpu_counter(0x1a2)>>16)&255;
+        v[1]=(uint32_t)cpu_counter(0x19c);
+        if(power.a&(1u<<6))v[2]=(uint32_t)cpu_counter(0x1b1);
+        if(!v[0]||v[0]>127)return 0;
+    }else if(mode==2 && (cpu.d&16) && hz>=1000000 && hz<=20000000000ULL){
+        jitter_report(v,supported);
+    }else return 0;
+    return 1;
+}
+#endif

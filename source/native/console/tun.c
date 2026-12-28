@@ -75,3 +75,16 @@ int lab_boot_write(unsigned kind,const uint8_t *b,unsigned n){
  if(kind==1&&(n==2||n==0)){test_has_next=n!=0;if(n)memcpy(&test_next,b,2);return 0;}
  return 1;
 }
+// Deterministic fixtures for the SSH formatter. No privileged reads in userspace.
+int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *name){
+ if(mode==0){
+  memcpy(name,"Fixture CPU",11);
+  v[2]=4;v[3]=4;v[4]=2500;v[6]=2500000000ULL;v[8]=2800;
+ }else if(mode==1){
+  v[0]=100;v[1]=0x80390000;v[2]=0x00380000;
+ }else if(mode==2){
+  v[0]=2500000000ULL;v[1]=250000000;v[2]=1000000;
+  v[3]=50;v[4]=1024;v[5]=25000;v[6]=3;v[7]=1;v[9]=1;v[10]=2;
+ }else return 0;
+ return 1;
+}

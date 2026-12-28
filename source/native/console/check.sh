@@ -48,3 +48,12 @@ client -i good lab@192.0.2.2 fs | grep "LABDATA.*offline"
 if client -i good lab@192.0.2.2 write test demo;then exit 1;fi
 client -i good lab@192.0.2.2 reboot | grep Restarting
 echo PASS
+client -i good lab@192.0.2.2 cpu | grep '10 ms active average 2800 MHz'
+client -i good lab@192.0.2.2 temp >thermal
+grep 'Boot core 43 C | 57 C to TjMax' thermal
+grep 'Package unavailable' thermal
+client -i good lab@192.0.2.2 jitter >gaps
+grep 'median 20 ns | p99 >=410 ns' gaps
+grep 'Max 10000 ns (25000 TSC ticks)' gaps
+grep 'SMIs during sample 2' gaps
+echo 'PASS telemetry over SSH'
