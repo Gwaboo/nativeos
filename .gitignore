@@ -4,3 +4,10 @@
 *.zip
 *.pcap*
 __pycache__/
+*.key
+*.pem
+*.ppk
+*.pub
+lab_ed25519*
+known_hosts*
+**/target/

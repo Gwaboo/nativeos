@@ -1,0 +1,406 @@
+#![no_std]
+// A single-connection console. The C poller retains ownership of Ethernet,
+// link changes, DHCP, ARP and ICMP. Only workstation TCP reaches this stack.
+use core::{
+    cell::RefCell,
+    fmt::{self, Write as _},
+    future::{poll_fn, Future},
+    task::{Context, Poll, Waker},
+};
+use embedded_io_async::{ErrorKind, ErrorType, Read, Write};
+use rand_chacha::ChaCha20Rng;
+use rand_core::{Rng, SeedableRng};
+use smoltcp::{
+    iface::{Config, Interface, SocketHandle, SocketSet, SocketStorage},
+    phy::{self, Device, Medium},
+    socket::tcp,
+    time::{Duration, Instant},
+    wire::{HardwareAddress, IpCidr, Ipv4Address},
+};
+use zssh::{
+    ed25519_dalek::{SigningKey, VerifyingKey},
+    AuthMethod, Behavior, PublicKey, Request, SecretKey, Transport, TransportError,
+};
+
+unsafe extern "C" {
+    fn lab_time() -> u64;
+    // -1 means the lease or link ended. Each poll consumes at most one packet.
+    fn lab_read(dst: *mut u8) -> i32;
+    fn lab_send(src: *const u8, n: usize);
+    fn lab_stats(dst: *mut u32);
+    fn lab_display(event: u32);
+    fn lab_fault() -> !;
+}
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    unsafe { lab_fault() }
+}
+fn now() -> Instant {
+    Instant::from_millis(unsafe { lab_time() } as i64)
+}
+fn display(n: u32) {
+    unsafe { lab_display(n) }
+}
+struct Link<'a>(Option<&'a [u8]>);
+struct Rx<'a>(&'a [u8]);
+struct Tx;
+impl phy::RxToken for Rx<'_> {
+    fn consume<R, F: FnOnce(&[u8]) -> R>(self, f: F) -> R {
+        f(self.0)
+    }
+}
+impl phy::TxToken for Tx {
+    fn consume<R, F: FnOnce(&mut [u8]) -> R>(self, n: usize, f: F) -> R {
+        let mut data = [0; 1500];
+        let r = f(&mut data[..n]);
+        unsafe { lab_send(data.as_ptr(), n) }
+        r
+    }
+}
+impl<'b> Device for Link<'b> {
+    type RxToken<'a>
+        = Rx<'a>
+    where
+        Self: 'a;
+    type TxToken<'a>
+        = Tx
+    where
+        Self: 'a;
+    fn receive(&mut self, _: Instant) -> Option<(Rx<'_>, Tx)> {
+        self.0.take().map(|p| (Rx(p), Tx))
+    }
+    fn transmit(&mut self, _: Instant) -> Option<Tx> {
+        Some(Tx)
+    }
+    fn capabilities(&self) -> phy::DeviceCapabilities {
+        let mut c = phy::DeviceCapabilities::default();
+        c.medium = Medium::Ip;
+        c.max_transmission_unit = 1500;
+        c
+    }
+}
+
+struct Stream<'a, 'b> {
+    set: &'a RefCell<SocketSet<'b>>,
+    handle: SocketHandle,
+}
+impl ErrorType for Stream<'_, '_> {
+    type Error = ErrorKind;
+}
+impl Read for Stream<'_, '_> {
+    async fn read(&mut self, b: &mut [u8]) -> Result<usize, ErrorKind> {
+        poll_fn(|_| {
+            let mut set = self.set.borrow_mut();
+            let sock = set.get_mut::<tcp::Socket>(self.handle);
+            if b.is_empty() {
+                return Poll::Ready(Ok(0));
+            }
+            if sock.can_recv() {
+                return Poll::Ready(sock.recv_slice(b).map_err(|_| ErrorKind::ConnectionAborted));
+            }
+            if !sock.may_recv() {
+                return Poll::Ready(Ok(0));
+            }
+            Poll::Pending
+        })
+        .await
+    }
+}
+impl Write for Stream<'_, '_> {
+    async fn write(&mut self, b: &[u8]) -> Result<usize, ErrorKind> {
+        poll_fn(|_| {
+            let mut set = self.set.borrow_mut();
+            let sock = set.get_mut::<tcp::Socket>(self.handle);
+            if !sock.may_send() {
+                return Poll::Ready(Err(ErrorKind::ConnectionAborted));
+            }
+            if sock.can_send() || b.is_empty() {
+                return Poll::Ready(sock.send_slice(b).map_err(|_| ErrorKind::ConnectionAborted));
+            }
+            Poll::Pending
+        })
+        .await
+    }
+    async fn flush(&mut self) -> Result<(), ErrorKind> {
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Command {
+    Status,
+    Net,
+    Identify,
+    Clear,
+    Help,
+    Exit,
+    Unknown,
+}
+fn parse(s: &str) -> Command {
+    match s.trim() {
+        "status" => Command::Status,
+        "net" => Command::Net,
+        "identify" => Command::Identify,
+        "clear" => Command::Clear,
+        "help" => Command::Help,
+        "exit" | "quit" => Command::Exit,
+        _ => Command::Unknown,
+    }
+}
+struct Session<'a, 'b> {
+    stream: Stream<'a, 'b>,
+    rng: ChaCha20Rng,
+    host: SecretKey,
+    client: VerifyingKey,
+}
+impl<'a, 'b> Behavior for Session<'a, 'b> {
+    type Stream = Stream<'a, 'b>;
+    fn stream(&mut self) -> &mut Self::Stream {
+        &mut self.stream
+    }
+    type Random = ChaCha20Rng;
+    fn random(&mut self) -> &mut Self::Random {
+        &mut self.rng
+    }
+    fn host_secret_key(&self) -> &SecretKey {
+        &self.host
+    }
+    type User = ();
+    fn allow_user(&mut self, user: &str, method: &AuthMethod) -> Option<()> {
+        match method {
+            AuthMethod::PublicKey(PublicKey::Ed25519 { public_key })
+                if user == "lab" && public_key == &self.client =>
+            {
+                Some(())
+            }
+            _ => None,
+        }
+    }
+    fn allow_shell(&self) -> bool {
+        true
+    }
+    type Command = Command;
+    fn parse_command(&mut self, c: &str) -> Command {
+        parse(c)
+    }
+}
+
+struct Reply {
+    bytes: [u8; 512],
+    len: usize,
+}
+impl fmt::Write for Reply {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let end = self.len + s.len();
+        self.bytes
+            .get_mut(self.len..end)
+            .ok_or(fmt::Error)?
+            .copy_from_slice(s.as_bytes());
+        self.len = end;
+        Ok(())
+    }
+}
+fn answer(cmd: Command) -> Reply {
+    let mut out = Reply {
+        bytes: [0; 512],
+        len: 0,
+    };
+    let mut s = [0u32; 12];
+    unsafe { lab_stats(s.as_mut_ptr()) };
+    let ip = Ipv4Address::from(s[0].to_be_bytes());
+    let _=match cmd{
+  Command::Status=>write!(out,"OptiPlex 3050 | Native 09 | UEFI boot services exited\r\nOne boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\n",s[1],unsafe{lab_time()}/1000,s[2],s[3],ip),
+  Command::Net=>write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10]),
+  Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
+  Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
+  Command::Help=>out.write_str("status   System and uptime\r\nnet      Ethernet counters\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
+  Command::Unknown=>out.write_str("Unknown command. Type help.\r\n"),
+  Command::Exit=>out.write_str("Goodbye.\r\n")
+ };
+    out
+}
+
+async fn serve<'a, 'b>(
+    opened: &core::cell::Cell<bool>,
+    session: Session<'a, 'b>,
+) -> Result<(), TransportError<Session<'a, 'b>>> {
+    let mut packet = [0u8; 35000];
+    let mut server = Transport::new(&mut packet, session);
+    let mut channel = server.accept().await?;
+    opened.set(true);
+    display(1);
+    match channel.request() {
+        Request::Exec(cmd) => {
+            let reply = answer(cmd);
+            channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
+            channel
+                .exit(if cmd == Command::Unknown { 127 } else { 0 })
+                .await
+        }
+        Request::Shell => {
+            channel
+                .write_all_stdout(b"OptiPlex Lab 09 | type help\r\nlab> ")
+                .await?;
+            let mut input = [0u8; 64];
+            let mut used = 0;
+            let mut overflow = false;
+            loop {
+                // Return the complete credit to the transport before writing replies.
+                let mut buf = [0u8; 1];
+                if channel.read_exact_stdin(&mut buf).await? == 0 {
+                    break;
+                }
+                for &b in &buf {
+                    match b {
+                        b'\n' | b'\r' => {
+                            if used == 0 && !overflow {
+                                continue;
+                            }
+                            let cmd = if overflow {
+                                Command::Unknown
+                            } else {
+                                parse(core::str::from_utf8(&input[..used]).unwrap_or(""))
+                            };
+                            let reply = answer(cmd);
+                            channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
+                            if cmd == Command::Exit {
+                                return channel.exit(0).await;
+                            }
+                            used = 0;
+                            overflow = false;
+                            channel.write_all_stdout(b"lab> ").await?;
+                        }
+                        8 | 127 => used = used.saturating_sub(1),
+                        32..=126 if used < input.len() => {
+                            input[used] = b;
+                            used += 1;
+                        }
+                        _ => overflow = true,
+                    }
+                }
+            }
+            channel.exit(0).await
+        }
+    }
+}
+
+// The sole executor and poll loop. Each call services a single accepted
+// connection. Recreate the socket after close to avoid a long TIME_WAIT.
+fn pump(iface: &mut Interface, set: &RefCell<SocketSet<'_>>) -> bool {
+    let mut pkt = [0u8; 1500];
+    let n = unsafe { lab_read(pkt.as_mut_ptr()) };
+    if !(0..=1500).contains(&n) {
+        return false;
+    }
+    let mut dev = Link(if n > 0 {
+        Some(&pkt[..n as usize])
+    } else {
+        None
+    });
+    iface.poll(now(), &mut dev, &mut set.borrow_mut());
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *const [u8; 32]) {
+    let k = &*keys;
+    let Ok(client) = VerifyingKey::from_bytes(k[32..].try_into().unwrap()) else {
+        return;
+    };
+    if client.is_weak() {
+        return;
+    }
+    let mut rng = ChaCha20Rng::from_seed(*seed);
+    let mut config = Config::new(HardwareAddress::Ip);
+    config.random_seed = rng.next_u64();
+    let mut iface = Interface::new(config, &mut Link(None), now());
+    let address = Ipv4Address::from(ip.to_be_bytes());
+    iface.update_ip_addrs(|ips| {
+        let _ = ips.push(IpCidr::new(address.into(), 24));
+    });
+    let mut ctx = Context::from_waker(Waker::noop());
+    loop {
+        display(0);
+        let mut rbuf = [0u8; 16384];
+        let mut tbuf = [0u8; 16384];
+        let mut socket = tcp::Socket::new(
+            tcp::SocketBuffer::new(&mut rbuf[..]),
+            tcp::SocketBuffer::new(&mut tbuf[..]),
+        );
+        socket.set_timeout(Some(Duration::from_secs(300)));
+        socket.set_nagle_enabled(false);
+        socket.set_ack_delay(None);
+        if socket.listen((address, 2222)).is_err() {
+            return;
+        }
+        let mut storage = [SocketStorage::EMPTY];
+        let mut sockets = SocketSet::new(&mut storage[..]);
+        let h = sockets.add(socket);
+        let set = RefCell::new(sockets);
+        let mut syn = None;
+        loop {
+            if !pump(&mut iface, &set) {
+                return;
+            }
+            let mut s = set.borrow_mut();
+            let tcp = s.get_mut::<tcp::Socket>(h);
+            if tcp.state() == tcp::State::Established {
+                break;
+            }
+            if tcp.state() == tcp::State::SynReceived {
+                let seen = syn.get_or_insert_with(now);
+                if now() - *seen > Duration::from_secs(8) {
+                    tcp.abort()
+                }
+            } else {
+                syn = None;
+            }
+            if !tcp.is_open() {
+                break;
+            }
+        }
+        if !set.borrow().get::<tcp::Socket>(h).may_send() {
+            continue;
+        }
+        let mut session_seed = [0u8; 32];
+        rng.fill_bytes(&mut session_seed);
+        let session = Session {
+            stream: Stream {
+                set: &set,
+                handle: h,
+            },
+            rng: ChaCha20Rng::from_seed(session_seed),
+            host: SecretKey::Ed25519 {
+                secret_key: SigningKey::from_bytes(k[..32].try_into().unwrap()),
+            },
+            client,
+        };
+        let opened = core::cell::Cell::new(false);
+        let mut fut = core::pin::pin!(serve(&opened, session));
+        let started = now();
+        loop {
+            if fut.as_mut().poll(&mut ctx).is_ready() {
+                break;
+            }
+            if !pump(&mut iface, &set) {
+                return;
+            }
+            if !set.borrow().get::<tcp::Socket>(h).is_open()
+                || now() - started > Duration::from_secs(if opened.get() { 900 } else { 20 })
+            {
+                break;
+            }
+        }
+        set.borrow_mut().get_mut::<tcp::Socket>(h).close();
+        let end = now() + Duration::from_secs(2);
+        while now() < end {
+            if !pump(&mut iface, &set) {
+                return;
+            }
+            let state = set.borrow().get::<tcp::Socket>(h).state();
+            if matches!(state, tcp::State::TimeWait | tcp::State::Closed) {
+                break;
+            }
+        }
+    }
+}

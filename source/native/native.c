@@ -282,11 +282,12 @@ static void startnic(void){
     R16(0x3e)=0xffff;
     if((R8(0x37)&12)!=12)stop("Realtek TX / RX disabled");
 }
+#include "console.h"
 static void run(void) __attribute__((noreturn));
 static void run(void){
     for(UINTN y=0;y<sh;y++)for(UINTN x=0;x<sw;x++)fb[y*stride+x]=0x07101b;
-    line(0,"OPTIPLEX 3050    /    BARE METAL     07");
-    line(1,"UEFI boot services ended     CPU 0 only");
+    line(0,"OPTIPLEX 3050    /    BARE METAL     09");
+    line(1,"UEFI boot services ended     Boot CPU only");
     line(8,"Power cycle  /  F12 for Windows NVMe");
     line(3,"RTL8168     Checking adapter");
     startnic();
@@ -354,17 +355,8 @@ static void run(void){
             line(6,"");
             if(!lease)continue;
         }
-online: ;
-        UINT64 start=ticks(),refresh=start;
-        showip();report(3);counters();line(6,"Online      ARP and ping");
-        while((ticks()-start)/hz<lease/2 && (R8(0x6c)&2)){
-            UINTN n=receive();
-            observe(n);
-            if(n){UINTN ans=respond(n);if(ans && send(ans) && be16(tx+12)==0x0800)icmp_out++;}
-            else waitms(1);
-            if(ticks()-refresh>=hz){report(3);counters();refresh=ticks();}
-        }
-        line(4,"");line(6,"");
+online:
+        online_loop();
     }
 }
 // Discover assigned hardware without starting any firmware network stack.
@@ -403,6 +395,10 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
        stride<sw||g->Mode->FrameBufferSize/4/stride<sh)return EFI_UNSUPPORTED;
     scale=sw>=1280&&sh>=640?2:1;
     fb=(volatile UINT32 *)(UINTN)g->Mode->FrameBufferBase;
+    provisioned=read_keys(loaded);
+    EFI_PHYSICAL_ADDRESS stack=0;
+    if(provisioned && !EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,256,&stack)))
+        stack_top=(void *)(UINTN)(stack+256*4096);
     findnic();
     UINT64 t=ticks();if(EFI_ERROR(BS->Stall(50000)))return EFI_DEVICE_ERROR;
     hz=(ticks()-t)*20;
@@ -414,7 +410,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     zero((UINT8 *)ring,sizeof(Area));
     EFI_MEMORY_DESCRIPTOR *map=NULL;
     UINTN bytes=0,k=0,ds=0;UINT32 ver=0;
-    Print(L"Bare Metal 07 - handing off\r\n");
+    Print(L"Bare Metal 09 - handing off\r\n");
     if(BS->GetMemoryMap(&bytes,NULL,&k,&ds,&ver)!=EFI_BUFFER_TOO_SMALL)goto fail;
     UINTN cap=bytes+65536;
     if(EFI_ERROR(BS->AllocatePool(EfiLoaderData,cap,(VOID**)&map)))goto fail;

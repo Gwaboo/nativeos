@@ -1,18 +1,58 @@
 # OptiPlex Lab
 
-A UEFI boot menu for the Dell OptiPlex 3050. Choose Windows or run a single-processor Ethernet and display application after `ExitBootServices`.
+A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a small, single-processor Ethernet and display application after `ExitBootServices`.
 
-[Download the tested Menu 08 and Native 07 build](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v08) · [Boot controls, recovery and test results](README.txt)
+[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09) · [Previous release without SSH](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v08)
 
-## What runs where
+## Connect from the X570
 
-- [Menu 08](source/menu) plays a precomputed animation from the EFI system partition. The Dell measured 59.9 FPS across 300 frames. Press Space to pause, use the arrows to select and Enter to start. Left alone, it boots Bare Metal.
-- [Native 07](source/native) writes text to the framebuffer configured by UEFI and drives the Realtek RTL8168H directly. The boot processor polls Ethernet and updates the screen. DHCP, ARP and ICMP echo work. There is no SSH service in this release.
-- [Recovery](source/recovery) starts Windows. The [Windows-first script](recovery/Windows-First.cmd) is specific to the original Dell and its firmware boot entries.
+Boot **Bare Metal** and wait for **SSH 2222** on the Dell. On the paired Windows workstation, open [OptiPlex-SSH.cmd](client/OptiPlex-SSH.cmd). The launcher runs OpenSSH with the dedicated client identity and a pinned host key. It also accepts commands piped from PowerShell.
+
+```powershell
+@("status", "net", "exit") | .\client\OptiPlex-SSH.cmd
+```
+
+| Command | Result |
+| --- | --- |
+| `status` | Build, initial APIC ID, uptime, framebuffer resolution and current lease |
+| `net` | Link speed, DHCP, RX/TX counts, errors and ping replies |
+| `identify` | Draw an identification banner on the Dell |
+| `clear` | Remove the banner |
+| `help` | Show the available commands |
+| `exit` | End this SSH session and keep Bare Metal running |
+
+One connection at a time. Use SSH without a PTY (`-T`). Both the interactive prompt and single commands work. The console only implements the commands above. It has no OS shell, file transfer, forwarding, memory access or code upload. Power-cycle the Dell to switch back to Windows.
+
+## Boot and recovery
+
+- [Menu 08](source/menu) plays a two-second introduction followed by a three-second countdown. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
+- The menu loads `Motion.bin` from `\EFI\OptiPlexLab` on the NVMe EFI system partition. The 1280 × 720 animation is centered on the display. The 256-color frames update only changed parts of the framebuffer. An unsupported video mode or unavailable animation starts Windows.
+- [Native 09](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor writes text pixels and polls the Realtek RTL8168H. The application starts no additional CPUs. It has no Intel graphics modesetting driver.
+- F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The previous native binary is saved locally as `Native07.bak` on the EFI partition and `C:\ProgramData\OptiPlexLab-01\Native09\Native07.efi` in Windows.
+
+## Networking and key handling
+
+The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [console](source/native/console) uses [smoltcp](https://github.com/smoltcp-rs/smoltcp) and [zssh](https://github.com/TomCrypto/zssh) without an OS runtime. The server accepts one Ed25519 client identity for `lab` on TCP 2222. It only processes TCP frames from the configured workstation MAC on this /24 LAN. Key authentication is required even for that MAC.
+
+- The workstation stores `lab_ed25519` and `known_hosts` under `%LOCALAPPDATA%\OptiPlexLab`. The launcher expects `192.168.1.223`. If DHCP changes, verify the new address on screen and update both the launcher and the pinned host entry.
+- On the Dell, `\EFI\OptiPlexLab\Console.key` is a separate 64-byte file containing the Dell's 32-byte Ed25519 host seed followed by the workstation's 32-byte public key. The EFI partition is unencrypted. Protect physical and administrator access to the drive. Never upload the key file. The release excludes keys and does not automatically pair a new machine. Preserve this file on updates.
+- Missing credentials, missing stack space or unavailable RDSEED leave SSH disabled. SSH setup has a 20-second deadline. TCP idle timeout is five minutes. The session ends after 15 minutes or on link loss or DHCP refresh. Reconnect if needed.
+- For the first 120 seconds, Native sends local diagnostic counters to the X570 using EtherType 0x88B5. They include menu frame timing. This is experimental lab software for the trusted LAN. Keep port 2222 off the public internet. The embedded SSH library uses classical key exchange.
+
+## Hardware verification
+
+| Dell 3050 check | Result |
+| --- | --- |
+| Menu 08 | 59.9 FPS over 300 frames at 1920 × 1080 output. Framebuffer update mean 7.39 ms, maximum 9.14 ms. Monitor synchronization was not measured. |
+| Native 09 | Boot processor initial APIC ID 0, framebuffer 1920 × 1080, 1 Gbps, DHCP 192.168.1.223 |
+| SSH | Pinned OpenSSH login, interactive commands, display banner on/off and reconnects succeeded. A keyless login was denied. |
+| Concurrent ICMP | First run verified 1,023/1,024 while the Dell counted 1,024 sent. Second run verified 1,024/1,024 during 18 SSH reconnects. Zero reported RX errors or overruns. |
+
+The isolated Linux test additionally checked a wrong key, wrong user and unknown command. The Windows menu handoff was exercised with a stand-in loader in OVMF.
 
 ## Build and test
 
-Use x86-64 Linux with GNU-EFI, GCC, G++, binutils, file, AddressSanitizer and UBSan. Set `EFI_PREFIX` if GNU-EFI is installed outside `/usr`.
+Use x86-64 Linux with GNU-EFI, GCC, G++, binutils, file, AddressSanitizer, UBSan, Rust and Cargo. The tested Rust version was 1.93.1. Set `EFI_PREFIX` when GNU-EFI is installed outside `/usr`. The first native build downloads the locked Rust dependencies.
 
 ```sh
 bash source/menu/make.sh
@@ -22,7 +62,10 @@ bash source/native/check.sh
 bash source/recovery/build.sh
 ```
 
-Each component writes into its own build directory. The release ZIP includes the generated animation and unsigned EFI binaries. Run `sha256sum -c SHA256SUMS` inside the extracted ZIP to verify them.
+To exercise the freestanding TCP and SSH library with temporary keys in an isolated network namespace, use a Linux environment with TUN, iproute2, OpenSSH, Python 3 and permission to create network namespaces.
 
-This is hardware-specific lab software. The NIC identity, network configuration, diagnostic destination and recovery paths are specific to the test machines. Keep the Dell on the trusted lab LAN.
+```sh
+unshare -n bash source/native/console/check.sh
+```
 
+Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-09.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
