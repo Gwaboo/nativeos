@@ -1,3 +1,17 @@
+// Inset in framebuffer pixels. At 75% scale adjacent logical x coordinates
+// can land on the same pixel and the inner fill would erase a side.
+static void network_icon(unsigned bg){
+    int x=dx(1144),y=dy(878),w=dx(1160)-x,h=dy(888)-y;
+    int border=px(1);
+    if(border<1)border=1;
+    unsigned ink=display_color(0xffbe88);
+    emit_op(x,y,w,h,FILL,0,ink);
+    emit_op(x+border,y+border,w-2*border,h-2*border,FILL,0,display_color(bg));
+
+    int foot=dy(890),stem=2*border;
+    emit_op(x+(w-stem)/2,y+h,stem,foot-y-h,FILL,0,ink);
+    emit_op(x+w/4,foot,w-2*(w/4),border,FILL,0,ink);
+}
 static void desktop_base(void){
     int bg=0x18172d,ink=0xfff6ef;
     if(desk.solid)box(0,0,desktop_width,desktop_height,0x18233a);
@@ -31,8 +45,7 @@ static void desktop_base(void){
     if(desk.locks&4)str(945,889,15,DESK_ACCENT,"SCROLL");
     if(panel.identify)str(710,889,15,DESK_ACCENT,"Identified");
     if(panel.mbps)str(1034,889,15,DESK_DIM,panel.mbps==1000?"1 Gbps":"Ethernet");
-    rect(1144,878,16,10,2,0xffbe88);box(1145,879,14,8,bg);
-    box(1151,888,2,2,0xffbe88);box(1148,890,8,1,0xffbe88);
+    network_icon(bg);
     ui_ip(value);
     label(1171,889,1334,15,ink,value);
     dot(1342,884,4,panel.ssh>0?GREEN:WARM);

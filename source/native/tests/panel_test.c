@@ -3,6 +3,23 @@
 static void panel_draw(const Panel *p){
     panel=*p;desktop_draw();assert(panel_valid);
 }
+// Check the actual framebuffer, with the tray anchored to the bottom right.
+// Test the middle of each edge independently of the corner treatment.
+static void check_network_icon(void){
+    int x=screen.width-desktop_view.w,y=screen.height-desktop_view.h;
+    int left=x+1144*desktop_view.w/1600,right=x+1160*desktop_view.w/1600-1;
+    int top=y+878*desktop_view.h/900,bottom=y+888*desktop_view.h/900-1;
+    uint32_t ink=display_color(0xffbe88);
+    for(int j=top+1;j<bottom;j++){
+        assert(screen.pixels[j*screen.pitch+left]==ink);
+        assert(screen.pixels[j*screen.pitch+right]==ink);
+    }
+    for(int i=left+1;i<right;i++){
+        assert(screen.pixels[top*screen.pitch+i]==ink);
+        assert(screen.pixels[bottom*screen.pitch+i]==ink);
+    }
+    assert(screen.pixels[((top+bottom)/2)*screen.pitch+(left+right)/2]==display_color(0x18172d));
+}
 static void render(unsigned w,unsigned h,int output){
     unsigned stride=w+7;
     uint32_t *buf=calloc(stride*h,4);assert(buf);
@@ -26,6 +43,7 @@ static void render(unsigned w,unsigned h,int output){
     desktop_start();show_app(APP_MONITOR);
     panel_draw(&p);
     assert(writes==(uint64_t)w*h);
+    check_network_icon();
     writes=0;panel_draw(&p);assert(!writes);
     if(output==2){
         p.phase=NET_LINK;p.ssh=0;p.ip=p.mbps=0;
@@ -47,6 +65,7 @@ static void render(unsigned w,unsigned h,int output){
         p.ip=phase==NET_ONLINE?original.ip:0;
         p.mbps=phase>=NET_OFFER&&phase<=NET_ONLINE?1000:0;
         panel_draw(&p);
+        check_network_icon();
         assert(!memcmp(buf,old,stride*(h-40)*4));
         uint32_t *saved=malloc(stride*h*4);assert(saved);
         memcpy(saved,buf,stride*h*4);panel_valid=0;panel_draw(&p);
@@ -87,6 +106,7 @@ int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--offline")){render(1920,1080,2);return 0;}
     if(argc==2&&!strcmp(argv[1],"--preview")){render(1920,1080,1);return 0;}
     render(640,360,0);render(1024,768,0);render(1920,1080,0);
-    screen.red_first=1;render(1366,768,0);render(3840,2160,0);
+    screen.red_first=1;render(1366,768,0);render(3840,2160,0);render(5120,2880,0);
+    puts("PASS Ethernet icon edges across link states and framebuffer formats");
     puts("PASS: stride, bounds, redraw equivalence, exactly one write per changed pixel");
 }
