@@ -24,7 +24,7 @@ static int ui_keys(char *out){
     char buf[180]={0},*p=buf;
     for(unsigned i=0;i<xc.used;i++){
         XSlot *s=xc.slots_used+i;
-        if(!s->ready||s->retiring||s->cls!=3||s->protocol!=1)continue;
+        if(!s->ready||s->retiring||s->cls!=3||!(s->protocol&1))continue;
         BootKeyboard *kb=&s->keyboard;
         for(unsigned j=0;j<8&&p<buf+160;j++)if(kb->mods&(1u<<j))
             p=append_text(append_text(p,mods[j]),"   ");
@@ -49,6 +49,7 @@ static int ui_frequency(unsigned target){
 static unsigned rtc_start;
 static int time_known;
 static void ui_metrics(void){
+    mouse_rates(ticks());
     desk.up=lab_time()/1000;
     unsigned minutes=((rtc_start+desk.up)/60)%1440;
     if(time_known){

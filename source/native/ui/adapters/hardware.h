@@ -28,6 +28,7 @@ static UsbInfo hw_usb(unsigned i){
     UsbInfo u={.port=s->port,.down=s->down,.vid=s->vid,.pid=s->pid,.cls=s->cls,
         .protocol=s->protocol,.ready=s->ready,.ejected=s->ejected,.capacity=s->capacity,
         .ports=s->ports,.speed=s->speed,.diag=s->diag};
+    if(s->mouse){u.interval_us=s->mouse->interval_us;u.report_rate=s->mouse->rate;}
     for(unsigned k=0;k<X_SLOTS;k++)if(usb_disk[k]==s){
         u.mount=k+1;u.writable=usb_writable(k);u.format=usb_format(k);break;
     }

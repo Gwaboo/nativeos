@@ -23,7 +23,7 @@ Native is a freestanding x86-64 EFI application. The boot menu and Windows loade
 | [ui](ui) | Desktop, applications, shared controls and [adapters for live hardware data](ui/adapters) |
 | [tests](tests) | Host tests and fixtures by subsystem, plus [VM checks](tests/vm) |
 
-[check.sh](check.sh) runs every `*_test.c` in `tests/network`, `tests/cpu`, `tests/memory`, `tests/timers` and `tests/ui`. Keep test filenames unique across those folders because the executables share one build directory. [check-storage.sh](check-storage.sh) runs the volume and VM checks separately.
+[check.sh](check.sh) runs every `*_test.c` in `tests/network`, `tests/cpu`, `tests/memory`, `tests/timers`, `tests/ui` and `tests/usb`. Keep test filenames unique across those folders because the executables share one build directory. [check-storage.sh](check-storage.sh) runs the volume and VM checks separately.
 
 ### Window and command routing
 
@@ -93,11 +93,19 @@ Run [check.sh](check.sh) for host checks including DHCP retries, delayed replies
 
 [Desktop](ui/desktop/desktop.h) composes the shell, windows, controls, input and applications as one freestanding C translation unit. The same composition runs in host tests. The xHCI path queues HID input. Core 0 drains it outside the controller handler so opening a folder cannot recursively enter the USB driver. A single window per app shares focus, title bar, taskbar, resize and menu handling. The US keyboard map covers printable ASCII. The clock advances from firmware time sampled at launch.
 
-[Vertical scrolling](ui/controls/scroll.h) uses one row range, track and thumb for drawing and input. Use `scroll_rows` for a viewport and connect it in `app_scroll`. Console stores its distance from the end to follow new output. Files and About store the top row. [About](ui/apps/settings/about.h) uses font advances to wrap text and draws visible lines only. It advances on the existing desktop tick when requested. The [wheel check](drivers/usb/wheel.h) accepts a button byte followed by relative 8-bit X, Y and wheel data with an optional report ID. Other layouts retain boot mouse mode. See [USB HID 1.11](https://www.usb.org/sites/default/files/hid1_11.pdf).
+[Vertical scrolling](ui/controls/scroll.h) uses one row range, track and thumb for drawing and input. Use `scroll_rows` for a viewport and connect it in `app_scroll`. Console stores its distance from the end to follow new output. Files and About store the top row. [About](ui/apps/settings/about.h) uses font advances to wrap text and draws visible lines only. It advances on the existing desktop tick when requested.
+
+### USB input
+
+[Interface discovery](drivers/usb/config.h) walks the first configuration and selects alternate setting zero. [HID binding](drivers/usb/bind_hid.h) accepts one boot keyboard and one relative pointer on distinct interfaces per slot. A non-boot pointer needs a supported report descriptor. Keyboards retain boot protocol.
+
+The [HID parser](drivers/usb/hid.h) reads at most 2,048 descriptor bytes at connection. It tracks input offsets independently for up to eight report IDs, including padding. It handles signed relative X, Y and wheel fields from 2 to 16 bits and up to 16 one-bit buttons. Standard boot mice retain basic movement and three buttons when the layout is unsupported. Feature negotiation for wheel multipliers and vendor modes is outside this driver. See [USB HID 1.11](https://www.usb.org/sites/default/files/hid1_11.pdf).
 
 Files reads 16 entries per page, releases handles after each operation and refuses changes during an SFTP transfer. Text preview reads up to 3,456 bytes or 48 lines. Navigation keeps eight history entries. The local console has 96 lines of scrollback. Use SSH for administration and SFTP for uploads.
 
 The [renderer](../display/README.md) records layers shared by every desktop view. System shares the Settings layout. Monitor draws memory and CPU history using one chart routine. The desktop can suppress chart painting while no chart is visible. Network, hardware and clock updates keep running independently of which window has focus.
+
+[Pointer transfers](drivers/usb/pointer.h) reuse one existing DMA page. At intervals of 1 ms or faster the controller can keep up to eight buffers posted within 1,024 bytes. A second HID interface needs one additional 4 KiB transfer ring. The keyboard, LED and pointer buffers do not overlap. Device Manager and `usb` report the scheduled interval and average accepted reports per second. The latter can fall to zero at rest. The [ring fixture](tests/usb/mouse_ring_test.c) simulates completions and time, so use a moving physical mouse to measure sustained throughput.
 
 ### Where to make a change
 

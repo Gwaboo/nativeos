@@ -42,6 +42,9 @@ static void mouse_event(UiInput e){
         }
         return;
     }
+    if((edge&24)&&foreground()==APP_FILES&&!files_modal()){
+        file_command(edge&8?ACT_BACK:ACT_FORWARD);return;
+    }
     if(!(edge&3))return;
     int right=edge&2;
     if(y>=task_y){

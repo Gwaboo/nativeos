@@ -10,6 +10,7 @@ typedef struct {
 typedef struct {
     unsigned port,down,vid,pid,cls,protocol,ready,ejected,ports,speed,diag,mount,writable;
     uint64_t capacity;
+    unsigned interval_us,report_rate;
     const char *format;
 } UsbInfo;
 static unsigned hw_pci_count(void);
@@ -19,6 +20,7 @@ static PciInfo hw_pci(unsigned);
 static UsbInfo hw_usb(unsigned);
 
 static const char *device_usb_type(UsbInfo u){
+    if(u.cls==3&&u.protocol==3)return "Keyboard + Mouse";
     if(u.cls==3&&u.protocol==2)return "Mouse";
     if(u.cls==3&&u.protocol==1)return "Keyboard";
     if(u.cls==9)return "Hub";

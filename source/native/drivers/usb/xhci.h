@@ -2,7 +2,9 @@
 // debounces connections and frees device DMA only after Disable Slot.
 static void desktop_key(unsigned,unsigned);
 #include "keyboard.h"
-#include "wheel.h"
+#include "config.h"
+#include "hid.h"
+typedef struct MouseInput MouseInput;
 typedef volatile UINT32 XTrb[4];
 typedef struct {XTrb *p;unsigned tail,cycle;} XRing;
 enum {X_SLOTS=8};
@@ -18,7 +20,8 @@ typedef struct {
     unsigned retiring,packet,down,tt,ports,changes,waiting;
     UINT64 settle[16];
     BootKeyboard keyboard;
-    unsigned iface,led_sent,mouse_id,wheel_report;
+    unsigned iface,led_sent;
+    MouseInput *mouse;
     UINT64 led_pending;
 } XSlot;
 static struct {
@@ -98,31 +101,17 @@ static void xchange(unsigned port){
     xc.deadline[port]=(st&1)?ticks()+hz/10:0;
     xc.due=1;
 }
+#include "pointer.h"
 static void xinput_post(XSlot *s){
-    s->pending=xpush(&s->rx,(UINTN)(s->data+(s->cls==9?3072:0)),s->packet,(1<<10)|32|4);
+    XRing *ring=s->mouse?&s->tx:&s->rx;
+    UINT8 *buf=s->data+(s->cls==9?3072:KEY_DATA);
+    s->pending=xpush(ring,(UINTN)buf,s->packet,(1<<10)|32|4);
     xwr(xc.db,s->slot*4,s->in);
-}
-static void desktop_mouse(int,int,int,int);
-static void xmouse(XSlot *s,unsigned got){
-    const UINT8 *data=s->data;
-    if(s->mouse_id){
-        if(got<5||*data!=s->mouse_id)return;
-        data++;got--;
-    }
-    if(!panel.pointer){panel.mx=screen.width/2;panel.my=screen.height/2;}
-    panel.pointer=1;
-    panel.mx+=(int8_t)data[1];panel.my+=(int8_t)data[2];
-    if(panel.mx<0)panel.mx=0;
-    if(panel.my<0)panel.my=0;
-    if((unsigned)panel.mx>=screen.width)panel.mx=screen.width-1;
-    if((unsigned)panel.my>=screen.height)panel.my=screen.height-1;
-    panel.buttons=data[0]&7;
-    s->keys++;desktop_mouse(panel.mx,panel.my,panel.buttons,got>=4?(int8_t)data[3]:0);
 }
 // Asynchronous HID SET_REPORT. Keep OUT data separate from interrupt IN.
 static unsigned lock_leds=1;
 static void xled(XSlot *s){
-    if(s->led_pending||s->led_sent==lock_leds||s->retiring||s->cls!=3||s->protocol!=1)return;
+    if(s->led_pending||s->led_sent==lock_leds||s->retiring||s->cls!=3||!(s->protocol&1))return;
     s->data[3072]=lock_leds;s->led_sent=lock_leds;
     UINT64 setup=0x02000921ULL|((UINT64)s->iface<<32)|(1ULL<<48);
     xpush(&s->ep0,setup,8,(2<<10)|64|(2<<16));
@@ -137,12 +126,15 @@ static void ui_locks(unsigned locks){
 static void xinput_event(UINT64 ptr,unsigned slot,unsigned result,unsigned left){
     for(unsigned i=0;i<xc.used;i++){
         XSlot *s=xc.slots_used+i;
-        if(s->slot!=slot||!ptr)continue;
+        if(s->slot!=slot||!ptr||s->retiring)continue;
         if(s->led_pending==ptr){
             if(result==1){s->led_pending=0;xled(s);}
             return;
         }
-        if(s->pending!=ptr)continue;
+        if(s->pending!=ptr){
+            if(s->mouse&&s->ready)mouse_input(s,ptr,result,left);
+            continue;
+        }
         s->pending=0;
         if((result!=1&&result!=13)||left>s->packet){s->ready=0;s->diag=result;return;}
         unsigned got=s->packet-left;
@@ -151,9 +143,8 @@ static void xinput_event(UINT64 ptr,unsigned slot,unsigned result,unsigned left)
             xc.due=1;
             return; // Re-arm after class requests acknowledge all changes.
         }
-        if(s->protocol==2&&got>=3)xmouse(s,got);
-        if(s->protocol==1&&got==8)s->keys+=keyboard_report(&s->keyboard,s->data,ticks(),hz);
-        zero(s->data,8);xinput_post(s);return;
+        if(got==8)s->keys+=keyboard_report(&s->keyboard,s->data+KEY_DATA,ticks(),hz);
+        xinput_post(s);return;
     }
 }
 static unsigned xevent_limit(UINT64 target,unsigned type,unsigned *slot,unsigned *residual,UINT64 limit){
@@ -275,45 +266,29 @@ static void xendpoint(XSlot *s,XRing *r,unsigned ep,unsigned type,unsigned bytes
     ctx[2]=(UINTN)r->p|1;ctx[3]=0;
     ctx[4]=type==7?(bytes<<16)|8:8;
 }
+static UINT32 *xcontext(XSlot *s,unsigned first,unsigned second){
+    zero(s->input,4096);
+    unsigned last=first>second?first:second;
+    UINT32 *c=(void *)s->input,*slot=(void *)(s->input+xc.stride);
+    c[1]=1|(1u<<first)|(1u<<second);
+    slot[0]=s->down|(s->speed<<20)|(last<<27);slot[1]=s->port<<16;slot[2]=s->tt;
+    return slot;
+}
+#include "bind_hid.h"
 #include "mass_storage.h"
 static int xconfigure(XSlot *s){
     UINT8 *a=s->data;
     if(!xctrl(s,0x680,0x200,0,9)||a[0]!=9||a[1]!=2)return 0;
     unsigned n=u16le(a+2),cfg=a[5];
     if(n<18||n>4096||!cfg||!xctrl(s,0x680,0x200,0,n))return 0;
-    unsigned iface=0,m_in=0,m_out=0,interval=0,report_bytes=0;
-    for(unsigned i=9;i+2<=n;){
-        UINT8 *b=a+i;
-        if(b[0]<2||i+b[0]>n)return 0;
-        if(b[1]==4&&b[0]>=9){
-            if(s->cls)break;
-            if(!b[3]&&((b[5]==3&&b[6]==1&&(b[7]==1||b[7]==2))||(b[5]==8&&b[6]==6&&b[7]==80)||(b[5]==9&&!s->down))){
-                iface=b[2];s->cls=b[5];s->protocol=b[7];
-            }
-        }else if(b[1]==0x21&&b[0]>=9&&s->cls==3&&s->protocol==2&&b[5]&&b[6]==0x22){
-            report_bytes=u16le(b+7);
-        }else if(b[1]==5&&b[0]>=7&&s->cls){
-            unsigned ep=(b[2]&15)*2+(b[2]>>7),size=u16le(b+4)&2047;
-            if(ep<2||!size||size>1024)return 0;
-            if((b[3]&3)==(s->cls!=8?3:2)){
-                if(ep&1){s->in=ep;m_in=size;interval=b[6];}
-                else if(s->cls==8){s->out=ep;m_out=size;}
-            }
-        }
-        i+=b[0];
-    }
-    if(!s->cls||!s->in||(s->cls==8&&!s->out)||!xring(&s->rx))return 0;
-    if(s->cls!=8){
-        s->packet=s->cls==9?(m_in<2?m_in:2):s->protocol==1?8:(m_in<8?m_in:8);
-        if(m_in<s->packet||(s->cls==3&&s->packet<3)||!interval)return 0;
-        if(s->speed<3){
-            unsigned t=interval;interval=3;
-            while(t>1){t>>=1;interval++;}
-        }else{if(interval>16)return 0;interval--;}
-    }else{
-        interval=0;
-        if(!xring(&s->tx))return 0;
-    }
+    UsbConfig config;
+    if(!usb_config(&config,a,n,s->speed,s->down))return 0;
+    UsbInterface f=config.function;
+    if(!f.cls){s->cls=3;return xhid(s,&config,cfg);}
+    s->cls=f.cls;s->in=f.in;s->out=f.out;s->protocol=f.protocol;
+    if(!xring(&s->rx))return 0;
+    if(s->cls==9)s->packet=f.bytes<2?f.bytes:2;
+    else if(!xring(&s->tx))return 0;
     unsigned think=0,delay=0;
     if(s->cls==9){
         if(!xctrl(s,0x900,cfg,0,0))return 0;
@@ -324,15 +299,11 @@ static int xconfigure(XSlot *s){
         s->ports=a[2];delay=a[5]*2+20;
         if(s->speed==3)think=(a[3]>>5)&3;
     }
-    zero(s->input,4096);
-    unsigned last=s->in>s->out?s->in:s->out;
-    UINT32 *c=(void *)s->input,*slot=(void *)(s->input+xc.stride);
-    c[1]=1|(1u<<s->in)|(1u<<s->out);
-    slot[0]=s->down|(s->speed<<20)|(last<<27);slot[1]=s->port<<16;slot[2]=s->tt;
+    UINT32 *slot=xcontext(s,s->in,s->out);
     if(s->cls==9){slot[0]|=1<<26;slot[1]|=s->ports<<24;slot[2]|=think<<16;}
-    xendpoint(s,&s->rx,s->in,s->cls==8?6:7,m_in,interval);
-    if(s->out)xendpoint(s,&s->tx,s->out,2,m_out,0);
-    if(!xcmd(12,s->slot,(UINTN)c,NULL))return 0;
+    xendpoint(s,&s->rx,s->in,s->cls==8?6:7,f.bytes,f.interval);
+    if(s->out)xendpoint(s,&s->tx,s->out,2,f.out_bytes,0);
+    if(!xcmd(12,s->slot,(UINTN)s->input,NULL))return 0;
     if(s->cls==9){
         for(unsigned j=1;j<=s->ports;j++)if(!xctrl(s,0x323,8,j,0))return 0;
         waitms(delay);
@@ -340,18 +311,7 @@ static int xconfigure(XSlot *s){
         return 1;
     }
     if(!xctrl(s,0x900,cfg,0,0))return 0;
-    if(s->cls==8){waitms(50);return xcapacity(s);}
-    if(s->packet>=4&&report_bytes&&report_bytes<=512){
-        zero(a,report_bytes);
-        if(xctrl(s,0x681,0x2200,iface,report_bytes)){
-            int id=mouse_report(a,report_bytes,s->packet);
-            if(id>=0){s->mouse_id=(unsigned)id;s->wheel_report=1;}
-        }
-    }
-    if(s->retiring||!xctrl(s,0xb21,s->wheel_report,iface,0))return 0;
-    if(s->retiring)return 0;
-    s->iface=iface;s->led_sent=~0u;
-    zero(a,8);xinput_post(s);xled(s);return 1;
+    waitms(50);return xcapacity(s);
 }
 static void xbind(unsigned index,unsigned port,unsigned down,unsigned speed,unsigned tt){
     if(index==xc.used)xc.used++;
@@ -403,7 +363,7 @@ static void xattach(unsigned port){
 }
 static void xdetach(XSlot *s){
     unsigned id=s->slot;
-    if(s->cls==3&&s->protocol==2){panel.pointer=panel.buttons=0;desktop_mouse(panel.mx,panel.my,0,0);}
+    if(s->mouse){panel.pointer=panel.buttons=0;desktop_mouse(panel.mx,panel.my,0,0);}
     for(unsigned i=0;i<X_SLOTS;i++)if(s==usb_disk[i]){
         ws_usb_remove(i);usb_disk[i]=NULL;
     }

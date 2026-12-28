@@ -1,20 +1,5 @@
 // Independent pointer tests. Gaps must never trigger a neighboring action.
 #include "desktop_fixture.h"
-#include "drivers/usb/wheel.h"
-static void wheel_checks(void){
-    uint8_t desc[]={0x05,1,0x09,2,0xa1,1,0x05,9,0x19,1,0x29,3,0x75,1,0x95,3,0x81,2,
-        0x75,5,0x95,1,0x81,1,0x05,1,0x09,0x30,0x09,0x31,0x09,0x38,0x75,8,0x95,3,0x81,6,0xc0};
-    assert(mouse_report(desc,sizeof desc,4)==0);
-    assert(mouse_report(desc,sizeof desc,3)<0);
-    for(unsigned i=0;i<sizeof desc-1;i++)assert(mouse_report(desc,i,8)<0);
-    desc[31]=0x32;assert(mouse_report(desc,sizeof desc,8)<0);
-    desc[31]=0x38;
-    uint8_t numbered[sizeof desc+2]={0x85,3};
-    memcpy(numbered+2,desc,sizeof desc);
-    assert(mouse_report(numbered,sizeof numbered,5)==3&&mouse_report(numbered,sizeof numbered,4)<0);
-    desc[33]=16;assert(mouse_report(desc,sizeof desc,8)<0);
-    puts("PASS HID wheel layout, report ID, truncation and incompatible axes");
-}
 static void scroll_checks(void){
     Bounds b=apps[APP_CONSOLE].initial;
     desk.windows[APP_CONSOLE].b=b;
@@ -192,7 +177,7 @@ static void check_controls(Bounds b){
 int main(void){
     for(int i=0;i<APPS;i++)desk.order[i]=i;
     desktop_width=1600;desktop_height=900;task_y=867;
-    wheel_checks();scroll_checks();
+    scroll_checks();
     for(int scale=1;scale<=2;scale++){
         viewport=(Damage){0,0,1200*scale,675*scale};
         char path[PATH_CAP];

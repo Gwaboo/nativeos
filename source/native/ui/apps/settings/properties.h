@@ -98,6 +98,11 @@ static void device_properties(Bounds b,unsigned key){
             device_prop(b,5,"Mount",v,FG);
         }else if(u.cls==9){
             number(v,u.ports);device_prop(b,4,"Downstream ports",v,FG);
+        }else if(u.interval_us&&u.ready){
+            append_text(number(v,u.interval_us)," us");
+            device_prop(b,4,"USB interval",v,FG);
+            number(v,u.report_rate);
+            device_prop(b,5,"Mouse reports / s",v,FG);
         }else if(u.diag){
             number(v,u.diag);device_prop(b,4,"Controller code",v,WARM);
         }

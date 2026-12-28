@@ -9,13 +9,13 @@ gcc -I. -O2 tests/network/samples.c -o build/sample
 build/sample > build/regression.pcap
 # Host tests follow the same subsystem layout as the source. The VM
 # harness and the capture generator have separate entry points.
-for src in tests/{network,cpu,memory,timers,ui}/*_test.c; do
+for src in tests/{network,cpu,memory,timers,ui,usb}/*_test.c; do
   t=${src##*/}
   t=${t%.c}
   # Driver tests include native.c. Discard unreachable UI callback tables
   # before ASan registers globals so isolated tests need no storage or EFI stubs.
   flags=()
-  case "$t" in ring_test|cache_test|latency_test) flags=(-flto);; esac
+  case "$t" in ring_test|mouse_ring_test|cache_test|latency_test) flags=(-flto);; esac
   gcc "${flags[@]}" -I. -Ibuild -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -O2 -fshort-wchar \
   -ffunction-sections -fdata-sections -Wl,--gc-sections \
   -fsanitize=undefined,address -no-pie "$src" -o "build/$t"
