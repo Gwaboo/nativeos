@@ -1,0 +1,6 @@
+/EFI/
+**/build/
+*.efi
+*.zip
+*.pcap*
+__pycache__/
