@@ -4,7 +4,7 @@
 static const char *ui_power(int off){
     if(!off&&!lab_can_reboot())return "Restart is unavailable on this platform.";
     if(off&&(!RT||!RT->ResetSystem))return "Shutdown is unavailable on this platform.";
-    for(unsigned i=0;i<X_SLOTS;i++)if(usb_disk[i]&&!usb_eject(i))
+    for(unsigned i=0;i<X_MOUNTS;i++)if(usb_disk[i]&&!usb_eject(i))
         return "USB storage could not be flushed. Power action cancelled.";
     power_action(off);
     return "Power action failed. Power cycle the computer.";
@@ -23,7 +23,8 @@ static int ui_keys(char *out){
         "Num 8","Num 9","Num 0","Num .","ISO","Menu","Power","Num ="};
     char buf[180]={0},*p=buf;
     for(unsigned i=0;i<xc.used;i++){
-        XSlot *s=xc.slots_used+i;
+        XSlot *s=xc.slots_used[i];
+        if(!s)continue;
         if(!s->ready||s->retiring||s->cls!=3||!(s->protocol&1))continue;
         BootKeyboard *kb=&s->keyboard;
         for(unsigned j=0;j<8&&p<buf+160;j++)if(kb->mods&(1u<<j))

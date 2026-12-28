@@ -66,8 +66,12 @@ for i in $(seq 1 420);do
 count=$(wc -c <"$d/debug")
 if [ "$count" -gt "$sent" ];then
   case "$(tail -c1 "$d/debug")" in
-    '~') echo "device_del mouse";;
-    '^') echo "device_add usb-mouse,id=mouse,bus=x.0,port=3.1";;
+    '~') echo "device_del hub2";;
+    '^') echo "device_add usb-hub,id=hub2,bus=x.0,port=3.2"
+         echo "device_add usb-hub,id=hub3,bus=x.0,port=3.2.3"
+         echo "device_add usb-hub,id=hub4,bus=x.0,port=3.2.3.4"
+         echo "device_add usb-hub,id=hub5,bus=x.0,port=3.2.3.4.5"
+         echo "device_add usb-mouse,id=mouse,bus=x.0,port=3.2.3.4.5.1";;
     '<') echo "device_del drive1";;
     '>') echo "device_add usb-storage,id=drive2,drive=next,bus=x.0,port=2";;
     '%') echo "mouse_move 20 10";;
@@ -95,7 +99,11 @@ echo "screendump $d/screen.ppm"; sleep .3; echo quit
 -drive if=none,format=raw,id=int,file="$d/hd.img" -device nvme,drive=int,serial=TestOnly,addr=7,bootindex=1 \
 -device qemu-xhci,addr=5,id=x -device usb-kbd,id=keyboard,bus=x.0,port=1 -drive if=none,file="$d/usb.img",id=stick,format=raw \
 -drive if=none,file="$d/second.img",id=second,format=raw,readonly=on -device usb-storage,id=drive3,drive=second,bus=x.0,port=4 \
--drive if=none,file="$d/next.img",id=next,format=raw -device usb-hub,id=hub,bus=x.0,port=3 -device usb-mouse,id=mouse,bus=x.0,port=3.1 -device usb-storage,id=drive1,drive=stick,bus=x.0,port=2 -display none -serial file:"$d/log" -debugcon file:"$d/debug" -monitor stdio >"$d/mon" 2>&1 || { tail -c 240 "$d/mon";exit 1; }
+-drive if=none,file="$d/next.img",id=next,format=raw -device usb-hub,id=hub,bus=x.0,port=3 \
+-device usb-hub,id=sibling,bus=x.0,port=3.1 -device usb-hub,id=hub2,bus=x.0,port=3.2 \
+-device usb-hub,id=hub3,bus=x.0,port=3.2.3 -device usb-hub,id=hub4,bus=x.0,port=3.2.3.4 \
+-device usb-hub,id=hub5,bus=x.0,port=3.2.3.4.5 -device usb-mouse,id=mouse,bus=x.0,port=3.2.3.4.5.1 \
+-device usb-storage,id=drive1,drive=stick,bus=x.0,port=2 -display none -serial file:"$d/log" -debugcon file:"$d/debug" -monitor stdio >"$d/mon" 2>&1 || { tail -c 240 "$d/mon";exit 1; }
 tail -c 180 "$d/log"; echo;cat "$d/debug";echo
 python3 - <<'PY'
 from pathlib import Path
@@ -109,7 +117,7 @@ print("PASS desktop offline, left/right Windows key, Win+D, Shift, Caps Lock, Le
 print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")
 print("PASS 10 keyboard disconnect/reconnect cycles with actual IRQ wakes and DMA reclamation")
 print("PASS Device Manager hierarchy, hub child and 10 live tree removal / insertion cycles")
-print("PASS external USB hub child enumeration and mouse unplug/reconnect")
+print("PASS five USB hub tiers, ten devices, branch removal, DMA release and re-enumeration")
 print("PASS USB mouse movement, visible cursor and About wheel")
 print("PASS two USB mounts, preserved open directory across replacement")
 print("PASS USB MBR exFAT and GPT NTFS read/write/flush, eject, read-only guard, replacement disk and stale handle rejection")

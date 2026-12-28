@@ -55,10 +55,10 @@ static void manager_cases(void){
     Bounds b=desk.windows[APP_SETTINGS].b,area=device_area(b);
     Tree *t=&manager.tree;
     assert(manager.usb==3&&t->count==34&&tree_value(t)==HW_ROOT);
-    assert(pci_reads==mock_count&&usb_reads==HW_USB_LIMIT);
+    assert(pci_reads==mock_count&&usb_reads==hw_usb_count());
     select_section(SEC_SYSTEM);nav_request(9);device_sync();
-    assert(pci_reads==mock_count&&usb_reads==HW_USB_LIMIT);
-    assert(port_info(port_key(mock_usb[2])).port==17&&usb_reads==HW_USB_LIMIT+1);
+    assert(pci_reads==mock_count&&usb_reads==hw_usb_count());
+    assert(port_info(port_key(mock_usb[2])).port==17&&usb_reads==hw_usb_count()+1);
     puts("PASS one PCI and USB inventory pass, no rebuild on restore, one selected USB slot read");
     key_event(HID_LEFT,0);assert(t->visible==1);
     key_event(HID_RIGHT,0);key_event(HID_RIGHT,0);assert(tree_value(t)==HW_CPU);
@@ -75,13 +75,27 @@ static void manager_cases(void){
     app_wheel(APP_SETTINGS,-1,area.x+9);assert(t->offset==3);
     unsigned target=port_key(mock_usb[2]);tree_index(t,target);
     mock_usb[3]=(UsbInfo){.port=4,.cls=9,.ready=1};
-    mock_usb[4]=(UsbInfo){.port=4,.down=1,.cls=3,.protocol=2,.ready=1};
+    mock_usb[4]=(UsbInfo){.port=4,.route=1,.cls=3,.protocol=2,.ready=1};
     media++;apps_media_changed();
     assert(manager.usb==5&&tree_value(t)==target);
     unsigned child=port_key(mock_usb[4]);tree_index(t,child);
     assert(tree_value(t)==child&&t->nodes[t->rows[t->selected]].depth==4);
     key_event(HID_LEFT,0);assert(tree_value(t)==port_key(mock_usb[3]));
     key_event(HID_LEFT,0);assert(!t->nodes[t->rows[t->selected]].open);
+    // A nested path cannot collide with its sibling or the same route on another root.
+    mock_usb[5]=(UsbInfo){.port=4,.route=2,.cls=9,.ready=1};
+    mock_usb[6]=(UsbInfo){.port=4,.route=0x12,.cls=3,.protocol=2,.ready=1};
+    mock_usb[7]=(UsbInfo){.port=5,.cls=3,.protocol=2,.ready=1};
+    unsigned nested=port_key(mock_usb[6]);
+    assert(nested!=child&&nested!=port_key(mock_usb[7]));
+    media++;apps_media_changed();
+    assert(tree_value(t)==port_key(mock_usb[3])&&!t->nodes[t->rows[t->selected]].open);
+    key_event(HID_RIGHT,0);tree_index(t,nested);
+    assert(tree_value(t)==nested&&t->nodes[t->rows[t->selected]].depth==5);
+    device_port(text,mock_usb[6]);assert(same_text(text,"Port 4.2.1"));
+    key_event(HID_LEFT,0);assert(tree_value(t)==port_key(mock_usb[5]));
+    mock_usb[5]=mock_usb[6]=mock_usb[7]=(UsbInfo){0};
+    media++;apps_media_changed();
     // Moving a device to a different internal slot preserves its USB port identity.
     tree_index(t,target);mock_usb[5]=mock_usb[2];mock_usb[2]=(UsbInfo){0};
     assert(!port_info(target).port);
@@ -93,6 +107,10 @@ static void manager_cases(void){
     for(unsigned i=0;i<HW_PCI_LIMIT;i++)mock_pci[i].address=i<<8;
     mock_count=HW_PCI_LIMIT;hardware.count=MODULE_LIMIT;
     device_refresh();assert(t->count==HW_PCI_LIMIT+4+MODULE_LIMIT+4+HW_SYSTEM);
+    mock_slots=HW_USB_LIMIT;
+    for(unsigned i=0;i<mock_slots;i++)mock_usb[i]=(UsbInfo){.port=i+1,.cls=3,.ready=1};
+    device_refresh();assert(manager.usb==mock_slots);
+    assert(t->count==HW_PCI_LIMIT+mock_slots+MODULE_LIMIT+4+HW_SYSTEM);
     for(int i=0;i<t->count;i++){
         t->nodes[i].open=1;device_label(t->nodes[i].key,text,sizeof text);assert(*text);
     }

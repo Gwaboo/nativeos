@@ -1,10 +1,10 @@
 // Preorder rows with stable application keys. Only visible indices scroll.
 // Text and properties stay with the application, never in the control.
-enum { TREE_CAP=176,TREE_PITCH=24,TREE_INDENT=18 };
+enum { TREE_CAP=416,TREE_PITCH=24,TREE_INDENT=18 };
 typedef struct {unsigned key;unsigned char depth,open;} TreeNode;
 typedef struct {
     TreeNode nodes[TREE_CAP];
-    unsigned char rows[TREE_CAP];
+    uint16_t rows[TREE_CAP];
     int count,visible,selected,offset;
 } Tree;
 static void tree_add(Tree *t,unsigned key,int depth,int open){

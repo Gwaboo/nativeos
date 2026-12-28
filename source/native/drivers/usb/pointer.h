@@ -27,7 +27,9 @@ static void mouse_start(XSlot *s,UsbInterface ep){
 }
 static void mouse_rates(UINT64 now){
     for(unsigned i=0;i<xc.used;i++){
-        XSlot *s=xc.slots_used+i;MouseInput *m=s->mouse;
+        XSlot *s=xc.slots_used[i];
+        if(!s)continue;
+        MouseInput *m=s->mouse;
         if(!m||!s->ready||s->retiring||now-m->sample<hz)continue;
         UINT64 elapsed=now-m->sample;
         m->rate=((UINT64)(m->reports-m->previous)*hz+elapsed/2)/elapsed;

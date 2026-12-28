@@ -1,6 +1,6 @@
 // Read controller-owned state on core 0. No MMIO, descriptor requests,
 // PCI rescans or filesystem calls that perform I/O in the paint path.
-_Static_assert((int)MAX_DEVICES<=HW_PCI_LIMIT&&(int)X_SLOTS<=HW_USB_LIMIT,"Device Manager capacity");
+_Static_assert((int)MAX_DEVICES<=HW_PCI_LIMIT,"Device Manager capacity");
 static unsigned hw_pci_count(void){return device_count;}
 static unsigned hw_cores(void){return speed_pages[2]?4:1;}
 static unsigned hw_load(unsigned index){return loads[index];}
@@ -21,15 +21,16 @@ static PciInfo hw_pci(unsigned i){
     return p;
 }
 static const char *usb_format(unsigned);
+static unsigned hw_usb_count(void){return xc.used;}
 static UsbInfo hw_usb(unsigned i){
     if(i>=xc.used)return (UsbInfo){0};
-    const XSlot *s=xc.slots_used+i;
-    if(!s->port||s->retiring)return (UsbInfo){0};
-    UsbInfo u={.port=s->port,.down=s->down,.vid=s->vid,.pid=s->pid,.cls=s->cls,
+    const XSlot *s=xc.slots_used[i];
+    if(!s||!s->port||s->retiring)return (UsbInfo){0};
+    UsbInfo u={.port=s->port,.route=s->route,.vid=s->vid,.pid=s->pid,.cls=s->cls,
         .protocol=s->protocol,.ready=s->ready,.ejected=s->ejected,.capacity=s->capacity,
         .ports=s->ports,.speed=s->speed,.diag=s->diag};
     if(s->mouse){u.interval_us=s->mouse->interval_us;u.report_rate=s->mouse->rate;}
-    for(unsigned k=0;k<X_SLOTS;k++)if(usb_disk[k]==s){
+    for(unsigned k=0;k<X_MOUNTS;k++)if(usb_disk[k]==s){
         u.mount=k+1;u.writable=usb_writable(k);u.format=usb_format(k);break;
     }
     return u;

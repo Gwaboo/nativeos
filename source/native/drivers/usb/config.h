@@ -3,6 +3,7 @@
 #ifndef NATIVE_USB_CONFIG_H
 #define NATIVE_USB_CONFIG_H
 #include <stdint.h>
+#include "route.h"
 enum { USB_HID_CANDIDATES=8 };
 typedef struct {
     uint16_t bytes,out_bytes,descriptor;
@@ -23,7 +24,7 @@ static int usb_interval(unsigned speed,unsigned b,unsigned *exp){
     }
     return 1;
 }
-static int usb_config(UsbConfig *cfg,const uint8_t *a,unsigned n,unsigned speed,unsigned down){
+static int usb_config(UsbConfig *cfg,const uint8_t *a,unsigned n,unsigned speed,unsigned route){
     *cfg=(UsbConfig){0};
     if(n<18||n>4096||a[0]!=9||a[1]!=2||!a[5]||n!=(a[2]|(unsigned)a[3]<<8))return 0;
     for(unsigned i=9;i<n;){
@@ -35,7 +36,7 @@ static int usb_config(UsbConfig *cfg,const uint8_t *a,unsigned n,unsigned speed,
         if(b[0]<9||b[0]>n-i)return 0;
         UsbInterface f={.number=b[2],.cls=b[5],.protocol=b[7]};
         int hid=f.cls==3&&(!b[6]||(b[6]==1&&(b[7]==1||b[7]==2)));
-        int active=!b[3]&&(hid||(f.cls==8&&b[6]==6&&b[7]==80)||(f.cls==9&&!down));
+        int active=!b[3]&&(hid||(f.cls==8&&b[6]==6&&b[7]==80)||(f.cls==9&&speed!=2&&usb_depth(route)<USB_HOPS));
         if(hid&&!b[6])f.protocol=0;
         i+=b[0];
         while(i<n){

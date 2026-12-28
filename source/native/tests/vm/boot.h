@@ -38,7 +38,8 @@ static void vm_check(void){
     if(!xc.cap||!cache_mmio((UINTN)xc.cap,4096))stop("VM xHCI policy");
     unsigned keyboard=0,disk=0;
     for(unsigned i=0;i<xc.used;i++){
-        XSlot *u=xc.slots_used+i;
+        XSlot *u=xc.slots_used[i];
+        if(!u)continue;
         if(u->ready&&u->cls==3&&u->protocol==1)keyboard++;
         if(u->ready&&u->cls==8&&u->capacity==32*1024*1024)disk++;
     }
@@ -49,8 +50,9 @@ static void vm_check(void){
         usb_service();
         unsigned mouse=0;
         for(unsigned j=0;j<xc.used;j++){
-            XSlot *u=xc.slots_used+j;
-            if(u->down==1&&u->ready&&u->cls==3&&u->protocol==2)mouse++;
+            XSlot *u=xc.slots_used[j];
+            if(!u)continue;
+            if(u->route==0x15432&&u->ready&&u->cls==3&&u->protocol==2)mouse++;
         }
         if(mouse)break;
         UINT64 t=ticks();
@@ -62,8 +64,8 @@ static void vm_check(void){
     desktop_tick();
     unsigned initial_devices=manager.usb;
     int children=0;
-    for(int j=0;j<manager.tree.count;j++)if(manager.tree.nodes[j].depth==4)children++;
-    if(initial_devices<4||!children||desk.errors)stop("Device Manager USB hierarchy");
+    for(int j=0;j<manager.tree.count;j++)if(manager.tree.nodes[j].depth==8)children++;
+    if(initial_devices!=10||!children||desk.errors)stop("Device Manager USB hierarchy");
     UINT64 free_usb=available;
     for(unsigned test=0;test<22;test++){
         unsigned op=(test==0||test==21)?0:(test&1)?1:2;
@@ -74,7 +76,8 @@ static void vm_check(void){
             usb_service();
             int key=0,ready=0;
             for(unsigned i=0;i<xc.used;i++){
-                XSlot *u=xc.slots_used+i;
+                XSlot *u=xc.slots_used[i];
+                if(!u)continue;
                 if(u->cls==3&&u->protocol==1&&u->ready){key+=u->keys;ready++;}
             }
             if((!op&&key)||(op==1&&!ready)||(op==2&&ready))break;
@@ -91,7 +94,7 @@ static void vm_check(void){
         if(op==1&&available!=free_usb+5)stop("USB slot not released");
         if(op==2&&available!=free_usb)stop("USB DMA leak");
     }
-    if(xc.removed!=10||xc.quarantined||xc.attached!=15)stop("Slot counts");
+    if(xc.removed!=10||xc.quarantined||xc.attached!=20)stop("Slot counts");
     win_action(APP_SETTINGS,WIN_CLOSE);select_section(SEC_SYSTEM);
     __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'%'));
     UINT64 m_end=ticks()+3*hz;
@@ -167,6 +170,11 @@ static void vm_check(void){
     if(!usb_disk[1]||ws_open("/usb2",64,&other)||!ws_open("/usb2/proof.txt",26,&uf))
         stop("USB second mount");
     if(ws_open("/usb/proof.txt",1,&uf))stop("USB initial open");
+    unsigned hub_root=0;
+    for(unsigned i=0;i<xc.used;i++)if(xc.slots_used[i]&&xc.slots_used[i]->route==0x15432)
+        hub_root=xc.slots_used[i]->port;
+    XSlot *sibling=xfind(hub_root,1);
+    if(!sibling||!sibling->ready)stop("USB sibling missing");
     for(unsigned phase=0;phase<4;phase++){
         UINT8 mark=(const UINT8[]){'~','^','<','>'}[phase];
         __asm__ volatile("outb %0,$0xe9"::"a"(mark));
@@ -175,11 +183,19 @@ static void vm_check(void){
             usb_service();
             int mouse=0;
             for(unsigned i=0;i<xc.used;i++){
-                XSlot *u=xc.slots_used+i;
-                if(u->down==1&&u->ready&&u->cls==3&&u->protocol==2)mouse++;
+                XSlot *u=xc.slots_used[i];
+                if(!u)continue;
+                if(u->route==0x15432&&u->ready&&u->cls==3&&u->protocol==2)mouse++;
             }
-            if(phase==0&&!mouse&&!panel.pointer)break;
-            if(phase==1&&mouse)break;
+            if(xfind(hub_root,1)!=sibling||!sibling->ready)stop("USB sibling detached");
+            if(phase==0&&!mouse&&!panel.pointer&&!xfind(hub_root,2)){
+                if(available!=free_usb+25||xc.quarantined)stop("USB branch leak");
+                break;
+            }
+            if(phase==1&&mouse){
+                if(available!=free_usb)stop("USB branch reuse");
+                break;
+            }
             if(phase==2&&!usb_disk[0])break;
             if(phase==3&&usb_disk[0])break;
             UINT64 t=ticks();

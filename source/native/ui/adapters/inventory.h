@@ -8,7 +8,7 @@ typedef struct {
     const char *driver;
 } PciInfo;
 typedef struct {
-    unsigned port,down,vid,pid,cls,protocol,ready,ejected,ports,speed,diag,mount,writable;
+    unsigned port,route,vid,pid,cls,protocol,ready,ejected,ports,speed,diag,mount,writable;
     uint64_t capacity;
     unsigned interval_us,report_rate;
     const char *format;
@@ -17,6 +17,7 @@ static unsigned hw_pci_count(void);
 static unsigned hw_cores(void);
 static unsigned hw_load(unsigned);
 static PciInfo hw_pci(unsigned);
+static unsigned hw_usb_count(void);
 static UsbInfo hw_usb(unsigned);
 
 static const char *device_usb_type(UsbInfo u){
@@ -29,7 +30,8 @@ static const char *device_usb_type(UsbInfo u){
 }
 static char *device_port(char *out,UsbInfo u){
     char *p=number(append_text(out,"Port "),u.port);
-    return u.down?number(append_text(p,"."),u.down):p;
+    for(unsigned route=u.route;route;route>>=4)p=number(append_text(p,"."),route&15);
+    return p;
 }
 static const char *device_usb_status(UsbInfo u){
     return u.ejected?"Safe to remove":u.ready?"Ready":"Unbound";

@@ -77,9 +77,12 @@ static void draw_settings(Bounds b){
             break;
         }
         unsigned row=0;
-        for(unsigned i=0;i<HW_USB_LIMIT;i++){
+        for(unsigned i=0;i<hw_usb_count();i++){
             UsbInfo u=hw_usb(i);
             if(!u.port)continue;
+            if((int)(row+1)*32>body.h){
+                label(x,y+row*32,end,16,DESK_DIM,"See Device Manager for all USB devices");break;
+            }
             char *p=append_text(device_port(v,u),"   /   ");
             p=append_text(p,device_usb_type(u));
             append_text(append_text(p,"   /   "),device_usb_status(u));

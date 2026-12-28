@@ -1,4 +1,4 @@
-// xHCI root ports and one downstream hub tier. IRQs wake core 0, which drains the event ring,
+// xHCI root ports and bounded hub trees. IRQs wake core 0, which drains the event ring,
 // debounces connections and frees device DMA only after Disable Slot.
 static void desktop_key(unsigned,unsigned);
 #include "keyboard.h"
@@ -7,7 +7,7 @@ static void desktop_key(unsigned,unsigned);
 typedef struct MouseInput MouseInput;
 typedef volatile UINT32 XTrb[4];
 typedef struct {XTrb *p;unsigned tail,cycle;} XRing;
-enum {X_SLOTS=8};
+enum {X_MOUNTS=8}; // Filesystem volume names are independent of controller slots.
 typedef struct {
     unsigned diag,slot,port,speed,vid,pid,cls,protocol,in,out,ready,keys;
     UINT64 capacity;
@@ -17,25 +17,35 @@ typedef struct {
     UINT8 *input,*output,*data;
     XRing ep0,rx,tx;
     UINT64 pending;
-    unsigned retiring,packet,down,tt,ports,changes,waiting;
-    UINT64 settle[16];
+    unsigned retiring,packet,route,tt,ports,changes,waiting;
     BootKeyboard keyboard;
     unsigned iface,led_sent;
     MouseInput *mouse;
     UINT64 led_pending;
 } XSlot;
+// The xHC can address at most 32 contexts of 64 bytes. Store the CPU-only
+// record after that range and release the page last on successful removal.
+enum { SLOT_RECORD=32*64 };
+_Static_assert(SLOT_RECORD+sizeof(XSlot)<=4096,"slot page overflow");
+typedef struct {UINT64 due;unsigned waiting;} RootPort;
 static struct {
     Device *dev;
     volatile UINT8 *cap,*op,*db,*intr;
     unsigned ports,slots,stride,head,cycle,state,used,code;
     unsigned mode,changes,attached,removed,quarantined,last_port,last_connected;
-    UINT64 seen,due,deadline[256];
-    UINT8 waiting[256];
+    UINT64 seen,due;
+    RootPort *root;
     XRing command;
     XTrb *events;
     UINT64 *dcbaa;
-    XSlot slots_used[X_SLOTS];
+    XSlot **slots_used,*address_hub;
+    unsigned address_port;
 } xc;
+// Hub-only state lives in the slot's existing page, between the control
+// response and the change bitmap. No extra allocation on HID or disk slots.
+typedef struct {UINT64 due;unsigned phase,tries;} HubPort;
+static HubPort *hub_ports(XSlot *s){return (void *)(s->data+1024);}
+_Static_assert((USB_HUB_PORTS+1)*sizeof(HubPort)<=2048,"hub page layout");
 static void xwr(volatile UINT8 *p,unsigned off,UINT32 val){*(volatile UINT32 *)(p+off)=val;}
 static void xaddr(volatile UINT8 *p,unsigned off,UINT64 val){
     xwr(p,off,val);xwr(p,off+4,val>>32);
@@ -55,6 +65,10 @@ static void *xpage(unsigned n){
     if(p)zero(p,n*4096);
     return p;
 }
+static void *xtable(LinePage *tables,unsigned bytes){
+    void *p=line_take(tables,bytes);
+    return p?p:xpage((bytes+4095)/4096);
+}
 static int xring(XRing *r){
     r->p=xpage(1);r->cycle=1;
     return r->p!=NULL;
@@ -71,10 +85,28 @@ static UINT64 xpush(XRing *r,UINT64 ptr,unsigned len,unsigned flags){
 static volatile UINT8 *xport(unsigned port){
     return xc.op+0x400+(port-1)*16;
 }
-static XSlot *xfind(unsigned port,unsigned down){
-    for(unsigned i=0;i<xc.used;i++)
-        if(xc.slots_used[i].port==port&&xc.slots_used[i].down==down)return xc.slots_used+i;
+static unsigned xfree_index(void){
+    unsigned i=0;
+    while(i<xc.used&&xc.slots_used[i])i++;
+    return i;
+}
+static XSlot *xfind(unsigned port,unsigned route){
+    for(unsigned i=0;i<xc.used;i++){
+        XSlot *s=xc.slots_used[i];
+        if(s&&s->port==port&&s->route==route)return s;
+    }
     return NULL;
+}
+static void retire_branch(unsigned root,unsigned route){
+    for(unsigned i=0;i<xc.used;i++){
+        XSlot *s=xc.slots_used[i];
+        if(!s)continue;
+        if(s->port==root&&!s->retiring&&usb_branch(route,s->route)){
+            if(xc.address_hub==s)xc.address_hub=NULL;
+            s->retiring=1;s->pending=0;s->ready=0;
+        }
+    }
+    xc.due=1;
 }
 // PORTSC has mixed access types. Preserve power, indicators and wake enables,
 // never echo PED (write one to disable) or strobe a link change.
@@ -93,12 +125,9 @@ static void xchange(unsigned port){
     if(xc.state!=10||!(st&(1u<<17)))return;
     xc.changes++;xc.last_port=port;xc.last_connected=st&1;
     // A quick replug can produce just one latched change with CCS already set.
-    for(unsigned i=0;i<xc.used;i++){
-        XSlot *s=xc.slots_used+i;
-        if(s->port==port){s->retiring=1;s->pending=0;s->ready=0;}
-    }
-    xc.waiting[port]=0;
-    xc.deadline[port]=(st&1)?ticks()+hz/10:0;
+    retire_branch(port,0);
+    xc.root[port].waiting=0;
+    xc.root[port].due=(st&1)?ticks()+hz/10:0;
     xc.due=1;
 }
 #include "pointer.h"
@@ -121,11 +150,12 @@ static void xled(XSlot *s){
 }
 static void ui_locks(unsigned locks){
     lock_leds=locks;
-    for(unsigned i=0;i<xc.used;i++)if(xc.slots_used[i].ready)xled(xc.slots_used+i);
+    for(unsigned i=0;i<xc.used;i++)if(xc.slots_used[i]&&xc.slots_used[i]->ready)xled(xc.slots_used[i]);
 }
 static void xinput_event(UINT64 ptr,unsigned slot,unsigned result,unsigned left){
     for(unsigned i=0;i<xc.used;i++){
-        XSlot *s=xc.slots_used+i;
+        XSlot *s=xc.slots_used[i];
+        if(!s)continue;
         if(s->slot!=slot||!ptr||s->retiring)continue;
         if(s->led_pending==ptr){
             if(result==1){s->led_pending=0;xled(s);}
@@ -136,7 +166,11 @@ static void xinput_event(UINT64 ptr,unsigned slot,unsigned result,unsigned left)
             continue;
         }
         s->pending=0;
-        if((result!=1&&result!=13)||left>s->packet){s->ready=0;s->diag=result;return;}
+        if((result!=1&&result!=13)||left>s->packet){
+            s->ready=0;s->diag=result;
+            if(s->cls==9)retire_branch(s->port,s->route);
+            return;
+        }
         unsigned got=s->packet-left;
         if(s->cls==9){
             if(got)s->changes|=s->data[3072]|(got>1?s->data[3073]<<8:0);
@@ -190,7 +224,7 @@ static int xstart(Device *d){
     if(!p||p[0]<32||(p[0]&3)||(mm32(p,0)>>24)!=1)return 0;
     xc.cap=p;xc.op=p+p[0];
     UINT32 h=mm32(p,4),h2=mm32(p,8),hcc=mm32(p,16);
-    xc.ports=h>>24;xc.slots=(h&255)>X_SLOTS?X_SLOTS:h&255;
+    xc.ports=h>>24;xc.slots=h&255;
     xc.stride=hcc&4?64:32;
     unsigned db=mm32(p,20)&~3u,rt=mm32(p,24)&~31u,off=(hcc>>16)*4;
     UINT64 n=d->length[0];
@@ -224,7 +258,9 @@ static int xstart(Device *d){
     xc.dcbaa=line_take(&tables,(xc.slots+1)*sizeof(UINT64));
     xc.events=xpage(1);xc.cycle=1;
     UINT64 *erst=line_take(&tables,16);
-    if(!xc.dcbaa||!xc.events||!erst||!xring(&xc.command))return 0;
+    xc.slots_used=xtable(&tables,xc.slots*sizeof(*xc.slots_used));
+    xc.root=xtable(&tables,(xc.ports+1)*sizeof(*xc.root));
+    if(!xc.dcbaa||!xc.events||!erst||!xc.slots_used||!xc.root||!xring(&xc.command))return 0;
     unsigned scratch=((h2>>27)&31)|((h2>>16)&0x3e0);
     if(scratch){
         if(scratch>512)return 0;
@@ -271,7 +307,7 @@ static UINT32 *xcontext(XSlot *s,unsigned first,unsigned second){
     unsigned last=first>second?first:second;
     UINT32 *c=(void *)s->input,*slot=(void *)(s->input+xc.stride);
     c[1]=1|(1u<<first)|(1u<<second);
-    slot[0]=s->down|(s->speed<<20)|(last<<27);slot[1]=s->port<<16;slot[2]=s->tt;
+    slot[0]=s->route|(s->speed<<20)|(last<<27);slot[1]=s->port<<16;slot[2]=s->tt;
     return slot;
 }
 #include "bind_hid.h"
@@ -282,7 +318,7 @@ static int xconfigure(XSlot *s){
     unsigned n=u16le(a+2),cfg=a[5];
     if(n<18||n>4096||!cfg||!xctrl(s,0x680,0x200,0,n))return 0;
     UsbConfig config;
-    if(!usb_config(&config,a,n,s->speed,s->down))return 0;
+    if(!usb_config(&config,a,n,s->speed,s->route))return 0;
     UsbInterface f=config.function;
     if(!f.cls){s->cls=3;return xhid(s,&config,cfg);}
     s->cls=f.cls;s->in=f.in;s->out=f.out;s->protocol=f.protocol;
@@ -293,9 +329,9 @@ static int xconfigure(XSlot *s){
     if(s->cls==9){
         if(!xctrl(s,0x900,cfg,0,0))return 0;
         unsigned ss=s->speed>=4;
-        if(ss&&!xctrl(s,0xc20,0,0,0))return 0;
+        if(ss&&!xctrl(s,0xc20,usb_depth(s->route),0,0))return 0;
         if(!xctrl(s,0x6a0,ss?0x2a00:0x2900,0,ss?12:7)||
-           a[1]!=(ss?0x2a:0x29)||!a[2]||a[2]>15||s->packet*8<=a[2])return 0;
+           a[1]!=(ss?0x2a:0x29)||!a[2]||a[2]>USB_HUB_PORTS||s->packet*8<=a[2])return 0;
         s->ports=a[2];delay=a[5]*2+20;
         if(s->speed==3)think=(a[3]>>5)&3;
     }
@@ -306,27 +342,33 @@ static int xconfigure(XSlot *s){
     if(!xcmd(12,s->slot,(UINTN)s->input,NULL))return 0;
     if(s->cls==9){
         for(unsigned j=1;j<=s->ports;j++)if(!xctrl(s,0x323,8,j,0))return 0;
-        waitms(delay);
-        s->changes=(2u<<s->ports)-2;xc.due=1;
+        HubPort *ports=hub_ports(s);
+        zero((UINT8*)ports,(s->ports+1)*sizeof(*ports));
+        ports[0].due=ticks()+(UINT64)delay*hz/1000;xc.due=1;
         return 1;
     }
     if(!xctrl(s,0x900,cfg,0,0))return 0;
     waitms(50);return xcapacity(s);
 }
-static void xbind(unsigned index,unsigned port,unsigned down,unsigned speed,unsigned tt){
+static void xbind(unsigned index,unsigned port,unsigned route,unsigned speed,unsigned tt){
+    if(index>=xc.slots||xc.slots_used[index])return;
+    UINT8 *page=xpage(1);
+    if(!page)return;
+    XSlot *s=(void *)(page+SLOT_RECORD);
+    s->output=page;
+    xc.slots_used[index]=s;
     if(index==xc.used)xc.used++;
-    XSlot *s=&xc.slots_used[index];
     xc.attached++;
-    s->port=port;s->speed=speed;s->down=down;s->tt=tt;
+    s->port=port;s->speed=speed;s->route=route;s->tt=tt;
     if(!s->speed||s->speed>5)return;
-    s->input=xpage(1);s->output=xpage(1);s->data=xpage(1);
+    s->input=xpage(1);s->data=xpage(1);
     if(!s->input||!s->output||!s->data||!xring(&s->ep0))return;
     unsigned id=0;
     if(!xcmd(9,0,0,&id)||!id||id>xc.slots)return;
     s->slot=id;
     xc.dcbaa[s->slot]=(UINTN)s->output;
     UINT32 *ctl=(void *)s->input,*slot=(void *)(s->input+xc.stride);
-    ctl[1]=3;slot[0]=down|(s->speed<<20)|(1<<27);slot[1]=port<<16;slot[2]=tt;
+    ctl[1]=3;slot[0]=route|(s->speed<<20)|(1<<27);slot[1]=port<<16;slot[2]=tt;
     unsigned packet=s->speed>=4?512:s->speed==3?64:8;
     xendpoint(s,&s->ep0,1,4,packet,0);
     if(!xcmd(11,s->slot,(UINTN)ctl,NULL))return;
@@ -350,9 +392,8 @@ static void xattach(unsigned port){
     volatile UINT8 *reg=xport(port);
     UINT32 st=mm32(reg,0);
     if(!(st&1)||st==0xffffffff||xfind(port,0))return;
-    unsigned index=0;
-    while(index<xc.used&&xc.slots_used[index].port)index++;
-    if(index>=xc.slots){xc.waiting[port]=1;return;}
+    unsigned index=xfree_index();
+    if(index>=xc.slots){xc.root[port].waiting=1;return;}
     if(!(st&2)){
         xwr(reg,0,(st&0xe000e00)|16);
         if(!xwait(reg,0,16,0))return;
@@ -361,10 +402,11 @@ static void xattach(unsigned port){
     }
     xbind(index,port,0,(st>>10)&15,0);
 }
-static void xdetach(XSlot *s){
+static void xdetach(unsigned index){
+    XSlot *s=xc.slots_used[index];
     unsigned id=s->slot;
     if(s->mouse){panel.pointer=panel.buttons=0;desktop_mouse(panel.mx,panel.my,0,0);}
-    for(unsigned i=0;i<X_SLOTS;i++)if(s==usb_disk[i]){
+    for(unsigned i=0;i<X_MOUNTS;i++)if(s==usb_disk[i]){
         ws_usb_remove(i);usb_disk[i]=NULL;
     }
     s->pending=0;
@@ -374,18 +416,35 @@ static void xdetach(XSlot *s){
         s->retiring=2; s->port=256;xc.quarantined++;return;
     }
     if(id){xc.dcbaa[id]=0;fence();}
-    pages_put((UINTN)s->input);pages_put((UINTN)s->output);
+    pages_put((UINTN)s->input);
     pages_put((UINTN)s->data);pages_put((UINTN)s->ep0.p);
     pages_put((UINTN)s->rx.p);pages_put((UINTN)s->tx.p);
-    zero((UINT8*)s,sizeof(*s));
-    while(xc.used&&!xc.slots_used[xc.used-1].port)xc.used--;
+    xc.slots_used[index]=NULL;
+    pages_put((UINTN)s->output);
+    while(xc.used&&!xc.slots_used[xc.used-1])xc.used--;
     xc.removed++;
     for(unsigned j=0;j<xc.used;j++){
-        XSlot *u=xc.slots_used+j;
+        XSlot *u=xc.slots_used[j];
+        if(!u)continue;
         if(!u->retiring&&u->waiting){u->changes|=u->waiting;u->waiting=0;}
     }
-    for(unsigned i=1;i<=xc.ports;i++)if(xc.waiting[i]){
-        xc.waiting[i]=0;xc.deadline[i]=ticks()+hz/10;
+    for(unsigned i=1;i<=xc.ports;i++)if(xc.root[i].waiting){
+        xc.root[i].waiting=0;xc.root[i].due=ticks()+hz/10;
+    }
+}
+// Disable Slot can itself drain a port-change event. Pick the deepest
+// remaining device again after each command, including newly retired paths.
+static void retire_slots(void){
+    for(;;){
+        unsigned next=xc.used,depth=0;
+        for(unsigned i=0;i<xc.used;i++){
+            XSlot *s=xc.slots_used[i];
+            if(!s||s->retiring!=1)continue;
+            unsigned d=usb_depth(s->route);
+            if(next==xc.used||d>depth){next=i;depth=d;}
+        }
+        if(next==xc.used)return;
+        xdetach(next);
     }
 }
 #include "hub.h"
@@ -393,7 +452,8 @@ static UINT64 usb_delay(UINT64 now,UINT64 delay){
     if(xc.state!=10)return delay;
     if(xc.seen!=usb_irqs)return 0;
     for(unsigned i=0;i<xc.used;i++){
-        XSlot *s=xc.slots_used+i;
+        XSlot *s=xc.slots_used[i];
+        if(!s)continue;
         if(s->ready&&!s->retiring)delay=remaining(now,delay,s->keyboard.due);
     }
     return remaining(now,delay,xc.due);
@@ -405,32 +465,32 @@ static void usb_events(void){
     xc.seen=usb_irqs;
     xevent(0,0,NULL,NULL);
     if(xc.due&&ticks()>=xc.due){
-        // Retire children before releasing their transaction translator.
-        for(unsigned pass=0;pass<2;pass++)for(unsigned i=0;i<xc.used;i++){
-            XSlot *s=xc.slots_used+i;
-            if(s->retiring==1&&(pass||s->down))xdetach(s);
-        }
+        retire_slots();
         for(unsigned i=0;i<xc.used;i++){
-            XSlot *s=xc.slots_used+i;
+            XSlot *s=xc.slots_used[i];
+            if(!s)continue;
             if(s->cls==9&&s->ready&&!s->retiring)xhub_service(s);
         }
-        // Process at most one new device per pass, then return to Ethernet.
-        for(unsigned i=1;i<=xc.ports;i++)if(xc.deadline[i]&&ticks()>=xc.deadline[i]){
-            xc.deadline[i]=0;
+        // Hold root resets while an external port is using address zero.
+        for(unsigned i=1;!xc.address_hub&&i<=xc.ports;i++)if(xc.root[i].due&&ticks()>=xc.root[i].due){
+            xc.root[i].due=0;
             if(mm32(xport(i),0)&(1u<<17))xchange(i);
             else xattach(i);
             break;
         }
         xc.due=0;
-        for(unsigned i=1;i<=xc.ports;i++)
-            if(xc.deadline[i]&&(!xc.due||xc.deadline[i]<xc.due))xc.due=xc.deadline[i];
+        for(unsigned i=1;!xc.address_hub&&i<=xc.ports;i++)
+            if(xc.root[i].due&&(!xc.due||xc.root[i].due<xc.due))xc.due=xc.root[i].due;
         for(unsigned i=0;i<xc.used;i++){
-            XSlot *s=xc.slots_used+i;
+            XSlot *s=xc.slots_used[i];
+            if(!s)continue;
             if(s->retiring==1)xc.due=1;
             if(!s->ready||s->cls!=9||s->retiring)continue;
-            if(s->changes||!s->pending)xc.due=1;
-            for(unsigned j=1;j<=s->ports;j++)
-                if(s->settle[j]&&(!xc.due||s->settle[j]<xc.due))xc.due=s->settle[j];
+            HubPort *ports=hub_ports(s);
+            if(!ports[0].due&&(s->changes||!s->pending))xc.due=1;
+            for(unsigned j=0;j<=s->ports;j++)
+                if(ports[j].due&&!(xc.address_hub&&ports[j].phase==HUB_DEBOUNCE)&&
+                   (!xc.due||ports[j].due<xc.due))xc.due=ports[j].due;
         }
     }
     if((xc.events[xc.head][3]&1)==xc.cycle)xc.due=1;
@@ -439,7 +499,8 @@ static void usb_service(void){
     usb_events();
     if(xc.state!=10)return;
     for(unsigned i=0;i<xc.used;i++){
-        XSlot *s=xc.slots_used+i;
+        XSlot *s=xc.slots_used[i];
+        if(!s)continue;
         if(s->ready&&!s->retiring&&s->keyboard.due)keyboard_tick(&s->keyboard,ticks(),hz);
     }
 }
@@ -458,7 +519,7 @@ static void usb_quiesce(void){
     if(xc.state>=5){
         extern void ws_end(void);
         ws_end();
-        for(unsigned i=0;i<X_SLOTS;i++)if(usb_disk[i])usb_eject(i);
+        for(unsigned i=0;i<X_MOUNTS;i++)if(usb_disk[i])usb_eject(i);
         xwr(xc.op,0,0);
         xwait(xc.op,4,1,1);
     }

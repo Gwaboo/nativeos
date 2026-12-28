@@ -10,7 +10,7 @@ int main(void){
     xc.db=(UINT8 *)doorbell;xc.used=1;
     screen.width=desktop_view.w=1600;screen.height=desktop_view.h=900;
     hz=3000000000ULL;
-    XSlot *s=xc.slots_used;
+    XSlot slot={0},*s=&slot;xc.slots_used=&s;
     s->cls=3;s->protocol=3;s->slot=1;s->ready=1;
     s->data=page;s->mouse=(void *)(page+MOUSE_STATE);
     s->rx=(XRing){rx,0,1};s->tx=(XRing){keys,0,1};

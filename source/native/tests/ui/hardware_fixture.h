@@ -25,6 +25,8 @@ static unsigned hw_pci_count(void){return mock_count;}
 static unsigned hw_cores(void){return 4;}
 static unsigned hw_load(unsigned i){return 7+i;}
 static PciInfo hw_pci(unsigned i){assert(i<mock_count);pci_reads++;return mock_pci[i];}
+static unsigned mock_slots=8;
+static unsigned hw_usb_count(void){return mock_slots;}
 static UsbInfo hw_usb(unsigned i){assert(i<HW_USB_LIMIT);usb_reads++;return mock_usb[i];}
 static void fixture_machine(void){
     strcpy(model_name,"OptiPlex 3050");strcpy(manufacturer,"Dell Inc.");

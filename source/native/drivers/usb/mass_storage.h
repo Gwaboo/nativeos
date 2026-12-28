@@ -1,15 +1,15 @@
 #include "usb_bot.h"
 extern void ws_usb_remove(unsigned);
 extern int ws_usb_mount(unsigned);
-static XSlot *usb_disk[X_SLOTS];
+static XSlot *usb_disk[X_MOUNTS];
 extern unsigned usb_writable(unsigned);
 extern const char *usb_readonly_reason(unsigned);
 extern int ws_usb_eject(unsigned);
 uint32_t usb_capacity(unsigned i){
-    return i<X_SLOTS&&usb_disk[i]?usb_disk[i]->capacity/512:0;
+    return i<X_MOUNTS&&usb_disk[i]?usb_disk[i]->capacity/512:0;
 }
 int usb_can_write(unsigned i){
-    return i<X_SLOTS&&usb_disk[i]&&usb_disk[i]->writable&&!usb_disk[i]->retiring;
+    return i<X_MOUNTS&&usb_disk[i]&&usb_disk[i]->writable&&!usb_disk[i]->retiring;
 }
 int usb_flush(unsigned i){
     if(!usb_can_write(i))return 0;
@@ -22,7 +22,7 @@ int usb_flush(unsigned i){
 // Fixed LUN and bounded READ/WRITE(10) transfers.
 // DMA stays in the device's own page until the tag and residue are checked.
 static int usb_transfer(unsigned drive,UINT32 sector,unsigned count,UINT8 *dst,int wr){
-    XSlot *s=drive<X_SLOTS?usb_disk[drive]:NULL;
+    XSlot *s=drive<X_MOUNTS?usb_disk[drive]:NULL;
     if(!s||s->retiring||!s->ready||s->sector_size!=512||!count||
        (UINT64)sector+count>s->capacity/512)return 0;
     while(count){
@@ -49,14 +49,14 @@ int usb_store(unsigned i,uint32_t s,unsigned n,const uint8_t *b){
     return usb_can_write(i)&&usb_transfer(i,s,n,(uint8_t*)b,1);
 }
 static int usb_eject(unsigned i){
-    if(i>=X_SLOTS||!usb_disk[i]||!ws_usb_eject(i))return 0;
+    if(i>=X_MOUNTS||!usb_disk[i]||!ws_usb_eject(i))return 0;
     usb_disk[i]->ejected=1;
     usb_disk[i]=NULL;
     return 1;
 }
 static void xmount(XSlot *s){
     if(s->retiring||s->cls!=8||s->sector_size!=512||!s->ready)return;
-    for(unsigned i=0;i<X_SLOTS;i++)if(!usb_disk[i]){
+    for(unsigned i=0;i<X_MOUNTS;i++)if(!usb_disk[i]){
         usb_disk[i]=s;
         if(!ws_usb_mount(i))usb_disk[i]=NULL;
         return;

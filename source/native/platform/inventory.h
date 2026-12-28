@@ -2,7 +2,7 @@
 // PCI functions and USB slots remain owned by their respective drivers.
 #ifndef NATIVE_INVENTORY_H
 #define NATIVE_INVENTORY_H
-enum { MODULE_LIMIT=16,HW_PCI_LIMIT=128,HW_USB_LIMIT=8 };
+enum { MODULE_LIMIT=16,HW_PCI_LIMIT=128,HW_USB_LIMIT=255 };
 typedef struct {char slot[28];uint64_t bytes;unsigned speed;} MemoryModule;
 static struct {
     char processor[49];

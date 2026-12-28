@@ -11,7 +11,7 @@ static void usb_report(Report *r,int start){
     if(!n||p[0]<32||(p[0]&3)||p[0]+0x400+16*n>d->length[0]){SAY("Invalid xHCI resources\r\n");return;}
     if(start)usb_online();
     SAY("xHCI ");bdf(r,d);SAY(" | ports ");DEC(n);
-    if(xc.state==10)SAY(" | running");
+    if(xc.state==10){SAY(" | running | slot limit ");DEC(xc.slots);}
     else if(!xc.state)SAY(" | passive");
     else{SAY(" | stopped at stage ");DEC(xc.state);}
     SAY(" | ");SAY(xc.mode==2?"MSI-X":xc.mode?"MSI":"no MSI");SAY(" IRQs ");DEC(usb_irqs);ENDL();
@@ -23,12 +23,17 @@ static void usb_report(Report *r,int start){
         UINT32 st=mm32(p,p[0]+0x400+(i-1)*16);
         if(!(st&1))continue;
         SAY("  Port ");DEC(i);SAY(" speed ID ");DEC((st>>10)&15);
-        if(xc.deadline[i])SAY(" settling");
-        if(xc.waiting[i])SAY(" waiting for slot");
-        for(unsigned j=0;j<xc.used;j++){
-            XSlot *s=xc.slots_used+j;
-            if(s->port!=i)continue;
-            if(s->down){ENDL();SAY("    Hub port ");DEC(s->down);SAY(" speed ID ");DEC(s->speed);}
+        if(xc.root&&i<=xc.ports&&xc.root[i].due)SAY(" settling");
+        if(xc.root&&i<=xc.ports&&xc.root[i].waiting)SAY(" waiting for slot");
+        for(unsigned depth=0;depth<=USB_HOPS;depth++)for(unsigned j=0;j<xc.used;j++){
+            XSlot *s=xc.slots_used[j];
+            if(!s)continue;
+            if(s->port!=i||usb_depth(s->route)!=depth)continue;
+            if(s->route){
+                ENDL();SAY("    Port ");DEC(i);
+                for(unsigned path=s->route;path;path>>=4){SAY(".");DEC(path&15);}
+                SAY(" speed ID ");DEC(s->speed);
+            }
             SAY(" ");HEX(s->vid,4);SAY(":");HEX(s->pid,4);
             if(s->cls==3){
                 if(s->protocol&1){SAY(" keyboard | local actions ");DEC(s->keys);}
@@ -52,7 +57,7 @@ static void usb_report(Report *r,int start){
                     SAY(" stage ");DEC(s->failed_phase&15);
                     SAY(s->failed_result==1?" sense ":" transport ");HEX(s->failed_result==1?s->sense:s->diag,6);
                 }
-                for(unsigned k=0;k<X_SLOTS;k++)if(s==usb_disk[k]){
+                for(unsigned k=0;k<X_MOUNTS;k++)if(s==usb_disk[k]){
                     SAY(" /usb");if(k)DEC(k+1);SAY(usb_writable(k)?" read-write ":" read-only ");SAY(usb_format(k));
                     if(!usb_writable(k)){
                         SAY(" (");SAY(usb_readonly_reason(k));

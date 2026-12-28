@@ -1,4 +1,5 @@
 #include "platform/pci_names.h"
+#include "drivers/usb/route.h"
 enum { HW_ROOT=1,HW_CPU,HW_RAM,HW_DISPLAY,HW_NET,HW_STORAGE,HW_USB,HW_SOUND,HW_SYSTEM,
        HW_CORE=32,HW_DIMM=64,HW_PCI=128,HW_PORT=256 };
 _Static_assert(TREE_CAP>=HW_PCI_LIMIT+HW_USB_LIMIT+MODULE_LIMIT+4+HW_SYSTEM,"hardware tree");
@@ -18,11 +19,11 @@ static int hardware_group(unsigned cls){
     default:return HW_SYSTEM;
     }
 }
-static unsigned port_key(UsbInfo u){return HW_PORT+(u.port<<8)+u.down;}
+static unsigned port_key(UsbInfo u){return (u.port<<20)|u.route;}
 // Look up just the requested slot. Verify its path again before display
 // in case a device disappeared between the USB event and the next UI tick.
 static UsbInfo port_info(unsigned key){
-    for(unsigned i=0;i<HW_USB_LIMIT;i++)if(manager.slot_key[i]==key){
+    for(unsigned i=0;i<hw_usb_count();i++)if(manager.slot_key[i]==key){
         UsbInfo u=hw_usb(i);
         if(u.port&&port_key(u)==key)return u;
     }
@@ -33,21 +34,25 @@ static Bounds device_area(Bounds b){
     return (Bounds){b.x+SIDE+10,b.y+CONTENT_Y+60,clamp_value(w/2,253,480),b.h-CONTENT_Y-96};
 }
 static Scroll device_scroll(Bounds b){return tree_scroll(&manager.tree,device_area(b));}
-static void device_usb(Tree *t){
-    UsbInfo slots[HW_USB_LIMIT];
-    for(unsigned i=0;i<HW_USB_LIMIT;i++){
-        slots[i]=hw_usb(i);
-        manager.slot_key[i]=slots[i].port?port_key(slots[i]):0;
+static void device_children(Tree *t,unsigned root,unsigned parent,unsigned depth){
+    if(depth>USB_HOPS)return;
+    for(unsigned i=0;i<hw_usb_count();i++){
+        unsigned key=manager.slot_key[i],route=key&0xfffff;
+        if((key>>20)!=root||!route||usb_parent(route)!=parent)continue;
+        tree_add(t,key,3+depth,1);manager.usb++;
+        device_children(t,root,route,depth+1);
     }
-    for(unsigned i=0;i<HW_USB_LIMIT;i++){
-        if(!slots[i].port||slots[i].down)continue;
-        tree_add(t,manager.slot_key[i],3,1);manager.usb++;
-        if(slots[i].cls!=9)continue;
-        for(unsigned j=0;j<HW_USB_LIMIT;j++){
-            if(slots[j].port==slots[i].port&&slots[j].down){
-                tree_add(t,manager.slot_key[j],4,0);manager.usb++;
-            }
-        }
+}
+static void device_usb(Tree *t){
+    for(unsigned i=0;i<hw_usb_count();i++){
+        UsbInfo u=hw_usb(i);
+        manager.slot_key[i]=u.port?port_key(u):0;
+    }
+    for(unsigned i=0;i<hw_usb_count();i++){
+        unsigned key=manager.slot_key[i];
+        if(!key||(key&0xfffff))continue;
+        tree_add(t,key,3,1);manager.usb++;
+        device_children(t,key>>20,0,1);
     }
 }
 // Rebuild the index only on first use and topology changes. Port paths are
