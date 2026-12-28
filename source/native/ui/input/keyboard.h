@@ -1,4 +1,5 @@
 static void key_event(int key,int mods){
+    if(power_dialog.request){power_key(key,mods);return;}
     int id=foreground();
     if(key==HID_F11){
         desk.key_test=!desk.key_test;desk.held_keys[0]=0;

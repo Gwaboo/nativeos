@@ -108,6 +108,7 @@ print("PASS 64-bit worker startup, per-core SIMD validation, timers and dispatch
 print("PASS desktop offline, left/right Windows key, Win+D, Shift, Caps Lock, Left, End, numpad, HID F5 Settings, F2 Files, context menu and USB text preview")
 print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")
 print("PASS 10 keyboard disconnect/reconnect cycles with actual IRQ wakes and DMA reclamation")
+print("PASS Device Manager hierarchy, hub child and 10 live tree removal / insertion cycles")
 print("PASS external USB hub child enumeration and mouse unplug/reconnect")
 print("PASS USB mouse movement, visible cursor and About wheel")
 print("PASS two USB mounts, preserved open directory across replacement")

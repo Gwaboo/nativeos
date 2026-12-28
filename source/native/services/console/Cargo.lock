@@ -210,7 +210,7 @@ dependencies = [
 
 [[package]]
 name = "labconsole"
-version = "0.20.5"
+version = "0.20.6"
 dependencies = [
  "embedded-io-async",
  "rand_chacha",

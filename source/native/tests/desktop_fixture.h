@@ -12,6 +12,9 @@ static unsigned leds=1;
 static void ui_locks(unsigned n){leds=n;}
 #include "drivers/usb/keyboard.h"
 #include "ui/desktop/desktop.h"
+#include "hardware_fixture.h"
+static int power_calls,power_off;
+static const char *ui_power(int off){power_calls++;power_off=off;return NULL;}
 static unsigned long long ui_ms(void){return tick;}
 static int ui_diagnostic(unsigned code,unsigned char *b,unsigned cap){return snprintf((char*)b,cap,"Device report %u",code);}
 static int ui_frequency(unsigned n){desk.last_target=n;return 1;}

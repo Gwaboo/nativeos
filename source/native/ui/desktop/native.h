@@ -1,4 +1,14 @@
 #include "desktop.h"
+#include "hardware.h"
+
+static const char *ui_power(int off){
+    if(!off&&!lab_can_reboot())return "Restart is unavailable on this platform.";
+    if(off&&(!RT||!RT->ResetSystem))return "Shutdown is unavailable on this platform.";
+    for(unsigned i=0;i<X_SLOTS;i++)if(usb_disk[i]&&!usb_eject(i))
+        return "USB storage could not be flushed. Power action cancelled.";
+    power_action(off);
+    return "Power action failed. Power cycle the computer.";
+}
 
 extern int lab_board(unsigned,unsigned char *,unsigned);
 static int ui_diagnostic(unsigned code,unsigned char *buf,unsigned cap){return lab_board(code,buf,cap);}
@@ -64,7 +74,7 @@ static void ui_metrics(void){
 }
 static int desktop_report(unsigned request,unsigned char *dst,unsigned cap){
     if(request)desk.requested=request;
-    char line[260];
+    char line[384];
     char *p=append_text(line,"Desktop | ");
     int id=foreground();
     p=append_text(p,id<0?"Home":apps[id].name);
@@ -74,6 +84,13 @@ static int desktop_report(unsigned request,unsigned char *dst,unsigned cap){
         if(pad.conflict)p=append_text(p," / changed on disk");
     }
     if(id==APP_SETTINGS)p=append_text(append_text(p," / "),sections[desk.section]);
+    if(id==APP_SETTINGS&&desk.section==SEC_DEVICES){
+        p=number(append_text(p," | PCI "),hw_pci_count());
+        p=number(append_text(p," | USB "),manager.usb);
+        p=number(append_text(p," | DIMMs "),hardware.count);
+        p=number(append_text(p," | nodes "),manager.tree.count);
+    }
+    if(power_dialog.request)p=append_text(p," | power prompt");
     if(id==APP_SETTINGS&&desk.section==SEC_ABOUT){
         Scroll s=about_scroll(desk.windows[id].b);
         p=number(append_text(p," | row "),s.top+1);

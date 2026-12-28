@@ -58,6 +58,12 @@ static void vm_check(void){
         UINT64 wait=usb_delay(t,hub_end-t);
         if(wait){clock_arm(wait);clock_wait(1);clock_arm(0);}
     }
+    nav_open(GO_SETTINGS+SEC_DEVICES);
+    desktop_tick();
+    unsigned initial_devices=manager.usb;
+    int children=0;
+    for(int j=0;j<manager.tree.count;j++)if(manager.tree.nodes[j].depth==4)children++;
+    if(initial_devices<4||!children||desk.errors)stop("Device Manager USB hierarchy");
     UINT64 free_usb=available;
     for(unsigned test=0;test<22;test++){
         unsigned op=(test==0||test==21)?0:(test&1)?1:2;
@@ -80,10 +86,13 @@ static void vm_check(void){
             if(wait){clock_arm(wait);clock_wait(1);clock_arm(0);}
         }
         if(usb_irqs==before)stop("No USB IRQ wake");
+        desktop_tick();
+        if(manager.usb!=initial_devices-(op==1)||desk.errors)stop("Device Manager USB hotplug");
         if(op==1&&available!=free_usb+5)stop("USB slot not released");
         if(op==2&&available!=free_usb)stop("USB DMA leak");
     }
     if(xc.removed!=10||xc.quarantined||xc.attached!=15)stop("Slot counts");
+    win_action(APP_SETTINGS,WIN_CLOSE);select_section(SEC_SYSTEM);
     __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'%'));
     UINT64 m_end=ticks()+3*hz;
     while(!panel.pointer||panel.mx==(int)screen.width/2){

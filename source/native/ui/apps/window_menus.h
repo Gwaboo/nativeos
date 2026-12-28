@@ -62,7 +62,7 @@ static const MenuEntry system_view[]={
     {"System","F6",GO_SETTINGS+SEC_SYSTEM},{"Display","",GO_SETTINGS+SEC_DISPLAY},
     {"Network","",GO_SETTINGS+SEC_NETWORK},{"Storage","",GO_SETTINGS+SEC_STORAGE},
     {"Processor","",GO_SETTINGS+SEC_CPU},{"USB","",GO_SETTINGS+SEC_USB},
-    {"Monitor","F4",APP_MONITOR}
+    {"Device Manager","",GO_SETTINGS+SEC_DEVICES},{"Monitor","F4",APP_MONITOR}
 };
 static const MenuEntry console_edit[]={
     {"Copy","Ctrl+C",ACT_COPY},{"Paste","Ctrl+V",ACT_PASTE},

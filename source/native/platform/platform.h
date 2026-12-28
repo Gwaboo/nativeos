@@ -1,5 +1,5 @@
 // Snapshot SMBIOS while the firmware owns its tables. No serial numbers.
-static char manufacturer[48],model_name[64];
+#include "inventory.h"
 static unsigned cooling_count,fan_nominal,probe_count;
 static void smbios_name(const UINT8 *p,const UINT8 *end,unsigned idx,char *out,unsigned cap){
     if(!idx)return;
@@ -11,6 +11,7 @@ static void smbios_name(const UINT8 *p,const UINT8 *end,unsigned idx,char *out,u
     *out=0;
 }
 static void platform_prepare(EFI_SYSTEM_TABLE *sys){
+    if(cpu_leaf(0x80000000,0).a>=0x80000004)cpu_brand((uint8_t*)hardware.processor);
     EFI_GUID ids[]={SMBIOS3_TABLE_GUID,SMBIOS_TABLE_GUID};
     for(unsigned j=0;j<2;j++)for(UINTN i=0;i<sys->NumberOfTableEntries;i++){
         EFI_CONFIGURATION_TABLE *t=sys->ConfigurationTable+i;
@@ -29,6 +30,10 @@ static void platform_prepare(EFI_SYSTEM_TABLE *sys){
             if(p[0]==1&&p[1]>=6){
                 smbios_name(a,z,p[4],manufacturer,sizeof manufacturer);
                 smbios_name(a,z,p[5],model_name,sizeof model_name);
+            }
+            if(p[0]==17){
+                MemoryModule *m=memory_record(p,p[1]);
+                if(m&&p[1]>=17)smbios_name(a,z,p[16],m->slot,sizeof m->slot);
             }
             if(p[0]==27&&p[1]>=14){
                 cooling_count++;

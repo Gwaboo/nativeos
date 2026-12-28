@@ -242,6 +242,7 @@ fn parse(s: &str) -> Command {
             Command::Board(base + index)
         }
         "desktop" => Command::Board(30),
+        "desktop devices" => Command::Board(42),
         "desktop notepad" => Command::Board(41),
         "desktop computer" => Command::Board(40),
         "desktop files" => Command::Board(31),

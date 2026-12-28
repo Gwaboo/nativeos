@@ -1,0 +1,106 @@
+// Preorder rows with stable application keys. Only visible indices scroll.
+// Text and properties stay with the application, never in the control.
+enum { TREE_CAP=176,TREE_PITCH=24,TREE_INDENT=18 };
+typedef struct {unsigned key;unsigned char depth,open;} TreeNode;
+typedef struct {
+    TreeNode nodes[TREE_CAP];
+    unsigned char rows[TREE_CAP];
+    int count,visible,selected,offset;
+} Tree;
+static void tree_add(Tree *t,unsigned key,int depth,int open){
+    if(t->count<TREE_CAP)t->nodes[t->count++]=(TreeNode){key,depth,open};
+}
+static int tree_branch(const Tree *t,int i){
+    return i+1<t->count&&t->nodes[i+1].depth>t->nodes[i].depth;
+}
+static unsigned tree_value(const Tree *t){
+    return t->visible?t->nodes[t->rows[t->selected]].key:0;
+}
+static void tree_index(Tree *t,unsigned wanted){
+    int depth=0;
+    t->visible=t->selected=0;
+    for(int i=0;i<t->count;i++){
+        TreeNode *n=t->nodes+i;
+        if(n->depth>depth)continue;
+        if(n->key==wanted)t->selected=t->visible;
+        t->rows[t->visible++]=i;
+        depth=n->depth+n->open;
+    }
+}
+static Scroll tree_scroll(Tree *t,Bounds area){
+    return scroll_rows(area,area.y,TREE_PITCH,clamp_value(area.h/TREE_PITCH,1,TREE_CAP),
+                       t->visible,&t->offset,0);
+}
+static void tree_reveal(Tree *t,Bounds area){
+    Scroll s=tree_scroll(t,area);
+    if(t->selected<s.top)scroll_to(s,t->selected);
+    if(t->selected>=s.top+s.rows)scroll_to(s,t->selected-s.rows+1);
+}
+static void tree_toggle(Tree *t,Bounds area){
+    int at=t->rows[t->selected];
+    if(!tree_branch(t,at))return;
+    t->nodes[at].open^=1;
+    tree_index(t,t->nodes[at].key);tree_reveal(t,area);
+}
+static int tree_key(Tree *t,Bounds area,int key){
+    if(!t->visible)return 0;
+    int i=t->rows[t->selected],branch=tree_branch(t,i);
+    TreeNode *n=&t->nodes[i];
+    switch(key){
+    case HID_LEFT:
+        if(branch&&n->open)tree_toggle(t,area);
+        else if(n->depth)while(t->selected>0&&t->nodes[t->rows[t->selected]].depth>=n->depth)t->selected--;
+        break;
+    case HID_RIGHT:
+        if(branch&&!n->open)tree_toggle(t,area);
+        else if(branch)t->selected++;
+        break;
+    case HID_ENTER:case HID_KP_ENTER:case HID_SPACE:tree_toggle(t,area);break;
+    case HID_HOME:t->selected=0;break;
+    case HID_END:t->selected=t->visible-1;break;
+    case HID_UP:t->selected--;break;
+    case HID_DOWN:t->selected++;break;
+    case HID_PAGE_UP:t->selected-=area.h/TREE_PITCH;break;
+    case HID_PAGE_DOWN:t->selected+=area.h/TREE_PITCH;break;
+    default:return 0;
+    }
+    t->selected=clamp_value(t->selected,0,t->visible-1);
+    tree_reveal(t,area);return 1;
+}
+static int tree_indent(Bounds area,const TreeNode *n){return area.x+8+n->depth*TREE_INDENT;}
+static void tree_click(Tree *t,Bounds area,int x,int y){
+    Scroll s=tree_scroll(t,area);
+    if(!contains(area,x,y)||x>=s.track.x)return;
+    int row=(y-area.y)/TREE_PITCH;
+    if(row>=s.rows||row+s.top>=t->visible)return;
+    t->selected=row+s.top;
+    TreeNode *n=t->nodes+t->rows[t->selected];
+    int left=tree_indent(area,n);
+    if(x>=left-4&&x<left+17)tree_toggle(t,area);
+}
+typedef unsigned (*TreeLabel)(unsigned key,char *text,unsigned cap);
+// A one-unit logical border can disappear at compact density. Inset the
+// square and center the sign in native framebuffer pixels instead.
+static void tree_marker(int x,int y,int open){
+    int u=clamp_value((px(16)+6)/12,1,4),w=9*u;
+    int left=dx(x+7)-w/2,top=dy(y+12)-w/2;
+    emit_op(left,top,w,w,FILL,0,display_color(DESK_DIM));
+    emit_op(left+u,top+u,7*u,7*u,FILL,0,display_color(DESK_BG));
+    emit_op(left+2*u,top+4*u,5*u,u,FILL,0,display_color(FG));
+    if(!open)emit_op(left+4*u,top+2*u,u,5*u,FILL,0,display_color(FG));
+}
+static void tree_draw(Tree *t,Bounds area,TreeLabel describe){
+    Scroll s=tree_scroll(t,area);
+    for(int j=0;j<s.rows&&s.top+j<t->visible;j++){
+        int row=s.top+j,i=t->rows[row],y=area.y+j*TREE_PITCH;
+        const TreeNode *n=t->nodes+i;
+        char text[72];
+        unsigned ink=describe(n->key,text,sizeof text);
+        int x=tree_indent(area,n),end=s.track.x;
+        if(row==t->selected)box(area.x,y,end-area.x,TREE_PITCH,DESK_SEL);
+        if(tree_branch(t,i))tree_marker(x,y,n->open);
+        else box(x+4,y+10,6,6,ink);
+        label(x+21,y+18,end-3,16,row==t->selected?FG:ink,text);
+    }
+    scroll_draw(s);
+}

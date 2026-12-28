@@ -92,6 +92,7 @@ static void board_report(Report *r){
 int lab_board(unsigned code,unsigned char *dst,unsigned cap){
     Report out={dst,0,cap},*r=&out;
     switch(code){
+    case 42:return desktop_report(9,dst,cap);
     case 36:if(!latency_report(r))return -(int)r->n;break;
     case 41:return desktop_report(8,dst,cap);
     case 40:return desktop_report(7,dst,cap);

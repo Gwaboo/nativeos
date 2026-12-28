@@ -7,6 +7,7 @@ static void draw_settings(Bounds b){
     int x=body.x,y=b.y+CONTENT_Y,end=x+body.w;
     begin_layer();
     if(desk.section==SEC_ABOUT){draw_about(b);return;}
+    if(desk.section==SEC_DEVICES){draw_devices(b);return;}
     label(x,y+47,end,28,FG,sections[desk.section]);
     box(x,y+65,end-x,1,DESK_EDGE);
     y=body.y;

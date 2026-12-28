@@ -15,7 +15,7 @@ static void desktop_draw(void){
         Bounds b=desk.windows[id].b;
         window_draw(id,b,top==id);
     }
-    draw_popup();viewport=(Damage){0};draw_pointer(&panel);
+    draw_popup();power_draw();viewport=(Damage){0};draw_pointer(&panel);
     panel_valid=present_frame(!panel_valid,raster_span);
     if(!panel_valid)desk.errors++;
     desk.dirty=0;
@@ -45,7 +45,7 @@ static void desktop_start(void){
 static void desktop_tick(void){
     if(desk.requested){
         int r=desk.requested;desk.requested=0;
-        nav_request(r);
+        if(!power_dialog.request)nav_request(r);
         desk.dirty=1;
     }
     apps_media_changed();

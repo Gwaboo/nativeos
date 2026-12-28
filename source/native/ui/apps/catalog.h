@@ -8,7 +8,7 @@ static const App apps[APPS]={
     [APP_SETTINGS]={"Settings",0xb8a0ff,{150,75,884,526}},
     [APP_NOTEPAD]={"Notepad", 0x86cff8,{305,156,806,532}}
 };
-enum { SEC_SYSTEM,SEC_DISPLAY,SEC_NETWORK,SEC_STORAGE,SEC_CPU,SEC_USB,SEC_ABOUT,SECTIONS };
+enum { SEC_SYSTEM,SEC_DISPLAY,SEC_NETWORK,SEC_STORAGE,SEC_CPU,SEC_USB,SEC_DEVICES,SEC_ABOUT,SECTIONS };
 
 // Explicit destinations may share an app instance. Opening an app ID alone
 // restores that window without resetting its page.

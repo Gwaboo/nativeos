@@ -1,0 +1,103 @@
+#include "desktop_fixture.h"
+
+static void memory_cases(void){
+    uint8_t r[34]={17};
+    assert(!memory_record(r,13)&&!memory_record(r,34));
+    r[13]=32;r[32]=0x55;r[33]=8;
+    MemoryModule *m=memory_record(r,34);
+    assert(m&&m->bytes==(8ULL<<30)&&m->speed==2133);
+    r[13]=0x80;r[12]=8;
+    assert(memory_record(r,14)->bytes==8192);
+    r[13]=0x7f;r[12]=0xff;r[30]=1;
+    assert(memory_record(r,32)->bytes==(64ULL<<30));
+    assert(!memory_record(r,31)->bytes&&hardware.incomplete);
+    r[13]=0xff;assert(!memory_record(r,34)->bytes);
+    for(int i=0;i<32;i++)memory_record(r,34);
+    assert(hardware.count==MODULE_LIMIT);
+    memset(&hardware,0,sizeof hardware);
+    puts("PASS firmware memory records, missing, short, KB, MB, extended and unknown sizes");
+}
+static void click_on(Bounds b){
+    mouse_event((UiInput){.x=b.x+b.w/2,.y=b.y+b.h/2,.buttons=1});
+    mouse_event((UiInput){.x=b.x+b.w/2,.y=b.y+b.h/2});
+}
+static void menu_power(int off){
+    key_event(HID_LEFT_GUI,0);assert(desk.menu==MENU_START);
+    key_event(HID_END,0);if(!off)key_event(HID_UP,0);
+    key_event(HID_ENTER,0);
+    assert(power_dialog.request==(off?POWER_OFF:POWER_RESTART)&&!power_dialog.apply&&!desk.menu);
+}
+static void power_cases(void){
+    menu_power(0);key_event(HID_ENTER,0);assert(!power_calls&&!power_dialog.request);
+    menu_power(1);key_event(HID_TAB,0);key_event(HID_ENTER,KEY_REPEAT);assert(!power_calls);
+    key_event(HID_ESC,0);assert(!power_dialog.request);
+    menu_power(0);key_event(HID_RIGHT,0);key_event(HID_ENTER,0);
+    assert(power_calls==1&&!power_off&&!power_dialog.request);
+    // Pointer launch and confirmation, with no real power calls linked.
+    click_on((Bounds){8,task_y,80,26});assert(desk.menu==MENU_START);
+    click_on((Bounds){desk.menu_x,desk.menu_y+6+35*(LAUNCHERS+1),212,35});
+    assert(power_dialog.request==POWER_OFF);
+    click_on(button_rect(power_bounds(),dialog_buttons[DIALOG_APPLY]));
+    assert(power_calls==2&&power_off&&!power_dialog.request);
+    menu_power(0);opened=1;key_event(HID_TAB,0);key_event(HID_ENTER,0);
+    assert(power_dialog.error&&power_calls==2);opened=0;
+    key_event(HID_ENTER,0);assert(!power_dialog.request);
+    pad.dirty=1;menu_power(1);key_event(HID_TAB,0);key_event(HID_SPACE,0);
+    assert(power_calls==2&&pad.dirty&&foreground()==APP_NOTEPAD&&!power_dialog.request);
+    pad.dirty=0;win_action(APP_NOTEPAD,WIN_CLOSE);
+    puts("PASS Start menu Restart and Shut down, mouse, keyboard, cancellation, transfer and unsaved edits");
+}
+static void manager_cases(void){
+    fixture_machine();
+    char text[96];processor_name(text);assert(same_text(text,"Intel Core i5-6500T"));
+    nav_request(9);
+    assert(foreground()==APP_SETTINGS&&desk.section==SEC_DEVICES);
+    Bounds b=desk.windows[APP_SETTINGS].b,area=device_area(b);
+    Tree *t=&manager.tree;
+    assert(manager.usb==3&&t->count==34&&tree_value(t)==HW_ROOT);
+    key_event(HID_LEFT,0);assert(t->visible==1);
+    key_event(HID_RIGHT,0);key_event(HID_RIGHT,0);assert(tree_value(t)==HW_CPU);
+    key_event(HID_RIGHT,0);key_event(HID_RIGHT,0);assert(tree_value(t)==HW_CORE);
+    key_event(HID_LEFT,0);assert(tree_value(t)==HW_CPU);
+    key_event(HID_ENTER,0);assert(t->visible==13);
+    int x=tree_indent(area,&t->nodes[t->rows[1]]);
+    click_on((Bounds){x,area.y+TREE_PITCH,12,16});assert(t->visible==17);
+    tree_index(t,HW_NET);key_event(HID_RIGHT,0);key_event(HID_RIGHT,0);
+    assert(tree_value(t)==HW_PCI+5);
+    key_event(HID_END,0);assert(tree_value(t)==HW_SYSTEM&&t->offset);
+    key_event(HID_PAGE_UP,0);assert(t->selected==t->visible-1-device_scroll(b).rows);
+    key_event(HID_HOME,0);assert(tree_value(t)==HW_ROOT&&!t->offset);
+    app_wheel(APP_SETTINGS,-1,area.x+9);assert(t->offset==3);
+    unsigned target=port_key(mock_usb[2]);tree_index(t,target);
+    mock_usb[3]=(UsbInfo){.port=4,.cls=9,.ready=1};
+    mock_usb[4]=(UsbInfo){.port=4,.down=1,.cls=3,.protocol=2,.ready=1};
+    media++;apps_media_changed();
+    assert(manager.usb==5&&tree_value(t)==target);
+    unsigned child=port_key(mock_usb[4]);tree_index(t,child);
+    assert(tree_value(t)==child&&t->nodes[t->rows[t->selected]].depth==4);
+    key_event(HID_LEFT,0);assert(tree_value(t)==port_key(mock_usb[3]));
+    key_event(HID_LEFT,0);assert(!t->nodes[t->rows[t->selected]].open);
+    // Moving a device to a different internal slot preserves its USB port identity.
+    tree_index(t,target);mock_usb[5]=mock_usb[2];mock_usb[2]=(UsbInfo){0};
+    media++;apps_media_changed();assert(tree_value(t)==target&&manager.usb==5);
+    mock_usb[5]=(UsbInfo){0};media++;apps_media_changed();
+    assert(manager.usb==4&&tree_value(t)==HW_USB);
+    key_event(HID_LEFT,MOD_ALT);assert(desk.section==SEC_SYSTEM);
+    key_event(HID_RIGHT,MOD_ALT);assert(desk.section==SEC_DEVICES);
+    for(unsigned i=0;i<HW_PCI_LIMIT;i++)mock_pci[i].address=i<<8;
+    mock_count=HW_PCI_LIMIT;hardware.count=MODULE_LIMIT;
+    device_refresh();assert(t->count==HW_PCI_LIMIT+4+MODULE_LIMIT+4+HW_SYSTEM);
+    for(int i=0;i<t->count;i++){
+        t->nodes[i].open=1;device_label(t->nodes[i].key,text,sizeof text);assert(*text);
+    }
+    tree_index(t,HW_ROOT);assert(t->visible==t->count);
+    key_event(HID_END,0);assert(t->selected==t->count-1&&t->offset==device_scroll(b).limit);
+    puts("PASS hardware tree, keyboard, pointer, scroll, hub children, hotplug, stable keys and capacity");
+}
+int main(void){
+    memory_cases();
+    desktop_width=2560;desktop_height=1440;task_y=desktop_height-BAR_H;
+    for(int i=0;i<APPS;i++){desk.order[i]=i;desk.windows[i].b=apps[i].initial;}
+    desk.last_section=desk.next_section=-1;
+    power_cases();manager_cases();
+}

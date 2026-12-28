@@ -20,13 +20,15 @@ static void nav_open(int to){
         file_go(!file_devices[0].mounted&&under_path(path,HOME_PATH)?"/":path);
     }
     if(section>=0)select_section(section);
+    if(id==APP_SETTINGS&&desk.section==SEC_DEVICES&&manager.media!=(unsigned)ui_media())device_refresh();
     if(id==APP_SETTINGS)ui_metrics();
     desk.dirty=1;
 }
 // Stable wire IDs are independent of launcher order and menu labels.
 static void nav_request(int request){
     static const int routes[]={-1,GO_HOME,APP_CONSOLE,APP_MONITOR,GO_SETTINGS+SEC_SYSTEM,
-                               GO_DESKTOP,GO_SETTINGS+SEC_ABOUT,GO_COMPUTER,APP_NOTEPAD};
+                               GO_DESKTOP,GO_SETTINGS+SEC_ABOUT,GO_COMPUTER,APP_NOTEPAD,
+                               GO_SETTINGS+SEC_DEVICES};
     if(request==5&&foreground()<0){desk.menu=0;return;}
     if(request>0&&(unsigned)request<sizeof routes/sizeof routes[0])nav_open(routes[request]);
 }

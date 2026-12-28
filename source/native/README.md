@@ -27,6 +27,12 @@ The window manager draws the title and optional [menu bar](ui/controls/menubar.h
 
 The boot processor owns packet processing and display updates. Interrupts wake it. The earliest timer deadline covers charts, telemetry, USB, DHCP or TCP. Link changes invalidate the old lease and session. Native reads the NIC's own MAC from hardware. The workstation authenticates with its Ed25519 key and can change adapters without updating the Dell.
 
+### Hardware inventory and power
+
+The [tree control](ui/controls/tree.h) stores a bounded preorder index with stable keys. Device Manager reads the current [PCI and USB records](ui/desktop/hardware.h) and builds the index on entry and on USB topology changes. It supports the existing segment 0 inventory of 128 functions, eight xHCI slots and one downstream hub level. Memory data uses [SMBIOS Type 17](https://www.dmtf.org/sites/default/files/standards/documents/DSP0134_3.7.0.pdf#page=99) with a limit of 16 populated modules. Incomplete capacity information is displayed as unknown. Slots with no module are omitted.
+
+Run `bash check.sh` for input, tree, memory decoding and power confirmation tests. The storage VM test also verifies live USB changes in Device Manager. After building, run `bash check-power.sh` with QEMU and OVMF to exercise both Windows keys and guest shutdown using an isolated temporary disk. The script boots the production image without any network or host disks attached.
+
 ## Memory policy
 
 On the Dell, [cache initialization](core/cache.h) checks the boot processor's existing identity mappings above 1 MiB. It combines PAT entries with variable MTRRs at each mapping and range boundary using [Intel's memory type rules](https://cdrdv2-public.intel.com/825743/325462-sdm-vol-1-2abcd-3abcd-4.pdf#page=3438). The post-handoff allocator admits writable WB conventional pages. Driver checks require WB DMA buffers and UC for the checked register mappings. Unsupported CPU configurations keep the firmware policy and report it as unverified. Native leaves MTRRs and the original firmware page tables intact.

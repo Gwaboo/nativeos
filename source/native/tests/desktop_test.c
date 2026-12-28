@@ -93,9 +93,9 @@ static void scroll_checks(void){
     click(play.x+6,play.y+8);assert(about.next&&!about.offset);
     for(int i=0;i<170&&about.next;i++){tick+=2700;desktop_tick();assert(panel_valid);}
     assert(!about.next&&about.offset==s.limit);
-    key(HID_HOME,0);key(HID_TAB,MOD_SHIFT);assert(desk.section==SEC_USB);
+    key(HID_HOME,0);key(HID_TAB,MOD_SHIFT);assert(desk.section==SEC_DEVICES);
     key(HID_TAB,0);key(HID_DOWN,0);assert(about.offset==1);
-    key(HID_LEFT,MOD_ALT);assert(desk.section==SEC_USB);
+    key(HID_LEFT,MOD_ALT);assert(desk.section==SEC_DEVICES);
     key(HID_RIGHT,MOD_ALT);assert(desk.section==SEC_ABOUT&&about.offset==1);
     key(HID_F10,0);snap("About-full");key(HID_F10,0);
     w->b.w=WIN_MIN_W;w->b.h=WIN_MIN_H;key(HID_HOME,0);snap("About-small");

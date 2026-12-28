@@ -1,8 +1,9 @@
 enum { OPEN_MONITOR, WALL_ALPINE, WALL_SOLID, TOGGLE_CLOCK, OPEN_FILES,
-       CPU_DOWN, CPU_UP, CPU_MAX, CPU_MONITOR, SETTING_ACTIONS };
+       CPU_DOWN, CPU_UP, CPU_MAX, CPU_MONITOR, OPEN_DEVICES, SETTING_ACTIONS };
 typedef struct {unsigned char section;Button bounds;const char *label;} SettingAction;
 static const SettingAction settings_actions[SETTING_ACTIONS]={
     [OPEN_MONITOR]={SEC_SYSTEM, {0,230,146},"Open Monitor"},
+    [OPEN_DEVICES]={SEC_SYSTEM, {156,230,175},"Device Manager"},
     [WALL_ALPINE] ={SEC_DISPLAY,{0,115,126},"Alpine"},
     [WALL_SOLID]  ={SEC_DISPLAY,{135,115,126},"Solid"},
     [TOGGLE_CLOCK]={SEC_DISPLAY,{270,115,166},"Hide clock"},
@@ -19,6 +20,7 @@ static void select_section(int n){
     if(n>=0&&n<SECTIONS&&n!=desk.section){
         about.next=0;
         if(n==SEC_ABOUT)about.offset=0;
+        if(n==SEC_DEVICES)device_refresh();
         desk.last_section=desk.section;desk.section=n;desk.next_section=-1;
     }
 }
@@ -33,10 +35,12 @@ static void settings_history(int forward){
     }else if(!forward&&desk.last_section>=0){
         desk.next_section=desk.section;desk.section=desk.last_section;desk.last_section=-1;
     }
+    if(desk.section==SEC_DEVICES)device_refresh();
 }
 
 static void settings_action(int action){
     switch(action){
+    case OPEN_DEVICES:nav_open(GO_SETTINGS+SEC_DEVICES);break;
     case OPEN_MONITOR:case CPU_MONITOR:nav_open(APP_MONITOR);break;
     case WALL_ALPINE:if(desk.wall)change_wall(0);break;
     case WALL_SOLID:change_wall(1);break;
@@ -52,6 +56,10 @@ static void settings_action(int action){
     }
 }
 static void settings_key(int key,int mods){
+    if(desk.section==SEC_DEVICES&&!(mods&(MOD_ALT|MOD_CTRL))){
+        if((mods&KEY_REPEAT)&&(key==HID_SPACE||key==HID_ENTER||key==HID_KP_ENTER))return;
+        if(tree_key(&manager.tree,device_area(desk.windows[APP_SETTINGS].b),key))return;
+    }
     if(desk.section==SEC_ABOUT&&!(mods&(MOD_ALT|MOD_CTRL))){
         Bounds b=desk.windows[APP_SETTINGS].b;
         if(key==HID_SPACE){
@@ -102,6 +110,7 @@ static int settings_enabled(int action){
 }
 static const NavPane settings_nav={"Desktop",NAV_DESKTOP,SECTIONS,settings_location,settings_row,select_section,settings_button,settings_enabled};
 static void settings_click(Bounds b,int x,int y){
+    if(desk.section==SEC_DEVICES){tree_click(&manager.tree,device_area(b),x,y);return;}
     if(desk.section==SEC_ABOUT){
         if(contains(button_rect(b,about_play),x,y))about_toggle(b);
         else about.next=0;

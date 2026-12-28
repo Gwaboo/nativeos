@@ -45,13 +45,14 @@ static Scroll app_scroll(int id){
     if(id<0||id>=APPS)return (Scroll){0};
     Bounds b=desk.windows[id].b;
     if(id==APP_SETTINGS&&desk.section==SEC_ABOUT)return about_scroll(b);
+    if(id==APP_SETTINGS&&desk.section==SEC_DEVICES)return device_scroll(b);
     if(id==APP_FILES)return file_scroll(b);
     if(id==APP_NOTEPAD)return note_scroll(b);
     if(id==APP_CONSOLE)return console_scroll(b);
     return (Scroll){0};
 }
 static void app_wheel(int id,int wheel,int x){
-    if(id==APP_SETTINGS&&(desk.section!=SEC_ABOUT||x<desk.windows[id].b.x+SIDE)){
+    if(id==APP_SETTINGS&&((desk.section!=SEC_ABOUT&&desk.section!=SEC_DEVICES)||x<desk.windows[id].b.x+SIDE)){
         select_section(clamp_value(desk.section-wheel,0,SECTIONS-1));
         return;
     }
@@ -83,6 +84,7 @@ static void apps_start(void){
     terminal_line("Type help for commands.");
 }
 static void apps_media_changed(void){
+    if(shown(APP_SETTINGS)&&desk.section==SEC_DEVICES&&manager.media!=(unsigned)ui_media())device_refresh();
     refresh_desktop();note_check();
     if(browser.media!=(unsigned)ui_media()&&ws_idle()){
         browser.media=ui_media();refresh_devices(0);ui_metrics();desk.dirty=1;

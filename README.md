@@ -116,7 +116,7 @@ Native opens on the desktop. At 1080p Files opens at 558 × 378 pixels. The titl
 | F2 | Files at Home |
 | F3 | Local console. Type `help` for commands |
 | F4 | Monitor with one live graph per core |
-| F5 | Settings. Tab and Shift+Tab move between System, Display, Network, Storage, Processor, USB and About |
+| F5 | Settings. Tab and Shift+Tab move between System, Display, Network, Storage, Processor, USB, Device Manager and About |
 | F6 | Jump to Settings → System. Enter opens Monitor |
 | F7 | Notepad |
 | F8 | Computer and mounted drives |
@@ -146,7 +146,17 @@ Native tracks writes by volume across local and remote file handles. Notepad rec
 
 Text fields in Files and Console support arrows, Home, End, Shift selection, Ctrl+Left/Right by word, Insert overwrite, Delete, Backspace and Ctrl+A/C/X/V. The clipboard is local text only. Console Tab completes a unique command prefix. F11 shows currently held keys locally and suspends app shortcuts. Press F11 again to finish. Some keys such as Print Screen and Pause have no desktop action. Media keys, vendor Fn layers and non-boot HID reports are outside this driver.
 
-Over SSH, `desktop` reports the visible app, wallpaper, input counters and frame errors. Use `desktop files`, `desktop computer`, `desktop notepad`, `desktop console`, `desktop monitor`, `desktop settings`, `desktop about` or `desktop show` to queue a view change. The last command returns to the desktop.
+Over SSH, `desktop` reports the visible app, wallpaper, input counters and frame errors. Use `desktop files`, `desktop computer`, `desktop notepad`, `desktop console`, `desktop monitor`, `desktop settings`, `desktop devices`, `desktop about` or `desktop show` to queue a view change. The last command returns to the desktop.
+
+### Device Manager
+
+Open **Settings → Device Manager** or use the button on System. Select a row for its properties. Click the small plus or minus to expand or collapse a branch. Up and Down move through visible rows. Right expands or enters a branch, Left closes it or selects its parent. Enter and Space toggle branches. Tab returns to the settings sections.
+
+Native groups PCI functions by type and nests USB peripherals under their controller and hub. It reads boot inventory and driver records in memory. USB plug and removal events update the tree. PCI changes require a new boot. Detected devices may have no Native driver. In particular, the graphics adapter can be present while the CPU still draws the desktop. The memory group reports firmware-provided modules separately from the free pages in Native's pool.
+
+### Local power controls
+
+Press either Windows key or click Native and choose **Restart** or **Shut down**. Cancel is selected first. Use Tab or Right, then Enter to confirm, or click the action. Escape cancels. If Notepad has unsaved text, the dialog offers a return to Notepad. Save or discard the changes and try again. The local menu checks for open file handles and cancels on USB flush failure. These checks apply to the desktop prompt. Existing SSH commands retain their original behavior.
 
 The release includes `EFI/OptiPlexLab/Alpine.bgrx`. Put it beside Native.efi for the 1920 × 1080 wallpaper. Each pixel takes four bytes in blue, green, red, unused order. If absent or invalid in length, Native starts with a solid background. Switching to Solid in Display keeps the image in memory for instant switching. Display preferences reset on reboot.
 
