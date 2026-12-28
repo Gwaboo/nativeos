@@ -11,7 +11,7 @@ enum {
     IWL_FW_PAGES=(IWL_SIZE+4095)/4096, IWL_RX_LOG=8, IWL_RX_PAGES=1u<<IWL_RX_LOG,
     IWL_RX=1+IWL_TRANSFER/4096, IWL_KW=IWL_RX+IWL_RX_PAGES, IWL_TX=IWL_KW+1, IWL_QUEUES=31,
     IWL_TFD_PAGES=256*128/4096, IWL_BC=IWL_TX+IWL_QUEUES*IWL_TFD_PAGES,
-    IWL_DMA_PAGES=IWL_BC+(IWL_QUEUES+3)/4
+    IWL_PAGE_BASE=IWL_BC+(IWL_QUEUES+3)/4, IWL_DMA_PAGES=IWL_PAGE_BASE+41
 };
 _Static_assert(IWL_RX_PAGES*4<=1024,"Status must follow the descriptor ring");
 static struct {
@@ -21,6 +21,9 @@ static struct {
     unsigned rev,rf,blocked,irq,owned,verified,alive,loaded,events,last,csr,attempted;
     unsigned cpu1,cpu2,readptr,writeptr,control;
     unsigned scd,commands,replies,nvm,txant,rxant,channels[2],nvm_status,seq,section,bytes,pkt_len;
+    unsigned offset,cal_count,cal_bytes,cal_types,cal_done;
+    UINT8 *cal;
+    unsigned cal_used,record[64],runtime,runtime_alive,runtime_ok,ack,init_events,init_bytes;
     const char *status;
 } wifi={.status="No supported radio"};
 #define IW(off) (*(volatile UINT32 *)(wifi.regs+(off)))
@@ -60,6 +63,11 @@ static void wifi_quiesce(void){
         }
         pci_write16(d->key,4,pci_read(d->key,4)&~4u);
         if(pci_read(d->key,4)&4)idle=0;
+        if(wifi.irq&&d->msi){
+            unsigned c=pci_read(d->key,d->msi)>>16;
+            if(c!=65535)pci_write16(d->key,d->msi+2,c&~1u);
+            wifi.irq=0;
+        }
         if(IW(0x20)!=~0u){IW(0x20)|=128;waitms(6);}
     }
     wifi.owned=0;
@@ -104,7 +112,7 @@ static int iwl_radio_on(void){
     return !wifi.blocked;
 }
 static int iwl_ready(unsigned phy){
-    if(wifi.attempted||!wifi.regs||!policy.root||!clock_ready)return 0;
+    if(wifi.owned||wifi.dma||!wifi.regs||!policy.root||!clock_ready)return 0;
     if(!iwl_radio_on())return 0;
     Device *d=wifi.dev;
     if(!d->msi||d->msix||(pci_read(d->key,d->msi)&0x10000)){
@@ -191,7 +199,7 @@ static int iwl_transfer(unsigned addr,const UINT8 *src,unsigned n){
 #include "commands.h"
 static int iwl_boot(const IwlBundle *fw){
     if(!iwl_ready(fw->phy))return 0;
-    const IwlImage *image=&fw->init;
+    const IwlImage *image=wifi.runtime?&fw->runtime:&fw->init;
     UINT64 deadline=ticks()+hz*2;
     for(unsigned cpu=0;cpu<2;cpu++){
         for(unsigned i=0;i<image->count[cpu];i++){
@@ -229,8 +237,17 @@ static int iwl_boot(const IwlBundle *fw){
             if(len<8||len>4092)continue;
             wifi.last=u16le(p+4);
             if(p[4]==1&&p[5]<=1&&u16le(p+8)==0xcafe){
+                if(wifi.runtime){
+                    wifi.runtime_alive=1;
+                    wifi.status="Runtime ALIVE / bad scheduler";
+                    if(len>=72&&iwl_scheduler(iwl_le(p+48)))iwl_runtime(fw);
+                    return 1;
+                }
                 wifi.alive=1;wifi.status="INIT firmware responded";
-                if(len>=72&&fw->dqa)iwl_inventory(iwl_le(p+48));
+                if(len>=72&&fw->dqa){
+                    iwl_inventory(iwl_le(p+48));
+                    if(wifi.replies==3)iwl_calibrate(fw);
+                }
                 return 1;
             }
         }
@@ -243,7 +260,7 @@ static int iwl_boot(const IwlBundle *fw){
         wifi.cpu2=iwl_peripheral(0xa01e34);
         wifi.readptr=IW(0x1bcc);wifi.writeptr=IW(0x1bc8);
     }
-    if(!(wifi.csr&0x22000000))wifi.status="No INIT response";
+    if(!(wifi.csr&0x22000000))wifi.status=wifi.runtime?"No runtime response":"No INIT response";
     return 0;
 }
 // Read the original Intel image into ordinary RAM. Only a single checked
@@ -265,9 +282,21 @@ static void wifi_load(int start){
     else{
         wifi.verified=1;wifi.status="Firmware verified";
         if(start&&!wifi.attempted){
-            iwl_boot(&fw);
-            // INIT handshake only. No advertising, association or transmit.
-            wifi_quiesce();
+            wifi.cal=(void *)(UINTN)pages_get(16,0);
+            if(!wifi.cal)wifi.status="Calibration memory unavailable";
+            else{
+                iwl_boot(&fw);
+                wifi_quiesce();
+                if(wifi.cal_done&&wifi.cal_types==0x36&&!wifi.dma&&wifi.cal_count<=28){
+                    wifi.runtime=1;
+                    wifi.init_bytes=wifi.loaded;wifi.init_events=wifi.events;
+                    wifi.offset=wifi.commands=wifi.events=wifi.csr=wifi.last=0;
+                    wifi.status="Starting runtime";
+                    iwl_boot(&fw);
+                    wifi_quiesce();
+                }
+                pages_put((UINTN)wifi.cal);wifi.cal=NULL;
+            }
         }
     }
     if(b)pages_put((UINTN)b);
