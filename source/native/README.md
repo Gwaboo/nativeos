@@ -15,7 +15,7 @@ Native is a freestanding x86-64 EFI application. The boot menu and Windows loade
 | --- | --- |
 | [platform](platform) | PCI discovery, reset and board policy. Check [optiplex.h](platform/optiplex.h) before changing disk or power settings. |
 | [core](core) | [Memory allocation, caching and copies](core/memory), [CPU workers](core/cpu), interrupt delivery and timer deadlines |
-| [drivers](drivers) | Ethernet DMA and interrupts, NVMe and USB |
+| [drivers](drivers) | Ethernet, NVMe, USB, HD Audio and Intel 8265 bring-up |
 | [display](../display) | Shared graphics output, font rasterization, scene recording and strip composition |
 | [network](network) | Ethernet frames, ARP, ICMP, DHCP and the current TCP connection's return address |
 | [services](services) | C board and console interfaces, [hardware and benchmark reports](services/reports), Rust SSH and SFTP service |
@@ -23,7 +23,7 @@ Native is a freestanding x86-64 EFI application. The boot menu and Windows loade
 | [ui](ui) | Desktop, applications, shared controls and [adapters for live hardware data](ui/adapters) |
 | [tests](tests) | Host tests and fixtures by subsystem, plus [VM checks](tests/vm) |
 
-[check.sh](check.sh) runs every `*_test.c` in `tests/network`, `tests/cpu`, `tests/memory`, `tests/timers`, `tests/ui` and `tests/usb`. Keep test filenames unique across those folders because the executables share one build directory. [check-storage.sh](check-storage.sh) runs the volume and VM checks separately.
+[check.sh](check.sh) runs every `*_test.c` in `tests/audio`, `tests/network`, `tests/cpu`, `tests/memory`, `tests/timers`, `tests/ui` and `tests/usb`. Keep test filenames unique across those folders because the executables share one build directory. [check-storage.sh](check-storage.sh) runs the volume and VM checks separately.
 
 ### Window and command routing
 
@@ -54,6 +54,18 @@ Run `mem latency` over SSH. This is an on-demand core 0 test. The desktop and ne
 [The benchmark](core/memory/latency.h) links one pointer per 64-byte line in a shuffled cycle. For each power of two from 16 KiB to 32 MiB it warms one complete lap. It then measures eight consecutive batches using fenced TSC reads and the boot-calibrated timer frequency. Each batch contains at least 16,384 dependent loads. The three values are the minimum, median and maximum of eight **batch averages** in ns per load. Loop and timestamp overhead are included. The timer is separate from the active CPU clock.
 
 The [report](services/reports/latency.h) lists data and unified cache capacities from [CPUID leaf 4](https://cdrdv2-public.intel.com/821612/248966-Optimization-Reference-Manual-V1-050.pdf#page=354). Working sets probe the hierarchy indirectly. The timings include any hits in other levels and address translation overhead. For a comparison, repeat with the same desktop and CPU settings, first with idle workers and then with workers running a defined workload.
+
+## HD Audio
+
+The [HD Audio driver](drivers/audio/hda.h) starts on first use. It queries the codec through the immediate command interface while CORB and RIRB are stopped. The [route builder](drivers/audio/codec.h) traces analog pin connections to DACs and ADCs with explicit bounds on depth and work. The UI operates on channel state, with separate input and output selection and mute. `audio pins` reports the discovered graph. The [Dell ALC255 combo-jack wiring](https://github.com/torvalds/linux/blob/v6.12/sound/pci/hda/patch_realtek.c#L11361-L11364) is recognized only for subsystem 07a3:1028 and the corresponding pin map. The two modes share a physical jack. Use Headset mic for CTIA and Mic jack for a microphone-only plug. The [codec test](tests/audio/codec_test.c) checks the mixer selectors, cycle handling and preview levels.
+
+The [stream engine](drivers/audio/stream.h) allocates 14 DMA32 pages shared across previews and microphone metering. The preview uses 8,192 stereo frames at 48 kHz with a silent tail. The input alternates between two 8 KiB buffers. Completion MSI wakes the event loop. A 20 ms deadline also checks progress during active streams. Idle audio has no scheduled work. The VM starts with memory decode disabled and checks that playback interrupts arrive, mute prevents playback and a microphone buffer completes before shutdown.
+
+## Intel 8265
+
+The [PCIe driver](drivers/wifi/iwl8265.h) targets 8086:24fd. It uses a 256-entry receive ring, empty transmit rings, a status area and a 128 KiB staging buffer for the [Intel firmware](https://wireless.docs.kernel.org/en/latest/en/users/drivers/iwlwifi/core_release.html). The firmware is distributed separately. Set `IWL_IMAGE` to its absolute path for the optional [parser test](tests/network/iwl_test.c). The driver uses the API 36 INIT image only. It stops bus mastering before returning pages to the allocator and retains the pages if the adapter does not acknowledge a stop. There is no runtime wireless link yet.
+
+The implementation follows the [8000-family configuration](https://github.com/torvalds/linux/blob/v6.12/drivers/net/wireless/intel/iwlwifi/cfg/8000.c), [PCIe startup and service DMA](https://github.com/torvalds/linux/blob/v6.12/drivers/net/wireless/intel/iwlwifi/pcie/trans.c), [legacy FH receive path](https://github.com/torvalds/linux/blob/v6.12/drivers/net/wireless/intel/iwlwifi/pcie/rx.c) and [firmware notifications](https://github.com/torvalds/linux/blob/v6.12/drivers/net/wireless/intel/iwlwifi/mvm/fw.c). The radio stays offline after the test. A completed service transfer only proves the adapter fetched the data. The driver separately waits for the INIT ALIVE notification. A simulated [register fixture](tests/network/iwl_transport_test.c) exercises the ownership, queue and transfer helpers without starting a radio.
 
 ## Ethernet DMA
 

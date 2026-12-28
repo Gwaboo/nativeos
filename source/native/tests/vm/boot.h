@@ -16,6 +16,27 @@ static void vm_check(void){
     if(frame_type!=MT_WC)stop("VM framebuffer policy");
     if(!managed||!cache_dma(nv.dma,sizeof(*nv.dma)))stop("VM RAM policy");
     if(!cache_mmio(nv.mmio,8192))stop("VM NVMe policy");
+    if(!hd.dev)stop("VM HDA missing");
+    pci_write16(hd.dev->key,4,pci_read(hd.dev->key,4)&~2u);
+    if(mapped(hd.dev,0,4096)||pci_read(hd.dev->key,4)&2)stop("VM passive PCI mapping");
+    if(!ha_init())stop(sound.status);
+    if(!sound.channels[0].count||!sound.channels[1].count)stop("VM analog routes missing");
+    if(!sound.channels[1].muted||sound.listening)stop("VM mic default");
+    sound_action(SOUND_PREVIEW,0,0);
+    if(!sound.playing)stop("VM sound start");
+    UINT64 audio_end=ticks()+hz;
+    while(sound.playing&&ticks()<audio_end){audio_service();network_wait(audio_end,0);}
+    if(!hd.complete||sound.playing)stop("VM sound DMA");
+    if(!hd.irq||!audio_irqs)stop("VM audio interrupt");
+    sound_action(SOUND_MUTE,0,0);sound_action(SOUND_PREVIEW,0,0);
+    if(sound.playing)stop("VM output mute");
+    sound_action(SOUND_MUTE,1,0);
+    if(!sound.listening)stop("VM input DMA start");
+    audio_end=ticks()+hz;
+    while(!hd.captures&&ticks()<audio_end){audio_service();network_wait(audio_end,0);}
+    if(!hd.captures)stop("VM input DMA timeout");
+    sound_action(SOUND_CLOSE,1,0);
+    if(sound.listening||!sound.channels[1].muted)stop("VM mic mute");
     UINT64 free_before=available;
     UINT8 latency_text[2048];
     if(lab_board(38,latency_text,sizeof(latency_text))<160)stop("VM SIMD report");

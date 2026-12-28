@@ -27,9 +27,19 @@ The controller posts a port status event on connection changes. MSI or MSI-X wak
 - NTFS 3.x writes require a clean volume and a successful hibernation and log check. There is no automatic repair. The [NTFS adapter](source/native/filesystem/ntfs) uses an 8 MiB heap for each mounted NTFS disk. The console exposes ordinary files and folders using ASCII paths. It excludes metadata, encrypted files, reparse points and named streams. System, compressed and read-only files are protected from changes.
 
 
-`sensors` shows a short package energy sample and supported temperature readings. The board's fan remains under firmware control. `watchdog` only inspects state. It never arms or reloads the timer. `sata` reads controller status without submitting disk commands. The graphics path uses the existing framebuffer. Native has no audio, Wi-Fi, Bluetooth or general GPIO driver. `poweroff` requests shutdown using UEFI runtime services. The Dell shutdown path has not been exercised.
+`sensors` shows a short package energy sample and supported temperature readings. The board's fan remains under firmware control. `watchdog` only inspects state. It never arms or reloads the timer. `sata` reads controller status without submitting disk commands. The graphics path uses the existing framebuffer. Native has no Bluetooth or general GPIO driver. `poweroff` requests shutdown using UEFI runtime services. The Dell shutdown path has not been exercised.
 
 Implementation references include [UEFI runtime services](https://uefi.org/specs/UEFI/2.9_A/08_Services_Runtime_Services.html), [PCI resource information](https://uefi.org/specs/UEFI/2.10/14_Protocols_PCI_Bus_Support.html), [xHCI structures](https://codebrowser.dev/linux/linux/drivers/usb/host/xhci.h.html), [PCH thermal registers](https://codebrowser.dev/linux/linux/drivers/thermal/intel/intel_pch_thermal.c.html) and [Intel TCO registers](https://codebrowser.dev/linux/linux/drivers/watchdog/iTCO_wdt.c.html).
+
+### Sound and Wi-Fi
+
+Open **Settings → Sound** to cycle through detected analog outputs and inputs. Release the output slider to play one short ping at the selected volume. Each channel has its own mute button. Press **O** or **I** to select a channel, **Enter** to cycle ports, **M** to toggle mute and **Left** or **Right** to change the level. **Space** previews the output. The input starts muted. Unmuting starts a local peak meter. Leaving Sound stops capture and mutes the input. Audio samples are neither stored on disk nor sent over Ethernet.
+
+The console commands `audio` and `audio test` report the active codec, available ports, completed previews and interrupts. The second also requests a preview. Use `desktop sound` over SSH to open the controls on the Dell.
+
+The two Dell inputs share one jack. Use **Headset mic** with a CTIA headset or **Mic jack** with a microphone-only plug. The detected routes describe the hardware wiring and do not indicate that a plug is present.
+
+**Settings → Network** shows Wi-Fi controller status. `wifi` reports Intel 8265 hardware and interrupt counters. `wifi verify` reads the Intel API 36 image from `/workspace/firmware/iwlwifi-8265-36.ucode`. `wifi init` attempts one INIT handshake per boot, then shuts down adapter DMA. On the Dell the card returned INIT ALIVE over the receive ring after 676,972 bytes of service DMA. This test does not transmit over the air or change Ethernet. Wi-Fi scanning, network selection and joining are unavailable.
 
 ## Connect from the X570
 
@@ -116,7 +126,7 @@ Native opens on the desktop. At 1080p Files opens at 558 × 378 pixels. The titl
 | F2 | Files at Home |
 | F3 | Local console. Type `help` for commands |
 | F4 | Monitor with one live graph per core |
-| F5 | Settings. Tab and Shift+Tab move between System, Display, Network, Storage, Processor, USB, Device Manager and About |
+| F5 | Settings. Tab and Shift+Tab move between System, Display, Network, Storage, Processor, USB, Sound, Device Manager and About |
 | F6 | Jump to Settings → System. Enter opens Monitor |
 | F7 | Notepad |
 | F8 | Computer and mounted drives |

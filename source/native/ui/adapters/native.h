@@ -48,6 +48,7 @@ static int ui_frequency(unsigned target){
 }
 static unsigned rtc_start;
 static int time_known;
+static const char *ui_wifi_status(void){return wifi.status;}
 static void ui_metrics(void){
     mouse_rates(ticks());
     desk.up=lab_time()/1000;

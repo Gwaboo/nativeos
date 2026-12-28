@@ -31,6 +31,8 @@ static void fence(void){__asm__ volatile("mfence":::"memory");}
 #include "core/interrupts/device_irq.h"
 #include "drivers/nvme/nv_irq.h"
 #include "platform/platform.h"
+#include "drivers/audio/hda.h"
+#include "drivers/wifi/iwl8265.h"
 #include "filesystem/ntfs/native.h"
 #include "drivers/usb/xhci.h"
 #include "ui/adapters/usb.h"
@@ -46,6 +48,8 @@ static void run(void){
     simd_setup(&boot_simd);
     copy_select(boot_simd.verified);
     network_epoch=ticks();
+    wifi_probe();
+    audio_probe();
     ui_first_frame();
     storage_start();
     turbo_state=start_turbo(platform_power_allowed(nv.stage,nv.id));

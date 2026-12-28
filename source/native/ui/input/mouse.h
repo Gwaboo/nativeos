@@ -16,6 +16,11 @@ static void mouse_event(UiInput e){
     int x=e.x,y=e.y,edge=e.buttons&~desk.buttons;
     desk.buttons=e.buttons;
     if(power_dialog.request){if(edge&1)power_click(x,y);return;}
+    if(desk.drag==DRAG_LEVEL){
+        if(desk.section==SEC_SOUND)sound_drag(x,!(e.buttons&1));
+        if(!(e.buttons&1)||desk.section!=SEC_SOUND)desk.drag=0;
+        return;
+    }
     if(!(e.buttons&1))desk.drag=0;
     if(desk.drag){drag_event(x,y);return;}
     if(desk.menu){

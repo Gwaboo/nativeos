@@ -178,6 +178,22 @@ int main(void){
     for(int i=0;i<APPS;i++)desk.order[i]=i;
     desktop_width=1600;desktop_height=900;task_y=867;
     scroll_checks();
+    Bounds audio=apps[APP_SETTINGS].initial;
+    desk.windows[APP_SETTINGS].b=audio;
+    select_section(SEC_SOUND);
+    sound.channels[0].count=2;sound.channels[1].count=1;
+    Bounds track=level_bar(settings_body(audio),0);
+    settings_click(audio,track.x,track.y+5);
+    assert(desk.drag==DRAG_LEVEL&&previews==0);
+    mouse_event((UiInput){.x=track.x+track.w/2,.buttons=1});
+    assert(sound.channels[0].level==50&&!previews);
+    mouse_event((UiInput){.x=track.x+track.w});
+    assert(sound.channels[0].level==100&&previews==1&&!desk.drag);
+    settings_key(HID_M,0);settings_key(HID_SPACE,0);assert(previews==1);
+    settings_key(HID_ENTER,0);assert(sound.channels[0].selected==1);
+    settings_key(HID_I,0);settings_key(HID_M,0);assert(!sound.channels[1].muted);
+    select_section(SEC_SYSTEM);assert(sound.channels[1].muted);
+    puts("PASS slider capture, one release preview, mute, source selection and mic close");
     for(int scale=1;scale<=2;scale++){
         viewport=(Damage){0,0,1200*scale,675*scale};
         char path[PATH_CAP];

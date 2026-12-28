@@ -33,9 +33,11 @@ static void reset_prepare(EFI_SYSTEM_TABLE *sys){
     }
 }
 int lab_can_reboot(void){return reset_value!=0;}
+static void audio_quiesce(void);
 static void usb_quiesce(void);
 static void power_action(int off){
     if(!off&&!reset_value)return;
+    audio_quiesce();
     usb_quiesce();
     if(nv.stage==20){
         note("Closing NVMe");

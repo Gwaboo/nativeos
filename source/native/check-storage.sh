@@ -93,6 +93,7 @@ echo "screendump $d/screen.ppm"; sleep .3; echo quit
 -drive if=pflash,unit=0,format=raw,readonly=on,file="$OVMF_CODE" \
 -drive if=pflash,unit=1,format=raw,file="$d/vars.fd" \
 -drive if=none,format=raw,id=int,file="$d/hd.img" -device nvme,drive=int,serial=TestOnly,addr=7,bootindex=1 \
+-audiodev none,id=silent -device intel-hda,addr=6 -device hda-micro,audiodev=silent \
 -device qemu-xhci,addr=5,id=x -device usb-kbd,id=keyboard,bus=x.0,port=1 -drive if=none,file="$d/usb.img",id=stick,format=raw \
 -drive if=none,file="$d/second.img",id=second,format=raw,readonly=on -device usb-storage,id=drive3,drive=second,bus=x.0,port=4 \
 -drive if=none,file="$d/next.img",id=next,format=raw -device usb-hub,id=hub,bus=x.0,port=3 -device usb-mouse,id=mouse,bus=x.0,port=3.1 -device usb-storage,id=drive1,drive=stick,bus=x.0,port=2 -display none -serial file:"$d/log" -debugcon file:"$d/debug" -monitor stdio >"$d/mon" 2>&1 || { tail -c 240 "$d/mon";exit 1; }
@@ -105,6 +106,7 @@ n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lst
 print(n)
 assert len(n)==16 and n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
 print("PASS 64-bit worker startup, per-core SIMD validation, timers and dispatch",os.environ.get("NATIVE_VM_CPU","qemu64"))
+print("PASS HD Audio codec discovery, DMA, volume preview, output and microphone mute")
 print("PASS desktop offline, left/right Windows key, Win+D, Shift, Caps Lock, Left, End, numpad, HID F5 Settings, F2 Files, context menu and USB text preview")
 print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")
 print("PASS 10 keyboard disconnect/reconnect cycles with actual IRQ wakes and DMA reclamation")

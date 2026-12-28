@@ -16,12 +16,17 @@ static const SettingAction settings_actions[SETTING_ACTIONS]={
 static Bounds settings_body(Bounds b){
     return (Bounds){b.x+SIDE+26,b.y+CONTENT_Y+88,b.w-SIDE-44,b.h-CONTENT_Y-118};
 }
+#include "sound.h"
+static void settings_changed(void){
+    sound_action(desk.section==SEC_SOUND?SOUND_OPEN:SOUND_CLOSE,0,0);
+    device_sync();
+}
 static void select_section(int n){
     if(n>=0&&n<SECTIONS&&n!=desk.section){
         about.next=0;
         if(n==SEC_ABOUT)about.offset=0;
         desk.last_section=desk.section;desk.section=n;desk.next_section=-1;
-        device_sync();
+        settings_changed();
     }
 }
 static void change_wall(int solid){
@@ -35,7 +40,7 @@ static void settings_history(int forward){
     }else if(!forward&&desk.last_section>=0){
         desk.next_section=desk.section;desk.section=desk.last_section;desk.last_section=-1;
     }
-    device_sync();
+    settings_changed();
 }
 
 static void settings_action(int action){
@@ -65,7 +70,7 @@ static int settings_wheel(Bounds b,int wheel,int x){
     select_section(clamp_value(desk.section-wheel,0,SECTIONS-1));
     return 1;
 }
-static int settings_close(void){about.next=0;about.offset=0;return 1;}
+static int settings_close(void){sound_action(SOUND_CLOSE,0,0);about.next=0;about.offset=0;return 1;}
 static void settings_key(int key,int mods){
     if((mods&KEY_REPEAT)&&desk.section==SEC_CPU&&(key==HID_RIGHT||key==HID_LEFT||key==HID_M))return;
     if(key==HID_ESC){win_action(APP_SETTINGS,WIN_CLOSE);return;}
@@ -91,7 +96,8 @@ static void settings_key(int key,int mods){
         if(key==HID_A)settings_action(WALL_ALPINE);
         if(key==HID_S)settings_action(WALL_SOLID);
         if(key==HID_C)settings_action(TOGGLE_CLOCK);
-    }else if(key==HID_ENTER||key==HID_KP_ENTER){
+    }else if(desk.section==SEC_SOUND)sound_key(key,mods);
+    else if(key==HID_ENTER||key==HID_KP_ENTER){
         if(desk.section==SEC_SYSTEM||desk.section==SEC_CPU)settings_action(OPEN_MONITOR);
         if(desk.section==SEC_STORAGE)settings_action(OPEN_FILES);
     }else if(desk.section==SEC_CPU){
@@ -130,6 +136,7 @@ static void settings_click(Bounds b,int x,int y){
         return;
     }
     Bounds body=settings_body(b);
+    if(desk.section==SEC_SOUND){sound_click(body,x,y);return;}
     for(int i=0;i<SETTING_ACTIONS;i++){
         const SettingAction *a=settings_actions+i;
         if(a->section==desk.section&&contains(button_rect(body,a->bounds),x,y)){

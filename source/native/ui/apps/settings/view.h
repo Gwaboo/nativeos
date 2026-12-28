@@ -11,6 +11,11 @@ static void draw_settings(Bounds b){
     label(x,y+47,end,28,FG,sections[desk.section]);
     box(x,y+65,end-x,1,DESK_EDGE);
     y=body.y;
+    if(desk.section==SEC_SOUND){
+        draw_sound(body);
+        statusbar(b,"O Output   I Input   Left/Right Level   M Mute   Enter Source   Space Preview");
+        return;
+    }
     switch(desk.section){
     case SEC_SYSTEM:
         prop(x,y,end,"Computer",PLATFORM_MODEL);
@@ -32,11 +37,12 @@ static void draw_settings(Bounds b){
     case SEC_NETWORK:
         ui_ip(v);prop(x,y,end,"IPv4   /   DHCP",v);
         append_text(number(v,panel.mbps)," Mbps");
-        prop(x,y+40,end,"Ethernet",panel.mbps?v:"No link");
-        prop(x,y+80,end,"SSH / SFTP",panel.ssh==2?"Connected   /   2222":panel.ssh==1?"Listening   /   2222":"Offline");
-        number(v,desk.rx);prop(x,y+120,end,"Received",v);
-        number(v,desk.tx);prop(x,y+160,end,"Sent",v);
-        number(v,desk.acks);prop(x,y+200,end,"Leases",v);
+        prop(x,y+34,end,"Ethernet",panel.mbps?v:"No link");
+        prop(x,y+68,end,"SSH / SFTP",panel.ssh==2?"Connected   /   2222":panel.ssh==1?"Listening   /   2222":"Offline");
+        number(v,desk.rx);prop(x,y+102,end,"Received",v);
+        number(v,desk.tx);prop(x,y+136,end,"Sent",v);
+        number(v,desk.acks);prop(x,y+170,end,"Leases",v);
+        prop(x,y+204,end,"Wi-Fi",ui_wifi_status());
         break;
     case SEC_STORAGE:
         for(int k=0;k<4;k++){

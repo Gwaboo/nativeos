@@ -1,6 +1,6 @@
 [package]
 name = "labconsole"
-version = "0.20.7"
+version = "0.20.8"
 edition = "2021"
 publish = false
 
@@ -14,6 +14,7 @@ opt-level = "s"
 lto = "fat"
 
 [dependencies]
+sha2 = { version = "0.11", default-features = false }
 smoltcp = { version = "0.14", default-features = false, features = ["medium-ip", "proto-ipv4", "socket-tcp"] }
 zssh = {path="vendor/zssh"}
 embedded-io-async = "0.7"

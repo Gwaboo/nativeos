@@ -14,6 +14,12 @@ static PciInfo hw_pci(unsigned i){
     }else if(d->key==nv.pci&&d->id==nv.id){
         p.driver="Native NVMe";p.irq=nv_irq_mode;
         p.status=nv.stage==20?DEVICE_READY:DEVICE_FAILED;
+    }else if(wifi.dev==d){
+        p.driver="Intel 8265";p.irq=wifi.irq;
+        p.status=wifi.regs?DEVICE_NO_LINK:DEVICE_FAILED;
+    }else if(hd.dev==d){
+        p.driver="Intel HD Audio";p.irq=hd.irq;
+        p.status=hd.fault?DEVICE_FAILED:hd.started?DEVICE_READY:DEVICE_DETECTED;
     }else if(xc.dev==d){
         p.driver="Native xHCI";p.irq=xc.mode;p.ports=xc.ports;
         p.status=xc.state==10?DEVICE_RUNNING:DEVICE_STOPPED;
