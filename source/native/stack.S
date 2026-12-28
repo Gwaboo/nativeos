@@ -1,4 +1,4 @@
-# SysV x86-64. The console is synchronous and has a private 1 MiB stack.
+# SysV x86-64. The console is synchronous and has a private 8 MiB stack.
 .text
 .globl on_stack
 .type on_stack,@function

@@ -13,7 +13,8 @@ export LAB_TEST_DIR="$d"
 trap 'rm -rf -- "$d"' EXIT
 mkdir -p "$d/console" "$d/build"
 cp "$s/"{*.c,*.h,*.S,build.sh} "$d/"
-cp -r "$s/console/"{Cargo.lock,Cargo.toml,src} "$d/console/"
+cp -r "$s/console/"{Cargo.lock,Cargo.toml,src,vendor} "$d/console/"
+cp -r "$s/fatfs" "$d/"
 python3 - <<'PY'
 from pathlib import Path
 import os

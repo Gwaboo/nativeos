@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'if [ -n "${srv:-}" ]; then kill "$srv" 2>/dev/null || true; fi; rm -rf -- "$tmp"' EXIT
-gcc -Wall -O2 tun.c "${CARGO_TARGET_DIR:-../build/cargo}/release/liblabconsole.a" -o "$tmp/server"
+gcc -Wall -O2 tun.c ../workspace.c ../fatfs/ff.c "${CARGO_TARGET_DIR:-../build/cargo}/release/liblabconsole.a" -o "$tmp/server"
 cd "$tmp"
 for key in host good other; do ssh-keygen -q -t ed25519 -f "$key" -N ''; done
 python3 - <<'PY'
@@ -44,4 +44,7 @@ cat out
 grep -q 'Goodbye' out
 if client -i good lab@192.0.2.2 invalid; then exit 1; else test "$?" = 127;fi
 for i in {1..5};do client -i good lab@192.0.2.2 net | grep -q 'RTL8168H';done
+client -i good lab@192.0.2.2 fs | grep "LABDATA.*offline"
+if client -i good lab@192.0.2.2 write test demo;then exit 1;fi
+client -i good lab@192.0.2.2 reboot | grep Restarting
 echo PASS

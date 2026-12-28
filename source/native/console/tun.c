@@ -37,3 +37,9 @@ int main(void){
  console_run(0xc0000202,keys,seed);
  return 1;
 }
+// No storage device or actual reset in this network-only harness.
+int lab_blocks(int write_op,uint32_t rel,unsigned count,uint8_t *buf){
+ (void)write_op;(void)rel;(void)count;(void)buf;return 0;
+}
+void lab_reboot(void){fprintf(stderr,"mock reboot\n");}
+int lab_can_reboot(void){return 1;}

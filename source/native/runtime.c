@@ -12,3 +12,12 @@ int bcmp(const void *x,const void *y,size_t n){
     for(size_t i=0;i<n;i++)diff|=a[i]^b[i];
     return (int)diff;
 }
+int memcmp(const void *x,const void *y,size_t n){
+    const unsigned char *a=x,*b=y;
+    for(size_t i=0;i<n;i++)if(a[i]!=b[i])return a[i]-b[i];
+    return 0;
+}
+char *strchr(const char *s,int ch){
+    do{if(*s==(char)ch)return (char *)s;}while(*s++);
+    return NULL;
+}

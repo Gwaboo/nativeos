@@ -1,4 +1,5 @@
 #![no_std]
+mod files;
 // A single-connection console. The C poller retains ownership of Ethernet,
 // link changes, DHCP, ARP and ICMP. Only workstation TCP reaches this stack.
 use core::{
@@ -30,6 +31,8 @@ unsafe extern "C" {
     fn lab_storage(dst: *mut u32);
     fn lab_stats(dst: *mut u32);
     fn lab_display(event: u32);
+    fn lab_reboot();
+    fn lab_can_reboot() -> i32;
     fn lab_fault() -> !;
 }
 #[panic_handler]
@@ -137,10 +140,22 @@ enum Command {
     Clear,
     Help,
     Exit,
+    NoReset,
+    Reboot,
+    Files([u8; 512], usize),
     Unknown,
 }
 fn parse(s: &str) -> Command {
     match s.trim() {
+        "reboot" if unsafe { lab_can_reboot() } == 0 => Command::NoReset,
+        "reboot" => Command::Reboot,
+        t if t.len() <= 512
+            && matches!(t.split(' ').next(), Some("ls" | "cat" | "write" | "save")) =>
+        {
+            let mut bytes = [0; 512];
+            bytes[..t.len()].copy_from_slice(t.as_bytes());
+            Command::Files(bytes, t.len())
+        }
         "status" => Command::Status,
         "net" => Command::Net,
         "nvme" => Command::Nvme,
@@ -191,7 +206,8 @@ impl<'a, 'b> Behavior for Session<'a, 'b> {
 }
 
 struct Reply {
-    bytes: [u8; 512],
+    bytes: [u8; 8192],
+    status: u32,
     len: usize,
 }
 impl fmt::Write for Reply {
@@ -208,6 +224,17 @@ impl fmt::Write for Reply {
 fn storage_reply(out: &mut Reply, cmd: Command) -> fmt::Result {
     let mut a = [0u32; 16];
     unsafe { lab_storage(a.as_mut_ptr()) };
+    if cmd == Command::Fs {
+        writeln!(
+            out,
+            "GPT #4 | LABDATA 20 GiB | / = L:\\workspace | {}\r",
+            if files::ready() {
+                "read/write"
+            } else {
+                "offline"
+            }
+        )?;
+    }
     let phase = a[0] as usize;
     let names = [
         "not probed",
@@ -282,7 +309,8 @@ fn storage_reply(out: &mut Reply, cmd: Command) -> fmt::Result {
 
 fn answer(cmd: Command) -> Reply {
     let mut out = Reply {
-        bytes: [0; 512],
+        bytes: [0; 8192],
+        status: 0,
         len: 0,
     };
     let mut s = [0u32; 12];
@@ -290,11 +318,14 @@ fn answer(cmd: Command) -> Reply {
     let ip = Ipv4Address::from(s[0].to_be_bytes());
     let _=match cmd{
   Command::Nvme|Command::Fs=>storage_reply(&mut out,cmd),
-  Command::Status=>write!(out,"OptiPlex 3050 | Native 10 | UEFI boot services exited\r\nOne boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\n",s[1],unsafe{lab_time()}/1000,s[2],s[3],ip),
+  Command::Status=>write!(out,"OptiPlex 3050 | Native 11.1 | UEFI boot services exited\r\nOne boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\n",s[1],unsafe{lab_time()}/1000,s[2],s[3],ip),
   Command::Net=>write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10]),
   Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
-  Command::Help=>out.write_str("status   System and uptime\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Read-only filesystem check at boot\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
+  Command::Help=>out.write_str("status   System and uptime\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
+  Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out){out.status=1;}Ok(())},
+  Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},
+  Command::Reboot=>out.write_str("Restarting Dell.\r\n"),
   Command::Unknown=>out.write_str("Unknown command. Type help.\r\n"),
   Command::Exit=>out.write_str("Goodbye.\r\n")
  };
@@ -303,6 +334,7 @@ fn answer(cmd: Command) -> Reply {
 
 async fn serve<'a, 'b>(
     opened: &core::cell::Cell<bool>,
+    reboot: &core::cell::Cell<bool>,
     session: Session<'a, 'b>,
 ) -> Result<(), TransportError<Session<'a, 'b>>> {
     let mut packet = [0u8; 35000];
@@ -311,18 +343,24 @@ async fn serve<'a, 'b>(
     opened.set(true);
     display(1);
     match channel.request() {
+        Request::Sftp => files::run(channel).await,
         Request::Exec(cmd) => {
+            reboot.set(cmd == Command::Reboot);
             let reply = answer(cmd);
             channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
             channel
-                .exit(if cmd == Command::Unknown { 127 } else { 0 })
+                .exit(if cmd == Command::Unknown {
+                    127
+                } else {
+                    reply.status
+                })
                 .await
         }
         Request::Shell => {
             channel
-                .write_all_stdout(b"OptiPlex Lab 10 | type help\r\nlab> ")
+                .write_all_stdout(b"OptiPlex Lab 11.1 | type help\r\nlab> ")
                 .await?;
-            let mut input = [0u8; 64];
+            let mut input = [0u8; 512];
             let mut used = 0;
             let mut overflow = false;
             loop {
@@ -344,7 +382,10 @@ async fn serve<'a, 'b>(
                             };
                             let reply = answer(cmd);
                             channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
-                            if cmd == Command::Exit {
+                            if cmd == Command::Reboot {
+                                reboot.set(true);
+                            }
+                            if cmd == Command::Exit || reboot.get() {
                                 return channel.exit(0).await;
                             }
                             used = 0;
@@ -457,7 +498,8 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
             client,
         };
         let opened = core::cell::Cell::new(false);
-        let mut fut = core::pin::pin!(serve(&opened, session));
+        let reboot = core::cell::Cell::new(false);
+        let mut fut = core::pin::pin!(serve(&opened, &reboot, session));
         let started = now();
         loop {
             if fut.as_mut().poll(&mut ctx).is_ready() {
@@ -482,6 +524,10 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
             if matches!(state, tcp::State::TimeWait | tcp::State::Closed) {
                 break;
             }
+        }
+
+        if reboot.get() {
+            unsafe { lab_reboot() }
         }
     }
 }

@@ -10,13 +10,16 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/build/cargo}"
 export RUSTFLAGS="-Cno-redzone=y -Crelocation-model=pic -Cforce-frame-pointers=y"
 cargo build --manifest-path console/Cargo.toml --locked --release
 gcc -mno-red-zone -fpic -ffreestanding -O2 -c runtime.c -o "$D/runtime.o"
+for unit in fatfs/ff workspace; do
+  gcc -mno-red-zone -fpic -ffreestanding -fno-stack-protector -O2 -c "$unit.c" -o "$D/${unit##*/}.o"
+done
 gcc -c stack.S -o "$D/stack.o"
 for name in native; do
 gcc -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -ffreestanding -fpic -fshort-wchar \
   -fno-stack-protector -fno-stack-check -mno-red-zone -maccumulate-outgoing-args \
   -Wall -Wextra -Werror -O3 -g -c "$name.c" -o "$D/$name.o"
 ld -nostdlib -znocombreloc -T "$L/elf_x86_64_efi.lds" -shared -Bsymbolic \
-  --no-undefined "$L/crt0-efi-x86_64.o" "$D/$name.o" "$D/runtime.o" "$D/stack.o" "$CARGO_TARGET_DIR/release/liblabconsole.a" -L"$L" -lefi -lgnuefi -o "$D/$name.so"
+  --no-undefined "$L/crt0-efi-x86_64.o" "$D/$name.o" "$D/runtime.o" "$D/stack.o" "$D/ff.o" "$D/workspace.o" "$CARGO_TARGET_DIR/release/liblabconsole.a" -L"$L" -lefi -lgnuefi -o "$D/$name.so"
 objcopy -j .text -j .sdata -j .data -j .dynamic -j .dynsym -j .rel -j .rela -j .reloc \
   -j .rodata -j .dynstr --output-target=efi-app-x86_64 "$D/$name.so" "$D/$name.efi"
 file "$D/$name.efi"

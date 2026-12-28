@@ -210,7 +210,7 @@ dependencies = [
 
 [[package]]
 name = "labconsole"
-version = "0.9.0"
+version = "0.11.1"
 dependencies = [
  "embedded-io-async",
  "rand_chacha",
@@ -422,8 +422,6 @@ dependencies = [
 [[package]]
 name = "zssh"
 version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f8522d9a177fcae862998c872c0b4befefe3649295923f346fd33530c91b343"
 dependencies = [
  "chacha20",
  "constant_time_eq",

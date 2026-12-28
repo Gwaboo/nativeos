@@ -1,10 +1,10 @@
-// Read-only NVMe boot-volume probe, single CPU, one request in flight.
-// UEFI supplies the boot path and storage for queues. No UEFI calls after exit.
-// Controller setup uses admin Identify and queue creation. Only NVM Read is
-// submitted to the I/O queue. The network cannot select a device, LBA or path.
+// Single boot CPU. The ESP probe is read-only. LABDATA is the only write target.
 #ifndef LAB_STORAGE_H
 #define LAB_STORAGE_H
 #include "volume.h"
+#include "labdisk.h"
+extern int ws_mount(void);
+static int lab_enabled;
 
 enum { QDEPTH=16 };
 typedef struct {
@@ -97,10 +97,10 @@ static int wait_ready(UINT32 ready){
     return 0;
 }
 // No general command interface. All queue parameters and transfer lengths are fixed.
-enum Operation {IDENTIFY_CTRL,IDENTIFY_NS,CREATE_CQ,CREATE_SQ,READ_SECTOR};
-static int execute_nv(enum Operation op,UINT64 lba){
-    if(nv.err||ticks()-nv.started>=8*hz)return 0;
-    unsigned q=op==READ_SECTOR;
+enum Operation {IDENTIFY_CTRL,IDENTIFY_NS,CREATE_CQ,CREATE_SQ,READ_SECTOR,LAB_READ,LAB_WRITE};
+static int submit_nv(enum Operation op,UINT64 lba,unsigned n){
+    if(nv.err||(nv.stage!=20&&ticks()-nv.started>=8*hz))return 0;
+    unsigned q=op>=READ_SECTOR;
     Cursor *c=&nv.cursor[q];
     QueuePages *page=&nv.dma->q[q];
     UINT32 *sq=page->sq[c->tail];
@@ -115,6 +115,13 @@ static int execute_nv(enum Operation op,UINT64 lba){
     case CREATE_SQ:
         sq[0]=1;buf=(UINTN)nv.dma->q[1].sq;
         sq[10]=((QDEPTH-1)<<16)|1;sq[11]=(1<<16)|1;break;
+    case LAB_READ: case LAB_WRITE:
+        if(!lab_enabled||nv.stage!=20||n>8||!lab_range(lba,n))return 0;
+        lba+=LAB_FIRST;
+        sq[0]=op==LAB_WRITE?1:2;
+        sq[1]=nv.ns;sq[10]=(UINT32)lba;sq[11]=lba>>32;
+        sq[12]=(n-1)|(op==LAB_WRITE?(1u<<30):0); // force unit access
+        break;
     case READ_SECTOR:
         if(lba>=nv.vol.disk.blocks)return 0;
         sq[0]=2;sq[1]=nv.ns;sq[10]=(UINT32)lba;sq[11]=lba>>32;break;
@@ -138,6 +145,18 @@ static int execute_nv(enum Operation op,UINT64 lba){
     if(++c->head==QDEPTH){c->head=0;c->phase^=1;}
     reg_set(db+nv.stride,c->head);
     return !nv.err;
+}
+static int execute_nv(enum Operation op,UINT64 lba){return submit_nv(op,lba,1);}
+int lab_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
+    if(!lab_enabled||!lab_range(rel,count))return 0;
+    while(count){
+        unsigned n=count>8?8:count;
+        if(wr)cp(nv.dma->data,buf,n*512);
+        if(!submit_nv(wr?LAB_WRITE:LAB_READ,rel,n))return 0;
+        if(!wr)cp(buf,nv.dma->data,n*512);
+        buf+=n*512;rel+=n;count-=n;
+    }
+    return 1;
 }
 static const uint8_t *storage_sector(uint64_t lba){
     if(!execute_nv(READ_SECTOR,lba))return NULL;
@@ -201,9 +220,14 @@ static void storage_start(void){
     d->read_one=storage_sector;
     unsigned check=check_volume(&nv.vol);
     nv.stage=check?13+check:20;
+    if(!check && lab_layout(d)){
+        lab_enabled=1;
+        if(!ws_mount())lab_enabled=0;
+    }
 }
 static const char *storage_label(void){
-    if(nv.stage==20)return "NVMe   GPT   FAT32   Lab files OK   Read-only";
+    if(lab_enabled)return "NVMe  LABDATA  20 GiB    SSH / SFTP";
+    if(nv.stage==20)return "NVMe  Boot OK    LABDATA unavailable";
     if(nv.stage>=14)return "NVMe   Volume check failed     See SSH fs";
     return "NVMe   Unavailable     See SSH nvme";
 }
