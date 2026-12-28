@@ -25,6 +25,10 @@ Native is a freestanding x86-64 EFI application. The boot menu and Windows loade
 
 The boot processor owns packet processing and display updates. Interrupts wake it. The earliest timer deadline covers charts, telemetry, USB, DHCP or TCP. Link changes invalidate the old lease and session. Native reads the NIC's own MAC from hardware. The workstation authenticates with its Ed25519 key and can change adapters without updating the Dell.
 
+## Realtek receive
+
+[DMA receive](drivers/ethernet/dma.h) follows the ownership sequence used by [r8168](https://github.com/mtorromeo/r8168/blob/master/src/r8168_n.c) and [r8169](https://github.com/torvalds/linux/blob/master/drivers/net/ethernet/realtek/r8169_main.c). If OWN is set, the NIC still owns the descriptor and the caller can return to event handling. Once OWN clears, Native orders memory accesses, validates status and length, synchronizes the DMA buffer, copies the frame once and returns the descriptor to the NIC. The destination MAC is handled by the network stack. No timer or MAC-based retry gates the copy.
+
 ## Development
 
 Set the release version in [Cargo.toml](services/console/Cargo.toml) and update Cargo.lock. The build and checks call [version.sh](version.sh) to generate the C version strings.

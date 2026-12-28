@@ -6,6 +6,8 @@
 #include <string.h>
 #include "native.c"
 static Area simulated __attribute__((aligned(4096)));
+// The driver uses a 32-bit BAR. This host test is linked without PIE.
+static UINT16 registers[32];
 static void deliver(const UINT8 *pkt,UINTN size,UINT32 flags){
     assert(size<=1514);
     unsigned i=rd;
@@ -44,9 +46,26 @@ int main(int argc,char **argv){
         assert(ring->r[i].buf==(UINTN)payload(i));
         assert(ring->r[i].flags==(OWN|RX_BYTES|(i==NR-1?END:0)));
     }
-    zero(payload(rd),64);
-    ring->r[rd].flags=SINGLE|64;
-    assert(receive()==60&&get32(rx)==0&&!be16(rx+4));
-    puts("PASS: 1024 exchanges, 8 RX ring wraps, two bad descriptors discarded");
+    assert((UINTN)registers<=0xffffffffu-0x3e);
+    bar=(UINT32)(UINTN)registers;
+    unsigned pending=rd;
+    UINT32 owned=ring->r[rd].flags;
+    memset(rx,0xa5,sizeof(rx));
+    assert(!receive()&&rd==pending&&ring->r[rd].flags==owned&&rx[0]==0xa5);
+    // Back-to-back completions with different destinations. No extra frame
+    // may be consumed or retried on the basis of its destination address.
+    UINT8 pkt[1514];
+    for(unsigned i=0;i<NR;i++){
+        memset(pkt,i,sizeof(pkt));
+        if(i%3==0)cp(pkt,mac,6);
+        if(i%3==1)cp(pkt,broadcast,6);
+        if(i%3==2)pkt[0]=1;
+        UINTN size=i%2?sizeof(pkt):60;
+        rx[size]=0xa5;
+        deliver(pkt,size,SINGLE);
+        assert(rx[size]==0xa5);
+    }
+    assert(rd==pending&&frames==2048+2+NR&&dropped==2);
+    puts("PASS: DHCP, 9 RX ring wraps, ownership, bad descriptors and mixed destinations");
     return 0;
 }

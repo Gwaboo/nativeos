@@ -68,24 +68,17 @@ static UINTN receive(void){
         }
         return 0;
     }
+    // As in rtl8168_rx_interrupt, OWN clear is the completion signal.
+    // Order DMA reads after that observation, then consume the frame once.
+    fence();
     frames++;
-    fence();UINTN size=status&0x3fff;
+    UINTN size=status&0x3fff;
     if((status&(SINGLE|0x00200000))!=SINGLE||size<18||size>1518)size=0;
     if(size){
         size-=4;
         const volatile UINT8 *buffer=payload(rd);
-        // Synchronize before inspecting the completed, page-aligned frame.
-        // Poll in order, never consume an entry the chip still owns.
-        UINT64 begin=ticks();
-        while(ticks()-begin<hz/50000)__asm__ volatile("pause");
         sync_rx(rd,size);
         for(UINTN j=0;j<size;j++)rx[j]=buffer[j];
-        if(!eq(rx,broadcast,6)&&!eq(rx,mac,6)){
-            UINT64 until=ticks();
-            while(ticks()-until<hz/5000)__asm__ volatile("pause");
-            sync_rx(rd,size);
-            for(UINTN j=0;j<size;j++)rx[j]=buffer[j];
-        }
     }else dropped++;
     recycle(rd);rd=(rd+1)%NR;
     return size;

@@ -2,7 +2,7 @@
 
 A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal desktop after `ExitBootServices`.
 
-[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v19.4) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+[Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v19.5) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
 
 ## Hardware discovery and portability
 
@@ -172,7 +172,7 @@ Register references include the [Intel processor manuals](https://www.intel.com/
 
 ## SFTP storage and Native updates
 
-Native 19.4 exposes the following mounts to an authenticated client.
+Native 19.5 exposes the following mounts to an authenticated client.
 
 | SFTP path | Dell location |
 | --- | --- |
@@ -222,8 +222,8 @@ Use the identifiers reported by this Dell. BootNext is normally consumed by firm
 
 - [Menu 10](source/menu) keeps the original 1.6-second reveal, gives the selection two seconds and fades out for 0.4 seconds. It applies the original animation deltas in order and draws its own countdown. The four-second animation target excludes firmware boot and file loading. Bare Metal is the automatic selection. Space pauses, Up or Down changes selection, Enter starts it and Esc returns to firmware.
 - The menu loads `Motion.bin` from `\EFI\OptiPlexLab` on the NVMe EFI system partition. The 1280 × 720 animation is centered on the display. The 256-color frames update only changed parts of the framebuffer. An unsupported video mode or unavailable animation starts Windows.
-- [Native 19.4](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the desktop and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
-- F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The preceding Native and menu builds were retained as `N193.bak` and `M09.bak` on the Dell EFI partition.
+- [Native 19.5](source/native) saves the framebuffer address before leaving UEFI boot services. The boot processor presents the desktop and owns the Realtek RTL8168H DMA rings. The other processors run selected jobs and handle speed requests. It has no Intel graphics modesetting driver.
+- F12 → **Windows NVMe** bypasses the menu. The existing Ventoy [recovery app](source/recovery) can also start Windows. Run [Windows-First.cmd](recovery/Windows-First.cmd) as administrator on the original Dell to put Windows first. The preceding Native and menu builds were retained as `N194.bak` and `M09.bak` on the Dell EFI partition.
 
 ## Networking and key handling
 
@@ -240,6 +240,7 @@ The C driver handles DHCP, ARP, ICMP and the Ethernet frames for TCP. The Rust [
 | --- | --- |
 | Menu 08 | 59.9 FPS over 300 frames at 1920 × 1080 output. Framebuffer update mean 7.39 ms, maximum 9.14 ms. Monitor synchronization was not measured. |
 | Native 11.1 | Boot processor initial APIC ID 0, framebuffer 1920 × 1080, 1 Gbps, DHCP 192.168.1.223 |
+| Native 19.5 | Removed both timed RX waits and the destination-based reread. The Dell acquired DHCP at 1 Gbps. The first timed ping run verified 399/400 replies despite the Dell counting all replies. Follow-ups verified 2,000/2,000 randomized payloads and 400/400 repeat probes. Zero bad RX descriptors or overruns. A 524,289-byte SFTP round trip matched SHA-256. |
 | Native 19.4 | Dell booted at 1920 × 1080 with 1 Gbps Ethernet. Host tests verified all four edges of the Ethernet icon across six resolutions and link state changes. The 1080p reference comparison changed only the icon. |
 | Native 19.3 | The Dell booted with 1 Gbps Ethernet and 18,644 KiB of Native RAM. SSH opened all four apps with zero rendering errors and the 198,113-byte SFTP round trip matched. The keyboard and external exFAT drive enumerated. Six rendered views matched 19.2 with the version label held constant. Button edges and gaps were tested on the host. The VM tested keyboard, mouse, storage and both boot paths using a Windows loader stub. |
 | Native 19.2 | Dell booted with the keyboard and USB drive ready, 1 Gbps Ethernet and 18,696 KiB of Native RAM. Monitor and Settings → System reported zero rendering errors. Host checks covered key usages 4–103 and eight modifiers. QEMU exercised both Windows keys, Win+D, Shift, Caps Lock, keypad input, cursor movement and file preview. Physical key coverage and LED behavior remain unverified. |
@@ -296,4 +297,4 @@ bash source/native/check-storage.sh
 unshare -n bash source/native/services/console/check-dual.sh
 ```
 
-Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-19.4.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
+Builds write into each component's build directory and leave installed files alone. For the tested unsigned EFI binaries, download **OptiPlex-Lab-19.5.zip** from Releases and run `sha256sum -c SHA256SUMS` inside the extracted folder. The generated GitHub source archives omit binaries and animation data.
