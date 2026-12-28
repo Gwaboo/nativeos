@@ -31,16 +31,3 @@ static void paint_button(Bounds b,Button spec,const char *s,int active){
     Bounds r=button_rect(b,spec);
     button(r.x,r.y,r.w,s,active);
 }
-static void nav(Bounds b,const char *path,const char *action){
-    begin_layer();
-    box(b.x,b.y+APP_TOP,b.w,NAV_H,0x141829);
-    paint_button(b,nav_buttons[NAV_BACK],"<",0);
-    paint_button(b,nav_buttons[NAV_NEXT],">",0);
-    paint_button(b,nav_buttons[NAV_UP],"^",0);
-    Bounds field=nav_field(b);
-    box(field.x,field.y,field.w,field.h,0x222945);
-    label(field.x+10,field.y+19,field.x+field.w-10,16,FG,path);
-    paint_button(b,nav_buttons[NAV_ACTION],action,0);
-    box(b.x,b.y+CONTENT_Y,SIDE,b.h-CONTENT_Y-30,0x151c30);
-    box(b.x+SIDE-1,b.y+CONTENT_Y,1,b.h-CONTENT_Y-30,DESK_EDGE);
-}

@@ -41,6 +41,46 @@ static void scroll_checks(void){
     puts("PASS Files, preview and Console ranges, follow latest, overflow and modal isolation");
 }
 
+static void nav_press(const NavPane *pane,Bounds b,int action){
+    Bounds r=action==NAV_PATH?nav_field(b):button_rect(b,nav_buttons[action]);
+    assert(nav_click(pane,b,r.x+r.w/2,r.y+r.h/2));
+}
+static void check_navigation(Bounds b){
+    Bounds field=nav_field(b);
+    assert(field.x==b.x+SIDE&&field.w>0&&field.y>b.y+APP_TOP);
+    assert(field.y+field.h<b.y+CONTENT_Y);
+    for(int i=0;i<NAV_BUTTONS;i++){
+        Bounds r=button_rect(b,nav_buttons[i]);
+        assert(r.y==field.y&&r.h==field.h);
+        assert(i==NAV_ACTION?r.x>field.x+field.w:r.x+r.w<field.x);
+        assert(nav_at(b,r.x,r.y)==i);
+        assert(nav_at(b,r.x+r.w-1,r.y+r.h-1)==i);
+        assert(nav_at(b,r.x+r.w,r.y)==-1);
+        assert(nav_at(b,r.x-1,r.y)==-1);
+    }
+    assert(nav_at(b,field.x+1,field.y+1)==NAV_PATH);
+    assert(nav_at(b,field.x+field.w-1,field.y+field.h-1)==NAV_PATH);
+    assert(nav_at(b,field.x+field.w,field.y)==-1);
+    browser.index=browser.length=0;
+    file_go("/");file_go(HOME_PATH);
+    nav_press(&files_nav,b,NAV_BACK);
+    assert(computer()&&!files_enabled(NAV_BACK)&&!files_enabled(NAV_UP));
+    nav_press(&files_nav,b,NAV_UP); // Disabled Up must preserve forward history.
+    assert(files_enabled(NAV_NEXT));
+    nav_press(&files_nav,b,NAV_NEXT);
+    assert(same_text(browser.path,HOME_PATH)&&!files_enabled(NAV_NEXT));
+    nav_press(&files_nav,b,NAV_UP);assert(computer());
+    browser.count=0;nav_press(&files_nav,b,NAV_ACTION);assert(browser.count==3);
+    nav_press(&files_nav,b,NAV_PATH);assert(browser.mode==FILE_PATH);
+    file_key(HID_ESC,0);assert(browser.mode==FILE_LIST);
+    desk.section=SEC_SYSTEM;desk.last_section=desk.next_section=-1;
+    select_section(SEC_DISPLAY);
+    nav_press(&settings_nav,b,NAV_BACK);
+    assert(desk.section==SEC_SYSTEM&&!settings_enabled(NAV_UP));
+    nav_press(&settings_nav,b,NAV_NEXT);assert(desk.section==SEC_DISPLAY);
+    nav_press(&settings_nav,b,NAV_UP);assert(desk.section==SEC_SYSTEM);
+    assert(!settings_enabled(NAV_PATH));
+}
 static void check_controls(Bounds b){
     for(int i=0;i<FILE_BUTTONS;i++){
         Bounds r=button_rect(b,file_buttons[i]);
@@ -50,13 +90,7 @@ static void check_controls(Bounds b){
         assert(button_at(b,file_buttons,FILE_BUTTONS,r.x+r.w,r.y)==-1);
         assert(button_at(b,file_buttons,FILE_BUTTONS,r.x,r.y+r.h)==-1);
     }
-    for(int i=0;i<NAV_BUTTONS;i++){
-        Bounds r=button_rect(b,nav_buttons[i]);
-        assert(nav_at(b,r.x+r.w/2,r.y+r.h/2)==i);
-        assert(nav_at(b,r.x-1,r.y)==-1);
-    }
-    Bounds field=nav_field(b);
-    assert(nav_at(b,field.x+1,field.y+1)==NAV_PATH);
+    check_navigation(b);
     Bounds body=settings_body(b);
     for(int i=0;i<SETTING_ACTIONS;i++){
         Bounds r=button_rect(body,settings_actions[i].bounds);
@@ -117,6 +151,19 @@ int main(void){
     for(int i=0;i<APPS;i++)desk.order[i]=i;
     desktop_width=1600;desktop_height=900;task_y=867;
     wheel_checks();scroll_checks();
+    for(int scale=1;scale<=2;scale++){
+        viewport=(Damage){0,0,1200*scale,675*scale};
+        char path[PATH_CAP];
+        memset(path,'W',PATH_CAP-12);strcpy(path+PATH_CAP-12,"/folder.txt");
+        const char *tail=nav_fit(path,300*scale);
+        assert(begins(tail,"...")&&strstr(tail,"/folder.txt"));
+        int width=0;
+        while(*tail)width+=edit_advance(*tail++,px(16));
+        assert(width<=300*scale*64);
+        strcpy(path,"Computer");assert(same_text(nav_fit(path,300*scale),"Computer"));
+    }
+    viewport=(Damage){0};
+    puts("PASS navigation path fitting at standard and double density");
     check_controls((Bounds){10,51,WIN_MIN_W,WIN_MIN_H});
     check_controls(apps[APP_SETTINGS].initial);
     check_controls((Bounds){0,0,2560,1406});

@@ -39,7 +39,13 @@ static void files_button(int action){
     case NAV_ACTION:file_list();break;
     }
 }
-static const NavPane files_nav={"Refresh",PLACE_USB+8,files_location,files_row,sidebar_open,files_button};
+static int files_enabled(int action){
+    if(action==NAV_BACK)return browser.index>0;
+    if(action==NAV_NEXT)return browser.index+1<browser.length;
+    if(action==NAV_UP)return !computer()||browser.mode==FILE_VIEW;
+    return 1;
+}
+static const NavPane files_nav={"Refresh",NAV_REFRESH,PLACE_USB+8,files_location,files_row,sidebar_open,files_button,files_enabled};
 static void drive_icon(int x,int y,int usb){
     if(usb){
         box(x+10,y,19,14,0xc2cee2);

@@ -18,11 +18,18 @@ static int side_at(Bounds b,int x,int y,int step,int count){
     return i>=0&&i<count&&contains(side_rect(b,i,step),x,y)?i:-1;
 }
 enum { NAV_BACK,NAV_NEXT,NAV_UP,NAV_ACTION,NAV_BUTTONS,NAV_PATH };
+// Center three targets over the sidebar. The address tracks the content
+// divider at every window width, with one trailing action at the far edge.
+enum { NAV_Y=APP_TOP+(NAV_H-BUTTON_H)/2, NAV_GAP=6, NAV_SLOT=(SIDE-2*14)/3,
+       NAV_LEFT=(SIDE-3*NAV_SLOT+NAV_GAP)/2, NAV_END=114 };
 static const Button nav_buttons[NAV_BUTTONS]={
-    {8,APP_TOP+6,32},{44,APP_TOP+6,32},{80,APP_TOP+6,32},{-101,APP_TOP+6,91}
+    [NAV_BACK]={NAV_LEFT,NAV_Y,NAV_SLOT-NAV_GAP},
+    [NAV_NEXT]={NAV_LEFT+NAV_SLOT,NAV_Y,NAV_SLOT-NAV_GAP},
+    [NAV_UP]={NAV_LEFT+2*NAV_SLOT,NAV_Y,NAV_SLOT-NAV_GAP},
+    [NAV_ACTION]={-NAV_END,NAV_Y,NAV_END-8}
 };
 static Bounds nav_field(Bounds b){
-    return (Bounds){b.x+120,b.y+APP_TOP+6,b.w-230,BUTTON_H};
+    return (Bounds){b.x+SIDE,b.y+NAV_Y,b.w-SIDE-NAV_END-NAV_GAP,BUTTON_H};
 }
 static int nav_at(Bounds b,int x,int y){
     if(contains(nav_field(b),x,y))return NAV_PATH;

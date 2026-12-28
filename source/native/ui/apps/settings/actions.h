@@ -94,7 +94,13 @@ static void settings_button(int action){
     case NAV_ACTION:nav_open(GO_DESKTOP);break;
     }
 }
-static const NavPane settings_nav={"Desktop",SECTIONS,settings_location,settings_row,select_section,settings_button};
+static int settings_enabled(int action){
+    if(action==NAV_BACK)return desk.last_section>=0;
+    if(action==NAV_NEXT)return desk.next_section>=0;
+    if(action==NAV_UP)return desk.section!=SEC_SYSTEM;
+    return action==NAV_ACTION;
+}
+static const NavPane settings_nav={"Desktop",NAV_DESKTOP,SECTIONS,settings_location,settings_row,select_section,settings_button,settings_enabled};
 static void settings_click(Bounds b,int x,int y){
     if(desk.section==SEC_ABOUT){
         if(contains(button_rect(b,about_play),x,y))about_toggle(b);
