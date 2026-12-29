@@ -60,7 +60,7 @@ void lab_wait(uint64_t us){
     int r=poll(fds,nfds,timeout);
     slirp_pollfds_poll(gw,r<0,events,NULL);
 }
-unsigned lab_web_start(void){return asked++?0:wired_route.dns;}
+unsigned lab_web_start(void){return asked++?0:wired.route.dns;}
 void lab_web_finish(unsigned status){
     finished=1;fail=status;
     if(!status){
@@ -90,9 +90,9 @@ int main(void){
     gw=slirp_new(&cfg,&cb,NULL);assert(gw);
     rx_check=RX_VERIFIED;
     unsigned char seed[32];assert(getrandom(seed,32,0)==32);
-    addr=0x0a00020f;mac[0]=2;mac[5]=15;
-    wired_route=(LeaseRoute){0xffffff00,0x0a000202,0x0a000203};
-    console_run(addr,NULL,seed);
+    wired.addr=0x0a00020f;mac[0]=2;mac[5]=15;
+    wired.route=(LeaseRoute){0xffffff00,0x0a000202,0x0a000203};
+    console_run(wired.addr,NULL,seed);
     slirp_cleanup(gw);
     fprintf(stderr,"Native client tx=%u rx=%u status=%u\n",ntx,nrx,fail);
     return !finished||fail;

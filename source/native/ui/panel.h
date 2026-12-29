@@ -5,10 +5,15 @@
 #include "version.h"
 enum { BG=0x09111c, FG=0xeff5fc, BLUE=0x60c2ff,
        GREEN=0x56deb3, WARM=0xffbd70 };
-#define HISTORY 61
+// Bound the combined eight-window scene, including Store and two active
+// timers. Boot and recovery retain their smaller canvas.
+#define DISPLAY_OP_LIMIT 12288
+#include "../../display/raster.h"
+enum { HISTORY=PLOT_POINTS, MONITOR_CORES=4, MONITOR_ROWS=MONITOR_CORES+1 };
+_Static_assert(MONITOR_ROWS<=(unsigned)PLOTS,"one plot per core plus RAM");
 #include "network/phase.h"
 typedef struct {
-    uint8_t trace[4][HISTORY],job[4],points;
+    uint8_t trace[MONITOR_CORES][HISTORY],job[MONITOR_CORES],points;
     uint32_t ip,mbps,mhz,temperature;
     uint64_t total[4],available[4];
     uint8_t drive[4],state[4];
@@ -19,10 +24,6 @@ typedef struct {
 } Panel;
 static int panel_valid;
 static unsigned paint_charts;
-// Bound the combined eight-window scene, including Store and two active
-// timers. Boot and recovery retain their smaller canvas.
-#define DISPLAY_OP_LIMIT 12288
-#include "../../display/raster.h"
 static char *number(char *p,unsigned n){
     if(n>=10)p=number(p,n/10);
     *p++='0'+n%10;*p=0;return p;

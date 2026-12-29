@@ -2,7 +2,7 @@
 // Feed RAM into the same plot path as the four CPU traces.
 static void memory_trace(const Panel *p,uint8_t *data){
     unsigned first=HISTORY-p->points;
-    uint64_t lo=p->ram[60],hi=lo;
+    uint64_t lo=p->ram[HISTORY-1],hi=lo;
     for(unsigned i=first;i<HISTORY;i++){
         if(p->ram[i]<lo)lo=p->ram[i];
         if(p->ram[i]>hi)hi=p->ram[i];
@@ -23,35 +23,36 @@ static int draw_monitor(Bounds b){
         append_text(number(v,panel.temperature)," \260C");
         label(x+w-110,y,x+w,22,WARM,panel.temperature?v:"--");
     }
-    int step=(b.h-152-MENU_BAR_H)/5;
+    int step=(b.h-152-MENU_BAR_H)/MONITOR_ROWS;
     uint8_t ram[HISTORY];
-    for(int k=body_row;k<5;k++){
+    for(int k=body_row;k<MONITOR_ROWS;k++){
         begin_layer();
         int bottom=y+step*(k+1);
-        if(k==4)append_text(v,"RAM");
+        if(k==MONITOR_CORES)append_text(v,"RAM");
         else number(append_text(v,"Core "),k);
         label(x,bottom-25,x+90,18,FG,v);
         int span=w-218;
         int base=x+115;
         int height=clamp_value(step-17,22,100);
         static const unsigned series[]={0xffaf3c,0x79b5ff,0x43ddba,0xb8a0ff,0xf482ab};
+        _Static_assert(sizeof series/sizeof *series==MONITOR_ROWS,"one color per trace");
         unsigned c=series[k];
         box(base,bottom-height,span,height+1,0x0a1221);
         for(int j=1;j<6;j++)box(base+span*j/6,bottom-height,1,height,0x1d2b40);
         box(base,bottom-height/2,span,1,0x1d2b40);
         begin_layer();
-        if((k==4||panel.job[k]!=4)&&panel.points){
-            if(k==4)memory_trace(&panel,ram);
-            const uint8_t *data=k==4?ram:panel.trace[k];
+        if((k==MONITOR_CORES||panel.job[k]!=4)&&panel.points){
+            if(k==MONITOR_CORES)memory_trace(&panel,ram);
+            const uint8_t *data=k==MONITOR_CORES?ram:panel.trace[k];
             int left=dx(base),extent=dx(base+span)-left;
-            viewport=(Damage){left,0,extent*1600/((HISTORY-1)*PLOT_STEP),desktop_view.h};
+            viewport=(Damage){left,0,extent*1600/(SAMPLES-1),desktop_view.h};
             plot(0,bottom,HISTORY-panel.points,HISTORY-1,data,height,c,0x193045);
             viewport=desktop_view;
-            if(k==4)append_text(decimal(v,(unsigned)((panel.ram[60]*100+128)/256))," MiB");
+            if(k==MONITOR_CORES)append_text(decimal(v,(unsigned)((panel.ram[HISTORY-1]*100+128)/256))," MiB");
             else append_text(number(v,data[HISTORY-1]),"%");
         }else append_text(v,"Offline");
         begin_layer();
-        label(base+span+13,bottom-20,x+w,k==4?16:20,c,v);
+        label(base+span+13,bottom-20,x+w,k==MONITOR_CORES?16:20,c,v);
         if(body_pause(k+1))return 0;
     }
     append_text(capacity(append_text(v,"Last 12 s   /   RAM auto scale   /   "),panel.ram_free*4096,0)," free");

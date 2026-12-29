@@ -2,6 +2,7 @@
 # Page-relative offsets are identical on all three APs. The BSP fills in
 # the GDTR and far pointer before leaving firmware. Each local timer has a private 64-bit IDT.
 #include "../interrupts/vectors.h"
+#include "page.h"
 .text
 .balign 16
 .global speed_start,speed_end
@@ -14,13 +15,13 @@ speed_start:
     mov %ax,%ds
     movzwl %ax,%esi
     shll $4,%esi
-    lgdtl 0x1b0
+    lgdtl AP_GDTR
     mov %cr0,%eax
     andl $0x9fffffff,%eax
     orl $1,%eax
     mov %eax,%cr0
-    ljmpl *0x1b8
-.org speed_start+0x40
+    ljmpl *AP_FAR32
+.org speed_start+AP_ENTRY32
 .code32
     movw $16,%ax
     movw %ax,%ds
@@ -30,64 +31,64 @@ speed_start:
     movl $1,%eax
     cpuid
     shrl $24,%ebx
-    cmpl %ebx,0x200(%esi)
+    cmpl %ebx,AP_EXPECTED_ID(%esi)
     jne .Labort
-    mov %ebx,0x308(%esi)
+    mov %ebx,AP_ID(%esi)
     call .Lpat
     # A low PML4 mirrors the boot CPU's active mappings. Enable PAE,
     # OSFXSR and OSXMMEXCPT before entering the shared x86-64 image.
     movl %cr4,%eax
     orl $0x620,%eax
     movl %eax,%cr4
-    movl 0x230(%esi),%eax
+    movl AP_PML4(%esi),%eax
     movl %eax,%cr3
     movl $0xc0000080,%ecx
     rdmsr
     orl $0x100,%eax
-    orl 0x234(%esi),%eax
+    orl AP_NX(%esi),%eax
     wrmsr
     movl %cr0,%eax
     andl $-13,%eax
     orl $0x80010022,%eax
     movl %eax,%cr0
-    ljmpl *0x238(%esi)
+    ljmpl *AP_FAR64(%esi)
 .Labort:
     hlt
     jmp .Labort
 # Set the same PAT as the BSP before any worker can run. Paging is
 # disabled on the secondary processors, so no translations are live.
 .Lpat:
-    movl 0x240(%esi),%eax
-    movl 0x244(%esi),%edx
+    movl AP_PAT(%esi),%eax
+    movl (AP_PAT+4)(%esi),%edx
     movl %eax,%ecx
     orl %edx,%ecx
     jz .Lpat_done
     movl $0x277,%ecx
     wrmsr
     rdmsr
-    cmpl 0x240(%esi),%eax
+    cmpl AP_PAT(%esi),%eax
     jne .Labort
-    cmpl 0x244(%esi),%edx
+    cmpl (AP_PAT+4)(%esi),%edx
     jne .Labort
 .Lpat_done:
     ret
-.org speed_start+0x1b0
+.org speed_start+AP_GDTR
     .word 31
     .long 0
-    .word 0
+.org speed_start+AP_FAR32
     .long 0
     .word 8
-    .word 0
+.org speed_start+AP_GDT
     .quad 0
     .quad 0x00cf9b000000ffff
     .quad 0x00cf93000000ffff
     .quad 0x00af9b000000ffff
-.org speed_start+0x400
+.org speed_start+AP_ENTRY64
 .code64
     movl %esi,%r12d
-    movq 0x248(%r12),%rsp
+    movq AP_STACK(%r12),%rsp
     movq %r12,%rdi
-    call *0x260(%r12)
+    call *AP_ENTER(%r12)
     movq %r12,%rsi
     call .Lclock_init
     xorl %r15d,%r15d
@@ -102,14 +103,14 @@ speed_start:
     cpuid
     # MONITOR must cover the entire mailbox through AP_QUEUE_REQ.
     movzwl %ax,%eax
-    cmpl $32,%eax
+    cmpl $AP_MONITOR_BYTES,%eax
     jb .Lapply
     xorl %r13d,%r13d
     testl $0xf000,%edx
     jz .Lapply
     movl $0x20,%r13d
 .Lapply:
-    movl 0x280(%rsi),%ebp
+    movl AP_SPEED(%rsi),%ebp
     movl %ebp,%ebx
     andl $255,%ebx
     # Only the two verified hardware modes may touch performance MSRs.
@@ -118,7 +119,7 @@ speed_start:
     jb .Lunconfirmed
     cmpl $31,%ebx
     ja .Lunconfirmed
-    movl 0x204(%rsi),%edi
+    movl AP_SPEED_MODE(%rsi),%edi
     cmpl $3,%edi
     je .Lack
     cmpl $1,%edi
@@ -165,29 +166,29 @@ speed_start:
     # local timers must still run if a frequency request was rejected.
     xorl %ebx,%ebx
 .Lack:
-    movl %ebx,0x304(%rsi)
-    movl %r13d,0x30c(%rsi)
-    movl %ebp,0x300(%rsi)
+    movl %ebx,AP_RATIO(%rsi)
+    movl %r13d,AP_HINT(%rsi)
+    movl %ebp,AP_ACK(%rsi)
     movl AP_QUEUE_DONE(%rsi),%ebx
     call .Lnotify
 .Lwork:
     # One snapshot covers both timer and device IRQs across worker_step.
     movq AP_TIMER_COUNT(%rsi),%r14
     movq %r12,%rdi
-    call *0x268(%r12)
+    call *AP_STEP(%r12)
     movq %r12,%rsi
-    cmpl 0x344(%rsi),%r15d
+    cmpl JOB_ACK(%rsi),%r15d
     jne .Lreply
     cmpl AP_QUEUE_DONE(%rsi),%ebx
     je .Lcheck_speed
 .Lreply:
     movl AP_QUEUE_DONE(%rsi),%ebx
-    movl 0x344(%rsi),%r15d
+    movl JOB_ACK(%rsi),%r15d
     pushq %rax
     call .Lnotify
     popq %rax
 .Lcheck_speed:
-    cmpl %ebp,0x280(%rsi)
+    cmpl %ebp,AP_SPEED(%rsi)
     jne .Lapply
     # worker_step stays runnable for a job or any queued local deadline.
     # Still accept a speed change before starting the next turn.
@@ -199,15 +200,15 @@ speed_start:
     cli
     cmpl $-1,%r13d
     je .Lrecheck
-    leaq 0x280(%rsi),%rax
+    leaq AP_SPEED(%rsi),%rax
     xorl %ecx,%ecx
     xorl %edx,%edx
     monitor
 .Lrecheck:
-    cmpl %ebp,0x280(%rsi)
+    cmpl %ebp,AP_SPEED(%rsi)
     jne .Lspeed_pending
-    movl 0x284(%rsi),%eax
-    cmpl 0x344(%rsi),%eax
+    movl JOB_REQUEST(%rsi),%eax
+    cmpl JOB_ACK(%rsi),%eax
     jne .Lpending
     movl AP_QUEUE_REQ(%rsi),%eax
     cmpl AP_QUEUE_ACK(%rsi),%eax

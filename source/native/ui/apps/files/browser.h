@@ -34,10 +34,20 @@ static void file_message(const char *s){copy_text(browser.status,sizeof browser.
 static void file_list(void){
     unsigned h,a[3];
     browser.mode=FILE_LIST;browser.count=browser.more=browser.offset=browser.sel=0;
-    browser.media=ui_media();desk.last_row=-1;
+    desk.last_row=-1;
     if(!ws_idle()){file_message("Storage busy. Refresh when the transfer finishes.");return;}
-    refresh_devices(computer());
+    refresh_devices();browser.media=ui_media();
     browser.revision=ws_revision(mount_id(browser.path));
+    if(computer()){
+        _Static_assert((unsigned)MOUNTS<=FILE_PAGE,"mount list fits on a single page");
+        for(int i=0;i<MOUNTS;i++)if(file_devices[i].mounted){
+            Item *it=browser.items+browser.count++;
+            copy_text(it->name,sizeof it->name,mounts[i]+1);
+            it->dir=1;it->size=0;
+        }
+        append_text(number(browser.status,browser.count),browser.count==1?" drive":" drives");
+        return;
+    }
     if(ws_open(browser.path,64,&h)){file_message("Folder unavailable. Go up or refresh.");return;}
     int r=0;
     char name[257];
@@ -57,7 +67,6 @@ static void file_list(void){
     }
     if(ws_close(h)||r>1){browser.count=0;file_message("Read interrupted. Refresh the folder.");return;}
     char *p=number(browser.status,browser.count);
-    if(computer()){append_text(p,browser.count==1?" drive":" drives");return;}
     p=append_text(p," items   /   Page ");number(p,browser.page+1);
     if(!browser.count)file_message("No entries on this page");
 }

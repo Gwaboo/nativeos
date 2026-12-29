@@ -5,6 +5,7 @@
 #define LAB_CLOCK_H
 #include "../interrupts/vectors.h"
 #include "timer.h"
+#include "../cpu/page.h"
 typedef struct __attribute__((packed)){UINT16 limit;UINT64 base;} TablePtr;
 static UINT32 bsp_vectors[256][4] __attribute__((aligned(16)));
 static UINT32 ap_vectors[3][256][4] __attribute__((aligned(16)));
@@ -183,10 +184,11 @@ static void worker_clocks(void){
         set_gate(ap_vectors[k][VECTOR_QUEUE],24,base+AP_QUEUE_STUB);
         set_gate(ap_vectors[k][VECTOR_SPURIOUS],24,base+AP_SPURIOUS_STUB);
         TablePtr idtr={sizeof(ap_vectors[k])-1,(UINTN)ap_vectors[k]};
-        cp((UINT8 *)p+0x250,(UINT8 *)&idtr,sizeof(idtr));
-        p[0x210/4]=bsp;
-        p[0x218/4]=tsc_mode?2:1;
-        p[0x21c/4]=lapic_hz;
+        _Static_assert(AP_IDTR+sizeof idtr<=AP_ENTER,"worker IDTR overlap");
+        cp((UINT8 *)p+AP_IDTR,(UINT8 *)&idtr,sizeof(idtr));
+        p[AP_BSP_ID/4]=bsp;
+        p[AP_TIMER_MODE/4]=tsc_mode?2:1;
+        p[AP_LAPIC_HZ/4]=lapic_hz;
     }
 }
 #endif

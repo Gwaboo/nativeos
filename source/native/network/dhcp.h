@@ -22,25 +22,24 @@ static void network_loop(void){
     }
     nic_enable(cmd);
     ether_events();
-    Acquisition a;
-    forget_lease(&a);
+    forget_lease();
     for(;;){
         engine_dispatch();
         int changed=link_changed();
         unsigned speed=link_mbps();
-        if(!speed||changed)forget_lease(&a);
+        if(!speed||changed)forget_lease();
         UINT8 *packet;
         UINTN n=receive(&packet);
-        if(speed)dhcp_step(&a,ticks(),packet,n);
+        if(speed)dhcp_step(ticks(),packet,n);
         if(n)release_rx();
-        if(a.phase==NET_ONLINE){
+        if(wired.phase==NET_ONLINE){
             acks++;
             online_loop();
-            forget_lease(&a);
+            forget_lease();
             ui_network(NET_LINK,0);
             continue;
         }
-        ui_network(a.phase,speed);
-        if(!n)engine_wait(a.deadline,1);
+        ui_network(wired.phase,speed);
+        if(!n)engine_wait(wired.deadline,1);
     }
 }

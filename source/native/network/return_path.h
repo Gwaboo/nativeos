@@ -15,7 +15,7 @@ void lab_keep_path(UINT32 ip,UINT16 port){
 }
 static int tcp_input(const UINT8 *rx,UINTN n){
     int len=ipv4(rx,n,6);
-    if(len<20||len>1480||!eq(rx,mac,6)||get32(rx+30)!=addr||
+    if(len<20||len>1480||!eq(rx,mac,6)||get32(rx+30)!=wired.addr||
        be16(rx+36)!=2222||!rx[26]||rx[26]>=224)return 0;
     if((rx[47]&0x17)==2){
         candidate_path.ip=get32(rx+26);
@@ -26,7 +26,7 @@ static int tcp_input(const UINT8 *rx,UINTN n){
 }
 static int tcp_output(UINT8 *tx,UINTN n){
     const UINT8 *ip=tx+14;
-    if(n<40||n>1500||ip[0]!=0x45||ip[9]!=6||get32(ip+12)!=addr||
+    if(n<40||n>1500||ip[0]!=0x45||ip[9]!=6||get32(ip+12)!=wired.addr||
        be16(ip+20)!=2222||!be16(ip+22))return 0;
     UINT32 dst=get32(ip+16);
     UINT16 port=be16(ip+22);

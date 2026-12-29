@@ -8,6 +8,7 @@ static void panel_draw(const Panel *p){
 }
 // Independent point oracle for the original 360-column weighted interpolation.
 static void check_plot(void){
+    _Static_assert(PLOTS==5&&SAMPLES==361,"retained Monitor capacity");
     uint8_t samples[HISTORY];
     for(int i=0;i<HISTORY;i++)samples[i]=i%4<2?100:(i*37)%101;
     viewport=(Damage){0,0,1600,900};
@@ -25,6 +26,14 @@ static void check_plot(void){
         }
         assert(recording->ops[0].y==139-peak&&recording->ops[0].h==peak+3);
     }
+    begin_frame();
+    for(int i=0;i<PLOTS;i++)plot(0,140,0,HISTORY-1,samples,100,0,0);
+    assert(!recording->failed&&recording->nplots==PLOTS);
+    plot(0,140,0,HISTORY-1,samples,100,0,0);
+    assert(recording->failed&&recording->nplots==PLOTS);
+    begin_frame();
+    plot(0,140,0,HISTORY,samples,100,0,0);
+    assert(recording->failed&&!recording->nplots);
 }
 // Check the actual framebuffer, with the tray anchored to the bottom right.
 // Test the middle of each edge independently of the corner treatment.

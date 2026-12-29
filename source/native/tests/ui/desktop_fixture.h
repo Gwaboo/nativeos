@@ -36,7 +36,12 @@ static void wifi_load(int start){assert(!desk.borrowed&&start==WIFI_UI_SCAN);sca
 static const char *ui_wifi_status(void){return "No supported radio";}
 static void ui_metrics(void){assert(!desk.borrowed);desk.last_target=3100;copy_text(desk.time,10,"14:36");}
 static int ui_keys(char *out){(void)out;return 0;}
+#ifndef DRIVE_TEST
 static int ui_media(void){return media;}
+static void refresh_devices(void){
+    for(unsigned i=0;i<MOUNTS;i++)file_devices[i]=drive_view(i);
+}
+#endif
 #ifndef DOCUMENT_TEST
 unsigned ws_revision(unsigned vol){(void)vol;return media;}
 int volume_space(unsigned i,uint64_t *total,uint64_t *available){

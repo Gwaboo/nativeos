@@ -31,7 +31,7 @@ static int new_seed(UINT64 seed[4]){
     return 0;
 }
 void lab_stats(UINT32 *s){
-    s[0]=addr;s[1]=cpu_leaf(1,0).b>>24;s[2]=screen.width;s[3]=screen.height;
+    s[0]=wired.addr;s[1]=cpu_leaf(1,0).b>>24;s[2]=screen.width;s[3]=screen.height;
     s[4]=link_mbps();s[5]=acks;
     s[6]=frames;s[7]=sent;s[8]=dropped;s[9]=overflows;s[10]=icmp_out;s[11]=panel.mhz;
     s[12]=dma_coherent;s[13]=swaps;s[14]=flush_lines;s[15]=tx_busy;
@@ -99,7 +99,7 @@ void lab_send(UINTN n){
 extern void on_stack(UINT32 ip,const UINT8 *keys,const UINT64 *seed,void *top);
 static void online_loop(void){
     UINT64 seed[4]={0};
-    lease_due=renewal_tick(ticks(),lease);
+    lease_due=renewal_tick(ticks(),wired.lease);
     session_ended=0;
     ui_network(NET_ONLINE,link_mbps());
     // A fast DHCP server can reply before disk validation and worker
@@ -107,7 +107,7 @@ static void online_loop(void){
     while(boot_loading&&lab_read(NULL)>=0)lab_wait(200000);
     if(!session_ended&&!power_active&&stack_top&&new_seed(seed)){
         web_online=1;
-        on_stack(addr,provisioned?console_keys:NULL,seed,stack_top);
+        on_stack(wired.addr,provisioned?console_keys:NULL,seed,stack_top);
         web_online=0;
         if(web_pending||web_active)lab_web_finish(3);
         for(int i=0;i<4;i++)((volatile UINT64 *)seed)[i]=0;

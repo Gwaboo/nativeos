@@ -45,7 +45,7 @@ label(80, 180, 600, 28, 0x56deb3, link_status);
 int ok = present_frame(0, raster_span);
 ```
 
-The compositor reconstructs the old and new appearance of each changed region from commands and the optional wallpaper. It clips rectangles to the screen and skips spans already covered by earlier rectangles. The CPU backend compares strips in RAM. It never needs to read back from the hardware framebuffer. The current implementation allows 64 layers, 6,144 operations and ten plots of up to 425 samples per recorded scene. Each glyph consumes one operation. Keep large static images in the base layer.
+The compositor reconstructs the old and new appearance of each changed region from commands and the optional wallpaper. It clips rectangles to the screen and skips spans already covered by earlier rectangles. The CPU backend compares strips in RAM. It never needs to read back from the hardware framebuffer. Each scene allows 64 layers, with a default of 6,144 operations and a desktop limit of 12,288. The [plot limits](canvas.h) reserve five traces for four CPU cores and RAM. Each trace interpolates 61 readings into 361 positions. Each glyph consumes one operation. Keep large static images in the base layer.
 
 ## Prepared animation
 
@@ -53,13 +53,14 @@ The menu submits its changed 16-pixel tiles and countdown rows using `display_sp
 
 ## Memory at 1920 × 1080
 
-| Allocation | Previous dashboard | Shared renderer | With optional wallpaper |
-| --- | ---: | ---: | ---: |
-| Page allocation for renderer | 16,212 KiB | 212 KiB | 212 KiB |
-| Optional 32-bit wallpaper | 0 | 0 | 8,100 KiB |
-| Total | 16,212 KiB | 212 KiB | 8,312 KiB |
+| Desktop allocation | Single scanout page | With page flipping |
+| --- | ---: | ---: |
+| Canvas | 396 KiB | 396 KiB |
+| Extra scene | 0 | 196 KiB |
+| Total without wallpaper | 396 KiB | 592 KiB |
+| Total with the 8,100 KiB wallpaper | 8,496 KiB | 8,692 KiB |
 
-The 213,104-byte canvas includes both command lists, chart samples, damage rectangles and 2,048 bytes of strip storage. Fifty-three 4 KiB pages cover this canvas. These figures exclude application state, stack, image decoding, EFI code, the firmware-provided framebuffer and the separate menu animation asset. The hardware display surface already exists. Its pitch may include padding.
+The 404,464-byte desktop canvas takes 99 pages of 4 KiB. It contains two command lists, plot samples, damage rectangles and 2,048 bytes of strip storage. When [page flipping](../native/drivers/gpu/driver.h) is available, a third 200,160-byte scene takes 49 more pages. The totals exclude application state, stacks, decoding, EFI code, hardware scanout buffers and the separate boot animation.
 
 ## Backend boundary
 
@@ -70,7 +71,7 @@ The 213,104-byte canvas includes both command lists, chart samples, damage recta
 - `strips.h` clips and merges coverage during composition.
 - `span.h` owns writes and the completion fence. It uses aligned 64-byte stores for fully changed blocks and scalar writes for partial blocks.
 
-A future accelerator can consume span submissions here. It must copy or consume scratch pixels before their reuse, preserve draw order and implement completion. Accelerating rasterization itself would also require a command consumer. The current implementation has no GPU driver or vertical blank synchronization.
+A future accelerator can consume span submissions here. It must copy or consume scratch pixels before their reuse, preserve draw order and implement completion. Accelerating rasterization itself would also require a command consumer. The current display drivers handle scanout. The CPU still renders the scene.
 
 ## Verification
 

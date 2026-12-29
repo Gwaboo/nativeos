@@ -160,11 +160,12 @@ int main(void){
     suites[18]=0;suites[17]=8;assert(!sta_supported(suites,20)); // SAE only
     suites[17]=2;suites[11]=2;assert(!sta_supported(suites,20)); // TKIP only
     suites[6]=255;assert(!sta_supported(suites,20));
-    UINT8 wire[342];IPv4Lease other={0x11223344,0,0,0};
+    UINT8 wire[342];IPv4Lease other;
+    lease_begin(&other,0x11223344,1);
     UINT8 radio[6]={2,4,6,8,10,12};
-    assert(lease_request(wire,0,radio,1,other)==342);
+    assert(lease_request(wire,radio,&other)==342);
     assert(eq(wire+6,radio,6)&&eq(wire+70,radio,6)&&get32(wire+46)==other.xid);
-    assert(!xid&&!addr&&!server&&!lease&&!direct);
+    assert(!wired.xid&&!wired.addr&&!wired.server&&!wired.lease&&!wired.direct);
     const UINT8 *alive=NULL;
     wifi.events=0;csr[2]=0;dma[1024]=0;
     assert(iwl_alive(&alive)==IO_PENDING&&!alive);

@@ -204,12 +204,12 @@ int main(int argc,char **argv){
     for(int i=0;i<4;i++)assert(fread(h,4,4,f)==4&&h[2]==342&&fread(buf[i],1,342,f)==342);
     fclose(f);
     for(int i=0;i<1024;i++){
-        xid=get32(buf[0]+46);lease=addr=server=0;
-        assert(request(tx_buffer(),0)==342&&eq(ring->out[wr],buf[0],342));
-        assert(dhcp(deliver(buf[1],342,SINGLE|0x02040000),342,0));release_check();
-        assert(request(tx_buffer(),1)==342&&eq(ring->out[wr],buf[2],342));
-        assert(dhcp(deliver(buf[3],342,SINGLE|0x02040000),342,1));release_check();
-        assert(lease==43200&&addr==0xc0a801df);
+        lease_begin(&wired,get32(buf[0]+46),0);
+        assert(lease_request(tx_buffer(),mac,&wired)==342&&eq(ring->out[wr],buf[0],342));
+        assert(lease_reply(deliver(buf[1],342,SINGLE|0x02040000),342,mac,&wired));release_check();
+        assert(lease_request(tx_buffer(),mac,&wired)==342&&eq(ring->out[wr],buf[2],342));
+        assert(lease_reply(deliver(buf[3],342,SINGLE|0x02040000),342,mac,&wired));release_check();
+        assert(wired.lease==43200&&wired.addr==0xc0a801df);
     }
     assert(!rd&&frames==2048&&!dropped);
     deliver(buf[3],342,0x10000000);deliver(buf[3],342,SINGLE|0x00200000);

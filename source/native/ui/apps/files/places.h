@@ -6,10 +6,12 @@ static const char *const mounts[]={HOME_PATH,"/efi","/usb","/usb2","/usb3","/usb
 static const char *const personal[]={"Desktop","Documents","Downloads","Music","Pictures","Videos","Trash"};
 enum { MOUNTS=sizeof mounts/sizeof mounts[0], PERSONAL=sizeof personal/sizeof personal[0],
        DRIVE_STEP=90,DESK_FILES=16 };
-static struct {
+typedef struct {
     int mounted,rw;
     uint64_t total,available;
-} file_devices[MOUNTS];
+} DriveView;
+static DriveView file_devices[MOUNTS];
+static void refresh_devices(void);
 static struct {
     Item items[DESK_FILES];
     int count,ready;
@@ -28,15 +30,17 @@ static int mount_id(const char *s){
 }
 static int computer(void){return same_text(browser.path,"/");}
 static int row_height(void){return computer()?DRIVE_STEP:32;}
-static void refresh_devices(int space){
+// The virtual roots and volume_space both read cached metadata, even
+// while another client owns the volume. Never open a directory here.
+static DriveView drive_view(unsigned i){
     unsigned a[3];
-    for(int i=0;i<MOUNTS;i++){
-        int ok=!ws_stat(mounts[i],0,a);
-        file_devices[i].mounted=ok;
-        file_devices[i].rw=ok&&i!=1&&(a[1]&0222);
-        if(!ok||(space&&!volume_space(i,&file_devices[i].total,&file_devices[i].available)))
-            file_devices[i].total=file_devices[i].available=0;
+    DriveView d={0};
+    if(!ws_stat(mounts[i],0,a)){
+        d.mounted=1;
+        d.rw=i!=1&&(a[1]&0222);
+        volume_space(i,&d.total,&d.available);
     }
+    return d;
 }
 static void personal_path(char *p,int i){
     append_text(append_text(p,HOME_PATH "/"),personal[i]);
@@ -66,7 +70,7 @@ static void refresh_desktop(void){
 }
 // Run once after storage discovery, never from a paint callback.
 static void places_start(void){
-    refresh_devices(0);
+    refresh_devices();
     if(!file_devices[0].rw||!ws_idle())return;
     for(int i=0;i<PERSONAL;i++){
         char path[64];unsigned a[3];

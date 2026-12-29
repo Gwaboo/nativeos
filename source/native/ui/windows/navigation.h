@@ -27,7 +27,7 @@ static void nav_open(int to){
     w->visible=1;w->minimized=0;
     focus_app(id);
     if(path){
-        refresh_devices(0);
+        if(under_path(path,HOME_PATH))file_devices[0]=drive_view(0);
         file_go(!file_devices[0].mounted&&under_path(path,HOME_PATH)?"/":path);
     }
     if(section>=0)select_section(section);

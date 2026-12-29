@@ -39,7 +39,7 @@ static __attribute__((cold)) int nv_setup_workers(void){
     unsigned count=0,bsp=cpu_leaf(1,0).b>>24;
     for(unsigned core=1;core<=nv_admin.granted&&core<=NV_PAIR_WORKERS;core++){
         volatile UINT32 *p=speed_pages[core-1];
-        if(!p||!p[AP_ACK/4]||p[AP_ID/4]!=p[0x200/4]||!nv_extra_fits(d,core))break;
+        if(!p||!p[AP_ACK/4]||p[AP_ID/4]!=p[AP_EXPECTED_ID/4]||!nv_extra_fits(d,core))break;
         volatile UINT32 *entry=device_msix_slot(d,core);
         if(p[AP_ID/4]==bsp||!device_msix_target(entry,p[AP_ID/4],VECTOR_QUEUE))break;
         UINT64 dma=(UINTN)dma_pages(NV_PAIR_PAGES);

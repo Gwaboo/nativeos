@@ -85,7 +85,7 @@ int main(void){
     // decision, even if an early IRQ arrives or the assigned job stops.
     uint32_t *irq=(uint32_t *)(page+AP_TIMER_COUNT);
     for(unsigned mode=0;mode<=2;mode++){
-        *(uint32_t *)(page+0x218)=mode;
+        *(uint32_t *)(page+AP_TIMER_MODE)=mode;
         NativeTimer wake={0};
         uint64_t due=now+12;
         assert(queue_set(&local->queue,now,due,&wake));

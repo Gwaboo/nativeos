@@ -45,7 +45,7 @@ static int mock_read(uint32_t rel,unsigned count,uint8_t *buf);
 #define NV_WORKER_READ(core,r,n,b) mock_read(r,n,b)
 #include "drivers/nvme/storage.h"
 #include "core/interrupts/device_irq.h"
-enum { AP_ACK=0x300, AP_ID=0x308 };
+#include "core/cpu/page.h"
 static int speed_ready=1,clock_ready=1;
 static UINT32 speed[3][1024],*speed_pages[]={speed[0],speed[1],speed[2]};
 static _Alignas(4096) UINT8 pool[3][4096*NV_PAIR_PAGES];
@@ -89,7 +89,7 @@ static void fixture(void){
     lab_enabled=1;reg_set(0x1c,1);
     for(unsigned i=0;i<3;i++){
         speed[i][AP_ACK/4]=1;
-        speed[i][AP_ID/4]=speed[i][0x200/4]=9+i;
+        speed[i][AP_ID/4]=speed[i][AP_EXPECTED_ID/4]=9+i;
     }
 }
 static void begin(void){

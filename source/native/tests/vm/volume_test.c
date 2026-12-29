@@ -14,13 +14,9 @@ static const uint8_t *one(uint64_t n){
 static Volume boot;
 static void run(unsigned expect){
     reads=0;
-    Volume v=boot;
-    unsigned code=check_volume(&v);
+    unsigned code=check_volume(&boot);
     if(code!=expect){fprintf(stderr,"Got %u expected %u\n",code,expect);abort();}
-    if(!code){
-        printf("OK sector=%u native=%u CRC32=%08x reads=%u\n",sector,v.bytes[1],v.native_crc,reads);
-        boot=v;
-    }
+    if(!code)printf("OK sector=%u native=%u CRC32=%08x reads=%u\n",sector,boot.bytes[1],boot.native_crc,reads);
 }
 int main(int argc,char **argv){
     assert(argc==3);
@@ -42,13 +38,27 @@ int main(int argc,char **argv){
     bp[13]=0;run(2);bp[13]=spc;
     uint8_t *first=bp+boot.data*sector;
     uint8_t orig=first[0];first[0]=0;run(3);first[0]=orig;
-    reads=0;boot.next_budget=1024;
+    reads=0;boot.next_budget=20000;
+    FatWindow w={.base=UINT32_MAX};
     Entry e,dir;
-    assert(lookup(&boot,boot.root,DIR_EFI,&e)&&lookup(&boot,e.cluster,DIR_LAB,&dir));
-    assert(lookup(&boot,dir.cluster,FILE_NATIVE,&e));
+    assert(lookup(&boot,&w,boot.root,DIR_EFI,&e)&&lookup(&boot,&w,e.cluster,DIR_LAB,&dir));
+    assert(lookup(&boot,&w,dir.cluster,FILE_NATIVE,&e));
+    // The fixture writes Native.efi contiguously. Charge every logical
+    // cluster hop, but read each 128-entry FAT window only once.
+    unsigned data=(e.bytes+sector-1)/sector,clusters=(data+spc-1)/spc;
+    unsigned windows=((e.cluster%128)+clusters+127)/128;
+    uint32_t crc=boot.native_crc;
+    reads=0;w.base=UINT32_MAX;boot.next_budget=data+clusters;
+    assert(check_asset(&boot,&w,e,FILE_NATIVE)&&boot.native_crc==crc&&!boot.next_budget);
+    assert(reads==data+windows);
+    printf("PASS Native.efi %u clusters, %u FAT reads, %u reads saved\n",clusters,windows,clusters-windows);
     uint8_t *fat=bp+sector*boot.fat+4*e.cluster;
+    uint8_t saved[4];memcpy(saved,fat,4);
     memcpy(fat,&e.cluster,4);run(5);
     memset(fat,0,4);run(5);
+    // The failed walk ended on the first FAT window. A fresh verification
+    // must see the repaired link even when the same Volume is reused.
+    memcpy(fat,saved,4);run(0);assert(boot.native_crc==crc);
     free(img);
     puts("PASS wrong GUID, header CRC, table CRC, invalid BPB, missing EFI, FAT cycle and free cluster");
 }

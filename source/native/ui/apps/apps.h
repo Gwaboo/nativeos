@@ -54,14 +54,16 @@ static void apps_media_changed(void){
     if(shown(APP_SETTINGS))device_sync();
     refresh_desktop();note_check();
     if(browser.media!=(unsigned)ui_media()&&ws_idle()){
-        browser.media=ui_media();refresh_devices(0);ui_metrics();desk.dirty=1;
+        browser.media=ui_media();ui_metrics();desk.dirty=1;
         if(desk.windows[APP_FILES].visible){
             int m=mount_id(browser.path);
             if(m>=2||computer()){
                 if(desk.owner==APP_FILES&&desk.menu!=MENU_START&&desk.menu!=MENU_DESK)desk.menu=MENU_NONE;
                 file_go("/");
+                return;
             }
         }
+        refresh_devices();
     }
 }
 static void apps_after_input(void){

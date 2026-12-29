@@ -58,12 +58,12 @@ static void worker_arm(uint8_t *page,WorkerPrivate *local,uint64_t now){
     // arrive instead of writing zero while it is being delivered.
     if(!when&&(!previous||!tick_before(now,previous)))return;
 #ifndef WORKER_TEST
-    uint32_t mode=*(uint32_t *)(page+0x218);
+    uint32_t mode=*(uint32_t *)(page+AP_TIMER_MODE);
     if(mode==2){
         __asm__ volatile("wrmsr"::"c"(0x6e0u),"a"((uint32_t)when),"d"((uint32_t)(when>>32)):"memory");
     }else if(mode==1){
-        uint32_t count=when?apic_count(when-now,*(uint64_t *)(page+JOB_CLOCK),*(uint32_t *)(page+0x21c)):0;
-        if(*(uint32_t *)(page+0x224))
+        uint32_t count=when?apic_count(when-now,*(uint64_t *)(page+JOB_CLOCK),*(uint32_t *)(page+AP_LAPIC_HZ)):0;
+        if(*(uint32_t *)(page+AP_X2APIC))
             __asm__ volatile("wrmsr"::"c"(0x838u),"a"(count),"d"(0):"memory");
         else *(volatile uint32_t *)(uintptr_t)0xfee00380=count;
     }

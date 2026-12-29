@@ -315,7 +315,7 @@ int lab_read(const unsigned char **buf){
  int n=read(fd,rx+14,1500);
  if(n<40||rx[23]!=6)return 0;
  cp(hop+4,rx+34,2);
- addr=0xc0000202;mac[0]=2;mac[5]=2;
+ wired.addr=0xc0000202;mac[0]=2;mac[5]=2;
  cp(rx,mac,6);cp(rx+6,hop,6);put16(rx+12,0x800);
  int size=tcp_input(rx,n+14);
  if(size){

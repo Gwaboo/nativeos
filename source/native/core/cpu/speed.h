@@ -30,7 +30,7 @@ static void speed_prepare(void){
         ids[n++]=p.ProcessorId;
     }
     UINTN size=(UINTN)speed_end-(UINTN)speed_start;
-    if(n!=4||size<=0x400||size>0xb00)return;
+    if(n!=4||size<=AP_ENTRY64||size>AP_CODE_LIMIT)return;
     EFI_PHYSICAL_ADDRESS pool=0x9ffff;
     if(EFI_ERROR(BS->AllocatePages(AllocateMaxAddress,EfiLoaderCode,3,&pool))||pool<4096)return;
     for(unsigned i=0;i<3;i++){
@@ -38,10 +38,10 @@ static void speed_prepare(void){
         UINT8 *page=(UINT8 *)(UINTN)addr;
         zero(page,4096);cp(page,speed_start,size);
         cp(page+JOB_CLOCK,(UINT8 *)&hz,8);
-        UINT32 table=addr+0x1c0,entry=addr+0x40;
-        cp(page+0x1b2,(UINT8 *)&table,4);
-        cp(page+0x1b8,(UINT8 *)&entry,4);
-        page[0x200]=ids[i+1];
+        UINT32 table=addr+AP_GDT,entry=addr+AP_ENTRY32;
+        cp(page+AP_GDTR+2,(UINT8 *)&table,4);
+        cp(page+AP_FAR32,(UINT8 *)&entry,4);
+        page[AP_EXPECTED_ID]=ids[i+1];
         speed_pages[i]=(volatile UINT32 *)(UINTN)addr;
     }
 }
@@ -65,18 +65,18 @@ static int speed_ipi(UINT32 dest,UINT32 vector){
 }
 #include "mailbox.h"
 static int speed_send(volatile UINT32 *p,UINT32 word){
-    UINT32 id=p[0x200/4];
+    UINT32 id=p[AP_EXPECTED_ID/4];
     if(!p[AP_ACK/4]){
         p[AP_SPEED/4]=word;
         if(!speed_ipi(id,0xc500))return 0;
         io_delay(ticks_ms(10));
         if(!speed_ipi(id,0x4600|((UINTN)p>>12)))return 0;
         io_delay(ticks_ms(1));
-        if(p[0x300/4]!=word&&!speed_ipi(id,0x4600|((UINTN)p>>12)))return 0;
+        if(p[AP_ACK/4]!=word&&!speed_ipi(id,0x4600|((UINTN)p>>12)))return 0;
     }else if(!worker_post(p,AP_SPEED,word))return 0;
     if(!io_register(p+AP_ACK/4,4,~0u,word,ticks_ms(100),ticks_us(100)))return 0;
     // Startup proves identity and liveness separately from speed readback.
-    return p[AP_ID/4]==id&&(!speed_ready||p[0x304/4]==(word&255));
+    return p[AP_ID/4]==id&&(!speed_ready||p[AP_RATIO/4]==(word&255));
 }
 static int speed_all(unsigned ratio){
     // A zero ratio is reserved for the first frequency-neutral handshake.
@@ -87,12 +87,12 @@ static int speed_all(unsigned ratio){
     return ok;
 }
 static unsigned speed_confirmed(unsigned ratio){
-    if(ratio<8||ratio>31||(speed_ready&&!speed_pages[0][0x204/4]))return 0;
+    if(ratio<8||ratio>31||(speed_ready&&!speed_pages[0][AP_SPEED_MODE/4]))return 0;
     unsigned count=1;
     if(speed_ready)for(unsigned i=0;i<3;i++){
         volatile UINT32 *p=speed_pages[i];
-        count+=p[0x300/4]!=0 && p[0x300/4]==p[0x280/4] &&
-               p[0x304/4]==ratio && p[0x308/4]==p[0x200/4];
+        count+=p[AP_ACK/4]!=0 && p[AP_ACK/4]==p[AP_SPEED/4] &&
+               p[AP_RATIO/4]==ratio && p[AP_ID/4]==p[AP_EXPECTED_ID/4];
     }
     return count;
 }
@@ -129,15 +129,15 @@ static int worker_mapping(void){
     UINT32 nx=cpu_counter(0xc0000080)&0x800;
     for(unsigned i=0;i<3;i++){
         volatile UINT32 *p=speed_pages[i];
-        p[0x230/4]=(UINT32)low;
-        p[0x234/4]=nx;
-        p[0x238/4]=(UINT32)(UINTN)p+0x400;
-        p[0x23c/4]=24;
+        p[AP_PML4/4]=(UINT32)low;
+        p[AP_NX/4]=nx;
+        p[AP_FAR64/4]=(UINT32)(UINTN)p+AP_ENTRY64;
+        p[(AP_FAR64+4)/4]=24;
         UINT64 top=stacks+(i+1)*stack_pages*4096;
         UINT64 entry=(UINTN)worker_enter,step=(UINTN)worker_step;
-        cp((UINT8 *)p+0x248,(UINT8 *)&top,8);
-        cp((UINT8 *)p+0x260,(UINT8 *)&entry,8);
-        cp((UINT8 *)p+0x268,(UINT8 *)&step,8);
+        cp((UINT8 *)p+AP_STACK,(UINT8 *)&top,8);
+        cp((UINT8 *)p+AP_ENTER,(UINT8 *)&entry,8);
+        cp((UINT8 *)p+AP_STEP,(UINT8 *)&step,8);
     }
     return 1;
 }
@@ -155,7 +155,7 @@ static __attribute__((cold)) void speed_init(int test){
     if(!worker_mapping())return;
     worker_clocks();
     // Mode 0 is frequency-neutral. Only the VM uses mode 3 for mock replies.
-    for(unsigned i=0;i<3;i++)speed_pages[i][0x204/4]=test?3:control;
+    for(unsigned i=0;i<3;i++)speed_pages[i][AP_SPEED_MODE/4]=test?3:control;
     if(!speed_all(control||test?31:0)||
        io_probe(workers_ticking,NULL,NULL,ticks()+ticks_ms(100),ticks_ms(1))!=IO_DONE)return;
     speed_ready=1;
@@ -165,7 +165,7 @@ static __attribute__((cold)) void speed_init(int test){
     __asm__ volatile("wrmsr"::"c"(0x770),"a"(1),"d"(0):"memory");
     if(!(cpu_counter(0x770)&1))return;
     speed_caps=(UINT32)cpu_counter(0x771);
-    for(unsigned i=0;i<3;i++)speed_pages[i][0x204/4]=2;
+    for(unsigned i=0;i<3;i++)speed_pages[i][AP_SPEED_MODE/4]=2;
     UINT32 state[4]={0};
     apply_frequency(3100,state);
 }

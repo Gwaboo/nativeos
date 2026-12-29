@@ -4,7 +4,7 @@
 #ifndef NATIVE_MAILBOX_H
 #define NATIVE_MAILBOX_H
 #include "../interrupts/vectors.h"
-enum { AP_SPEED=0x280, AP_ACK=0x300, AP_ID=0x308, AP_HINT=0x30c };
+#include "page.h"
 static inline void worker_publish(volatile uint32_t *p,unsigned offset,uint32_t word,int kick){
     __atomic_store_n(p+offset/4,word,__ATOMIC_RELEASE);
     if(kick)speed_deliver(p[AP_ID/4],VECTOR_WORKER);
@@ -23,7 +23,7 @@ static int speed_post(unsigned ratio){
     int kick=0;
     for(unsigned i=0;i<3;i++){
         volatile uint32_t *p=speed_pages[i];
-        if(!p[AP_ACK/4]||p[AP_ID/4]!=p[0x200/4])return 0;
+        if(!p[AP_ACK/4]||p[AP_ID/4]!=p[AP_EXPECTED_ID/4])return 0;
         kick|=p[AP_HINT/4]==UINT32_MAX;
     }
     if(kick&&!speed_icr_idle())return 0;

@@ -7,7 +7,9 @@
 #ifndef DISPLAY_OP_LIMIT
 #define DISPLAY_OP_LIMIT 6144
 #endif
-enum { MAX_LAYERS=64, MAX_OPS=DISPLAY_OP_LIMIT, PLOTS=10, SAMPLES=425 };
+enum { MAX_LAYERS=64, MAX_OPS=DISPLAY_OP_LIMIT };
+// The last sample is the shared endpoint of the interpolated intervals.
+enum { PLOTS=5, PLOT_POINTS=61, PLOT_STEP=6, SAMPLES=(PLOT_POINTS-1)*PLOT_STEP+1 };
 enum { FILL, LETTER, TRACE, POINTER };
 typedef struct {
     int16_t x,y,w,h;

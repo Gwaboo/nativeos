@@ -4,12 +4,10 @@
 #ifndef LAB_WORKER_H
 #define LAB_WORKER_H
 #include <stdint.h>
+#include <stddef.h>
+#include "page.h"
 #include "../memory/lines.h"
 #include "../timers/queue.h"
-#define JOB_REQUEST 0x284
-#define JOB_CLOCK 0x208
-#define JOB_REPLY 0x340
-#define JOB_PRIVATE (JOB_REPLY+CACHE_LINE)
 #define JOB_BATCH 1024
 enum { JOB_IDLE, JOB_PRNG, JOB_FILTER, JOB_BENCH, JOB_STOP };
 typedef struct {
@@ -25,7 +23,10 @@ typedef struct {
     uint32_t irq,expired;
 } WorkerPrivate;
 _Static_assert(sizeof(Worker)==CACHE_LINE && JOB_REPLY%CACHE_LINE==0,"one reply line");
-_Static_assert(JOB_REQUEST/CACHE_LINE==0x280/CACHE_LINE &&
-               JOB_REPLY/CACHE_LINE>0x300/CACHE_LINE,"mailbox separation");
-_Static_assert(JOB_PRIVATE+sizeof(WorkerPrivate)<=0x400,"worker code overlap");
+_Static_assert(JOB_REPLY+offsetof(Worker,ack)==JOB_ACK,"assembly reads worker acknowledgement");
+_Static_assert(AP_TIMER_COUNT%8==0&&AP_QUEUE_IRQ==AP_TIMER_COUNT+4,"paired IRQ snapshot");
+_Static_assert(AP_SPEED%CACHE_LINE==0&&JOB_REQUEST==AP_SPEED+4&&
+               AP_QUEUE_REQ+4<=AP_SPEED+AP_MONITOR_BYTES,"requests outside monitored range");
+_Static_assert(AP_ACK%CACHE_LINE==0&&AP_QUEUE_SEEN+4<=JOB_REPLY,"reply overlap");
+_Static_assert(JOB_PRIVATE+sizeof(WorkerPrivate)<=AP_ENTRY64,"worker code overlap");
 #endif

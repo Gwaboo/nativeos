@@ -1087,7 +1087,7 @@ static void vm_check(void){
     #define CHECKJOB(cond) do{if(!(cond)){ \
         const char *hx="0123456789abcdef"; \
         UINT32 values[12]={__LINE__,result[1],result[2],result[4],result[5],(UINT32)hz, \
-          speed_pages[0][0x284/4],speed_pages[0][0x344/4],speed_pages[1][0x284/4],speed_pages[1][0x344/4],speed_pages[2][0x284/4],speed_pages[2][0x344/4]}; \
+          speed_pages[0][JOB_REQUEST/4],speed_pages[0][JOB_ACK/4],speed_pages[1][JOB_REQUEST/4],speed_pages[1][JOB_ACK/4],speed_pages[2][JOB_REQUEST/4],speed_pages[2][JOB_ACK/4]}; \
         for(unsigned u=0;u<12;u++){for(int j=7;j>=0;j--)__asm__ volatile("outb %0,$0xe9"::"a"(hx[(values[u]>>(j*4))&15])); \
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)' '));} \
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'!'));stop("Job test failed");}}while(0)

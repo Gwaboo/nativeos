@@ -12,7 +12,7 @@ The [partition planner](boot/disk/plan.h) checks the whole drive through UEFI Bl
 
 1. [Boot](boot/entry.h) prepares the framebuffer, memory, processor information and console credentials while firmware services are available.
 2. After leaving UEFI boot services, [run](native.c) paints the first desktop frame, starts storage, sets up the CPUs and enters the network loop.
-3. [Network startup](network/dhcp.h) starts USB while the Realtek PHY settles. With no supported NIC, the desktop and local USB service continue offline. With a NIC but no cable, Native waits for a link. DHCP retries use deadlines so the desktop can keep drawing.
+3. [Network startup](network/dhcp.h) starts USB while the Realtek PHY settles. With no supported NIC, the desktop and local USB service continue offline. With a NIC but no cable, Native waits for a link. Ethernet and Wi-Fi share [DHCP transitions](network/wire.h). Each holds its own address, route and retry deadline.
 4. A matching ACK enables the IP services. The [console bridge](services/console.h) supports one full session and a concurrent read-only SSH connection for `status`, `net`, `irq`, `help` and `exit`. Each connection authenticates separately. After a link loss, reconnect with the same key once the desktop shows an address and port again. Check the file after an interrupted transfer.
 
 ## Source map
@@ -55,7 +55,7 @@ The [VM harness](tests/vm/boot.h) reads the live OVMF boot order and then inject
 
 The SSH commands `jitter` and `limits` return to the executor between observations. An absolute 100 Âµs schedule skips missed periods. The [sample window](core/timers/sample.h) tracks deadlines and the [percentile calculation](core/timers/gap.h) keeps full-width TSC differences. Clock requests and worker jobs publish once and return on acknowledgement or timeout. RAM benchmarks service the desktop and network between timed batches.
 
-The [engine](core/engine.h) uses two 64-bit values per pass, the current timestamp and the time until the next deadline. The [dispatcher](core/dispatch.h) combines the earliest queued timer with USB, audio, Wi-Fi, DHCP, TCP and lease deadlines on core 0. Each worker has a local timer and uses the same [queue implementation](core/timers/queue.h). A turn takes up to eight due timers. Remaining due work keeps the CPU runnable.
+The [engine](core/engine.h) uses two 64-bit values per pass, the current timestamp and the time until the next deadline. The [dispatcher](core/dispatch.h) combines the earliest queued timer with USB, audio, Wi-Fi, DHCP, TCP and lease deadlines on core 0. Each worker has a local timer and uses the same [queue implementation](core/timers/queue.h). C and assembly share the [worker page layout](core/cpu/page.h). A turn takes up to eight due timers. Remaining due work keeps the CPU runnable.
 
 Core 0 stays awake between events. It executes `PAUSE` and checks volatile interrupt latches until a one-shot timer or device interrupt signals work. This wait never polls device registers or rings. The `irq` report and load charts count it as logical idle time. The active clock and RAPL package power readings include it. The `irq latency` command measures timer interrupt entry to foreground resumption during this wait.
 

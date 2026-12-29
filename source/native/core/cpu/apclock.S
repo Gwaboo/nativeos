@@ -1,4 +1,5 @@
 #include "../interrupts/vectors.h"
+#include "page.h"
 # Interrupts can land inside C with any register values and a high stack.
 # Resolve this AP's page from RIP. No vector state is touched by these stubs.
 .org speed_start+AP_CLOCK_STUB
@@ -10,7 +11,7 @@
     push %rcx
     push %rdx
     xorl %eax,%eax
-    cmpl $0,.Lpage+0x224(%rip)
+    cmpl $0,.Lpage+AP_X2APIC(%rip)
     je .Lack_mmio
     movl $0x80b,%ecx
     xorl %edx,%edx
@@ -33,7 +34,7 @@
     jmp .Lap_eoi
 # ECX = x2APIC index, EAX = value. All three APs use this same routine.
 .Llocal_write:
-    cmpl $0,0x224(%rsi)
+    cmpl $0,AP_X2APIC(%rsi)
     je .Llocal_mmio
     xorl %edx,%edx
     wrmsr
@@ -44,13 +45,13 @@
     movl %eax,(%rcx)
     ret
 .Lclock_init:
-    cmpl $0,0x218(%rsi)
+    cmpl $0,AP_TIMER_MODE(%rsi)
     je .Lclock_ret
-    lidt 0x250(%rsi)
+    lidt AP_IDTR(%rsi)
     movl $0x1b,%ecx
     rdmsr
     andl $0x400,%eax
-    movl %eax,0x224(%rsi)
+    movl %eax,AP_X2APIC(%rsi)
     movl $0x808,%ecx
     movl $0xd0,%eax
     call .Llocal_write
@@ -62,7 +63,7 @@
     call .Llocal_write
     movl $0x832,%ecx
     movl $VECTOR_CLOCK,%eax
-    cmpl $2,0x218(%rsi)
+    cmpl $2,AP_TIMER_MODE(%rsi)
     jne .Lset_lvt
     orl $0x40000,%eax
 .Lset_lvt:
@@ -77,9 +78,9 @@
     ret
 # Bootstrap probe only. The worker queue owns all later deadlines.
 .Lprobe_alarm:
-    cmpl $2,0x218(%rsi)
+    cmpl $2,AP_TIMER_MODE(%rsi)
     jne .Lcount
-    movq 0x208(%rsi),%rcx
+    movq JOB_CLOCK(%rsi),%rcx
     shrq $10,%rcx
     rdtsc
     shlq $32,%rdx
@@ -91,7 +92,7 @@
     wrmsr
     ret
 .Lcount:
-    movl 0x21c(%rsi),%eax
+    movl AP_LAPIC_HZ(%rsi),%eax
     shrl $10,%eax
     movl $0x838,%ecx
     jmp .Llocal_write
@@ -99,10 +100,10 @@
 # A published reply wakes the boot core. Never spin on a busy ICR.
 # The absolute request timeout remains armed if delivery is unavailable.
 .Lnotify:
-    cmpl $0,0x218(%rsi)
+    cmpl $0,AP_TIMER_MODE(%rsi)
     je .Lclock_ret
-    movl 0x210(%rsi),%edx
-    cmpl $0,0x224(%rsi)
+    movl AP_BSP_ID(%rsi),%edx
+    cmpl $0,AP_X2APIC(%rsi)
     je .Lnotify_mmio
     movl $0x830,%ecx
     movl $VECTOR_WORKER,%eax

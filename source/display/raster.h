@@ -89,10 +89,9 @@ static void letter_span(const DrawOp *op,int x,int y,int n,uint32_t *dst){
 }
 // Interpolate directly into the retained plot. Only the sampled endpoints
 // can set a new peak. Round once, after interpolation and scaling.
-enum { PLOT_STEP=6 };
 static void plot(int x,int floor,int first,int last,const uint8_t *height,
                  int scale,uint32_t line,uint32_t shade){
-    if(first<0||last<first||last>(SAMPLES-1)/PLOT_STEP||recording->nplots>=PLOTS){
+    if(first<0||last<first||last>=PLOT_POINTS||recording->nplots>=PLOTS){
         recording->failed=1;return;
     }
     unsigned k=recording->nplots++;

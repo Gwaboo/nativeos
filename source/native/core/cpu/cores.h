@@ -6,7 +6,7 @@ static unsigned loads[4];
 static int worker_snapshot(unsigned k,Worker *out){
     if(k<1||k>3||!speed_ready)return 0;
     volatile UINT32 *p=speed_pages[k-1];
-    if(!p[0x300/4]||p[0x308/4]!=p[0x200/4])return 0;
+    if(!p[AP_ACK/4]||p[AP_ID/4]!=p[AP_EXPECTED_ID/4])return 0;
     volatile Worker *src=(volatile Worker *)(p+JOB_REPLY/4);
     unsigned v=src->seq;
     if(v&1)return 0;
@@ -44,7 +44,7 @@ int lab_core(unsigned k,unsigned op,uint64_t *v,uint64_t *ticket){
     Worker w={0};
     if(!worker_snapshot(k,&w))return await_worker(ticks(),ticket,0);
     volatile UINT32 *p=speed_pages[k-1],*command=p+JOB_REQUEST/4;
-    v[1]=p[0x308/4];
+    v[1]=p[AP_ID/4];
     if(op&&!ticket[1]){
         if(op!=JOB_STOP&&(w.active||w.ack!=*command)){
             if(*ticket)timer_cancel(&command_wake);

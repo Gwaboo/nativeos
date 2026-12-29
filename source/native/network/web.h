@@ -17,7 +17,7 @@ unsigned lab_web_start(void){
     if(!web_pending)return 0;
     web_pending=0;
     web_active=1;
-    return wired_route.dns;
+    return wired.route.dns;
 }
 void lab_web_finish(unsigned failure){
     outbound=(WebRoute){0};

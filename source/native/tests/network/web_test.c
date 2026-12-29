@@ -17,33 +17,33 @@ static uint8_t *tx_buffer(void){return tx;}
 static int send(size_t n){assert(n==42);sends++;return 1;}
 #include "network/web_route.h"
 static void route_test(void){
-    addr=0x0a00020f;mac[0]=2;mac[5]=15;
+    wired.addr=0x0a00020f;mac[0]=2;mac[5]=15;
     assert(!web_network());
-    wired_route=(LeaseRoute){0xffffff00,0x0a000202,0x0a000203};
-    assert(web_network()&&lab_web_route(wired_route.dns,0)==0);
-    assert(sends==1&&get32(tx+38)==wired_route.dns);
-    assert(!lab_web_route(wired_route.dns,0)&&sends==1);
+    wired.route=(LeaseRoute){0xffffff00,0x0a000202,0x0a000203};
+    assert(web_network()&&lab_web_route(wired.route.dns,0)==0);
+    assert(sends==1&&get32(tx+38)==wired.route.dns);
+    assert(!lab_web_route(wired.route.dns,0)&&sends==1);
     memcpy(rx,tx,42);cp(rx,mac,6);cp(rx+32,mac,6);rx[11]=3;cp(rx+22,rx+6,6);
-    put16(rx+20,2);put32(rx+28,wired_route.dns);put32(rx+38,addr+1);
+    put16(rx+20,2);put32(rx+28,wired.route.dns);put32(rx+38,wired.addr+1);
     assert(!web_input(rx,42)&&!outbound.ready);
-    put32(rx+38,addr);assert(!web_input(rx,42)&&outbound.ready);
-    assert(lab_web_route(wired_route.dns,0)==1);
-    tx[14]=0x45;tx[23]=17;put32(tx+26,addr);put32(tx+30,wired_route.dns);
+    put32(rx+38,wired.addr);assert(!web_input(rx,42)&&outbound.ready);
+    assert(lab_web_route(wired.route.dns,0)==1);
+    tx[14]=0x45;tx[23]=17;put32(tx+26,wired.addr);put32(tx+30,wired.route.dns);
     put16(tx+34,60000);put16(tx+36,53);assert(web_output(tx,28));
     cp(rx,mac,6);rx[11]=2; // Resolver returns through a different router.
     put16(rx+12,0x800);zero(rx+14,20);rx[14]=0x45;rx[23]=17;
-    put16(rx+16,48);put32(rx+26,wired_route.dns);put32(rx+30,addr);
+    put16(rx+16,48);put32(rx+26,wired.route.dns);put32(rx+30,wired.addr);
     put16(rx+24,checksum(rx+14,20,0));put16(rx+34,53);put16(rx+36,60000);
     assert(web_input(rx,62)==48);rx[37]++;assert(!web_input(rx,62));rx[37]--;
     rx[6]|=1;assert(!web_input(rx,62));
-    assert(!lab_web_route(0xc0000201,54321)&&get32(tx+38)==wired_route.gateway);
+    assert(!lab_web_route(0xc0000201,54321)&&get32(tx+38)==wired.route.gateway);
     assert(!web_output(tx,40));
     for(int i=0;i<2;i++){tick+=hz;assert(!lab_web_route(0xc0000201,54321));}
     tick+=hz;assert(lab_web_route(0xc0000201,54321)==-1&&sends==4);
     assert(lab_web_route(0x7f000001,1234)==-1);
     assert(lab_web_route(0xe0000001,1234)==-1);
     assert(lab_web_route(0x0a0002ff,1234)==-1);
-    wired_route.mask=0xff00ffff;assert(!web_network());
+    wired.route.mask=0xff00ffff;assert(!web_network());
 }
 static void headers_test(void){
     static const char h[]="HTTP/1.1 200 OK\r\nOther: abc\r\ncOntent-LenGth: 336\r\n\r\n";

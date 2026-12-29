@@ -5,7 +5,7 @@
 #define NATIVE_OWNER_H
 #include "engine.h"
 #include "timers/queue.h"
-#include "interrupts/vectors.h"
+#include "cpu/page.h"
 
 enum { OWNER_SUBMIT=1, OWNER_INTERRUPT=2, OWNER_ALARM=4 };
 typedef int (*OwnerStep)(void *context,unsigned events,Engine *turn);

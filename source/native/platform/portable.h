@@ -42,7 +42,7 @@ static int lab_range(uint64_t rel,unsigned n){
 // Recheck the partition label, volume serial and FAT bounds on every boot.
 static int portable_layout(BootDisk *d,uint32_t *serial){
     if(d->bytes!=512||d->blocks<131139||d->count<131072||d->count>UINT32_MAX||
-       !d->read_one||!gpt_boot(d))return 0;
+       !d->read_one||!d->part||d->part>128||d->first>=d->blocks||d->count>d->blocks-d->first)return 0;
     uint8_t guid[16]={0},empty[16]={0};
     uint32_t want=0;
     uint64_t lo=0,hi=0;
@@ -67,20 +67,19 @@ static int portable_layout(BootDisk *d,uint32_t *serial){
             if(!p)return 0;
             crc=crc_feed(crc,p,512);
             for(unsigned j=0;j<4;j++,p+=128){
-                if(same_bytes(p,empty,16))continue;
+                int target=i*4+j+1==d->part;
+                if(!target&&same_bytes(p,empty,16))continue;
                 uint64_t a=u64le(p+32),b=u64le(p+40);
                 if(a<lo||b>hi||a>b)return 0;
-                if(i*4+j+1==d->part){
-                    if(u64le(p+48)||a!=d->first||b-a+1!=d->count||
-                       !same_bytes(p+16,d->guid,16))return 0;
+                if(target){
+                    if(u64le(p+48)||!gpt_target(d,p))return 0;
                 }else if((a<d->first+d->count&&b>=d->first)||same_bytes(p+16,d->guid,16))return 0;
             }
         }
         if(~crc!=want)return 0;
     }
     Volume v={.disk=*d,.next_budget=1};
-    if(!fat_open(&v))return 0;
-    const uint8_t *p=d->read_one(d->first);
+    const uint8_t *p=fat_open(&v);
     if(!p||p[16]!=2||u32le(p+32)!=d->count||!same_bytes(p+71,(const uint8_t*)"NATIVEOS   ",11))return 0;
     *serial=u32le(p+67);
     return 1;

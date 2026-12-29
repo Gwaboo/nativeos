@@ -1,13 +1,12 @@
 #ifndef LAB_UI_TELEMETRY_H
 #define LAB_UI_TELEMETRY_H
-extern int volume_space(unsigned index,uint64_t *total,uint64_t *available);
 static Panel panel;
 static void desktop_draw(void);
 static void desktop_tick(void);
 static void ui_metrics(void);
 static void desktop_start(void);
 static int desktop_charts(void);
-static void usb_panel(void);
+static void refresh_devices(void);
 static uint64_t chart_time,wait_ticks,busy_prev[4];
 static unsigned refresh_status;
 static void sample_load(NativeTimer *timer,uint64_t late){
@@ -36,12 +35,8 @@ static void sample_load(NativeTimer *timer,uint64_t late){
 }
 static void ui_update(void){
     cpu_monitor_sample(&panel.mhz,&panel.temperature);
-    usb_panel();
+    refresh_devices();
     ui_metrics();
-    for(unsigned i=0;i<2;i++){
-        if(!volume_space(i,&panel.total[i],&panel.available[i]))
-            panel.total[i]=panel.available[i]=0;
-    }
 }
 static void ui_first_frame(void){
     desktop_start();
@@ -49,7 +44,7 @@ static void ui_first_frame(void){
     desktop_draw();
 }
 static void ui_network(NetPhase phase,unsigned mbps){
-    unsigned ip=phase==NET_ONLINE?addr:0;
+    unsigned ip=phase==NET_ONLINE?wired.addr:0;
     if(panel.phase==phase&&panel.ip==ip&&panel.mbps==mbps)return;
     if(phase!=NET_ONLINE)panel.ssh=panel.identify=0;
     panel.phase=phase;panel.ip=ip;panel.mbps=mbps;

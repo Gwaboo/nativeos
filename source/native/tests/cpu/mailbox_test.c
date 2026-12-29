@@ -25,7 +25,7 @@ static void speed_deliver(uint32_t dest,uint32_t vector){
 int main(void){
     for(unsigned i=0;i<3;i++){
         pages[i][AP_ACK/4]=31;
-        pages[i][AP_ID/4]=pages[i][0x200/4]=6+i;
+        pages[i][AP_ID/4]=pages[i][AP_EXPECTED_ID/4]=6+i;
     }
     assert(speed_post(31)&&speed_sequence==1);
     assert(worker_post(pages[1],JOB_REQUEST,257));

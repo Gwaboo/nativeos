@@ -111,8 +111,8 @@ static void display_cache_start(void){
         if(cpu_counter(0x277)!=next.pat){pages_put(base);return;}
     }
     for(unsigned i=0;i<3;i++){
-        speed_pages[i][0x240/4]=(UINT32)next.pat;
-        speed_pages[i][0x244/4]=(UINT32)(next.pat>>32);
+        speed_pages[i][AP_PAT/4]=(UINT32)next.pat;
+        speed_pages[i][(AP_PAT+4)/4]=(UINT32)(next.pat>>32);
     }
     uint64_t root=base|(cr3&0x18);
     __asm__ volatile("mfence; mov %0,%%cr4; mov %1,%%cr3; mov %2,%%cr4"

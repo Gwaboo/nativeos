@@ -83,14 +83,19 @@ static int valid(void){
 static void test_gpt(void){
     layout();assert(valid());
     unsigned reads=calls;
-    assert(reads>=68);
+    assert(reads==2*(1+32)+1); // Two GPT copies, one FAT boot sector.
+    put(fat+67,SERIAL+1,4);
+    uint32_t serial=0;
+    assert(portable_layout(&disk,&serial)&&serial==SERIAL+1);
+    put(fat+67,SERIAL,4);
     for(fault_at=1;fault_at<=reads;fault_at++)assert(!valid());
     layout();disk.read_one=NULL;assert(!valid());
     layout();disk.bytes=4096;assert(!valid());
     layout();disk.blocks=131138;assert(!valid());
     layout();disk.part=0;assert(!valid());
+    layout();disk.part=SLOT+1;assert(!valid()&&!calls);
+    layout();memset(target(0),0,16);memset(target(1),0,16);seal();assert(!valid());
     layout();disk.part=SLOT-1;assert(!valid());
-    layout();disk.part=SLOT+1;assert(!valid());
     layout();disk.guid[0]^=1;assert(!valid());
     layout();disk.first++;assert(!valid());
     layout();disk.count--;assert(!valid());

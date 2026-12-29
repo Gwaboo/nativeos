@@ -7,7 +7,7 @@ static struct {
     UINT8 local[6];
     unsigned phase,aid,sent,done,tx_result,received,reason,eapol,attempt;
     UINT64 deadline;
-    unsigned keyed,step,group_id,selecting,rx_ok,tx_ok,arp,ping,rejected;
+    unsigned keyed,step,group_id,rx_ok,tx_ok,arp,ping,rejected;
     IPv4Lease ip;
     UINT64 replay,pn,rpn[2][17],expiry;
     struct {
