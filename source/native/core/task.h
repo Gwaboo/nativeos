@@ -9,7 +9,7 @@ typedef struct {
     unsigned pages;
 } IoTask;
 static IoTask *executing;
-static IoTask desktop_job;
+static IoTask desktop_job,remote_job;
 static inline void desktop_reclaim(void);
 
 static void task_entry(void) __attribute__((noreturn));

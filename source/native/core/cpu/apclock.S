@@ -1,10 +1,10 @@
 #include "../interrupts/vectors.h"
 # Interrupts can land inside C with any register values and a high stack.
 # Resolve this AP's page from RIP. No vector state is touched by these stubs.
-.org speed_start+0x800
+.org speed_start+AP_CLOCK_STUB
     incl .Lpage+AP_TIMER_COUNT(%rip)
     jmp .Lap_eoi
-.org speed_start+0x810
+.org speed_start+AP_EOI_STUB
 .Lap_eoi:
     push %rax
     push %rcx
@@ -23,8 +23,14 @@
     pop %rdx
     pop %rcx
     pop %rax
-.org speed_start+0x850,0x90
+.org speed_start+AP_SPURIOUS_STUB,0x90
     iretq
+.org speed_start+AP_QUEUE_STUB
+    # Only the higher-priority timer may nest before the queue EOI.
+    sti
+    incl .Lpage+AP_QUEUE_IRQ(%rip)
+    cli
+    jmp .Lap_eoi
 # ECX = x2APIC index, EAX = value. All three APs use this same routine.
 .Llocal_write:
     cmpl $0,0x224(%rsi)

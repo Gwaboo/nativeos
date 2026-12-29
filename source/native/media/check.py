@@ -39,7 +39,7 @@ def digest(path, pos=0, limit=None):
     return h.digest()
 
 class Guest:
-    def __init__(self, root, disk, medium):
+    def __init__(self, root, disk, medium, boot_media=iso):
         self.medium = medium
         self.serial = root / (medium + ".log")
         var = root / (medium + ".fd")
@@ -55,10 +55,10 @@ class Guest:
                "-drive",f"if=none,format=raw,id=int,file={disk}",
                "-device","nvme,drive=int,serial=NativeTest,addr=7,bootindex=2"]
         if medium == "usb":
-            cmd += ["-drive",f"if=none,id=media,format=raw,readonly=on,file={iso}",
+            cmd += ["-drive",f"if=none,id=media,format=raw,readonly=on,file={boot_media}",
                     "-device","usb-storage,bus=x.0,port=3,drive=media,bootindex=1"]
         elif medium != "installed":
-            cmd += ["-drive",f"if=none,media=cdrom,id=media,format=raw,readonly=on,file={iso}",
+            cmd += ["-drive",f"if=none,media=cdrom,id=media,format=raw,readonly=on,file={boot_media}",
                     "-device","ide-cd,bus=ide.1,drive=media,bootindex=1"]
         self.q = subprocess.Popen(cmd, stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
         assert "QMP" in json.loads(self.q.stdout.readline())
@@ -125,7 +125,7 @@ class Guest:
         self.key("ctrl-w","up","i")
         time.sleep(.6)
         self.screen(self.medium+"-audio")
-        self.key("up","i")
+        self.key("up","up","i")
         time.sleep(.65)
         self.key("ret","f5")
         time.sleep(.4)
@@ -133,6 +133,9 @@ class Guest:
         self.key("ret","alt-r","down","ret")
         time.sleep(2)
         self.screen(self.medium+"-tinycc")
+        self.key("ret","alt-r","down","down","ret")
+        time.sleep(2)
+        self.screen(self.medium+"-x64")
         # Dismiss the run result and explicitly discard the unsaved sample.
         self.key("ret","ctrl-w","ret")
         if self.medium=="live":
@@ -140,6 +143,18 @@ class Guest:
             time.sleep(1.2)
             self.screen("live-sandbox")
             self.key("spc","esc")
+            self.key("f3",*"app","spc","c","ret")
+            self.screen("live-c-source")
+            self.key("alt-r","down","down","ret")
+            time.sleep(2)
+            running=self.screen("live-c-window")
+            self.key("spc")
+            time.sleep(.45)
+            assert running!=self.screen("live-c-paused"), "C window ignored Space"
+            self.key("ret")
+            time.sleep(.45)
+            self.screen("live-c-restarted")
+            self.key("esc","ctrl-w","ret")
     def shutdown(self):
         self.key("meta_r","end","ret","right","ret")
         assert self.q.wait(timeout=12)==0
@@ -218,14 +233,17 @@ def check(root):
     # Compare with the distribution object. The local compiler can generate
     # different valid code for the same source.
     seed=pathlib.Path("packages/seed/native.cat").read_bytes()
-    boundary=336+int.from_bytes(seed[76:80],"little")
-    counter_end=boundary+int.from_bytes(seed[156:160],"little")
-    assert 336<boundary<counter_end<len(seed)
-    for name,content in (("counter/v1/counter.c",seed[boundary:counter_end]),
-                         ("elapsed/v2/elapsed.o",seed[336:boundary]),
-                         ("alc255/v1/preview.dat",seed[counter_end:])):
+    assert seed[:8]==b"NCATv3\r\n" and int.from_bytes(seed[12:16],"little")==4
+    offset=416
+    for i,name in enumerate(("elapsed/v2/elapsed.o","counter/v1/counter.c",
+                             "alc255/v1/preview.dat","hdafilter/v1/preview.haf")):
+        end=offset+int.from_bytes(seed[76+i*80:80+i*80],"little")
+        assert offset<end<=len(seed)
+        content=seed[offset:end]
         assert run("mtype","-i",vol,"::workspace/.native-apps/"+name)==content
-    print("PASS all three Store installations verified against original bytes",flush=True)
+        offset=end
+    assert offset==len(seed)
+    print("PASS four installed packages including the automatic filter dependency match the catalogue",flush=True)
     with Guest(root,disk,"installed") as g:
         g.desktop()
         g.open_store()

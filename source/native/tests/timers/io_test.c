@@ -321,7 +321,7 @@ static int nv_ordered(IoRequest *r){
     case 2:
     case 3:{
         unsigned chunk=nv_turn-3;
-        assert(r->step==nv_client_step&&nv.reserved==3&&!nv.first&&!nv.last);
+        assert(r->step==nv_client_step&&nv.reserved==NV_EXCLUSIVE&&!nv.first&&!nv.last);
         assert(reg_get(0x1008)==chunk+1&&nv.cursor[1].head==chunk);
         UINT32 *sq=nv.dma->q[1].sq[chunk];
         assert(sq[12]==((1u<<30)|(chunk?0:7))&&nv.dma->data[0]==0xa0+chunk);

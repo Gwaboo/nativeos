@@ -1,6 +1,7 @@
 // x86-64 bounded jobs. The boot CPU assigns work to explicit core IDs.
 #include "fir.h"
 #include "../interrupts/vectors.h"
+#include "../owner.h"
 #ifndef WORKER_TEST
 #include "../timers/ordered.h"
 #endif
@@ -90,6 +91,9 @@ static int worker_timers(uint8_t *page,WorkerPrivate *local,uint64_t now){
 unsigned worker_step(uint8_t *page){
     Worker *w=(Worker *)(page+JOB_REPLY);
     WorkerPrivate *local=(WorkerPrivate *)(page+JOB_PRIVATE);
+    // Service only a changed mailbox or local IRQ, never scan DMA rings.
+    if(owner_turn(page,&local->queue,ordered_time)&&!local->queue.head&&local->alarm)
+        worker_arm(page,local,ordered_time());
     uint32_t cmd=__atomic_load_n((uint32_t *)(page+JOB_REQUEST),__ATOMIC_ACQUIRE);
     if(cmd==w->ack&&!w->active)
         return local->queue.head?worker_timers(page,local,ordered_time()):0;

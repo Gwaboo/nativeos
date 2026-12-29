@@ -22,7 +22,7 @@ void lab_async_drain(void){}
 // The isolated SSH harness has no signed catalogue in its synthetic volume.
 int lab_store(unsigned index,unsigned op,unsigned *versions,unsigned char *status,unsigned cap){
     (void)index;
-    memset(versions,0,6*sizeof *versions);
+    memset(versions,0,8*sizeof *versions);
     snprintf((char *)status,cap,"No catalogue on this test volume");
     return op==0;
 }
@@ -213,7 +213,32 @@ void lab_board_cancel(unsigned code){
  if(code==52)board_phase=0;
  if(code>=20&&code<28)ws_audit_cancel();
 }
+// Exercise the real report using a synthetic queue on each processor.
+static int lab_dma(unsigned op,uint64_t *v){
+ static unsigned target,desktop,remote;
+ assert(op<=12);
+ unsigned core=(op-1)%4;
+ int rc=!op?1:core==2?-1:core==3?-2:1;
+ if(op&&rc==1){
+    if(op<=4)target=desktop=remote=core;
+    else if(op<=8)desktop=core;
+    else remote=core;
+ }
+ v[0]=target;v[1]=15;v[2]=8;v[3]=4;v[16]=desktop;v[17]=remote;
+ for(unsigned k=0;k<4;k++){v[4+k]=k+1;v[8+k]=12+k;v[12+k]=4294967296ULL+k;}
+ return rc;
+}
+#include "../reports/format.h"
+#include "../reports/dma.h"
+#undef DEC
+#undef HEX
+#undef SAY
+#undef ENDL
 int lab_board(unsigned code,unsigned char *out,unsigned cap){
+ if(code>=55&&code<=67){
+    Report r={out,0,cap};
+    return dma_report(&r,code-55);
+ }
  extern int ws_audit(unsigned,unsigned*);
  unsigned a[8]={0};
  if(code==38)return snprintf((char*)out,cap,"SIMD fixture\r\n");

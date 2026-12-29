@@ -6,7 +6,7 @@
 #include <efi.h>
 #include <efilib.h>
 
-enum {STORE_LIMIT=6512}; // packages/store.h, without the filesystem or signing dependencies
+enum {STORE_LIMIT=6656}; // packages/store.h, without the filesystem or signing dependencies
 #include "boot/catalogue.h"
 
 enum Mode {
@@ -157,7 +157,7 @@ static EFI_STATUS EFIAPI poll_http(NetHttp *self){
     NetMessage *m=fw.pending->msg;
     if(m->data||fw.mode==EXTRA_HEADERS){
         if(m->data)*(UINT32 *)m->data=fw.mode==REDIRECT?12:fw.mode==PARTIAL_STATUS?9:3;
-        char *length=fw.mode==TOO_LONG?"257":fw.mode==SHORT_BODY?"911":"6512";
+        char *length=fw.mode==TOO_LONG?"257":fw.mode==SHORT_BODY?"911":"6656";
         NetField headers[]={{"ConTEnt-LeNGth",length},
                             {fw.mode==COMPRESSED?"Content-Encoding":"Server","gzip"}};
         m->count=2;
@@ -200,7 +200,7 @@ static void lengths(void){
     NetField fields[]={{"content-length","257"},{"CONTENT-LENGTH","257"}};
     NetMessage m={.fields=fields,.count=1};
     assert(net_length(&m)==257);
-    char *invalid[]={NULL,"","0","256","6513","-257"," 257","257 ","257,257","4294967553"};
+    char *invalid[]={NULL,"","0","256","6657","-257"," 257","257 ","257,257","4294967553"};
     for(unsigned i=0;i<sizeof invalid/sizeof *invalid;i++){
         fields[0].value=invalid[i];
         assert(!net_length(&m));
@@ -228,9 +228,9 @@ static void lengths(void){
 }
 int main(void){
     lengths();
-    run(NORMAL,STORE_LIMIT,1,9);
+    run(NORMAL,STORE_LIMIT,1,10);
     run(SHORT_BODY,911,1,2);
-    run(HEADERS_ONLY,STORE_LIMIT,1,10);
+    run(HEADERS_ONLY,STORE_LIMIT,1,11);
     run(NO_BINDING,0,0,0);
     run(NO_HTTP,0,0,0);
     run(NO_HTTPS,0,1,0);

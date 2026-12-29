@@ -8,16 +8,22 @@ a firmware graphics framebuffer. Networking is optional.
 
 Open Start and choose Store. Press I to install the selected app. Press
 Enter to open it. Counter opens a copy in Notepad. F5 runs its C subset.
-Run > Run with TinyCC compiles the current document in an isolated RV64
-guest. Temporary memory is released on return. In Console, "app example"
-launches a countdown. "app edit" opens the source in Notepad.
+Run > Run with TinyCC compiles and executes the current document in a
+bounded RV64 guest. Run > Run x86-64 compiles locally and executes the
+result on the processor in user mode. Use trusted examples on this
+experimental build. Press F3, type "app c" and press Enter to open the C
+window demo. In Notepad choose Run > Run x86-64. Press Space to pause
+or resume, Enter to restart and Esc to close. Run > Build .nx64... saves
+a new executable. Launch it in Files by selecting Open and confirming Run.
+In Console, "app example" launches the interpreted countdown and "app edit"
+opens its source in Notepad.
 The bundled catalogue works offline with the clock set between January
 2026 and December 2028. A live session loses all files on shutdown.
 
 Inside Store press U to download the signed catalogue directly over Ethernet.
 This requires a supported NIC, DHCP with DNS, a valid clock and RDSEED.
-Choose Install or Update after the catalogue is checked. The ALC255 profile
-is data for the built-in driver and only applies to matching audio hardware.
+Choose Install or Update after the catalogue is checked. Hardware packages
+are applied only when the local device matches.
 
 For a separate firmware check, press U in the boot menu. On the installed
 image, U must be pending at startup. This requests the app catalogue from
@@ -41,7 +47,31 @@ that drive. This installer does not change BootOrder. The installed
 workspace lives in /workspace on the selected dedicated partition. It
 is bound to the partition GUID, namespace, geometry and FAT serial.
 
-This is an experimental, unsigned development image. Use a disposable
+## Offline system updates
+
+Use trusted release media. Confirm the ISO checksum through an independent
+trusted channel before booting it. The firmware sees an unsigned EFI
+application. A detached Ed25519 signature on the OS update is checked
+separately, once that application is running.
+
+For installations created with 21.2 or later, boot a newer signed release
+and press A. Pick the installation by number. Confirm the partition GUID
+and the old and new generations. Type UPDATE to apply it. Development
+images have generation zero. Unsigned media cannot supply an update.
+Remove the media and boot the NVMe drive after verification. The updater
+preserves the original EFI boot file, workspace, settings and app packages.
+Use the Store separately to update installed apps.
+
+If the new desktop will not start, boot trusted recovery media and press R.
+Choose the installation and type ROLLBACK. This withdraws the latest update
+and selects the preceding valid release or the original installation.
+Boot errors after firmware handoff require this manual recovery step.
+Keep a backup. A damaged FAT filesystem may need separate repair.
+The original Dell dual-boot layout and 21.0 or 21.1 installations lack
+this recovery loader and are ineligible. Never copy marker files by hand.
+For release signing and verification see [Preparing a system release](updates.md).
+
+This is an experimental development image. Use a disposable
 virtual machine first. It does not include Windows or the Dell dual-boot
 menu. Supported hardware is limited to the drivers included in the image.
 No physical installation is performed by the build or test scripts.

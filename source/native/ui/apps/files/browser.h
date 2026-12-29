@@ -16,7 +16,7 @@ extern int ws_stat(const char*,unsigned,unsigned*);
 extern int ws_change(unsigned,const char*,const char*);
 enum { FILE_PAGE=16, PATH_CAP=512, FILE_LINES=48 };
 static void file_command(int cmd);
-enum { FILE_LIST, FILE_VIEW, FILE_PATH, FILE_MKDIR, FILE_RENAME, FILE_REMOVE };
+enum { FILE_LIST, FILE_VIEW, FILE_PATH, FILE_MKDIR, FILE_RENAME, FILE_REMOVE, FILE_RUN };
 typedef struct {char name[256];uint64_t size;int dir;} Item;
 static struct {
     char path[PATH_CAP],history[8][PATH_CAP],edit[PATH_CAP],status[100];
@@ -107,6 +107,9 @@ static int data_folder(void){
     return i>=0&&file_devices[i].rw;
 }
 #include "../notepad/document.h"
+#ifdef NATIVE_X64_HOST
+static void terminal_nx64(const char *path);
+#endif
 static void go_target(const char *);
 static void file_open(void){
     if(!browser.count)return;
@@ -116,6 +119,16 @@ static void file_open(void){
     if(f->dir){file_go(path);return;}
     if(mount_id(path)==1){file_message("EFI files are listed only. Contents are protected.");return;}
     if(!ws_idle()){file_message("Storage busy");return;}
+#ifdef NATIVE_X64_HOST
+    if(nx64_name(path)){
+        if(!nx64_path(path)){file_message("Choose a .nx64 program under Home.");return;}
+        // Opening a file, including a shortcut target, only asks to run it.
+        browser.mode=FILE_RUN;browser.cancel=1;
+        copy_text(browser.edit,PATH_CAP,path);
+        edit_reset(&browser.editor,browser.edit,0);
+        return;
+    }
+#endif
     if(note_open(path))return;
     if(under_path(path,HOME_PATH)&&is_shortcut(path)){
         char dst[PATH_CAP];
@@ -154,6 +167,18 @@ static void file_apply(void){
     int op=browser.mode;
     browser.mode=FILE_LIST;
     if(op==FILE_PATH){file_go(browser.edit);return;}
+#ifdef NATIVE_X64_HOST
+    if(op==FILE_RUN){
+        if(desk.borrowed||!ws_idle()||browser.media!=(unsigned)ui_media()||
+           browser.revision!=ws_revision(0)||browser.sel>=browser.count||
+           !file_join(src,browser.items[browser.sel].name)||!same_text(src,browser.edit)){
+            file_message("Drive busy or changed. Refresh before running.");return;
+        }
+        nav_open(APP_CONSOLE);
+        terminal_nx64(src);
+        return;
+    }
+#endif
     if(!data_folder()||!ws_idle()||browser.media!=(unsigned)ui_media()){
         file_message("Drive busy or changed. Refresh before retrying.");return;
     }
@@ -209,7 +234,7 @@ static void file_key(int k,int mods){
         if(k==HID_TAB)browser.cancel^=1;
         else if(k==HID_ESC||((k==HID_ENTER||k==HID_KP_ENTER)&&browser.cancel))browser.mode=FILE_LIST;
         else if(k==HID_ENTER||k==HID_KP_ENTER)file_apply();
-        else if(browser.mode!=FILE_REMOVE&&!browser.cancel)
+        else if(browser.mode<FILE_REMOVE&&!browser.cancel)
             line_edit(&browser.editor,browser.edit,PATH_CAP,k,mods);
         return;
     }

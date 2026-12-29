@@ -30,11 +30,12 @@ static void terminal_report(unsigned code){
     buf[n]=0;terminal_text((char*)buf);
 }
 #ifdef NATIVE_ELAPSED_HOST_H
+#include "packages/list.h"
 static void terminal_store(const char *cmd){
     if(same_text(cmd,"refresh"))store_action(0,3);
     else if(same_text(cmd,"list")){
-        for(unsigned i=0;i<3;i++){
-            char line[80],*p=append_text(line,i==2?"ALC255 profile":i?"Counter":"Elapsed");
+        for(unsigned i=0;i<STORE_COUNT;i++){
+            char line[80],*p=append_text(line,store_ids[i]);
             p=number(append_text(p,"  installed "),store_installed(i));
             number(append_text(p,"  available "),store_available(i));
             terminal_line(line);
@@ -44,11 +45,14 @@ static void terminal_store(const char *cmd){
         if(begins(cmd,"install ")){op=1;cmd+=8;}
         else if(begins(cmd,"update ")){op=1;cmd+=7;}
         else if(begins(cmd,"remove ")){op=2;cmd+=7;}
-        if(!op||(!same_text(cmd,"elapsed")&&!same_text(cmd,"counter")&&!same_text(cmd,"alc255"))){
-            terminal_line("store list | refresh | install | update | remove [elapsed|counter|alc255]");
+        unsigned i=0;
+        while(i<STORE_COUNT&&!same_text(cmd,store_ids[i]))i++;
+        if(!op||i==STORE_COUNT){
+            terminal_line("store list | refresh | install NAME | update NAME | remove NAME");
+            terminal_line("Names   elapsed   counter   alc255   hdafilter");
             return;
         }
-        store_action(same_text(cmd,"alc255")?2:same_text(cmd,"counter"),op);
+        store_action(i,op);
     }
     terminal_line(store_status);
 }
@@ -66,7 +70,7 @@ static void terminal_elapsed(void){
     p=elapsed_count(append_text(p," ticks   max step "),elapsed.worst_step);
     append_text(p," ticks");terminal_line(line);
 #ifndef PANEL_TEST
-    number(append_text(line,"Reserved app code bytes "),elapsed_pages?APP_PAGE*ELAPSED_SLOTS:0);
+    number(append_text(line,"Private app bytes "),elapsed_memory());
     terminal_line(line);
 #endif
 }
@@ -84,9 +88,12 @@ static void terminal_run(void){
     else if(same_text(s,"help")){
         terminal_line("status   net   cpu   temp   freq [MHz|max]   mem   fs   ls [path]");
         terminal_line("board    usb   gpu   audio   wifi   pci   rtc    sensors    sata   watchdog");
+        terminal_line("dma    NVMe queues | dma reads N (both), desktop N or remote N (0..3)");
         terminal_line("files    computer    notepad    monitor    settings    clear    exit");
         terminal_line("elapsed [stats]    store [list | refresh | install | update | remove]");
-        terminal_line("app example | edit | run /workspace/name.napp | status | stop");
+#ifdef NATIVE_TIMER_H
+        terminal_app_help();
+#endif
     }else if(same_text(s,"exit"))win_action(APP_CONSOLE,WIN_CLOSE);
     else if(same_text(s,"files"))nav_open(GO_HOME);
     else if(same_text(s,"computer"))nav_open(GO_COMPUTER);
@@ -139,8 +146,17 @@ static void terminal_run(void){
         p=number(append_text(p," C   /   Target "),desk.last_target);
         append_text(p," MHz");terminal_line(v);
     }else{
-        static const char *const keys[]={"pci","mem","rtc","board","sensors","watchdog","sata","usb","audio","wifi","wifi verify","wifi init","audio test","audio pins","wifi scan","gpu"};
-        static const unsigned codes[]={1,3,5,6,7,8,9,10,43,44,45,46,47,49,50,53};
+        if(begins(s,"dma ")){
+            static const char *const names[]={"reads ","desktop ","remote "};
+            for(unsigned i=0;i<3;i++){
+                const char *p=names[i],*n=s+4;
+                while(*p&&*p==*n){p++;n++;}
+                if(!*p&&*n>='0'&&*n<='3'&&!n[1]){terminal_report(56+4*i+(*n-'0'));return;}
+            }
+        }
+        static const char *const keys[]={"pci","mem","rtc","board","sensors","watchdog","sata","usb","audio","wifi","wifi verify","wifi init","audio test","audio pins","wifi scan","gpu","dma"};
+        static const unsigned codes[]={1,3,5,6,7,8,9,10,43,44,45,46,47,49,50,53,55};
+        _Static_assert(sizeof keys/sizeof keys[0]==sizeof codes/sizeof codes[0],"diagnostic keys");
         for(unsigned i=0;i<sizeof keys/sizeof keys[0];i++)if(same_text(s,keys[i])){terminal_report(codes[i]);return;}
         terminal_line("Unknown command. Type help.");
     }
@@ -160,7 +176,7 @@ static void terminal_key(int k,int mods){
     }
     else if(k==HID_TAB){
         static const char *const commands[]={"help","status","net","cpu","temp","freq","mem","fs","ls","app",
-            "board","usb","audio","wifi","pci","rtc","sensors","sata","watchdog","files","computer","notepad","monitor","settings","elapsed","store","clear","exit"};
+            "dma","board","usb","audio","wifi","pci","rtc","sensors","sata","watchdog","files","computer","notepad","monitor","settings","elapsed","store","clear","exit"};
         const char *match=NULL;
         for(unsigned j=0;j<sizeof commands/sizeof commands[0];j++)if(begins(commands[j],term.input)){
             if(match)return;

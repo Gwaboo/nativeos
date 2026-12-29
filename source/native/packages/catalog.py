@@ -18,12 +18,14 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 ROOT = Path(__file__).resolve().parent / "release.h"
 PIN = ROOT.parent / "seed" / "elapsed_pin.h"
-MAGIC = b"NCATv2\r\n"
+LEGACY = b"NCATv2\r\n"
+MAGIC = b"NCATv3\r\n"
 HEADER = struct.Struct("<8sIIQQ")
 ENTRY = struct.Struct("<16sIIIIIIII32s")
 # ID, kind, architecture, required services and hard byte cap.
 APPS = ((b"elapsed", 1, 1, 3, 4096), (b"counter", 2, 0, 0, 2048),
-        (b"alc255", 3, 0, 0, 32))
+        (b"alc255", 3, 0, 0, 32), (b"hdafilter", 4, 0, 4, 64))
+DEPS = (0, 0, 0, 1 << 2)
 SIGNED = HEADER.size + ENTRY.size * len(APPS)
 PREFIX = SIGNED + 64
 LIMIT = PREFIX + sum(row[-1] for row in APPS)
@@ -31,6 +33,10 @@ LIMIT = PREFIX + sum(row[-1] for row in APPS)
 PROFILES = {name: struct.pack("<8sIIIIBB6x", b"NHA255v1", 0xa2f08086, 0x04030000,
                               0x07a31028, 0x10ec0255, speaker, headset)
             for name, speaker, headset in (("quiet", 30, 20), ("soft", 20, 15))}
+# Matched HDA stream filter. Instructions select output pins, never registers.
+# Ramp speakers in over 512 samples, headphones over 1024, both out over 512.
+FILTER_MAGIC = b"NHAF01\r\n"
+FILTER = FILTER_MAGIC + bytes((1, 1, 9, 0, 1, 2, 10, 0, 2, 3, 9, 0))
 REPO = "https://github.com/terrafirma2026/nativeos/releases/download/"
 HOSTS = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 
@@ -38,6 +44,19 @@ HOSTS = {"github.com", "release-assets.githubusercontent.com", "objects.githubus
 def require(ok, message):
     if not ok:
         raise ValueError(message)
+
+
+def filter_valid(blob):
+    if not (12 <= len(blob) <= 64 and len(blob) % 4 == 0 and blob.startswith(FILTER_MAGIC)):
+        return False
+    used = [0, 0, 0]
+    for op, pins, arg, reserved in struct.iter_unpack("4B", blob[8:]):
+        if op not in (1, 2, 3) or pins not in (1, 2, 3) or reserved or used[op - 1] & pins:
+            return False
+        if not (1 <= arg <= 127 if op == 3 else 6 <= arg <= 12):
+            return False
+        used[op - 1] |= pins
+    return True
 
 
 def raw_key(key):
@@ -98,32 +117,37 @@ def build(key, generation, issued, expires, packages):
     require(0 < generation <= 0xffffffff and 0 < issued < expires, "invalid generation or dates")
     header = HEADER.pack(MAGIC, generation, len(APPS), issued, expires)
     payload = b""
-    for (name, kind, arch, services, cap), (version, data) in zip(APPS, packages, strict=True):
+    for (name, kind, arch, services, cap), (version, data), deps in zip(APPS, packages, DEPS, strict=True):
         require(0 < version <= 0xffffffff and 0 < len(data) <= cap, "version or size out of range")
-        header += ENTRY.pack(name, version, kind, arch, 1, 1, services, 0, len(data),
+        header += ENTRY.pack(name, version, kind, arch, 1, 1, services, deps, len(data),
                              hashlib.sha256(data).digest())
         payload += data
     return header + key.sign(header) + payload
 
 
 def verify(data, key, now, floor=3):
-    require(PREFIX < len(data) <= LIMIT, "truncated or oversized catalogue")
-    key.verify(data[SIGNED:PREFIX], data[:SIGNED])
+    require(PREFIX - ENTRY.size < len(data) <= LIMIT, "truncated or oversized catalogue")
     magic, generation, count, issued, expires = HEADER.unpack_from(data)
-    require(magic == MAGIC and count == len(APPS) and generation >= max(3, floor), "incompatible or old catalogue")
+    require((magic, count) in ((LEGACY, 3), (MAGIC, len(APPS))) and generation >= max(3, floor),
+            "incompatible or old catalogue")
+    signed = HEADER.size + ENTRY.size * count
+    offset = signed + 64
+    require(offset < len(data), "truncated catalogue")
+    key.verify(data[signed:offset], data[:signed])
     require(0 < issued <= now < expires, "catalogue not yet valid or expired")
-    offset = PREFIX
     entries = []
-    for i, (name, kind, arch, services, cap) in enumerate(APPS):
+    for i, (name, kind, arch, services, cap) in enumerate(APPS[:count]):
         row = ENTRY.unpack_from(data, 32 + i * ENTRY.size)
         version, size, digest = row[1], row[8], row[9]
         require(row[0] == name.ljust(16, b"\0") and version and
-                row[2:8] == (kind, arch, 1, 1, services, 0), "invalid app policy")
+                row[2:8] == (kind, arch, 1, 1, services, DEPS[i]), "invalid app policy")
         require(0 < size <= cap and offset + size <= len(data), "invalid app length")
         blob = data[offset:offset + size]
         require(hashlib.sha256(blob).digest() == digest, "payload hash mismatch")
         if name == b"alc255":
             require(blob in PROFILES.values(), "unsupported audio profile")
+        if name == b"hdafilter":
+            require(filter_valid(blob), "invalid HDA driver instructions")
         entries.append((version, digest))
         offset += size
     require(offset == len(data), "trailing bytes")
@@ -132,7 +156,8 @@ def verify(data, key, now, floor=3):
 
 def forward(old, new):
     require(new[0] > old[0], "generation did not increase")
-    for (a, digest), (b, other) in zip(old[1], new[1], strict=True):
+    require(len(new[1]) >= len(old[1]), "missing package")
+    for (a, digest), (b, other) in zip(old[1], new[1]):
         require(b > a or (b == a and digest == other), "downgrade or changed immutable version")
 
 
@@ -162,7 +187,7 @@ def fetch(tag):
         require(encoding == "identity", "unexpected encoding")
         size = response.headers.get("Content-Length")
         if size is not None:
-            require(PREFIX < int(size) <= LIMIT, "invalid release length")
+            require(PREFIX - ENTRY.size < int(size) <= LIMIT, "invalid release length")
         data = response.read(LIMIT + 1)
         require(len(data) <= LIMIT and (size is None or int(size) == len(data)), "incomplete download")
         return data
@@ -201,6 +226,8 @@ def main():
     keys.add_argument("--dpapi", type=Path, help="protected Windows user key")
     pack.add_argument("--profile", choices=PROFILES, default="quiet")
     pack.add_argument("--profile-version", type=int, default=1)
+    pack.add_argument("--filter", type=Path, help="bounded HDA filter bytecode")
+    pack.add_argument("--filter-version", type=int, default=1)
     pack.add_argument("--generation", type=int, required=True)
     pack.add_argument("--days", type=int, default=30)
     pack.add_argument("--counter", type=Path, required=True)
@@ -229,9 +256,11 @@ def main():
                 raw_key(key.public_key()) == raw_key(root), "wrong signing key")
         counter = local(args.counter).replace(b"\r\n", b"\n")
         require(counter.isascii() and b"\x00" not in counter, "expected ASCII C source")
+        program = local(args.filter) if args.filter else FILTER
+        require(filter_valid(program), "invalid filter program")
         data = build(key, args.generation, now - 300, now + args.days * 86400,
                      [(2, pinned_elapsed()), (args.counter_version, counter),
-                      (args.profile_version, PROFILES[args.profile])])
+                      (args.profile_version, PROFILES[args.profile]), (args.filter_version, program)])
     elif args.cmd == "fetch":
         data = fetch(args.tag)
         now = int(time.time())
@@ -251,8 +280,8 @@ def main():
             previous = verify(old, root, HEADER.unpack_from(old)[3])
             forward(previous, result)
         replace(args.file, data)
-    print(f"Verified generation {result[0]}, Elapsed v{result[1][0][0]}, "
-          f"Counter v{result[1][1][0]}, ALC255 v{result[1][2][0]}")
+    print(f"Verified generation {result[0]}, " + ", ".join(
+        f"{app[0].decode()} v{row[0]}" for app, row in zip(APPS, result[1])))
 
 
 if __name__ == "__main__":

@@ -37,13 +37,17 @@ typedef struct {
 } SandboxView;
 static SandboxView sandbox_view;
 #ifdef NATIVE_TIMER_H
+#ifdef NATIVE_X64_WINDOWS
+static void nx_local_close(void);
+static int nx_local_event(unsigned event,unsigned age,NappResult *result);
+#endif
 enum { SANDBOX_KEYS=8 };
 static struct {
     NativeTimer alarm;
     NappProgram program;
     NappState state;
     uint64_t started;
-    unsigned active,opening,due,armed;
+    unsigned active,opening,due,armed,native;
     uint8_t keys[SANDBOX_KEYS];
     unsigned head,count,dropped;
 } sandbox;
@@ -58,6 +62,9 @@ static void sandbox_alarm(NativeTimer *t,uint64_t late){
 static int sandbox_close(void){
     if(sandbox.active){
         timer_cancel(&sandbox.alarm);
+#ifdef NATIVE_X64_WINDOWS
+        if(sandbox.native)nx_local_close();
+#endif
         __builtin_memset(&sandbox,0,sizeof sandbox);
     }
     return 1;
@@ -94,7 +101,13 @@ static void sandbox_dispatch(void){
     }else return;
     NappResult result;
     uint32_t age=(uint32_t)((now-sandbox.started)/hz);
-    if(napp_event(&sandbox.program,&sandbox.state,event,age,&result)){
+    int stop;
+#ifdef NATIVE_X64_WINDOWS
+    if(sandbox.native)stop=nx_local_event(event,age,&result);
+    else
+#endif
+        stop=napp_event(&sandbox.program,&sandbox.state,event,age,&result);
+    if(stop){
         sandbox_stop();return;
     }
     if(result.alarm>0){
@@ -110,8 +123,10 @@ static void sandbox_snapshot(void){
     if(!shown(APP_SANDBOX)||!sandbox.active)return;
     const NappProgram *p=&sandbox.program;
     copy_text(sandbox_view.title,sizeof sandbox_view.title,p->title);
-    for(unsigned i=0;i<NAPP_ROWS;i++)
-        napp_format(sandbox_view.line[i],p->line[i],&sandbox.state);
+    for(unsigned i=0;i<NAPP_ROWS;i++){
+        if(sandbox.native)copy_text(sandbox_view.line[i],sizeof sandbox_view.line[i],p->line[i]);
+        else napp_format(sandbox_view.line[i],p->line[i],&sandbox.state);
+    }
     sandbox_view.maximum=p->maximum;
     sandbox_view.level=sandbox.state.r[p->bar];
     sandbox_view.armed=sandbox.armed||sandbox.due;
@@ -121,7 +136,7 @@ static void sandbox_key(int k,int mods){
     if(!sandbox.active||(mods&(MOD_SHORTCUT|KEY_REPEAT)))return;
     static const int keys[]={0,0,HID_ENTER,HID_SPACE,HID_UP,HID_DOWN,HID_LEFT,HID_RIGHT};
     if(k==HID_KP_ENTER)k=HID_ENTER;
-    for(unsigned i=NA_ENTER;i<NA_EVENTS;i++)if(k==keys[i]&&sandbox.program.block[i].count){
+    for(unsigned i=NA_ENTER;i<NA_EVENTS;i++)if(k==keys[i]&&(sandbox.native||sandbox.program.block[i].count)){
         if(sandbox.count==SANDBOX_KEYS){sandbox.dropped++;return;}
         sandbox.keys[(sandbox.head+sandbox.count)%SANDBOX_KEYS]=i;
         sandbox.count++;

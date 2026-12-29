@@ -43,7 +43,15 @@ static PciInfo hw_pci(unsigned i){
                     p.status=DEVICE_FAILED;
                     p.reason=ha_state.error?ha_state.error:"Controller fault";
                 }else if(ha_state.stopped)p.status=DEVICE_STOPPED;
-                else p.status=hd.started?DEVICE_READY:DEVICE_DETECTED;
+                else{
+                    p.status=hd.started?DEVICE_READY:DEVICE_DETECTED;
+                    // Offer the package without touching registers. A PCI
+                    // candidate is provisional until Sound probes the codec.
+                    if(d->id==0xa2f08086&&(!hd.started||(hd.codec&&
+                       ha_profile_target(d->id,d->class_rev,hd.codec->id,hd.codec->combo))))
+                        p.store_row=STORE_FILTER+1;
+                    if(ha_filter_bound())p.driver="Intel HD Audio + HDA Filter";
+                }
             }
         }
     }

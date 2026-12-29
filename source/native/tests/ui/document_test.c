@@ -108,5 +108,29 @@ int main(void){
     file_list();file_prompt(FILE_REMOVE);file_apply();assert(!lookup(p)&&lookup(TRASH_PATH "/a.c"));
     file_go(TRASH_PATH);move_home();assert(lookup(HOME_PATH "/a.c"));
     assert(!opened);
+#ifdef NATIVE_TINYCC
+    note_reset();
+    assert(nx64_path("/workspace/a.nx64")&&!nx64_path("/workspace/.nx64")&&
+           !nx64_path("/workspace/../bad.nx64")&&!nx64_path("/efi/bad.nx64"));
+    strcpy(pad.text,"int main(){return 7;}");pad.dirty=1;
+    note_command(NOTE_CMD_BUILD);
+    assert(pad.prompt==NOTE_SAVE&&pad.executable&&!local_key(HID_ENTER,0));
+    assert(same_text(pad.name,HOME_PATH "/Documents/Untitled.nx64"));
+    note_confirm();
+    Record *exe=lookup(pad.name);
+    assert(!pad.prompt&&exe&&exe->n>8&&!memcmp(exe->data,"NX64",4));
+    assert(!*pad.path&&pad.dirty&&same_text(pad.text,"int main(){return 7;}"));
+    before=writes_to_disk;
+    note_command(NOTE_CMD_BUILD);note_confirm();
+    assert(writes_to_disk==before&&pad.dirty&&!opened&&begins(pad.status,"Name unavailable"));
+    note_command(NOTE_CMD_BUILD);strcpy(pad.name,"/efi/bad.nx64");note_confirm();
+    assert(writes_to_disk==before&&pad.dirty&&!opened);
+    note_command(NOTE_CMD_BUILD);note_key(HID_ESC,0);note_save_as();
+    assert(!pad.executable&&same_text(pad.name,HOME_PATH "/Documents/Untitled.c"));
+    note_key(HID_ESC,0);
+    strcpy(pad.text,"int main(){return missing;}");
+    note_command(NOTE_CMD_BUILD);note_confirm();
+    assert(writes_to_disk==before&&pad.prompt==NOTE_C_RESULT&&note_result.error&&pad.dirty);
+#endif
     puts("PASS Home, Desktop, shortcut, Trash, Notepad, same-size conflicts, stale dialog and failed save recovery");
 }

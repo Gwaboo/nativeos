@@ -106,6 +106,7 @@ static void settings_key(int key,int mods){
     if((mods&KEY_REPEAT)&&desk.section==SEC_CPU&&(key==HID_RIGHT||key==HID_LEFT||key==HID_M))return;
     if(key==HID_ESC){win_action(APP_SETTINGS,WIN_CLOSE);return;}
     if(desk.section==SEC_DEVICES&&!(mods&(MOD_ALT|MOD_CTRL))){
+        if(key==HID_S&&!(mods&(KEY_REPEAT|MOD_SHORTCUT))){store_focus(device_package());return;}
         if((mods&KEY_REPEAT)&&(key==HID_SPACE||key==HID_ENTER||key==HID_KP_ENTER))return;
         if(tree_key(&manager.tree,device_area(desk.windows[APP_SETTINGS].b),key))return;
     }
@@ -164,7 +165,11 @@ static int settings_enabled(int action){
 }
 static const NavPane settings_nav={"Desktop",NAV_DESKTOP,SECTIONS,settings_location,settings_row,select_section,settings_button,settings_enabled};
 static void settings_click(Bounds b,int x,int y){
-    if(desk.section==SEC_DEVICES){tree_click(&manager.tree,device_area(b),x,y);return;}
+    if(desk.section==SEC_DEVICES){
+        if(contains(device_package_button(b),x,y))store_focus(device_package());
+        else tree_click(&manager.tree,device_area(b),x,y);
+        return;
+    }
     if(desk.section==SEC_ABOUT){
         if(contains(button_rect(b,about_play),x,y))about_toggle(b);
         else about.next=0;

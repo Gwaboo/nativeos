@@ -38,6 +38,8 @@ client -i good lab@192.0.2.2 'store list' >storeout
 grep -q 'elapsed | installed none' storeout
 grep -q 'counter | installed none' storeout
 grep -q 'alc255 | installed none' storeout
+grep -q 'hdafilter | installed none' storeout
+if client -i good lab@192.0.2.2 'store install hdafilter' >storeout; then exit 1; else test "$?" = 1; fi
 if client -i good lab@192.0.2.2 'store install alc255' >storeout; then exit 1; else test "$?" = 1; fi
 grep -q 'No catalogue' storeout
 if client -i good lab@192.0.2.2 'store install elapsed' >storeout; then exit 1; fi
@@ -89,6 +91,24 @@ grep 'core 0 12 | core 1 1 | core 2 3 | core 3 7' irqs
 grep 'Core 0 foreground IRQs enabled | device and worker interrupts while active 73' irqs
 grep 'worker reply IRQs 16' irqs
 grep -F 'Timer callbacks 91 | late last 25 ticks (10 ns) | max 1250 ticks (500 ns) | max callback I/O test' irqs
+client -i good lab@192.0.2.2 dma >dma
+grep -F 'Workspace NVMe reads | core 0' dma
+grep -F 'Core 1 | Q2 | ready | IRQ 13 | reads 4294967297' dma
+grep -F 'Core 2 | Q3 | busy' dma
+grep -F 'Core 3 | Q4 | faulted' dma
+client -i good lab@192.0.2.2 dma reads 1 | grep -F 'Workspace NVMe reads | core 1'
+client -i good lab@192.0.2.2 dma desktop 0 | grep -F 'core 1 default | desktop 0 | remote 1'
+client -i good lab@192.0.2.2 dma remote 0 | grep -F 'core 1 default | desktop 0 | remote 0'
+client -i good lab@192.0.2.2 dma desktop 1 | grep -F 'core 1 default | desktop 1 | remote 0'
+for cmd in 'dma reads 2' 'dma reads 3' 'dma desktop 2' 'dma remote 3';do
+ if client -i good lab@192.0.2.2 "$cmd";then exit 1;else test "$?" = 1;fi
+done
+for cmd in 'dma reads' 'dma reads 4' 'dma reads 01' 'dma reads 0 now' 'dma writes 0' 'dma desktop 00' 'dma remote 2 now';do
+ if client -i good lab@192.0.2.2 "$cmd";then exit 1;else test "$?" = 127;fi
+done
+client -i good lab@192.0.2.2 dma | grep -F 'core 1 default | desktop 1 | remote 0'
+client -i good lab@192.0.2.2 dma reads 0 | grep -F 'core 0 default | desktop 0 | remote 0'
+echo 'PASS explicit NVMe queue selection, rejection and 64-bit counters'
 client -i good lab@192.0.2.2 cores | grep 'Core 0 | APIC 0 | console'
 for cmd in 'core 0 stop' 'core 4 start' 'core 1 start bad' 'core 2 stop extra' 'core 255'; do
  if client -i good lab@192.0.2.2 "$cmd"; then exit 1; else test "$?" = 2;fi

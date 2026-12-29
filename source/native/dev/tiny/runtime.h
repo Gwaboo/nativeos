@@ -26,7 +26,7 @@ int memcmp(const void *a,const void *b,size_t n){
 extern char heap_start[];
 static size_t top=(size_t)heap_start;
 void *malloc(size_t n){
-    if(n>0x3C0000||top+n+32>0x3C0000)abort();
+    if(n>0x3C0000||top+n+32>0x3C0000)error(NULL,"TinyCC guest heap exhausted");
     size_t *p=(size_t*)top;
     top+=(n+31)&~15UL;
     p[1]=n;
@@ -123,8 +123,26 @@ int close(int fd){return 0;}
 int lseek(int fd,long n,int whence){return -1;}
 static const char *header;
 int open(const char *path,int mode,...){
-    if(strcmp(path,"stdio.h")&&strcmp(path,"./stdio.h"))return -1;
-    header="int puts(const char *);\n";return 4;
+    if(path[0]=='.'&&path[1]=='/')path+=2;
+    if(!strcmp(path,"stdio.h"))header="int puts(const char *);\n";
+#ifdef TCC_TARGET_X86_64
+    else if(!strcmp(path,"native.h"))header=
+#include "window.inc"
+        ;
+    else if(!strcmp(path,"string.h"))header=
+        "typedef unsigned long size_t;\n"
+        "void *memcpy(void *,const void *,size_t);\n"
+        "void *memmove(void *,const void *,size_t);\n"
+        "void *memset(void *,int,size_t);\n"
+        "size_t strlen(const char *);\n";
+    else if(!strcmp(path,"stdint.h"))header=
+        "typedef signed char int8_t;typedef unsigned char uint8_t;\n"
+        "typedef short int16_t;typedef unsigned short uint16_t;\n"
+        "typedef int int32_t;typedef unsigned uint32_t;\n"
+        "typedef long int64_t,intptr_t;typedef unsigned long uint64_t,uintptr_t;\n";
+#endif
+    else return -1;
+    return 4;
 }
 int read(int fd,void *out,size_t size){
     if(fd!=4||!header)return -1;

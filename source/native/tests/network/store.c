@@ -93,17 +93,39 @@ static void select_file(const char *src,const char *dest){
     assert(!fclose(f)&&!fclose(g));
 }
 int main(void){
+    StoreManifest graph={.count=4};
+    StorePlan plan;
+    for(unsigned i=0;i<4;i++)graph.app[i].version=1;
+    graph.app[0].dependencies=6;graph.app[1].dependencies=graph.app[2].dependencies=8;
+    assert(store_plan(&graph,0,&plan)&&plan.count==4&&plan.index[0]==3&&plan.index[3]==0);
+    graph.app[3].dependencies=1;
+    assert(!store_plan(&graph,0,&plan));
+    graph.app[3].dependencies=16;
+    assert(!store_plan(&graph,0,&plan));
+    graph.app[3].dependencies=0;graph.app[2].version=0;
+    assert(!store_plan(&graph,0,&plan));
+    puts("PASS dependency order, shared prerequisite, cycles, missing and out-of-range rows");
     assert(!mkdir("workspace",0700)&&!mkdir("usb",0700));
     store_init();
     assert(!store_available(0)&&!store_action(0,1)&&!store_action(0,3));
     StoreBundle shipped;
     select_file("release.cat","usb/native.cat");
     int count=store_read("/usb/native.cat",&shipped,sizeof shipped);
-    assert(count>256&&native_manifest_valid(release_root,(const uint8_t *)&shipped.m));
-    for(unsigned i=0;i<2;i++)
+    assert(count>416&&native_manifest_v3_valid(release_root,(const uint8_t *)&shipped.m));
+    for(unsigned i=0;i<STORE_COUNT;i++)
         assert(store_validate(i,shipped.m.app+i,store_blob(&shipped,i)));
     assert(!store_download(NULL,0)&&!store_download((const uint8_t *)&shipped,STORE_LIMIT+1));
     assert(!store_download((const uint8_t *)&shipped,count)); // Test root differs.
+    unsigned saved=checkpoints;
+    count=store_read("/workspace/absent",&shipped,sizeof shipped);
+    assert(!count&&!store_seed_ok(NULL,count));
+    select_file("v2.cat","usb/native.cat");
+    count=store_read("/usb/native.cat",&shipped,sizeof shipped);
+    assert(count>416&&store_seed_ok((const uint8_t *)&shipped,count));
+    assert(!store_seed_ok((const uint8_t *)&shipped,count-1));
+    shipped.bytes[0]^=1;
+    assert(!store_seed_ok((const uint8_t *)&shipped,count)&&checkpoints==saved);
+    puts("PASS installer validates all signed rows and payloads without entering the device loop");
     assert(!unlink("usb/native.cat"));
     select_file("v1.cat","workspace/native.cat");
     store_init();
@@ -122,7 +144,8 @@ int main(void){
     NativeCResult result;
     assert(bytes&&!bytes[len]&&native_c_run((const char *)bytes,len,&result)&&result.value==55);
     puts("PASS offline install, busy volume, short writes, app pins and runnable bounded Counter");
-    const char *bad[]={"trailing.cat","short.cat","forged.cat","dependency.cat",
+    const char *bad[]={"trailing.cat","short.cat","forged.cat","dependency.cat","missing-dependency.cat",
+                       "filter-op.cat","filter-twice.cat","filter-range.cat",
                        "corrupt.cat","foreign.cat","invalid-c.cat","invalid-profile.cat"};
     for(unsigned i=0;i<sizeof bad/sizeof *bad;i++){
         select_file(bad[i],"usb/native.cat");
@@ -154,6 +177,20 @@ int main(void){
     assert(store_action(0,3));
     puts("PASS authenticated USB refresh, downgrade refusal, ABI policy, interrupted activation and restart");
     assert(store_available(2)==1&&!store_installed(2)&&!ha_caps.speakers);
+    reject_path="/hdafilter/state.";
+    assert(!store_action(3,1)&&store_ready(2)&&!store_installed(3)&&!ha_filter_loaded());
+    reject_path=NULL;
+    store_init();
+    assert(store_action(3,1)&&store_ready(3)&&ha_filter_loaded()&&ha_filter.pin[1].in==10);
+    assert(!store_action(2,2)&&store_installed(2)&&ha_filter_loaded());
+    assert(!unlink("workspace/.native-apps/alc255/v1/preview.dat"));
+    store_init();
+    assert(!ha_filter_loaded()&&!store_ready(3)&&store_installed(3)&&!store_installed(2));
+    assert(store_action(3,1)&&store_ready(3)&&ha_filter_loaded());
+    store_init();
+    assert(store_ready(3)&&ha_filter.pin[0].in==9&&ha_filter.pin[1].out==9);
+    assert(store_action(3,2)&&!ha_filter_loaded()&&store_ready(2));
+    puts("PASS signed HDA filter, automatic dependency installation, outage, repair and protected removal");
     assert(store_action(2,1)&&ha_caps.speakers==30&&ha_caps.headphones==20);
     select_file("profile-update.cat","usb/native.cat");
     assert(store_action(0,3)&&store_available(2)==2&&store_installed(2)==1);
@@ -190,16 +227,41 @@ int main(void){
     assert(!store_installed(1)&&store_installed(0)==2);
     assert(!access("workspace/notes.c",F_OK)&&!access("workspace/.native-apps/counter/v1/other.c",F_OK));
     now=1200;
-    unsigned versions[6];unsigned char msg[80];
+    unsigned versions[8];unsigned char msg[80];
     assert(lab_store(1,1,versions,msg,sizeof msg)&&versions[0]==2&&versions[2]==1&&refresh_status);
-    assert(!store_action(3,1)&&!store_action(0,10)&&!store_payload(3,&len));
+    assert(!store_action(4,1)&&!store_action(0,10)&&!store_payload(4,&len));
     put("workspace/.native-apps/elapsed/v2/elapsed.o","tampered");
     store_init();
     assert(store_installed(0)==1&&store_installed(1)==1);
     assert(!store_action(0,1)); // Never overwrite a foreign file on repair.
     assert(checkpoints&&!file&&!held&&!store_busy);
     puts("PASS removal preserves user files, expiry preserves launch, tampered newest generation falls back");
-    assert(!chdir("legacy"));
+    assert(!chdir("previous"));
+    store_init();
+    assert(!store_available(0)&&store_installed(0)==2);
+    assert(store_action(0,3)&&store_available(2)==1&&!store_available(3));
+    store_init();
+    assert(store_available(0)==2&&store_action(1,1)&&!store_action(3,1));
+    assert(store_action(0,2)&&!store_installed(0));
+    select_file("../v2.cat","usb/native.cat");
+    assert(store_action(0,3)&&store_available(3)==1);
+    store_init();
+    assert(!store_installed(0)&&store_installed(1)&&store_action(3,1)&&store_ready(3));
+    puts("PASS v21.1 receipts, compact catalogue import, cache restoration and v3 migration");
+    select_file("../filter-update.cat","usb/native.cat");
+    assert(store_action(3,3)&&store_available(3)==2&&store_installed(3)==1);
+    reject_path="/hdafilter/state.";
+    assert(!store_action(3,1)&&store_installed(2)==2&&store_installed(3)==1);
+    reject_path=NULL;
+    store_init();
+    assert(store_ready(3)&&ha_filter.pin[0].in==9&&ha_caps.speakers==20);
+    assert(store_action(3,1)&&store_installed(3)==2&&ha_filter.pin[0].gain==64);
+    assert(!unlink("workspace/.native-apps/alc255/v2/preview.dat"));
+    store_init();
+    assert(store_installed(2)==1&&store_installed(3)==2&&!ha_filter_loaded());
+    assert(store_action(3,1)&&store_ready(3)&&store_installed(2)==2&&ha_filter.pin[1].gain==64);
+    puts("PASS interrupted filter upgrade, signed dependency version floor and repeatable repair");
+    assert(!chdir("../legacy"));
     store_init();
     assert(!store_available(0)&&store_installed(0)==2&&!store_installed(2)&&!ha_caps.speakers);
     assert(!store_action(0,3));

@@ -1,29 +1,20 @@
-// Allocate only EFI loader code, before the final memory map is taken.
-// This image inherits firmware mappings. Never make data pages executable,
-// rewrite permissions or run an installed app through an NX mapping.
-static uint8_t *elapsed_pages;
-static unsigned elapsed_reserve(void){
-    EFI_PHYSICAL_ADDRESS base=0;
-    if(EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderCode,ELAPSED_SLOTS,&base)))return 0;
-    elapsed_pages=(uint8_t *)(uintptr_t)base;
-    return ELAPSED_SLOTS;
-}
+// Downloaded code never becomes a host function pointer. Lazily allocate
+// one private address space for each open Store window. Keep it until close,
+// including if the user removes or updates the package in the meantime.
+#include "x64/address.h"
+static NxSpace nx_windows[ELAPSED_SLOTS];
+static int nx_allocate(NxSpace *s,unsigned span,unsigned bytes);
+static void nx_release(NxSpace *s);
+static int nx_window_call(unsigned slot,const NativeServices *api,NativeInstance self,
+                          uint8_t *state,const NativeEvent *event);
 static uint8_t *elapsed_page(unsigned slot){
-    if(!elapsed_pages||slot>=ELAPSED_SLOTS)return NULL;
-    uintptr_t addr=(uintptr_t)elapsed_pages+APP_PAGE*slot;
-    uint64_t table,cr4,mask=UINT64_C(0x000ffffffffff000);
-    __asm__ volatile("mov %%cr3,%0; mov %%cr4,%1":"=r"(table),"=r"(cr4));
-    if((cr4&(1u<<12))||addr>>47)return NULL;
-    for(unsigned shift=39;shift>=12;shift-=9){
-        table&=mask;
-        if(!table||table>>47)return NULL;
-        uint64_t entry=((const uint64_t *)(uintptr_t)table)[(addr>>shift)&511];
-        if((entry&3)!=3||entry>>63)return NULL;
-        if(shift==12||(entry&128)){
-            if(shift==39||(entry&mask)>>shift!=addr>>shift)return NULL;
-            return (uint8_t *)addr;
-        }
-        table=entry;
-    }
-    return NULL;
+    NxSpace *s=nx_windows+slot;
+    if(s->tables||!nx_allocate(s,NX_SMALL,APP_PAGE))return NULL;
+    return s->code;
+}
+static unsigned elapsed_memory(void){
+    unsigned bytes=0;
+    for(unsigned i=0;i<ELAPSED_SLOTS;i++)
+        if(nx_windows[i].tables)bytes+=NX_PAGES(NX_SMALL)*4096;
+    return bytes;
 }

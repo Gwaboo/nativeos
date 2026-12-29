@@ -12,6 +12,17 @@ use offload::offload;
 mod telemetry;
 mod wifi;
 
+/// Hash before the timer engine and device dispatcher start.
+///
+/// # Safety
+/// Caller provides an immutable EFI image and a separate 32-byte output buffer.
+#[no_mangle]
+pub unsafe extern "C" fn boot_image_sha256(data: *const u8, size: usize, out: *mut [u8; 32]) {
+    use sha2::{Digest, Sha256};
+    let image = unsafe { core::slice::from_raw_parts(data, size) };
+    unsafe { *out = Sha256::digest(image).into() };
+}
+
 // The driver retains the private, immutable image until this call returns.
 // Yield between groups of four SHA-256 blocks, even on CPUs without SHA-NI.
 #[no_mangle]
@@ -274,6 +285,20 @@ fn parse(s: &str) -> Command {
         "mem copy" => Command::Board(37),
         "simd" => Command::Board(38),
         "io test" => Command::Board(52),
+        "dma" => Command::Board(55),
+        t if t.starts_with("dma ") => {
+            let Some((name, core)) = t.rsplit_once(' ') else { return Command::Unknown };
+            let base = match name {
+                "dma reads" => 56,
+                "dma desktop" => 60,
+                "dma remote" => 64,
+                _ => return Command::Unknown,
+            };
+            match core.as_bytes() {
+                [n @ b'0'..=b'3'] => Command::Board(base + u32::from(*n - b'0')),
+                _ => Command::Unknown,
+            }
+        }
         "rtc" => Command::Board(5),
         "sensors" => Command::Board(7),
         "watchdog" => Command::Board(8),
@@ -573,7 +598,7 @@ async fn answer(cmd: Command, runnable: &core::cell::Cell<bool>) -> Reply {
   Command::Status|Command::Net=>stats_reply(cmd,&mut out),
   Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
-  Command::Help=>out.write_str("store    list | refresh | install/update/remove elapsed, counter or alc255\r\ngpu      Connected monitors and hardware scanout\r\ndesktop  Display state or display, files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\nio test  One second of paired read-only NVMe and USB checks\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Boot clock plus elapsed time\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\nirq latency    Timer IRQ to foreground while awake, 100 ms\r\njitter   100 ms live timer lateness and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
+  Command::Help=>out.write_str("store    list | refresh | install/update/remove elapsed, counter, alc255 or hdafilter\r\ngpu      Connected monitors and hardware scanout\r\ndesktop  Display state or display, files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\nio test  One second of paired read-only NVMe and USB checks\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Boot clock plus elapsed time\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\nirq latency    Timer IRQ to foreground while awake, 100 ms\r\njitter   100 ms live timer lateness and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\ndma      NVMe queues | dma reads N (both), desktop N or remote N (0..3)\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
   Command::Boot(b,n)=>unsafe { offload(|| boot::answer(&b[..n],&mut out)) }.await,
   Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out,runnable).await{out.status=1;}Ok(())},
   Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},

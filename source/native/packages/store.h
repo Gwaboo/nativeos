@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "drivers/audio/profile.h"
+#include "drivers/audio/filter.h"
+#include "list.h"
 #ifdef NATIVE_STORE_TEST
 #include "test_root.h"
 #else
@@ -17,10 +19,11 @@ extern int ws_io(unsigned,int,uint64_t,uint8_t *,unsigned,unsigned *);
 extern void ws_save_begin(void),ws_save_end(void);
 extern int volume_space(unsigned,uint64_t *,uint64_t *);
 extern int native_manifest_valid(const uint8_t *,const uint8_t *);
+extern int native_manifest_v3_valid(const uint8_t *,const uint8_t *);
 extern int firmware_sha256(const uint8_t *,uintptr_t,const uint8_t *);
 
 #define STORE_DIR "/workspace/.native-apps"
-enum { STORE_AUDIO=2, STORE_COUNT=3, STORE_OBJECT=4096, STORE_SOURCE=2048, STORE_LIMIT=6512 };
+enum { STORE_OBJECT=4096, STORE_SOURCE=2048, STORE_LIMIT=6656 };
 typedef struct {
     uint8_t id[16];
     uint32_t version,kind,arch,abi_min,abi_max,services,dependencies,bytes;
@@ -33,20 +36,20 @@ typedef struct {
     StoreEntry app[STORE_COUNT];
     uint8_t signature[64];
 } StoreManifest;
-typedef struct { StoreManifest m; uint8_t bytes[STORE_OBJECT+STORE_SOURCE+HA_PROFILE_BYTES]; } StoreBundle;
+typedef struct { StoreManifest m; uint8_t bytes[STORE_OBJECT+STORE_SOURCE+HA_PROFILE_BYTES+HA_FILTER_BYTES]; } StoreBundle;
 typedef struct {
     StoreManifest m;
     uint64_t sequence;
     uint32_t index,removed,crc,reserved;
 } StoreReceipt;
-_Static_assert(sizeof(StoreEntry)==80&&offsetof(StoreManifest,signature)==272&&
-               sizeof(StoreManifest)==336&&sizeof(StoreBundle)==STORE_LIMIT,"catalogue layout");
-_Static_assert(sizeof(StoreReceipt)==360,"receipt layout");
+_Static_assert(sizeof(StoreEntry)==80&&offsetof(StoreManifest,signature)==352&&
+               sizeof(StoreManifest)==416&&sizeof(StoreBundle)==STORE_LIMIT,"catalogue layout");
+_Static_assert(sizeof(StoreReceipt)==440,"receipt layout");
 
 static const char *store_status="No catalogue. Import native.cat from USB or Workspace.";
 static const char *const store_caches[]={STORE_DIR "/catalog2.0",STORE_DIR "/catalog2.1"};
-static const char *const store_dirs[]={STORE_DIR "/elapsed",STORE_DIR "/counter",STORE_DIR "/alc255"};
-static const char *const store_names[]={"/elapsed.o","/counter.c","/preview.dat"};
+static const char *const store_dirs[]={STORE_DIR "/elapsed",STORE_DIR "/counter",STORE_DIR "/alc255",STORE_DIR "/hdafilter"};
+static const char *const store_names[]={"/elapsed.o","/counter.c","/preview.dat","/preview.haf"};
 typedef struct {
     StoreReceipt receipt;
     // A newer signed receipt can survive while its payload is lost. Keep
@@ -75,48 +78,137 @@ static const uint8_t *store_payload(unsigned index,unsigned *length){
     *length=store_active[index].receipt.m.app[index].bytes;
     return store_active[index].data;
 }
+// Dependencies are signed row bits. Resolve the reachable graph once, in
+// topological order, before publishing any changes. No recursion or heap.
+typedef struct { unsigned count,index[STORE_COUNT]; } StorePlan;
+static int store_plan(const StoreManifest *m,unsigned index,StorePlan *plan){
+    plan->count=0;
+    if(m->count>STORE_COUNT||index>=m->count)return 0;
+    unsigned want=1u<<index,done=0,all=(1u<<m->count)-1;
+    for(unsigned pass=0;pass<m->count;pass++){
+        unsigned prior=want;
+        for(unsigned i=0;i<m->count;i++)if(want&(1u<<i)){
+            if(!m->app[i].version)return 0;
+            want|=m->app[i].dependencies;
+        }
+        if(want&~all)return 0;
+        if(prior==want)break;
+    }
+    while(done!=want){
+        unsigned before=done;
+        for(unsigned i=0;i<m->count;i++)if(((want^done)&(1u<<i))&&!(m->app[i].dependencies&~done)){
+            plan->index[plan->count++]=i;
+            done|=1u<<i;
+        }
+        if(before==done)return 0;
+    }
+    return 1;
+}
+// A corrupt or missing dependency leaves the consumer installed but inert.
+// A newer backwards-compatible dependency also satisfies its signed floor.
+static int store_ready(unsigned i){
+    if(!store_installed(i))return 0;
+    const StoreManifest *m=&store_active[i].receipt.m;
+    StorePlan plan;
+    if(!store_plan(m,i,&plan))return 0;
+    for(unsigned k=0;k<plan.count;k++){
+        unsigned j=plan.index[k],have=store_installed(j);
+        const StoreEntry *a=m->app+j;
+        if(have<a->version||(have==a->version&&!eq(a->digest,store_active[j].receipt.m.app[j].digest,32)))return 0;
+    }
+    return 1;
+}
 static void store_audio_sync(void){
     unsigned length;
     const uint8_t *p=store_payload(STORE_AUDIO,&length);
     ha_profile_set(p,length);
+    HaFilter next={0};
+    if(store_ready(STORE_FILTER)){
+        p=store_payload(STORE_FILTER,&length);
+        ha_filter_decode(&next,p,length);
+    }
+    ha_filter=next;
 }
 static int store_signed(const StoreManifest *m){
-    static const uint8_t ids[STORE_COUNT][16]={"elapsed","counter","alc255"};
-    static const unsigned limit[STORE_COUNT]={STORE_OBJECT,STORE_SOURCE,HA_PROFILE_BYTES};
-    if(!eq(m->magic,(const uint8_t *)"NCATv2\r\n",8)||m->generation<3||m->count!=STORE_COUNT||
-       !m->issued||m->issued>=m->expires)return 0;
-    for(unsigned i=0;i<STORE_COUNT;i++){
+    static const unsigned limit[STORE_COUNT]={STORE_OBJECT,STORE_SOURCE,HA_PROFILE_BYTES,HA_FILTER_BYTES};
+    static const unsigned services[STORE_COUNT]={3,0,0,4},deps[STORE_COUNT]={0,0,0,1u<<STORE_AUDIO};
+    int old=m->count==3;
+    if(!eq(m->magic,(const uint8_t *)(old?"NCATv2\r\n":"NCATv3\r\n"),8)||m->generation<3||
+       (!old&&m->count!=STORE_COUNT)||!m->issued||m->issued>=m->expires)return 0;
+    for(unsigned i=0;i<m->count;i++){
         const StoreEntry *a=m->app+i;
-        if(!eq(a->id,ids[i],16)||!a->version||a->kind!=i+1||a->arch!=(i?0u:1u)||
-           a->abi_min!=1||a->abi_max!=1||a->services!=(i?0u:3u)||a->dependencies||
+        uint8_t id[16]={0};
+        append_text((char *)id,store_ids[i]);
+        if(!eq(a->id,id,16)||!a->version||a->kind!=i+1||a->arch!=(i?0u:1u)||
+           a->abi_min!=1||a->abi_max!=1||a->services!=services[i]||a->dependencies!=deps[i]||
            !a->bytes||a->bytes>limit[i])return 0;
     }
-    return native_manifest_valid(store_root,(const uint8_t *)m);
+    if(!old)return native_manifest_v3_valid(store_root,(const uint8_t *)m);
+    static const uint8_t blank[sizeof(StoreEntry)];
+    if(!eq((const uint8_t *)&m->app[3],blank,sizeof blank))return 0;
+    uint8_t v2[336];
+    cp(v2,(const uint8_t *)m,272);
+    cp(v2+272,m->signature,64);
+    return native_manifest_valid(store_root,v2);
 }
 static int store_fresh(const StoreManifest *m){
     uint64_t now=wall_seconds(ticks());
     return now&&now>=m->issued&&now<m->expires;
 }
-static int store_validate(unsigned i,const StoreEntry *a,const uint8_t *data){
-    if(!firmware_sha256(data,a->bytes,a->digest))return 0;
+static int store_schema(unsigned i,const StoreEntry *a,const uint8_t *data){
+    if(i==STORE_FILTER)return ha_filter_decode(NULL,data,a->bytes);
     if(i==STORE_AUDIO)return ha_profile_valid(data,a->bytes);
     if(i)return native_c_validate((const char *)data,a->bytes);
     return elapsed_matches(a->version,data,a->bytes);
+}
+static int store_validate(unsigned i,const StoreEntry *a,const uint8_t *data){
+    return firmware_sha256(data,a->bytes,a->digest)&&store_schema(i,a,data);
 }
 static const uint8_t *store_blob(const StoreBundle *b,unsigned i){
     const uint8_t *p=b->bytes;
     for(unsigned j=0;j<i;j++)p+=b->m.app[j].bytes;
     return p;
 }
-static int store_bundle_ok(const StoreBundle *b,unsigned size){
+// Normalize v2 in RAM only. Compact it again before any cache publication
+// so the signed, portable bytes on disk remain exactly as received.
+typedef int StoreCheck(unsigned,const StoreEntry *,const uint8_t *);
+static int store_bundle_verify(StoreBundle *b,unsigned size,StoreCheck *validate){
+    if(size<=336||size>sizeof *b)return 0;
+    if(b->m.count==3){
+        if(size>6512)return 0;
+        uint8_t *p=(uint8_t *)b;
+        for(unsigned n=size;n>272;n--)p[n-1+sizeof(StoreEntry)]=p[n-1];
+        zero(p+272,sizeof(StoreEntry));
+        size+=sizeof(StoreEntry);
+    }
     if(size<sizeof b->m||!store_signed(&b->m))return 0;
     unsigned need=sizeof b->m;
-    for(unsigned i=0;i<STORE_COUNT;i++)need+=b->m.app[i].bytes;
+    for(unsigned i=0;i<b->m.count;i++)need+=b->m.app[i].bytes;
     if(need!=size)return 0;
-    for(unsigned i=0;i<STORE_COUNT;i++)
-        if(!store_validate(i,b->m.app+i,store_blob(b,i)))return 0;
+    for(unsigned i=0;i<b->m.count;i++)
+        if(!validate(i,b->m.app+i,store_blob(b,i)))return 0;
     return 1;
 }
+static inline int store_bundle_ok(StoreBundle *b,unsigned size){
+    return store_bundle_verify(b,size,store_validate);
+}
+#if defined(NATIVE_PORTABLE)||defined(NATIVE_STORE_TEST)
+// The installer runs before the device loop and wall clock. Reuse the same
+// manifest and payload rules with the boot hasher. Runtime activation still
+// checks the date, existing receipts and generation before any package runs.
+extern void boot_image_sha256(const uint8_t *,uintptr_t,uint8_t *);
+static int store_boot_validate(unsigned i,const StoreEntry *a,const uint8_t *data){
+    uint8_t digest[32];
+    boot_image_sha256(data,a->bytes,digest);
+    return eq(digest,a->digest,sizeof digest)&&store_schema(i,a,data);
+}
+static int store_seed_ok(const uint8_t *bytes,unsigned size){
+    if(!bytes||size>STORE_LIMIT)return 0;
+    StoreBundle candidate;
+    cp((uint8_t *)&candidate,bytes,size);
+    return store_bundle_verify(&candidate,size,store_boot_validate);
+}
+#endif
 static int store_forward(const StoreManifest *from,const StoreManifest *to){
     if(!from->generation)return 1;
     if(to->generation<from->generation)return 0;
@@ -187,7 +279,7 @@ static int store_legacy(const StoreManifest *m){
         0x0c,0x26,0x29,0x6c,0x97,0x75,0x1d,0x22,0x0a,0x3e,0x58,0xd1,0x5f,0xb4,0x4c,0x82,
         0x11,0x4e,0x60,0x8b,0x18,0x00,0x33,0x33,0x80,0xc6,0xc3,0x59,0x86,0x6d,0xdb,0xc3
     };
-    static const uint8_t blank[sizeof(StoreEntry)];
+    static const uint8_t blank[2*sizeof(StoreEntry)];
     if(m->count!=2||!eq((const uint8_t *)&m->app[2],blank,sizeof blank))return 0;
     uint8_t old[256];
     cp(old,(const uint8_t *)m,192);
@@ -199,18 +291,19 @@ static int store_legacy(const StoreManifest *m){
 static int store_record(const char *path,unsigned i,StoreReceipt *r){
     int n=store_read(path,r,sizeof *r);
     if(n<=0)return n;
-    if(n==280&&i<STORE_AUDIO){
-        uint8_t old[280];
-        cp(old,(const uint8_t *)r,sizeof old);
-        if(~crc_feed(~0u,old,272)!=u32le(old+272))return -1;
+    if((n==280&&i<STORE_AUDIO)||(n==360&&i<STORE_FILTER)){
+        uint8_t old[360];
+        unsigned prefix=n-88;
+        cp(old,(const uint8_t *)r,n);
+        if(~crc_feed(~0u,old,n-8)!=u32le(old+n-8)||u32le(old+12)!=(prefix-32)/80)return -1;
         zero((uint8_t *)r,sizeof *r);
-        cp((uint8_t *)r,old,192);
-        cp(r->m.signature,old+192,64);
-        cp((uint8_t *)&r->sequence,old+256,24);
+        cp((uint8_t *)r,old,prefix);
+        cp(r->m.signature,old+prefix,64);
+        cp((uint8_t *)&r->sequence,old+prefix+64,24);
         r->crc=store_crc(r);
         n=sizeof *r;
     }
-    if(n!=sizeof *r||r->index!=i||!r->sequence||r->removed>1||r->reserved||
+    if(n!=sizeof *r||r->index!=i||i>=r->m.count||!r->sequence||r->removed>1||r->reserved||
        !(store_signed(&r->m)||(i<STORE_AUDIO&&store_legacy(&r->m))))return -1;
     return r->crc==store_crc(r)?1:-2;
 }
@@ -252,6 +345,7 @@ static void store_init(void){
     zero((uint8_t *)store_active,sizeof store_active);
     zero((uint8_t *)&store_catalog,sizeof store_catalog);
     ha_profile_set(NULL,0);
+    ha_filter=(HaFilter){0};
     store_cache_slot=-1;
     if(!ws_idle()){store_status="Workspace busy.";return;}
     for(unsigned i=0;i<STORE_COUNT;i++)store_restore(i);
@@ -264,7 +358,7 @@ static void store_init(void){
 // File and HTTPS callers enter the same validation and commit path. Copy
 // borrowed data before hashing, which may yield to unrelated device work.
 static inline int store_download(const uint8_t *bytes,unsigned size){
-    if(!bytes||size<=sizeof(StoreManifest)||size>STORE_LIMIT)
+    if(!bytes||size<=336||size>STORE_LIMIT)
         return store_message("Incomplete or oversized catalogue.",0);
     if(store_busy||!ws_idle())return store_message("Workspace busy. Try again.",0);
     StoreBundle candidate={0},check;
@@ -283,9 +377,14 @@ static inline int store_download(const uint8_t *bytes,unsigned size){
     int k=store_cache_slot==0?1:0;
     const char *path=store_caches[k];
     int old=store_folder(STORE_DIR)?store_read(path,&check,sizeof check):-1;
-    int ok=old>=0&&(!old||(store_bundle_ok(&check,old)&&store_forward(&check.m,&candidate.m)))&&
-           store_write(path,&candidate,size,old!=0)&&store_read(path,&check,sizeof check)==(int)size&&
-           eq((const uint8_t *)&check,(const uint8_t *)&candidate,size);
+    int ok=old>=0&&(!old||(store_bundle_ok(&check,old)&&store_forward(&check.m,&candidate.m)));
+    int compact=candidate.m.count==3;
+    if(compact){
+        uint8_t *p=(uint8_t *)&candidate;
+        for(unsigned n=272;n<size;n++)p[n]=p[n+sizeof(StoreEntry)];
+    }
+    ok=ok&&store_write(path,&candidate,size,old!=0)&&store_read(path,&check,sizeof check)==(int)size&&
+       eq((const uint8_t *)&check,(const uint8_t *)&candidate,size)&&(!compact||store_bundle_ok(&candidate,size));
     if(ok){store_catalog=candidate;store_cache_slot=k;}
     ws_save_end();
     store_busy=0;
@@ -357,7 +456,7 @@ static int store_commit(unsigned i,int remove){
     zero((uint8_t *)&s->damaged,sizeof s->damaged);
     if(remove){
         a=&removed;
-        if(i==STORE_AUDIO)store_audio_sync();
+        if(i>=STORE_AUDIO)store_audio_sync();
         // Only remove the exact installed file, after the tombstone is durable.
         // Documents, edited copies, and other files in the folder are untouched.
         store_path(path,i,a->version,1);
@@ -366,11 +465,32 @@ static int store_commit(unsigned i,int remove){
         return store_message("Removed. User files kept.",1);
     }
     cp(s->data,check,a->bytes);s->data[a->bytes]=0;
-    if(i==STORE_AUDIO){
+    if(i>=STORE_AUDIO){
         store_audio_sync();
+        if(i==STORE_FILTER)return store_message("Filter installed. Activates on a matching audio output.",1);
         return store_message("Profile installed. Applies to matching audio previews only.",1);
     }
     return store_message("Installed and verified. Reopen the app.",1);
+}
+static int store_apply(unsigned index,int remove){
+    if(remove){
+        for(unsigned i=0;i<STORE_COUNT;i++)
+            if(store_installed(i)&&(store_active[i].receipt.m.app[i].dependencies&(1u<<index)))
+                return store_message("Required by an installed package. Remove the dependent first.",0);
+        return store_commit(index,1);
+    }
+    StorePlan plan;
+    if(!store_available(index))return store_message("Import a signed catalogue first.",0);
+    if(!store_plan(&store_catalog.m,index,&plan))
+        return store_message("Missing or circular package dependency.",0);
+    // Each dependency is independently usable and gets a durable receipt
+    // before its consumer. A failed consumer can be retried after reboot.
+    for(unsigned k=0;k<plan.count;k++){
+        unsigned i=plan.index[k];
+        if(!store_commit(i,0))return 0;
+        if(!store_ready(i))return store_message("Verified dependency unavailable.",0);
+    }
+    return 1;
 }
 // Only call on a resumable owner. No firmware calls, download, parsing or
 // disk operations run inside the renderer. Fail closed on a shared cursor.
@@ -383,7 +503,7 @@ static int store_action(unsigned index,unsigned op){
     if(op==3)return store_import();
     store_busy=1;
     ws_save_begin();
-    int ok=store_commit(index,op==2);
+    int ok=store_apply(index,op==2);
     ws_save_end();
     store_busy=0;
     return ok;

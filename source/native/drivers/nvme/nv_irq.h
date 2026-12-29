@@ -1,11 +1,24 @@
-// One MSI-X table entry or a single MSI. Only the boot CPU submits I/O.
-// Interrupts are wakeups. CQ phase, SQID, CID and status remain authoritative.
+// The admin and first I/O queue use vector index 0 on the boot CPU.
+// An optional extra pair needs both its own doorbells and an MSI-X slot.
 static unsigned nv_prepared;
+static unsigned nv_setup_attempted;
+static NvWorkerSetup nv_worker_setup[NV_PAIR_WORKERS];
+static int nv_extra_fits(const Device *d,unsigned core){
+    unsigned end=0x1000+(2*(core+1)+1)*nv.stride+4;
+    // Only the first two MMIO pages were checked before touching the device.
+    // A sparse DSTRD may leave room for the BSP pair only.
+    if(!core||core>NV_PAIR_WORKERS||end>8192||end>d->length[0])return 0;
+    return device_msix_slot(d,core)!=NULL;
+}
 static void nv_prepare_irq(void){
     Device *d=pci_device(nv.pci);
     if(!d||d->id!=nv.id||pci_base(d,0)!=nv.mmio)return;
     nv_prepared=device_vector(d,VECTOR_NV);
     if(nv_prepared!=2)reg_set(0x0c,~0u);
+    else if(clock_ready&&speed_pages[NV_PAIR_WORKERS-1]){
+        for(unsigned core=1;core<=NV_PAIR_WORKERS&&nv_extra_fits(d,core);core++)
+            nv_admin.requested=core;
+    }
 }
 static void nvme_events(void){
     if(nv.stage!=13||!clock_ready||!nv_prepared)return;
@@ -13,4 +26,48 @@ static void nvme_events(void){
     unmask_device_vector(d,nv_prepared);
     if(nv_prepared==1)reg_set(0x10,1);
     nv_irq_mode=nv_prepared;
+}
+// The boot CPU creates pairs once, before publishing any worker requests.
+// Never free a page handed to a controller until queue deletion or reset.
+static __attribute__((cold)) int nv_setup_workers(void){
+    if(!speed_ready||nv_irq_mode!=2||nv.stage!=20||nv.err||!lab_enabled||
+       !nv_admin.granted||!nv_queue_idle()||nv_setup_attempted)return 0;
+    Device *d=pci_device(nv.pci);
+    if(!d||d->id!=nv.id||pci_base(d,0)!=nv.mmio||!d->msix||
+       (pci_read(d->key,d->msix)>>30)!=2)return 0;
+    nv_setup_attempted=1; // a rejected SQ may have left an installed CQ
+    unsigned count=0,bsp=cpu_leaf(1,0).b>>24;
+    for(unsigned core=1;core<=nv_admin.granted&&core<=NV_PAIR_WORKERS;core++){
+        volatile UINT32 *p=speed_pages[core-1];
+        if(!p||!p[AP_ACK/4]||p[AP_ID/4]!=p[0x200/4]||!nv_extra_fits(d,core))break;
+        volatile UINT32 *entry=device_msix_slot(d,core);
+        if(p[AP_ID/4]==bsp||!device_msix_target(entry,p[AP_ID/4],VECTOR_QUEUE))break;
+        UINT64 dma=pages_get(NV_PAIR_PAGES,1);
+        if(!dma)break;
+        if(!cache_dma((void *)(UINTN)dma,NV_PAIR_PAGES*4096)){
+            pages_put(dma);break;
+        }
+        zero((UINT8 *)(UINTN)dma,NV_PAIR_PAGES*4096);
+        nv_admin.extra=(QueuePages *)(UINTN)dma;
+        int ok=execute_nv(CREATE_CQ,core)&&execute_nv(CREATE_SQ,core);
+        nv_admin.extra=NULL;
+        if(nv.err||reg_get(0x1c)!=1){
+            // A bad admin queue or a lost controller invalidates all pairs.
+            if(!nv.err)nv.err=0x10001;
+            zero((UINT8 *)nv_worker_setup,sizeof nv_worker_setup);
+            return 0;
+        }
+        if(!ok)break;
+        entry[3]=0;
+        if(entry[3]&1)break;
+        unsigned qid=core+1;
+        UINT64 db=nv.mmio+0x1000+2*qid*nv.stride;
+        nv_worker_setup[core-1]=(NvWorkerSetup){
+            .dma=dma,.ns=nv.ns,.qid=qid,
+            .submit=(volatile uint32_t *)(UINTN)db,
+            .complete=(volatile uint32_t *)(UINTN)(db+nv.stride)
+        };
+        count++;
+    }
+    return count;
 }

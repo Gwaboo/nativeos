@@ -16,7 +16,7 @@ typedef struct {
     unsigned id,address,cls,revision,msi,msix,irq,ports;
     unsigned status;
     const char *driver,*reason;
-    unsigned generation;
+    unsigned generation,store_row; // Zero or a one-based compatible package row.
 } PciInfo;
 typedef struct {
     unsigned controller,port,route,vid,pid,cls,protocol,ready,ejected,ports,speed,diag,mount,writable;

@@ -2,6 +2,7 @@
 #ifndef LAB_STORAGE_H
 #define LAB_STORAGE_H
 #include "core/dma.h"
+#include "pair.h"
 #include "filesystem/volume.h"
 #include "platform/pci_config.h"
 #ifdef NATIVE_PORTABLE
@@ -13,12 +14,13 @@
 extern int ws_mount(void);
 static unsigned nv_irq_mode,nv_timeouts;
 static UINT64 nv_waits;
+static uint64_t nv_bsp_reads;
 static void nv_prepare_irq(void);
 static void nvme_events(void);
 static int lab_enabled;
 static int esp_enabled;
 
-enum { QDEPTH=16, NV_READ_PAGES=4, NV_READ_SECTORS=8*NV_READ_PAGES,
+enum { QDEPTH=NV_PAIR_DEPTH, NV_READ_PAGES=NV_PAIR_READS, NV_READ_SECTORS=8*NV_READ_PAGES,
        NV_GROUP_BYTES=NV_READ_PAGES*4096 };
 _Static_assert(2*NV_READ_PAGES<QDEPTH,"Leave a submission queue slot empty");
 typedef struct {
@@ -33,9 +35,12 @@ typedef struct {
 } StoragePages;
 _Static_assert(sizeof(StoragePages)==(4+2*NV_READ_PAGES)*4096,"NVMe DMA pages");
 typedef struct {UINT16 tail, head, phase, cid;} Cursor;
+// Two BSP reader groups and one private slot per worker. A writer (or
+// ESP client) reserves the entire set. Waiting writers preserve FIFO.
+enum { NV_BSP_READERS=3, NV_EXCLUSIVE=(1u<<(2+NV_PAIR_WORKERS))-1 };
 typedef struct NvWait {
     struct NvWait *next;
-    unsigned shared,mask;
+    unsigned shared,mask,core;
     UINT32 id;
 } NvWait;
 static struct {
@@ -47,6 +52,11 @@ static struct {
     UINT64 mmio, started, counted;
     Volume vol;
 } nv;
+// Boot CPU only. One outstanding admin command, independent of the I/O queues.
+static struct {
+    UINT32 requested,granted,result,status,optional;
+    QueuePages *extra;
+} nv_admin;
 
 // Match the PCI controller immediately preceding the boot namespace. Do not
 // probe unrelated controllers or guess an NSID when the path is ambiguous.
@@ -119,7 +129,7 @@ static int nv_complete(void *ctx){
     return (reg_get(0x1c)&2)?IO_FAILED:IO_PENDING;
 }
 // No general command interface. All queue parameters and transfer lengths are fixed.
-enum Operation {IDENTIFY_CTRL,IDENTIFY_NS,CREATE_CQ,CREATE_SQ,READ_SECTOR,LAB_READ,LAB_WRITE,ESP_READ,ESP_WRITE};
+enum Operation {IDENTIFY_CTRL,IDENTIFY_NS,SET_QUEUES,CREATE_CQ,CREATE_SQ,READ_SECTOR,LAB_READ,LAB_WRITE,ESP_READ,ESP_WRITE};
 // Independent leases share the controller CQ. Each owns up to four PRP1
 // pages and retains them until its own client has consumed the result.
 typedef struct {
@@ -156,15 +166,33 @@ static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,
     UINT32 *sq=page->sq[c->tail];
     zero((UINT8 *)sq,64);
     UINTN buf=(UINTN)nv_data(g);
+    if(!q){
+        nv_admin.status=nv_admin.result=0;
+        nv_admin.optional=op==SET_QUEUES||((op==CREATE_CQ||op==CREATE_SQ)&&lba);
+        if(nv_admin.optional&&reg_get(0x1c)!=1){nv.err=0x10001;return 0;}
+    }
     switch(op){
     case IDENTIFY_CTRL: sq[0]=6;sq[10]=1;break;
     case IDENTIFY_NS: sq[0]=6;sq[1]=nv.ns;break;
-    case CREATE_CQ:
-        sq[0]=5;buf=(UINTN)nv.dma->q[1].cq;
-        sq[10]=((QDEPTH-1)<<16)|1;sq[11]=3;break; // physically contiguous, interrupts on vector index 0
-    case CREATE_SQ:
-        sq[0]=1;buf=(UINTN)nv.dma->q[1].sq;
-        sq[10]=((QDEPTH-1)<<16)|1;sq[11]=(1<<16)|1;break;
+    case SET_QUEUES:
+        // FID 07h counts are zero-based. Queue one always belongs to the BSP.
+        if(nv.stage!=12||!nv_admin.requested||nv_admin.requested>NV_PAIR_WORKERS)return 0;
+        sq[0]=9;sq[10]=7;sq[11]=nv_admin.requested*0x10001u;buf=0;break;
+    case CREATE_CQ: case CREATE_SQ:{
+        if(lba>nv_admin.granted||lba>NV_PAIR_WORKERS)return 0;
+        QueuePages *rings=lba?nv_admin.extra:&nv.dma->q[1];
+        if(!rings)return 0;
+        unsigned slot=(unsigned)lba,qid=slot+1;
+        sq[10]=((QDEPTH-1)<<16)|qid;
+        if(op==CREATE_CQ){
+            sq[0]=5;buf=(UINTN)rings->cq;
+            sq[11]=(slot<<16)|3; // MSI-X index, interrupt enable, contiguous
+        }else{
+            sq[0]=1;buf=(UINTN)rings->sq;
+            sq[11]=(qid<<16)|1; // private CQ, contiguous
+        }
+        break;
+    }
     case LAB_READ: case LAB_WRITE:
         if(!lab_enabled||nv.stage!=20||n>(op==LAB_READ?NV_READ_SECTORS:8)||!lab_range(lba,n))return 0;
 #ifdef NATIVE_PORTABLE
@@ -252,7 +280,13 @@ static int nv_collect(NvGroup *g,Engine *e){
         if(to==peer&&!peer->pending){e->delay=0;io_again=1;}
         // Keep the first command error and drain its siblings before
         // releasing any page. An untrusted or missing CQE quarantines all.
-        if(!nv.err){
+        if(!q){
+            // A correctly tagged rejection of an optional admin feature is
+            // recoverable. Invalid tags, a timeout or CFS still quarantine.
+            nv_admin.result=cq[0];
+            nv_admin.status=info>>17;
+            if(!nv_admin.optional)nv.err=nv_admin.status;
+        }else if(!nv.err){
             nv.err=info>>17;
             if(nv.err&&nv.first)io_again=1;
         }
@@ -275,6 +309,9 @@ static void nv_quarantine(NvGroup *g,UINT32 id,int late){
 // behind. Consume only the CQEs already present (at most two groups).
 // No retry, new command, reset, or return of data to a detached caller.
 static int nv_power_idle(void){
+#ifdef NV_WORKER_IDLE
+    if(!NV_WORKER_IDLE())return 0;
+#endif
     if(nv_queue_idle())return 1;
     if(!nv.late||nv.first||nv.reserved||nv_io.lease.state==DMA_ACTIVE||
        nv_peer.lease.state==DMA_ACTIVE)return 0;
@@ -339,7 +376,17 @@ static int execute_nv(enum Operation op,UINT64 lba){
     if(rc!=IO_DONE)nv_quarantine(&nv_io,id,1);
     if(nv_io.q&&nv_irq_mode)nv_waits+=idle_waits-before;
     io_batch(&nv,id);
-    return rc==IO_DONE;
+    return rc==IO_DONE&&(op>=READ_SECTOR||!nv_admin.status);
+}
+static int nv_negotiate(void){
+    nv_admin.granted=0;
+    if(!nv_admin.requested)return 1;
+    if(execute_nv(SET_QUEUES,0)){
+        UINT32 sq=nv_admin.result&65535,cq=nv_admin.result>>16;
+        nv_admin.granted=sq<cq?sq:cq;
+        if(nv_admin.granted>nv_admin.requested)nv_admin.granted=nv_admin.requested;
+    }
+    return !nv.err&&reg_get(0x1c)==1;
 }
 // Preserve the complete caller's order across all chunks. A writer waiting
 // at the head fences later reads. Only readers of LABDATA can overlap.
@@ -347,9 +394,12 @@ static int nv_admit(void *ctx){
     NvWait *w=ctx;
     if(nv.err||nv.stage!=20)return IO_FAILED;
     if(nv.first&&nv.first!=w)return IO_PENDING;
-    if(nv.reserved==3||(!w->shared&&nv.reserved))return IO_PENDING;
+    if(w->core>NV_PAIR_WORKERS)return IO_FAILED;
+    unsigned mask=!w->shared?NV_EXCLUSIVE:
+                  w->core?2u<<w->core:(nv.reserved&1?2:1);
+    if(nv.reserved&mask)return IO_PENDING;
     if(!nv.reserved&&nv_io.lease.state!=DMA_FREE)return IO_PENDING;
-    w->mask=w->shared?(nv.reserved&1?2:1):3;
+    w->mask=mask;
     nv.reserved|=w->mask;
     return IO_DONE;
 }
@@ -381,7 +431,18 @@ static int nv_client_step(void *ctx,Engine *e){
 }
 static int nv_blocks(enum Operation op,uint32_t rel,unsigned count,uint8_t *buf){
     NvWait w={.shared=op==LAB_READ};
+#ifdef NV_WORKER_SELECTED
+    if(w.shared)w.core=NV_WORKER_SELECTED();
+#endif
     if(!buf||io_busy(&w)||!nv_reserve(&w))return 0;
+#ifdef NV_WORKER_SELECTED
+    if(w.core){
+        int ok=NV_WORKER_READ(w.core,rel,count,buf);
+        nv.reserved&=~w.mask;
+        if(nv.first)io_again=1;
+        return ok;
+    }
+#endif
     int wr=op==LAB_WRITE||op==ESP_WRITE;
     unsigned limit=w.shared?NV_READ_SECTORS:8;
     NvGroup *g=w.mask==2?&nv_peer:&nv_io;
@@ -399,7 +460,10 @@ static int nv_blocks(enum Operation op,uint32_t rel,unsigned count,uint8_t *buf)
             nv_quarantine(g,w.id,1);
             break;
         }
-        if(!wr)cp(buf,nv_data(g),n*512);
+        if(!wr){
+            cp(buf,nv_data(g),n*512);
+            if(op==LAB_READ)nv_bsp_reads++;
+        }
         buf+=n*512;rel+=n;count-=n;
         if(n>8){if(io_checkpoint)io_checkpoint(&nv);}
         else io_batch(&nv,w.id);
@@ -489,7 +553,7 @@ static __attribute__((cold)) void storage_start(void){
     d->blocks=u64le(desc);
     if(!d->blocks||d->blocks>0xffffffffffffffffULL/d->bytes)return;
     nv.stage=12;
-    if(!execute_nv(CREATE_CQ,0))return;
+    if(!nv_negotiate()||!execute_nv(CREATE_CQ,0))return;
     nv.stage=13;
     if(!execute_nv(CREATE_SQ,0))return;
     // The partition walk issues thousands of reads on larger images.

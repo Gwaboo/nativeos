@@ -80,13 +80,23 @@ static void elapsed_open(unsigned i){
         const uint8_t *bytes=store_payload(0,&n);
         uint8_t *page=elapsed_page(i);
         if(!page||!app_load(bytes,n,version,page,&image)){
+#ifndef PANEL_TEST
+            if(page)nx_release(nx_windows+i);
+#endif
             copy_text(label->text,sizeof label->text,page?"Package rejected":"Code page unavailable");
             return;
         }
+#ifdef PANEL_TEST
         step=(NativeAppStep *)(uintptr_t)page;
+#else
+        step=NULL;
+#endif
         metadata=&image.info;
     }
     if(!app_compatible(metadata)){
+#ifndef PANEL_TEST
+        if(version)nx_release(nx_windows+i);
+#endif
         copy_text(label->text,sizeof label->text,"Unsupported ABI");
         return;
     }
@@ -107,6 +117,9 @@ static void elapsed_release(unsigned i){
     ElapsedSlot *s=elapsed.slot+i;
     if(timer_cancel(&s->alarm))elapsed.alarms--;
     elapsed.ready&=~(1u<<i);
+#ifndef PANEL_TEST
+    if(s->version)nx_release(nx_windows+i);
+#endif
     *s=(ElapsedSlot){0};
     elapsed.live--;
 }
@@ -133,7 +146,11 @@ static void elapsed_dispatch(void){
     int rc=N_OK;
     if(event!=N_CLOSE||s->opened){
         elapsed.caller=s;
-        rc=s->step(&api,s->id,s->state,&e);
+#ifndef PANEL_TEST
+        if(s->version)rc=nx_window_call(i,&api,s->id,s->state,&e);
+        else
+#endif
+            rc=s->step(&api,s->id,s->state,&e);
         elapsed.caller=NULL;
         s->opened=1;
     }

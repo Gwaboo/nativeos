@@ -551,7 +551,7 @@ static void vm_sandbox_check(void){
 static void vm_elapsed_remove(void){
     vm_elapsed_pump();
     if(foreground()!=APP_ELAPSED2||elapsed.live!=2||elapsed.alarms!=2||
-       elapsed.slot[1].step!=(NativeAppStep *)(uintptr_t)elapsed_page(1)||
+       elapsed.slot[1].step||elapsed_memory()!=NX_PAGES(NX_SMALL)*4096||
        elapsed.slot[1].version!=2)stop("VM loaded timer");
     NativeInstance first=elapsed.slot[0].id,second=elapsed.slot[1].id;
     vm_elapsed_start(APP_STORE);
@@ -566,7 +566,7 @@ static void vm_elapsed_remove(void){
     if(same_text(elapsed.label[1].text,"0 sec")||elapsed.slot[1].id!=second||
        !elapsed.worst_step||elapsed.live!=2)stop("VM installed callback");
     desktop_key(HID_W,MOD_CTRL);desktop_key(HID_W,MOD_CTRL);vm_elapsed_pump();
-    if(elapsed.live!=1||elapsed.alarms!=1||elapsed.slot[1].id)stop("VM timer close");
+    if(elapsed.live!=1||elapsed.alarms!=1||elapsed.slot[1].id||elapsed_memory())stop("VM timer close");
     nav_open(APP_ELAPSED);
     if(elapsed.slot[0].id!=first||!shown(APP_ELAPSED))stop("VM timer restore");
     desktop_key(HID_W,MOD_CTRL);vm_elapsed_pump();
@@ -579,6 +579,9 @@ static void vm_elapsed_remove(void){
     if(elapsed.live||elapsed.ready||elapsed.alarms||desk.errors||desk.drops)
         stop("VM app teardown");
 }
+#include "nx64.h"
+#include "nxcompile.h"
+#include "owner.h"
 static void vm_check(void){
     if(gpu.kind!=GPU_BOCHS||!bochs_y||!surface->scratch||gpu.retired<2||
        gpu.failures||outputs.count!=1||connected.count!=1||*bochs_y!=gpu.front*screen.height)
@@ -591,6 +594,7 @@ static void vm_check(void){
     if(gpu.retired!=before+1||gpu.front==page||*bochs_y!=gpu.front*screen.height)
         stop("VM GPU page switch");
     vm_modes();
+    vm_nx64();
     vm_irq_check();
     vm_timer_check();
     vm_suspend_check();
@@ -612,6 +616,7 @@ static void vm_check(void){
     if(frame_type!=MT_WC)stop("VM framebuffer policy");
     if(!managed||!cache_dma(nv.dma,sizeof(*nv.dma)))stop("VM RAM policy");
     vm_async_read();
+    vm_owner_check();
     if(!cache_mmio(nv.mmio,8192))stop("VM NVMe policy");
     if(!hd.dev)stop("VM HDA missing");
     pci_write16(hd.dev->key,4,pci_read(hd.dev->key,4)&~2u);
@@ -627,6 +632,7 @@ static void vm_check(void){
     if(!hd.complete||sound.playing)stop("VM sound DMA");
     if(!hd.irq||!audio_irqs)stop("VM audio interrupt");
     vm_elapsed_remove();
+    vm_nxcompile();
     sound_action(SOUND_MUTE,0,0);sound_action(SOUND_PREVIEW,0,0);
     if(sound.playing)stop("VM output mute");
     sound_action(SOUND_MUTE,1,0);
@@ -1044,6 +1050,7 @@ static void vm_check(void){
     lab_async_drain();
     if(remote_job.run||remote_call.arg||remote_call.ready||!ws_all_idle()||
        !nv_queue_idle())stop("VM disconnected write drain");
+    vm_client_check();
     if(ws_open("/efi/EFI/NVTest.txt",1,&h) ||
        ws_io(h,0,0,readback,7,&done) || done!=7 ||
        ws_close(h) || !eq(payload,readback,7))stop("NVMe write test failed");

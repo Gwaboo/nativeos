@@ -100,6 +100,10 @@ speed_start:
     movl $5,%eax
     xorl %ecx,%ecx
     cpuid
+    # MONITOR must cover the entire mailbox through AP_QUEUE_REQ.
+    movzwl %ax,%eax
+    cmpl $32,%eax
+    jb .Lapply
     xorl %r13d,%r13d
     testl $0xf000,%edx
     jz .Lapply
@@ -108,14 +112,19 @@ speed_start:
     movl 0x280(%rsi),%ebp
     movl %ebp,%ebx
     andl $255,%ebx
+    # Only the two verified hardware modes may touch performance MSRs.
+    # The VM fixture uses mode 3 to exercise mailbox delivery alone.
     cmpl $8,%ebx
-    jb .Lstop
+    jb .Lunconfirmed
     cmpl $31,%ebx
-    ja .Lstop
-    cmpl $0,0x204(%rsi)
+    ja .Lunconfirmed
+    movl 0x204(%rsi),%edi
+    cmpl $3,%edi
     je .Lack
-    cmpl $2,0x204(%rsi)
-    jne .Llegacy
+    cmpl $1,%edi
+    je .Llegacy
+    cmpl $2,%edi
+    jne .Lunconfirmed
     # Speed Shift on this package. Set min, max and desired to one level,
     # leave the energy preference and activity window unchanged.
     movl $0x774,%ecx
@@ -128,7 +137,7 @@ speed_start:
     rdmsr
     andl $0xffffff,%eax
     cmpl %ebx,%eax
-    jne .Lstop
+    jne .Lunconfirmed
     movzbl %al,%ebx
     jmp .Lack
 .Llegacy:
@@ -142,21 +151,37 @@ speed_start:
 .Lturbo:
     shll $8,%ebx
     orl %ebx,%eax
+    movl %edx,%edi
     wrmsr
     rdmsr
+    xorl %edi,%edx
+    testb $1,%dl
+    jne .Lunconfirmed
     movzbl %ah,%ebx
+    cmpb %bl,%bpl
+    je .Lack
+.Lunconfirmed:
+    # Acknowledge receipt with no confirmed ratio. Outstanding I/O and
+    # local timers must still run if a frequency request was rejected.
+    xorl %ebx,%ebx
 .Lack:
     movl %ebx,0x304(%rsi)
     movl %r13d,0x30c(%rsi)
     movl %ebp,0x300(%rsi)
+    movl AP_QUEUE_DONE(%rsi),%ebx
     call .Lnotify
 .Lwork:
-    movl AP_TIMER_COUNT(%rsi),%r14d
+    # One snapshot covers both timer and device IRQs across worker_step.
+    movq AP_TIMER_COUNT(%rsi),%r14
     movq %r12,%rdi
     call *0x268(%r12)
     movq %r12,%rsi
     cmpl 0x344(%rsi),%r15d
+    jne .Lreply
+    cmpl AP_QUEUE_DONE(%rsi),%ebx
     je .Lcheck_speed
+.Lreply:
+    movl AP_QUEUE_DONE(%rsi),%ebx
     movl 0x344(%rsi),%r15d
     pushq %rax
     call .Lnotify
@@ -168,34 +193,34 @@ speed_start:
     # Still accept a speed change before starting the next turn.
     test %eax,%eax
     jne .Lwork
+    # Check after MONITOR, with IRQs masked through the STI/sleep pair.
+    # This closes the IRQ-before-idle race even on CPUs whose own writes
+    # to the monitored line do not break MWAIT.
+    cli
     cmpl $-1,%r13d
-    je .Lhalt
-.Lwait:
+    je .Lrecheck
     leaq 0x280(%rsi),%rax
     xorl %ecx,%ecx
     xorl %edx,%edx
     monitor
-    cmpl %ebp,0x280(%rsi)
-    jne .Lapply
-    movl 0x284(%rsi),%eax
-    cmpl 0x344(%rsi),%eax
-    jne .Lwork
-    cmpl AP_TIMER_COUNT(%rsi),%r14d
-    jne .Lwork
-    movl %r13d,%eax
-    mwait
-    jmp .Lwork
-.Lhalt:
-    # Mailbox stores precede the IPI. An earlier delivery is observed by
-    # the final checks, and a pending delivery wakes the STI/HLT pair.
-    cli
+.Lrecheck:
     cmpl %ebp,0x280(%rsi)
     jne .Lspeed_pending
     movl 0x284(%rsi),%eax
     cmpl 0x344(%rsi),%eax
     jne .Lpending
-    cmpl AP_TIMER_COUNT(%rsi),%r14d
+    movl AP_QUEUE_REQ(%rsi),%eax
+    cmpl AP_QUEUE_ACK(%rsi),%eax
     jne .Lpending
+    cmpq AP_TIMER_COUNT(%rsi),%r14
+    jne .Lpending
+    cmpl $-1,%r13d
+    je .Lhalt
+    movl %r13d,%eax
+    sti
+    mwait
+    jmp .Lwork
+.Lhalt:
     sti
     hlt
     jmp .Lwork
@@ -205,9 +230,6 @@ speed_start:
 .Lpending:
     sti
     jmp .Lwork
-.Lstop:
-    hlt
-    jmp .Lstop
 #include "apclock.S"
 speed_end:
 .section .note.GNU-stack,"",@progbits

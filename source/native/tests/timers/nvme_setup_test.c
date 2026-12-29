@@ -1,0 +1,155 @@
+// Fake BARs, command completions and MSI-X table. No hardware is touched.
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <efi.h>
+#include <efilib.h>
+#include "core/engine.h"
+#include "core/timers/tsc.h"
+#include "core/io.h"
+#include "core/interrupts/vectors.h"
+#include "drivers/nvme/pair.h"
+#define NATIVE_PCI_CONFIG_H
+typedef struct { UINT32 key,id,msix,msi; UINT64 length[6]; } Device;
+typedef struct { UINT32 b; } CpuId;
+static CpuId cpu_leaf(unsigned leaf,unsigned sub){(void)leaf;(void)sub;return (CpuId){0};}
+static Device device;
+static UINT32 config[64],bar[2048],table[4][4];
+static UINT64 pci_base(const Device *d,unsigned n){
+    assert(d==&device&&n<6);
+    return n==0?(UINTN)bar:n==2?(UINTN)table:0;
+}
+static Device *pci_device(UINT32 key){return key==device.key?&device:NULL;}
+static UINT32 pci_read(UINT32 key,unsigned off){
+    assert(key==device.key&&off<256);
+    return config[off/4];
+}
+static void pci_write16(UINT32 key,unsigned off,UINT16 val){
+    unsigned shift=(off&2)*8;
+    config[off/4]=(pci_read(key,off)&~(65535u<<shift))|((UINT32)val<<shift);
+}
+static void pci_write32(UINT32 key,unsigned off,UINT32 val){
+    assert(key==device.key&&off<256);
+    config[off/4]=val;
+}
+static int cache_dma(const void *p,UINT64 n){return p&&n;}
+static int cache_mmio(UINT64 p,UINT64 n){return p&&n;}
+static UINT64 nv_irqs,idle_waits;
+static void fence(void){__asm__ volatile("mfence":::"memory");}
+static void cp(UINT8 *d,const UINT8 *s,UINTN n){memcpy(d,s,n);}
+static void zero(UINT8 *p,UINTN n){memset(p,0,n);}
+static int selected,worker_busy;
+static int mock_read(uint32_t rel,unsigned count,uint8_t *buf);
+#define NV_WORKER_IDLE() (!worker_busy)
+#define NV_WORKER_SELECTED() selected
+#define NV_WORKER_READ(core,r,n,b) mock_read(r,n,b)
+#include "drivers/nvme/storage.h"
+#include "core/interrupts/device_irq.h"
+enum { AP_ACK=0x300, AP_ID=0x308 };
+static int speed_ready=1,clock_ready=1;
+static UINT32 speed[3][1024],*speed_pages[]={speed[0],speed[1],speed[2]};
+static _Alignas(4096) UINT8 pool[3][4096*NV_PAIR_PAGES];
+static unsigned allocated,capacity;
+static UINT64 pages_get(unsigned n,int low){
+    assert(n==NV_PAIR_PAGES&&low&&allocated<=3);
+    return allocated<capacity?(UINTN)pool[allocated++]:0;
+}
+static void pages_put(UINT64 dma){(void)dma;assert(0);}
+#include "drivers/nvme/nv_irq.h"
+
+static unsigned answer,fail_at,commands,bad_tag;
+static int complete_admin(IoRequest *r){
+    assert(r->step==nv_step);
+    Cursor *c=&nv.cursor[0];
+    volatile UINT32 *cq=nv.dma->q[0].cq[c->head];
+    commands++;
+    cq[0]=answer;
+    cq[2]=c->tail;
+    cq[3]=(c->cid+(commands==bad_tag))|(c->phase<<16)|((commands==fail_at)<<17);
+    Engine e={ticks(),hz};
+    return io_resume(r,&e);
+}
+static void fixture(void){
+    static _Alignas(4096) StoragePages pages;
+    zero((UINT8 *)&nv,sizeof nv);
+    zero((UINT8 *)&nv_admin,sizeof nv_admin);
+    zero((UINT8 *)nv_worker_setup,sizeof nv_worker_setup);
+    zero((UINT8 *)&pages,sizeof pages);
+    zero((UINT8 *)bar,sizeof bar);
+    zero((UINT8 *)config,sizeof config);
+    zero((UINT8 *)table,sizeof table);
+    device=(Device){.key=1,.msix=64,.id=2,.length={sizeof bar,0,sizeof table}};
+    config[1]=6;config[16]=17|(3<<16);config[17]=2;
+    nv_io=nv_peer=(NvGroup){0};
+    nv.id=device.id;nv.pci=device.key;nv.mmio=(UINTN)bar;nv.stride=4;
+    nv.stage=12;nv.started=ticks();nv.ns=7;nv.dma=&pages;nv.cursor[0].phase=1;
+    nv_setup_attempted=nv_irq_mode=nv_prepared=allocated=fail_at=bad_tag=commands=0;
+    capacity=3;hz=1000000000;io_park=complete_admin;answer=0x30003;
+    lab_enabled=1;reg_set(0x1c,1);
+    for(unsigned i=0;i<3;i++){
+        speed[i][AP_ACK/4]=1;
+        speed[i][AP_ID/4]=speed[i][0x200/4]=9+i;
+    }
+}
+static void begin(void){
+    nv_prepare_irq();
+    assert(nv_prepared==2&&table[0][3]==1);
+    assert(nv_negotiate());
+    assert(execute_nv(CREATE_CQ,0));
+    nv.stage=13;
+    assert(execute_nv(CREATE_SQ,0));
+    nvme_events();nv.stage=20;
+    assert(nv_irq_mode==2&&!table[0][3]);
+}
+static int mock_read(uint32_t rel,unsigned count,uint8_t *buf){
+    assert(rel==42&&count==1&&nv.reserved==4&&!nv_power_idle());
+    buf[0]=42;return 1;
+}
+int main(void){
+    fixture();begin();
+    UINT32 (*sq)[16]=nv.dma->q[0].sq;
+    assert((sq[0][0]&255)==9&&sq[0][10]==7&&sq[0][11]==0x30003&&!sq[0][6]&&!sq[0][7]);
+    assert(sq[1][11]==3&&sq[2][11]==0x10001&&nv_admin.granted==3);
+    assert(nv_setup_workers()==3&&commands==9&&allocated==3);
+    assert(!nv_setup_workers()&&commands==9);
+    for(unsigned i=0;i<3;i++){
+        unsigned core=i+1,qid=core+1;
+        NvWorkerSetup *p=nv_worker_setup+i;
+        assert(p->qid==qid&&p->dma==(UINTN)pool[i]&&p->ns==7);
+        assert(p->submit==bar+1024+2*qid&&p->complete==p->submit+1);
+        UINT32 *c=sq[3+i*2],*s=sq[4+i*2];
+        assert((c[0]&255)==5&&(s[0]&255)==1);
+        assert(c[10]==((15<<16)|qid)&&s[10]==c[10]);
+        assert(c[11]==((core<<16)|3)&&s[11]==((qid<<16)|1));
+        assert(((UINT64)c[7]<<32|c[6])==p->dma+4096&&((UINT64)s[7]<<32|s[6])==p->dma);
+        assert(table[core][0]==(0xfee00000u|((i+9)<<12)));
+        assert(!table[core][1]&&table[core][2]==VECTOR_QUEUE&&!table[core][3]);
+    }
+    assert(table[0][0]==0xfee00000u&&table[0][2]==VECTOR_NV&&!table[0][3]);
+    selected=1;
+    UINT8 buf[512]={0};
+    assert(lab_blocks(0,42,1,buf)&&buf[0]==42&&!nv.reserved&&!nv_bsp_reads);
+    assert(!lab_blocks(0,LAB_COUNT,1,buf));
+    worker_busy=1;assert(!nv_power_idle());worker_busy=0;
+    fixture();answer=0x10003;begin();
+    assert(nv_setup_workers()==1&&!nv_worker_setup[1].qid);
+    fixture();answer=0x30002;begin();assert(nv_setup_workers()==2);
+    fixture();capacity=1;begin();assert(nv_setup_workers()==1&&!nv.err);
+    fixture();device.length[2]=31;begin();assert(!nv_admin.requested&&commands==2);
+    fixture();config[16]=17;begin();assert(!nv_admin.requested&&!nv_setup_workers());
+    fixture();device.msix=0;device.msi=80;
+    nv_prepare_irq();assert(nv_prepared==1&&!nv_admin.requested&&config[22]==VECTOR_NV);
+    fixture();nv.stride=1024;begin();assert(!nv_admin.requested);
+    fixture();config[17]=6;assert(!device_msix_slot(&device,0));
+    fixture();config[17]=0xfffffffau;assert(!device_msix_slot(&device,3));
+    fixture();fail_at=1;begin();assert(!nv.err&&!nv_admin.granted&&!nv_setup_workers());
+    fixture();fail_at=5;begin();
+    assert(!nv_setup_workers()&&!nv.err&&table[1][3]==1&&!nv_setup_workers()&&commands==5);
+    fixture();fail_at=7;begin();
+    assert(nv_setup_workers()==1&&!nv.err&&!nv_worker_setup[1].qid&&table[2][3]==1);
+    fixture();bad_tag=7;begin();
+    assert(!nv_setup_workers()&&nv.err&&!nv_worker_setup[0].qid&&!nv_power_idle());
+    fixture();begin();reg_set(0x1c,3);
+    assert(!nv_setup_workers()&&nv.err&&commands==3);
+    puts("PASS NVMe queue negotiation, MSI-X targets, doorbells, partial grants and isolation");
+}

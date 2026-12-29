@@ -1,9 +1,9 @@
 # Native execution engine
 
-Native runs one cooperative event loop per online core. Core 0 shares a single
-wait path across drivers. Each worker receives work only from explicit commands.
-Timers, networking, DMA, live charts and local editing can continue while a
-driver owns a request. Another request for the same resource waits its turn.
+Native runs one cooperative event loop per online core. Each hardware queue
+has one CPU owner. The owner posts descriptors, handles notifications and
+retires completed requests. The device transfers the bytes. Independent
+queues can make progress simultaneously.
 
 ## Ownership
 
@@ -12,11 +12,40 @@ alarm. Only that CPU changes its list or programs its alarm. The firmware starts
 the existing four-processor configuration. An offline worker stays unavailable.
 The caller names a worker explicitly. The engine never moves jobs between cores.
 
-Core 0 owns devices, DMA rings, transport, files and UI state. Workers own their
-private job state and accept bounded commands through their existing mailboxes.
+Core 0 discovers devices, configures queues and owns filesystem ordering,
+writes, the boot partition, networking, USB, audio and UI state. Cores 1–3
+can own independent NVMe read queues alongside their compute jobs. Each
+worker has separate mailboxes for compute jobs and device requests.
 A callback runs on the CPU which queued it. A remote producer publishes a command.
 The destination validates it and schedules locally. Avoid comparing absolute TSC
 values between CPUs. Pass relative durations or a command with local timing rules.
+
+### Choosing a workspace reader
+
+Run these commands in the F3 Console or over SSH. Choices last for this boot.
+
+| Command | Effect |
+| --- | --- |
+| `dma` | Show assignments, hardware queue IDs, status, IRQs and completed read groups. |
+| `dma desktop 1` | Send desktop workspace reads to core 1. |
+| `dma remote 2` | Send remote file reads to core 2. Both clients can now read concurrently. |
+| `dma reads 3` | Set all clients and the default to core 3. They share that queue. |
+| `dma reads 0` | Restore the boot default for all clients. |
+
+Core numbers are explicit. A busy, missing or failed selection leaves the
+previous assignments intact. Live mode uses RAM, so it has no NVMe queues.
+Each available worker needs an extra controller queue pair, MSI-X entry,
+valid doorbells and six pinned pages (24 KiB). Native checks those resources
+at boot. A controller granting fewer pairs exposes fewer choices. Starting
+workers does not require Dell frequency control.
+
+Core 0 admits a read against the verified volume and publishes a relative
+range. The selected worker checks the bounds again. It posts up to four
+commands, receives its local interrupt, verifies completion tags, acknowledges
+the device and publishes the result. It can finish that group while core 0
+is busy. The client still needs core 0 to collect the bytes and request any
+next group. Writes and ESP operations wait for all readers, including workers.
+The controller, memory bus and caches are still shared.
 
 ## One foreground turn
 
@@ -48,8 +77,8 @@ values between CPUs. Pass relative durations or a command with local timing rule
    interrupt never moves a deadline.
 5. A worker stays awake while a job is active or its local timer queue has
    an entry. It checks the TSC for pending deadlines between jobs. When both
-   the job and timer queue are clear it rechecks the command, speed word and
-   timer count before `MWAIT`. Without `MONITOR` it rechecks with interrupts
+   the job and timer queue are clear it rechecks both mailboxes, the speed
+   word and both IRQ counts before `MWAIT`. Without `MONITOR` it rechecks with interrupts
    disabled and uses `STI/HLT`. Core 0 sends a targeted IPI after publishing
    a command to a halted worker. A shared speed change uses a group IPI
    if any worker needs one.
@@ -120,7 +149,7 @@ completions. Consume only the owner's bounded share, then leave remaining work
 runnable. A stale or duplicate notification is harmless. Do not allocate,
 format text, run callbacks or free a DMA buffer in an interrupt handler.
 
-For each worker the boot CPU is the only command writer. It publishes a sequence
+For compute jobs the boot CPU is the only command writer. It publishes a sequence
 and an operation to the monitored cache line. The worker writes its result under
 the existing odd/even sequence protocol, publishes the acknowledgement and
 signals core 0. A reader validates both sequence reads and the command identity.
@@ -133,6 +162,17 @@ an earlier wake. The SSH command `irq` reports worker reply interrupts separatel
 from per-core timer interrupts. Lateness counters currently cover core 0.
 
 ## Adding a driver
+
+For an independent worker queue, bind one [QueueOwner](owner.h) after
+its DMA allocation, MSI-X route and local timer are ready. The binding
+stays fixed until shutdown. The submitter writes the command before publishing
+its ticket. The worker calls `step` on submission, a changed local IRQ
+counter or a local one-shot deadline. Pending steps shorten the deadline.
+The worker calls `finish` before publishing completion. The optional
+`late_irq` callback can prove retirement after a timeout. Keep client
+pointers and filesystem state out of the worker. See the [NVMe reader](../drivers/nvme/reader.h).
+
+For a driver running on the boot core, follow the shared wait protocol below.
 
 1. Keep a persistent request record in the owning driver. The caller retains
    the ticket. Reserve the slot before notifying the device. If no slot is free,
@@ -150,7 +190,7 @@ from per-core timer interrupts. Lateness counters currently cover core 0.
    timeout. Never reissue an operation to check progress. Keep driver probes
    free of recursive calls to the desktop, transport client or filesystem.
 
-The NVMe driver leases two independent groups of up to four 4 KiB pages for
+The boot NVMe queue leases two independent groups of up to four 4 KiB pages for
 contiguous workspace reads. One submission doorbell publishes the group.
 Match the queue, phase and command ID for each completion, including across
 wraparound. A command error still requires draining its siblings. A missing
@@ -362,6 +402,7 @@ Paths are relative to `source/native`.
 | --- | --- | --- |
 | Deadline order, fair batches, wrap and cancellation | `core/timers/queue.h`, `core/timers/timer.h` | `tests/timers/timer_test.c`, `tests/timers/alarm_test.c` |
 | Worker-local scheduling and publication | `core/cpu/worker.c`, `core/cpu/speed.S`, `core/cpu/mailbox.h` | `tests/cpu/worker_test.c`, `tests/cpu/mailbox_test.c` |
+| Worker DMA, local IRQ, admission and retirement | `core/owner.h`, `drivers/nvme/reader.h`, `drivers/nvme/owners.h` | `tests/cpu/owner_test.c`, `tests/timers/nvme_setup_test.c`, `tests/vm/owner.h` |
 | Deadline fold, completion and quarantine | `core/engine.h`, `core/io.h`, `core/dma.h`, `drivers/nvme/storage.h` | `tests/timers/io_test.c` |
 | Call suspension and stack lifetime | `core/continuation.h`, `core/reactor.h`, `boot/stack.S` | `tests/vm/boot.h`, `services/console/check-dual.sh` |
 | IRQ delivery and independent device progress | `core/interrupts/irq.S`, `core/dispatch.h` | `tests/vm/boot.h`, `services/console/check.sh` |

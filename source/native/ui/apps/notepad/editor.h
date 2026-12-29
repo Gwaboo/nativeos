@@ -28,6 +28,15 @@ static void note_action(int a){
 static void note_confirm(void){
     int op=pad.prompt;
     if(op>=NOTE_HELP){pad.prompt=0;return;}
+#ifdef NATIVE_TINYCC
+    if(op==NOTE_SAVE&&pad.executable){
+        if(desk.borrowed)return;
+        pad.prompt=0;
+        if(!nx64_path(pad.name)){note_status("Choose a new .nx64 file under Home.");return;}
+        note_tiny_run(NOTE_BUILD);
+        return;
+    }
+#endif
     if(op==NOTE_SAVE){note_save(pad.name);return;}
     note_reset();
     if(op==NOTE_DISCARD)win_action(APP_NOTEPAD,WIN_CLOSE);
@@ -178,13 +187,13 @@ static int draw_note(Bounds b){
         paint_button(d,dialog_buttons[DIALOG_APPLY],"OK",1);return 1;
     }
     int save=pad.prompt==NOTE_SAVE;
-    label(d.x+18,d.y+33,d.x+d.w-14,19,FG,save?"Save as":"Discard unsaved changes?");
+    label(d.x+18,d.y+33,d.x+d.w-14,19,FG,save?(pad.executable?"Build new x86-64 file":"Save as"):"Discard unsaved changes?");
     if(save){
         box(d.x+18,d.y+53,504,36,BG);
         draw_edit(pad.filename,pad.name,d.x+26,d.y+78,d.x+515,17,1);
     }else label(d.x+18,d.y+72,d.x+512,17,DESK_DIM,"Esc to cancel. Ctrl+S saves your document.");
     paint_button(d,dialog_buttons[DIALOG_CANCEL],"Cancel",!save);
-    paint_button(d,dialog_buttons[DIALOG_APPLY],save?"Save":"Discard",save);
+    paint_button(d,dialog_buttons[DIALOG_APPLY],save?(pad.executable?"Build":"Save"):"Discard",save);
     return 1;
 }
 static int note_modal(void){return pad.prompt!=0;}

@@ -132,6 +132,15 @@ static void manager_cases(void){
         t->nodes[i].open=1;device_label(t->nodes[i].key,text,sizeof text);assert(*text);
     }
     tree_index(t,HW_ROOT);assert(t->visible==t->count);
+    key_event(HID_S,0);assert(foreground()==APP_SETTINGS);
+    mock_pci[7].store_row=STORE_FILTER+1;
+    tree_index(t,HW_PCI+7);
+    key_event(HID_S,0);assert(foreground()==APP_STORE&&store_selected==STORE_FILTER);
+    key_event(HID_ESC,0);store_selected=0;
+    click_on(device_package_button(b));assert(foreground()==APP_STORE&&store_selected==STORE_FILTER);
+    key_event(HID_ESC,0);assert(foreground()==APP_SETTINGS);
+    puts("PASS Device Manager opens the matching Store row from keyboard and pointer");
+    tree_index(t,HW_ROOT);
     key_event(HID_END,0);assert(t->selected==t->count-1&&t->offset==device_scroll(b).limit);
     puts("PASS hardware tree, keyboard, pointer, scroll, hub children, hotplug, stable keys and capacity");
 }

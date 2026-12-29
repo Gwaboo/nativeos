@@ -8,7 +8,7 @@ enum { AP_SPEED=0x280, AP_ACK=0x300, AP_ID=0x308, AP_HINT=0x30c };
 static inline int worker_post(volatile uint32_t *p,unsigned offset,uint32_t word){
     int kick=p[AP_HINT/4]==UINT32_MAX;
     if(kick&&!speed_icr_idle())return 0;
-    p[offset/4]=word;
+    __atomic_store_n(p+offset/4,word,__ATOMIC_RELEASE);
     if(kick)speed_deliver(p[AP_ID/4],VECTOR_WORKER);
     else fence();
     return 1;

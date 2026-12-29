@@ -177,7 +177,10 @@ static void worker_clocks(void){
         volatile UINT32 *p=speed_pages[k];
         UINT32 base=(UINT32)(UINTN)p;
         for(unsigned j=32;j<256;j++)
-            set_gate(ap_vectors[k][j],24,base+(j==VECTOR_CLOCK?0x800:j==255?0x850:0x810));
+            set_gate(ap_vectors[k][j],24,base+AP_EOI_STUB);
+        set_gate(ap_vectors[k][VECTOR_CLOCK],24,base+AP_CLOCK_STUB);
+        set_gate(ap_vectors[k][VECTOR_QUEUE],24,base+AP_QUEUE_STUB);
+        set_gate(ap_vectors[k][VECTOR_SPURIOUS],24,base+AP_SPURIOUS_STUB);
         TablePtr idtr={sizeof(ap_vectors[k])-1,(UINTN)ap_vectors[k]};
         cp((UINT8 *)p+0x250,(UINT8 *)&idtr,sizeof(idtr));
         p[0x210/4]=bsp;

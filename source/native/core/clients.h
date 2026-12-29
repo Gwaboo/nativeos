@@ -1,6 +1,5 @@
 // The desktop and the authenticated file/command owner have independent
 // stacks. The SSH executor stays on its original stack and can poll peers.
-static IoTask remote_job;
 static struct {
     void (*call)(void *);
     void *arg;

@@ -2,14 +2,31 @@
 // allocation until reset, even after a device timeout.
 enum { HA_PAGES=14, HA_OUT=4096, HA_SILENCE=9*4096, HA_IN=10*4096 };
 #include "profile.h"
-static inline unsigned ha_preview_level(const SoundChannel *ch){
-    if(!hd.started||hd.fault||!hd.dev||!hd.codec||ch->selected>=ch->count)return ch->level;
+#include "filter.h"
+static inline int ha_stream_ready(void){
+    return hd.started&&hd.dev&&hd.dev==pci_adapters[ND_HDA].selected&&hd.codec&&
+           !hd.fault&&!audio_closing&&!ha_state.starting&&!ha_state.stopped&&
+           !ha_state.draining&&!ha_state.error;
+}
+static inline int ha_filter_bound(void){
+    return ha_filter_loaded()&&ha_caps.speakers&&ha_stream_ready()&&
+           ha_profile_target(hd.dev->id,hd.dev->class_rev,hd.codec->id,hd.codec->combo);
+}
+static inline unsigned ha_preview_pin(const SoundChannel *ch){
+    if(!hd.started||hd.fault||!hd.dev||!hd.codec||ch->selected>=ch->count)return 0;
     const SoundPort *port=ch->ports+ch->selected;
-    if(port->usb||port->route>=hd.codec->ports[0]||port->route>=HA_PORTS)return ch->level;
+    if(port->usb||port->route>=hd.codec->ports[0]||port->route>=HA_PORTS)return 0;
     const HDRoute *r=hd.codec->routes[0]+port->route;
-    if(!r->count)return ch->level;
-    return ha_profile_level(hd.dev->id,hd.dev->class_rev,hd.codec->id,
-                            hd.codec->combo,r->node[0],ch->level);
+    return r->count?r->node[0]:0;
+}
+static inline unsigned ha_preview_level(const SoundChannel *ch){
+    unsigned pin=ha_preview_pin(ch);
+    if(!pin)return ch->level;
+    return ha_profile_level(hd.dev->id,hd.dev->class_rev,hd.codec->id,hd.codec->combo,pin,ch->level);
+}
+static inline HaEnvelope ha_preview_filter(const SoundChannel *ch){
+    unsigned pin=ha_filter_bound()?ha_preview_pin(ch):0;
+    return pin==0x14?ha_filter.pin[0]:pin==0x21?ha_filter.pin[1]:(HaEnvelope){0};
 }
 static inline const char *ha_profile_status(void){
     if(!hd.dev||hd.dev->id!=0xa2f08086||hd.fault)return "No matching controller";
@@ -28,8 +45,10 @@ static inline void ha_checkpoint(void){
     if(timers.head)timer_dispatch(ticks());
 }
 static void ha_output(int16_t *dst,unsigned level){
+    HaEnvelope filter=ha_preview_filter(sound.channels);
     for(unsigned i=0;i<PCM_FRAMES;i+=HA_SLICE){
         pcm_ping(dst+2*i,i,HA_SLICE,2,level);
+        if(ha_filter_enabled(filter))ha_filter_slice(filter,dst+2*i,i,HA_SLICE,PCM_FRAMES);
         if(io_checkpoint&&i+HA_SLICE<PCM_FRAMES)io_checkpoint(&hd);
         else ha_checkpoint();
     }
@@ -63,7 +82,7 @@ static void ha_descriptor(UINT32 *p,UINT8 *addr,unsigned bytes,int irq){
 }
 static int ha_start(unsigned in){
     SoundChannel *ch=&sound.channels[in];
-    if(!ch->count||ch->muted||!ch->level||hd.fault||!hd.started)return 0;
+    if(!ch->count||ch->muted||!ch->level||!ha_stream_ready())return 0;
     if((in?sound.listening:sound.playing)&&!ha_stop(in))return 0;
     unsigned off=ha_sd(in);
     HA8(off)=1;if(!ha_wait(off,1,1))return 0;
@@ -77,8 +96,12 @@ static int ha_start(unsigned in){
         // Silent tail gives the event loop time to stop before wraparound.
         for(unsigned i=8;i<32;i++)ha_descriptor(bdl+4*i,hd.dma+HA_SILENCE,4096,0);
     }
+    // audio_quiesce publishes audio_closing before waiting for our mutex.
+    // A shutdown during PCM preparation must never submit a new DMA stream.
+    if(!ha_stream_ready())return 0;
     ha_route(in,1);
     if(hd.fault)return 0;
+    if(audio_closing){ha_route(in,0);return 0;}
     HA32(off+24)=(UINTN)bdl;HA32(off+28)=0;
     HA32(off+8)=in?16384:131072;
     HA16(off+12)=in?1:31;

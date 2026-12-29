@@ -1,19 +1,6 @@
 // Bounded diagnostics and USB eject. No raw addresses accepted from the network.
-typedef struct {unsigned char *dst;unsigned n,cap;} Report;
-// Share these loops across the diagnostic reports, even at -O3.
-static __attribute__((noinline)) void say(Report *r,const char *s){
-    while(*s&&r->n<r->cap)r->dst[r->n++]=*s++;
-}
-static __attribute__((noinline)) void rnumber(Report *r,UINT64 value,unsigned radix,unsigned width){
-    char buf[24];unsigned i=sizeof buf;
-    buf[--i]=0;
-    do{buf[--i]="0123456789abcdef"[value%radix];value/=radix;}while(value||sizeof(buf)-1-i<width);
-    say(r,buf+i);
-}
-#define DEC(n) rnumber(r,(n),10,1)
-#define HEX(n,w) rnumber(r,(n),16,(w))
-#define SAY(t) say(r,(t))
-#define ENDL() SAY("\r\n")
+#include "reports/format.h"
+#include "reports/dma.h"
 static void bdf(Report *r,const Device *d){
     HEX(d->key>>16&255,2);SAY(":");HEX(d->key>>11&31,2);SAY(".");DEC(d->key>>8&7);
 }
@@ -96,6 +83,7 @@ void lab_board_cancel(unsigned code){
 }
 __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned cap){
     Report out={dst,0,cap},*r=&out;
+    if(code>=55&&code<=67)return dma_report(r,code-55);
     switch(code){
     case 30:case 31:case 32:case 33:case 34:case 35:desktop_report(r,code-30);break;
     case 36:if(!latency_report(r))return -(int)r->n;break;

@@ -50,7 +50,7 @@ This milestone tests both sides of the design. The desktop gives the app a windo
 | 3 | First independently built, trusted local app | Launch, stop and replace Elapsed from local storage with the same interface. The running EFI image and boot settings stay unchanged. |
 | 4–8 | Packages, distribution and development tools | Follow the gates below. Each step must work with its network source unavailable. |
 
-The host and disposable VM tests cover different parts of these gates. The two timer windows, Store, pinned local loader, device inventory, portable boot path and a constrained C compiler are implemented. Local third-party apps and TinyCC programs run under interpreters. Physical Dell timing, isolated native machine code and general driver packages remain open.
+The host and disposable VM tests cover different parts of these gates. Version 21.2 adds a local x86-64 process, installed Elapsed callbacks in user mode, and a loadable HDA preview filter. Physical Dell timing and teardown under load remain open.
 
 ## What the proof established
 
@@ -132,23 +132,25 @@ Paths start at `source/native`. These are the next integration points. The propo
 
 Run `bash apps/build.sh build` from `source/native`. GCC produces independent x86-64 [ELF64 relocatable objects](https://gabi.xinuos.com/elf/02-eheader.html) in `build/elapsed1.o` and `build/elapsed2.o`. The versions display `0 s` and `0 sec` respectively. Native links the built-in fallback separately. A signed catalogue can install either pinned build. The loader also recognises the byte-exact reviewed distribution build of v2 so that changing workstation compilers need not invalidate the bundled release.
 
-The [loader](../apps/elf.h) compares the complete file with [host pins](../apps/pins.h). It accepts at most 4096 bytes and checks the architecture, section layout, permissions, alignment, ranges, two exported symbols and ABI record before copying code. This profile has no imports, relocations or runtime library. Each running instance retains a private copy of its code and 16 bytes of aligned state. Two [EFI loader code pages](../apps/executable.h) are reserved before boot services exit. The inherited mapping must allow writing and executing those pages. Unsupported mappings refuse installed launches. Removing the package restores the built-in fallback. The pages stay reserved across launches.
+The [ELF loader](../apps/elf.h) checks the complete pinned object, sections and ABI. It copies the reviewed text into a private address space. Each installed timer gets its own 80 KiB allocation until the window closes. The [window adapter](../apps/x64/window.h) accepts a bounded label and one-shot alarm request. Removing a package leaves a running instance intact. New launches then use the built-in timer.
 
-The tests report the fixed host structure size. `elapsed stats` reports live handles, outstanding alarms, skipped periods, the worst delivery delay and the longest app step in core-0 TSC ticks. Host storage excludes the reserved code pages, package cache, renderer, shared stacks and built-in code.
+Press **F3**, enter `app c`, and choose **Run → Run x86-64**. A [locally compiled program](../apps/x64/README.md) can return a result or open a standard window. Each event gets private user-mode execution, a deadline and a checked reply. Save the program to the workspace and launch it from Files or Console.
 
-Start with trusted, locally built code in a disposable VM. Current shared privilege means even a signed native app could fault, corrupt memory or spin indefinitely. Before general third-party execution, require separate address spaces, privilege separation, validated copies across that boundary, fault recovery and enforceable execution limits. Replace the in-process service calls with checked gateways at that boundary. Test a failing app without losing desktop, networking or other instances. The private driver table never crosses it. Dynamic driver loading has a separate gate for resource retirement and privilege review.
+The [driver extension](../drivers/audio/README.md) loads signed preview instructions after matching the audio hardware. Each stream retains its own copy until preparation ends. The built-in driver keeps the controller, IRQs and DMA pages. General third-party PCI drivers still require resource isolation and verified hardware teardown.
+
+Use `elapsed stats` for live instances, alarms, skipped periods, worst delivery delay and longest step in core-0 TSC ticks. The private allocation count excludes code linked into the host, package cache and renderer.
 
 ### Phase 4 · Offline package management
 
-**Start → Store** lists Elapsed, Counter and the signed ALC255 audio profile. The first row is selected by default. Use Up or Down to change rows, **I** to install or update, **Enter** to open, **Delete** to remove, and **R** to import a signed catalogue from `/usb/native.cat` or `/workspace/native.cat`. A running timer keeps its original version until close. Close an existing window to free a slot before testing a replacement. Counter opens an editable scratch copy in Notepad.
+**Start → Store** lists Elapsed, Counter, the ALC255 audio profile and the HDA preview filter. The first row is selected by default. Use Up or Down to change rows, **I** to install or update, **Enter** to open, **Delete** to remove, and **R** to import a signed catalogue from `/usb/native.cat` or `/workspace/native.cat`. A running timer keeps its original version until close. Close an existing window to free a slot before testing a replacement. Counter opens an editable scratch copy in Notepad.
 
-The [offline store](../packages/store.h) stages versioned files under `/workspace/.native-apps`, reads them back and writes alternating receipts. Recovery checks each candidate before activating it. Signing a catalogue cannot extend the executable allowlist. The local Console supports `store list`, `store refresh`, `store install elapsed`, `store update elapsed` and `store remove elapsed`. The same verbs accept `counter`.
+The [offline store](../packages/store.h) stages versioned files under `/workspace/.native-apps`, reads them back and writes alternating receipts. Recovery checks each candidate before activating it. Signing a catalogue cannot extend the executable allowlist. The local Console supports `store list`, `store refresh`, `store install elapsed`, `store update elapsed` and `store remove elapsed`. The same verbs accept `counter`, `alc255` and `hdafilter`.
 
 ### Phases 5–6 · Online distribution and store
 
 The [source mirror](../../../.github/workflows/mirror-main.yml) and [draft release](../../../.github/workflows/native-preview.yml) have separate triggers. The [catalogue tools](../packages/README.md) verify a specific GitHub release asset. The Pages and ISO copies of the catalogue must match. Version 21.1 pins an owner public key. The signing file stays outside Git. Existing 21.0 receipts are accepted only with an exact match to the archived signed manifest.
 
-The optional U key uses [UEFI HTTP over HTTPS](../boot/catalogue.h) before handoff. The desktop verifies the signed catalogue after storage starts and keeps local apps available offline. Press U in Store for an independent [post-handoff DNS and TLS download](../network/https/README.md). Audio profiles are data for the built-in driver. General executable driver packages, dependency resolution and automatic OS replacement remain out of scope for 21.1.
+The optional U key uses [UEFI HTTP over HTTPS](../boot/catalogue.h) before handoff. The desktop verifies the signed catalogue after storage starts and keeps local apps available offline. Press U in Store for an independent [post-handoff DNS and TLS download](../network/https/README.md). The Store verifies the filter's required profile before activation. A normal Store refresh leaves the running EFI image unchanged. See [offline system updates](../media/updates.md) for the separate installer workflow.
 
 ### Phase 7 · Live or installed
 
@@ -156,7 +158,7 @@ The [portable image](../media/README.md) starts offline with a RAM workspace. In
 
 ### Phase 8 · Native development
 
-Notepad's [C subset](../dev/README.md) compiles the current document to bounded interpreter instructions. Choose **Run → Run C subset** or press F5. Select **Run → Run with TinyCC** for the [isolated RV64 compiler](../dev/tiny/README.md). The compiler and its output run entirely on the target. The [local app interpreter](../apps/README.md) provides bounded window, keyboard and timer access. Pinned x86-64 Elapsed builds still use a workstation compiler.
+Notepad's [C subset](../dev/README.md) compiles the current document to bounded interpreter instructions. Choose **Run → Run C subset** or press F5. Select **Run → Run with TinyCC** for the [isolated RV64 compiler](../dev/tiny/README.md). The compiler and its output run entirely on the target. The [local app interpreter](../apps/README.md) provides bounded window, keyboard and timer access. Choose **Run → Run x86-64** to compile the current document to native code. **Build .nx64...** exports it. Pinned Elapsed builds still use a workstation compiler.
 
 ## Reproduce the proof
 

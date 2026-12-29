@@ -1,0 +1,126 @@
+// Execute only the fixed, reviewed inputs below in a separate test process.
+// Linux PIE keeps the flat ABI addresses free. Never overwrite a mapping.
+#define _GNU_SOURCE
+#include <assert.h>
+#include <stdio.h>
+#include <stddef.h>
+#include <string.h>
+#include <sys/mman.h>
+#define NATIVE_X64_WINDOWS 1
+#include "rv.h"
+#include "include/native.h"
+static unsigned char guest_memory[RV_RAM];
+static unsigned turns;
+static char output[48];
+static void step(void){turns++;}
+#if defined(__x86_64__)
+// The NX64 entry has no Clang type descriptor at entry-8.
+#ifdef __clang__
+__attribute__((no_sanitize("function")))
+#endif
+static int call_main(unsigned char *entry){return ((int (*)(void))entry)();}
+static void window_turn(unsigned char *entry,NativeWindow *w,unsigned event,unsigned level,
+                        const char *text,unsigned after){
+    unsigned seconds=w->seconds+1;
+    w->magic=w->after_ms=0;
+    w->event=event;w->seconds=seconds;
+    assert(!call_main(entry));
+    assert(w->magic==0x31574e&&w->event==event&&w->seconds==seconds);
+    assert(!strcmp(w->title,"Ten ticks")&&!strcmp(w->line[0],text));
+    assert(w->level==level&&w->maximum==10&&w->after_ms==after);
+}
+static void window_test(unsigned char *entry,NativeWindow *w){
+    _Static_assert(offsetof(NativeWindow,state)==24&&offsetof(NativeWindow,title)==56&&
+                   offsetof(NativeWindow,line)==89&&sizeof(NativeWindow)==352,"NW1 layout");
+    assert((uintptr_t)w==0x42fe00);
+    assert(NW_OPEN==0&&NW_TIMER==1&&NW_ENTER==2&&NW_SPACE==3&&
+           NW_UP==4&&NW_DOWN==5&&NW_LEFT==6&&NW_RIGHT==7);
+    window_turn(entry,w,NW_OPEN,0,"Running",1000);
+    window_turn(entry,w,NW_TIMER,1,"Running",1000);
+    window_turn(entry,w,NW_SPACE,1,"Paused",0);
+    window_turn(entry,w,NW_TIMER,1,"Paused",0);
+    window_turn(entry,w,NW_SPACE,1,"Running",1000);
+    for(unsigned i=2;i<10;i++)window_turn(entry,w,NW_TIMER,i,"Running",1000);
+    window_turn(entry,w,NW_TIMER,10,"Finished",0);
+    window_turn(entry,w,NW_ENTER,0,"Running",1000);
+}
+#endif
+static void check(const char *s,int expected,const char *error){
+    NativeCResult r;
+    turns=0;
+    TinyImage im=tiny_x64(s,strlen(s),&r,guest_memory,step);
+    assert(turns>=r.steps/4096);
+    if(error){
+        if(!r.error||!strstr(r.error,error)){
+            fprintf(stderr,"Expected %s, got %s in %s\n",error,r.error?r.error:"success",s);
+            assert(0);
+        }
+        assert(!im.file&&!im.length);
+        return;
+    }
+    if(r.error)fprintf(stderr,"Error in %s at step %u: %s\n",s,r.steps,r.error);
+    assert(!r.error&&im.file&&im.length>8&&im.length<=65544&&im.entry<im.length-8);
+    assert(!memcmp(im.file,"NX64",4));
+    unsigned entry;
+    memcpy(&entry,im.file+4,4);
+    assert(entry==im.entry);
+#if defined(__x86_64__)
+    unsigned char *rx=(unsigned char *)0x400000,*rw=(unsigned char *)0x420000;
+    int flags=MAP_ANONYMOUS|MAP_PRIVATE|MAP_FIXED_NOREPLACE;
+    assert(mmap(rx,65536,PROT_READ|PROT_WRITE,flags,-1,0)==rx);
+    assert(mmap(rw,65536,PROT_READ|PROT_WRITE,flags,-1,0)==rw);
+    memcpy(rx,im.file+8,im.length-8);
+    assert(!mprotect(rx,65536,PROT_READ|PROT_EXEC));
+    int got=0;
+    if(s==tiny_window_demo)window_test(rx+entry,(NativeWindow *)(rw+0xfe00));
+    else got=call_main(rx+entry);
+    memcpy(output,rw+65536-sizeof output,sizeof output);
+    assert(!output[47]);
+    if(got!=expected)fprintf(stderr,"Expected %d, got %d in %s\n",expected,got,s);
+    assert(got==expected);
+    assert(!munmap(rx,65536)&&!munmap(rw,65536));
+#else
+    (void)expected;
+#endif
+}
+int main(void){
+    NativeCResult rv;
+    static const char requires_window[]="#include <native.h>\nint main(void){return 17;}";
+    tiny_run(requires_window,sizeof requires_window-1,&rv,guest_memory,NULL);
+    assert(rv.error);
+    check(tiny_window_demo,0,NULL);
+    check("#include <native.h>\n#include <native.h>\nint main(){"
+          "native_window(\"01234567890123456789012345678901x\");"
+          "native_line(3,\"one\\ntwo\");native_line(4,\"ignored\");"
+          "native_after(42);if(NW_MAIL->after_ms!=50)return 1;"
+          "native_after(3600001);if(NW_MAIL->after_ms!=3600000)return 2;"
+          "native_after(0);native_bar(6,5);"
+          "return NW_MAIL->after_ms||NW_MAIL->level!=5||NW_MAIL->line[3][3]!=' '||"
+          "NW_MAIL->title[32]||NW_MAIL->title[31]!='1'||native_seconds();}",0,NULL);
+    check("char big[65025]; int main(){return big[0];}",0,"private data limit");
+    check("int main(void){return 42;}",42,NULL);
+    check("int square(int x){return x*x;} int main(void){return square(9);}",81,NULL);
+    check("int fact(int x){return x<2?1:x*fact(x-1);} int main(){return fact(6);}",720,NULL);
+    check("int main(){int a[]={1,2,3}; int *p=a; return p[2];}",3,NULL);
+    check("int x=35,y; int main(){y+=7; return x+=y;}",42,NULL);
+    check("int (*f)(int); int add(int n){return n+3;} int main(){f=add;return f(-10);}",-7,NULL);
+    check("int main(){const char *s=\"Native\";return s[1];}",'a',NULL);
+    check("#include <stdio.h>\n#include <string.h>\n#include <stdint.h>\nint main(){char a[16];"
+          "memset(a,0,sizeof a);memcpy(a,\"test\",4);memmove(a+1,a,4);puts(a);"
+          "return (uint8_t)strlen(a);}",5,NULL);
+#if defined(__x86_64__)
+    assert(!strcmp(output,"ttest"));
+#else
+    (void)output;
+#endif
+    check("struct big { int a[40]; }; int main(){struct big x={{3,6}};struct big y=x;"
+          "return y.a[0]+y.a[1]+y.a[39];}",9,NULL);
+    check("#define M 10\nint main(){int s=0;for(int i=0;i<=M;i++)s+=i;return s;}",55,NULL);
+    check("int main(){return nope;}",0,"nope");
+    check("int no_entry(){return 6;}",0,"main");
+    check("int main;",0,"main");
+    check("extern int hello(); int main(){return hello();}",0,"hello");
+    check("char big[70000]; int main(){return big[123];}",0,"64 KiB");
+    check("int main(){return 23;}",23,NULL);
+    puts("PASS TinyCC x86-64 compiler, NX64, NW1 sample events, functions, data and diagnostics");
+}

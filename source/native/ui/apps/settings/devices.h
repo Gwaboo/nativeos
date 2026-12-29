@@ -167,6 +167,14 @@ static unsigned device_label(uint64_t key,char *out,unsigned cap){
     copy_text(out,cap,buf);return color;
 }
 #include "properties.h"
+static void store_focus(unsigned row);
+static unsigned device_package(void){
+    uint64_t key=tree_value(&manager.tree);
+    return key>=HW_PCI&&key<HW_PORT&&key-HW_PCI<hw_pci_count()?hw_pci(key-HW_PCI).store_row:0;
+}
+static Bounds device_package_button(Bounds b){
+    return (Bounds){b.x+b.w-295,b.y+CONTENT_Y+12,118,BUTTON_H};
+}
 static int draw_devices(Bounds b){
     int x=b.x+SIDE+18,y=b.y+CONTENT_Y,end=b.x+b.w-18;
     Bounds area=device_area(b);
@@ -174,7 +182,12 @@ static int draw_devices(Bounds b){
         char summary[60];
         char *p=number(summary,hw_pci_count());
         p=number(append_text(p," PCI   /   "),manager.usb);append_text(p," USB");
-        label(x,y+36,end-165,23,FG,"Device Manager");
+        unsigned row=device_package();
+        label(x,y+36,end-(row?290:165),23,FG,"Device Manager");
+        if(row){
+            Bounds btn=device_package_button(b);
+            button(btn.x,btn.y,btn.w,"Store  [S]",1);
+        }
         label(end-142,y+35,end,16,DESK_DIM,summary);
         box(x,y+49,end-x,1,DESK_EDGE);
         begin_layer();

@@ -91,4 +91,5 @@ other_vector:
     pop %rax
 spurious_vector:
     iretq
+#include "../../apps/x64/transition.S"
 .section .note.GNU-stack,"",@progbits

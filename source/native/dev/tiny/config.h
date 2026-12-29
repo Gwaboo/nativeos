@@ -1,7 +1,6 @@
 #pragma once
 #define CONFIG_TCC_STATIC
 #define CONFIG_TCCBOOT
-#define TCC_TARGET_RISCV64
 #define TCC_VERSION "0.9.27"
 #include <stdint.h>
 #include <stddef.h>

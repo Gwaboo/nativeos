@@ -45,7 +45,7 @@ static int draw_files(Bounds b){
         copy_text(name,sizeof name,f->name);
         if(f->name[0]&&str_count(f->name)>=sizeof name)append_text(name+50,"...");
         label(x+35,yy+21,edge-205,17,FG,name);
-        label(edge-194,yy+21,edge-120,15,DESK_DIM,f->dir?"Folder":"File");
+        label(edge-194,yy+21,edge-120,15,DESK_DIM,f->dir?"Folder":nx64_name(f->name)?"x86-64":"File");
         if(!f->dir){
             char val[40];
             if(f->size<1024)append_text(number(val,(unsigned)f->size)," B");
@@ -58,16 +58,18 @@ static int draw_files(Bounds b){
     scroll_draw(scroll);
     statusbar(b,browser.status);
     if(browser.mode>=FILE_PATH){
-        static const char *const prompts[]={"Open folder","New folder","Rename","Delete permanently?"};
+        static const char *const prompts[]={"Open folder","New folder","Rename","Delete permanently?",
+                                            "Run this x86-64 program in Console?"};
         Bounds dialog=window_dialog(b);x=dialog.x;y=dialog.y;
         box(x-1,y-1,dialog.w+2,dialog.h+2,DESK_EDGE);box(x,y,dialog.w,dialog.h,DESK_BAR);
         int trash=browser.mode==FILE_REMOVE&&under_path(browser.path,HOME_PATH)&&!under_path(browser.path,TRASH_PATH);
         label(x+20,y+35,x+522,20,FG,trash?"Move to Trash?":prompts[browser.mode-FILE_PATH]);
         box(x+18,y+53,504,36,BG);
         draw_edit(browser.editor,browser.edit,x+26,y+78,x+515,17,
-                  browser.mode!=FILE_REMOVE&&!browser.cancel&&foreground()==APP_FILES);
+                  browser.mode<FILE_REMOVE&&!browser.cancel&&foreground()==APP_FILES);
         paint_button(dialog,dialog_buttons[DIALOG_CANCEL],"Cancel",browser.cancel);
-        paint_button(dialog,dialog_buttons[DIALOG_APPLY],browser.mode==FILE_REMOVE?(trash?"Move":"Delete"):"OK",!browser.cancel);
+        const char *action=browser.mode==FILE_RUN?"Run":browser.mode==FILE_REMOVE?(trash?"Move":"Delete"):"OK";
+        paint_button(dialog,dialog_buttons[DIALOG_APPLY],action,!browser.cancel);
     }
     return 1;
 }

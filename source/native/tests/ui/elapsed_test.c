@@ -11,7 +11,7 @@ static uint64_t now;
 static uint64_t ordered_time(void){return now;}
 static void timer_rearm(void){}
 #include "core/timers/timer.h"
-static unsigned installed[3],available_versions[]={1,1,1},bad,downloads;
+static unsigned installed[4],available_versions[]={1,1,1,1},bad,downloads;
 #define STORE_ONLINE_REFRESH() (++downloads)
 static const char *store_status="Offline";
 static unsigned store_installed(unsigned i){return installed[i];}
@@ -168,9 +168,11 @@ static void test_windows(void){
 static void test_install(void){
     launch(APP_STORE);store_snapshot();
     store_key(HID_U,0);store_key(HID_U,KEY_REPEAT);assert(downloads==1);
+    store_key(HID_UP,0);store_key(HID_I,0);assert(installed[3]==1);
+    store_key(HID_DELETE,0);assert(!installed[3]);
     store_key(HID_UP,0);store_key(HID_I,0);assert(installed[2]==1);
     store_key(HID_DELETE,0);assert(!installed[2]);
-    store_key(HID_DOWN,0);store_key(HID_I,0);
+    store_key(HID_DOWN,0);store_key(HID_DOWN,0);store_key(HID_I,0);
     assert(installed[0]==1);store_snapshot();store_key(HID_ENTER,0);dispatch();
     assert(elapsed.slot[0].step==(NativeAppStep *)(uintptr_t)code);
     assert(!strcmp(elapsed.label[0].text,"0 s"));

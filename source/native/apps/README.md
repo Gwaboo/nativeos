@@ -10,7 +10,18 @@ app status
 app stop
 ```
 
-Each successful `app run` replaces the previous local program, cancels its alarm and starts with fresh registers. An unreadable or invalid replacement leaves the previous program running. You can edit the file while the app runs. Save and run again to load the changes. Files in a Live RAM workspace disappear on power off.
+Each successful NAPP launch replaces the previous windowed program, cancels its alarm and starts with fresh registers. An unreadable or invalid replacement leaves the previous program running. You can edit the file while the app runs. Save and run again to load the changes. Files in a Live RAM workspace disappear on power off.
+
+## Run a saved x86-64 program
+
+In [Notepad](../dev/README.md), choose **Run → Build .nx64...** and save your program as `/workspace/Documents/Sum.nx64`. Use only trusted local code in this experimental runtime.
+
+* In **Files**, open **Documents** and double-click the x86-64 file. Check the path and click **Run**. The default is **Cancel**. With the keyboard, select the file and press Enter, Tab and Enter.
+* In **Console**, enter `app run /workspace/Documents/Sum.nx64`. Spaces in the path are allowed. Leave off the quotation marks.
+
+Both routes show output and a return value or error in Console. The [loader](../ui/apps/console/app.h) checks the open file, copies it into temporary memory, closes the handle and checks the [NX64 header and entry offset](x64/image.h) before execution. Refresh the folder if its contents changed during confirmation. A terminal program leaves the existing local window and its timer intact. A successful window launch replaces the local window. Both formats share one slot. Use `app status` to inspect that slot and `app stop` to close it.
+
+For a windowed C example press **F3**, enter `app c`, then choose **Run → Run x86-64** in Notepad. Press Space to pause or resume, Enter to restart and Esc to close. Edit the duration in the sample and run it again without rebooting. See the [window API](../dev/README.md#a-window-in-c) and [execution model](x64/README.md).
 
 ## A second example
 

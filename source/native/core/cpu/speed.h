@@ -1,6 +1,6 @@
 // Get firmware CPU identities and reserve separate, page-aligned SIPI vectors
-// before ExitBootServices. Only the boot processor runs the application.
-// Each sibling executes bounded jobs and handles shared speed requests.
+// before ExitBootServices. Each worker runs its own queue and bounded
+// jobs. Package frequency control is optional and separately gated.
 #include "worker.h"
 #include "simd.h"
 #ifndef LAB_SPEED_H
@@ -75,16 +75,19 @@ static int speed_send(volatile UINT32 *p,UINT32 word){
         if(p[0x300/4]!=word&&!speed_ipi(id,0x4600|((UINTN)p>>12)))return 0;
     }else if(!worker_post(p,AP_SPEED,word))return 0;
     if(!io_register(p+AP_ACK/4,4,~0u,word,ticks_ms(100),ticks_us(100)))return 0;
-    return p[0x308/4]==id&&p[0x304/4]==(word&255);
+    // Startup proves identity and liveness separately from speed readback.
+    return p[AP_ID/4]==id&&(!speed_ready||p[0x304/4]==(word&255));
 }
 static int speed_all(unsigned ratio){
-    if(!speed_ready||ratio<8||ratio>31)return 0;
+    // A zero ratio is reserved for the first frequency-neutral handshake.
+    if(!speed_pages[2]||ratio>31||(ratio&&ratio<8)||(!ratio&&speed_sequence))return 0;
     UINT32 word=(++speed_sequence<<8)|ratio;
     int ok=1;
     for(unsigned i=0;i<3;i++)if(!speed_send(speed_pages[i],word))ok=0;
     return ok;
 }
 static unsigned speed_confirmed(unsigned ratio){
+    if(ratio<8||ratio>31||(speed_ready&&!speed_pages[0][0x204/4]))return 0;
     unsigned count=1;
     if(speed_ready)for(unsigned i=0;i<3;i++){
         volatile UINT32 *p=speed_pages[i];
@@ -147,17 +150,16 @@ static int workers_ticking(void *ctx){
 }
 static __attribute__((cold)) void speed_init(int test){
     if(!clock_ready||!speed_pages[2])return;
-    if(!test && ((perf_result&255)!=PERF_REQUEST||!(perf_result>>24)||
-       (turbo_state!=TURBO_ENABLED && turbo_state!=TURBO_ALREADY)))return;
+    int control=!test&&(perf_result&255)==PERF_REQUEST&&(perf_result>>24)&&
+                (turbo_state==TURBO_ENABLED||turbo_state==TURBO_ALREADY);
     if(!worker_mapping())return;
     worker_clocks();
-    for(unsigned i=0;i<3;i++)speed_pages[i][0x204/4]=!test;
+    // Mode 0 is frequency-neutral. Only the VM uses mode 3 for mock replies.
+    for(unsigned i=0;i<3;i++)speed_pages[i][0x204/4]=test?3:control;
+    if(!speed_all(control||test?31:0)||
+       io_probe(workers_ticking,NULL,NULL,ticks()+ticks_ms(100),ticks_ms(1))!=IO_DONE)return;
     speed_ready=1;
-    if(!speed_all(31)||io_probe(workers_ticking,NULL,NULL,ticks()+ticks_ms(100),ticks_ms(1))!=IO_DONE){
-        speed_ready=0;
-        return;
-    }
-    if(test||!(cpu_leaf(6,0).a&128))return;
+    if(!control||speed_confirmed(31)!=4||!(cpu_leaf(6,0).a&128))return;
     // HWP is package scoped and remains enabled until reset. Only access
     // HWP capabilities after enabling and verifying IA32_PM_ENABLE.
     __asm__ volatile("wrmsr"::"c"(0x770),"a"(1),"d"(0):"memory");

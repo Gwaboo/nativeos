@@ -9,7 +9,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     EFI_LOADED_IMAGE *loaded=NULL;
     if(EFI_ERROR(BS->HandleProtocol(image,&LoadedImageProtocol,(VOID**)&loaded)))loaded=NULL;
 #ifdef NATIVE_PORTABLE
-    EFI_STATUS choice=portable_select(loaded);
+    EFI_STATUS choice=portable_select(image,loaded);
     if(choice!=EFI_SUCCESS)return choice;
 #endif
     if(!screen_open(640,360))return EFI_UNSUPPORTED;
@@ -36,7 +36,6 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
 #else
     storage_prepare(loaded);
 #endif
-    unsigned app_pages=elapsed_reserve();
     visit_pci(pci_firmware);
     boot_clock_mark(&calibration,1);
     if(!hz)return EFI_DEVICE_ERROR;
@@ -48,7 +47,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     zero((UINT8 *)ring,sizeof(Area));
     // Explicit Native allocations only. Do not charge firmware reservations
     // or hardware address holes as RAM consumed by Native.
-    boot_pages=app_pages+wall_pages+(canvas_bytes()+4095)/4096+sizeof(Area)/4096+
+    boot_pages=wall_pages+(canvas_bytes()+4095)/4096+sizeof(Area)/4096+
                (loaded?(loaded->ImageSize+4095)/4096:0)+(stack_top?net_pages:0)+
                (nv.dma?sizeof(*nv.dma)/4096:0)+(speed_pages[2]?3:0);
     EFI_MEMORY_DESCRIPTOR *map=NULL;

@@ -40,7 +40,7 @@ static int empty_target(EFI_HANDLE device){
     root->Close(root);
     return ok;
 }
-static int install_target(EFI_HANDLE device,InstallTarget *out){
+static int setup_target(EFI_HANDLE device,InstallTarget *out){
     EFI_BLOCK_IO *part=setup_io(device,1);
     if(!part)return 0;
     EFI_DEVICE_PATH *path=DevicePathFromHandle(device),*node=path;
@@ -78,7 +78,7 @@ static int install_target(EFI_HANDLE device,InstallTarget *out){
     uint32_t serial=0;
     ok=portable_layout(&d,&serial);
     setup_disk=NULL;
-    if(!ok||!empty_target(device))return 0;
+    if(!ok)return 0;
     NativeProfile *m=&out->profile;
     *m=(NativeProfile){.magic={'N','A','T','I','V','E','0','1'},.first=d.first,.count=d.count,
                       .part=d.part,.serial=serial,.ns=ns};
@@ -87,6 +87,9 @@ static int install_target(EFI_HANDLE device,InstallTarget *out){
     out->device=device;
     out->media=part->Media->MediaId;
     return profile_matches(&d,m);
+}
+static int install_target(EFI_HANDLE device,InstallTarget *out){
+    return setup_target(device,out)&&empty_target(device);
 }
 static int write_new(EFI_FILE_HANDLE root,CHAR16 *path,const void *bytes,UINTN size){
     EFI_FILE_HANDLE f=NULL;
@@ -115,15 +118,20 @@ static int write_new(EFI_FILE_HANDLE root,CHAR16 *path,const void *bytes,UINTN s
     f->Close(f);
     return ok;
 }
+static CHAR16 setup_key(UINT64 timeout);
+static void setup_title(CHAR16 *heading);
+#include "update.h"
+
 static int install_copy(EFI_LOADED_IMAGE *src,InstallTarget *selected){
     UINTN app_n=0,wall_n=0;
-    const UINTN app_max=4*1024*1024,wall_max=1920*1080*4;
+    const UINTN app_max=SYSTEM_MAX,wall_max=1920*1080*4;
+    BaseSystem base;
     UINT8 *app=AllocatePool(app_max),*wall=AllocatePool(wall_max);
     EFI_FILE_HANDLE root=NULL;
     int ok=0;
     InstallTarget fresh={0};
     if(!app||!wall||!read_local(src,BOOT_FILE,app,app_max,&app_n)||
-       app_n<512||app[0]!='M'||app[1]!='Z'||!install_target(selected->device,&fresh)||
+       !system_base(src,app,app_n,&base)||!install_target(selected->device,&fresh)||
        fresh.media!=selected->media||!eq((UINT8*)&fresh.profile,(UINT8*)&selected->profile,
           sizeof(fresh.profile)))goto finish;
     int wallpaper=read_local(src,PLATFORM_WALLPAPER,wall,wall_max,&wall_n)&&wall_n==wall_max;
@@ -134,6 +142,7 @@ static int install_copy(EFI_LOADED_IMAGE *src,InstallTarget *selected){
        write_new(root,L"\\EFI",NULL,0)&&write_new(root,L"\\EFI\\NativeOS",NULL,0)&&
        write_new(root,L"\\EFI\\BOOT",NULL,0)&&
        write_new(root,PROFILE_FILE,&fresh.profile,sizeof(fresh.profile))&&
+       write_new(root,SYSTEM_BASE,&base,sizeof(base))&&
        (!wallpaper||write_new(root,PLATFORM_WALLPAPER,wall,wall_n))&&
        (!seed_size||write_new(root,L"\\workspace\\native.cat",seed_data,seed_size))&&
        write_new(root,BOOT_FILE,app,app_n);
@@ -161,6 +170,11 @@ static void setup_title(CHAR16 *heading){
 }
 static void setup_install(EFI_LOADED_IMAGE *src){
     setup_title(L"Install");
+    if(!store_seed_ok(seed_data,seed_size)){
+        Print(L"   Invalid signed Store catalogue. No changes made.\r\n"
+              L"   Press any key to return.\r\n");
+        setup_key(0);return;
+    }
     EFI_HANDLE *volumes=NULL;
     UINTN count=0;
     InstallTarget targets[9]={0};
@@ -202,13 +216,14 @@ static void setup_install(EFI_LOADED_IMAGE *src){
     Print(L"   Press any key to return.\r\n");
     setup_key(0);
 }
-static EFI_STATUS portable_select(EFI_LOADED_IMAGE *src){
+static EFI_STATUS portable_select(EFI_HANDLE image,EFI_LOADED_IMAGE *src){
     if(!src)return EFI_UNSUPPORTED;
     UINTN n=0;
     UINT8 flag[8];
     if(!read_local(src,MEDIA_FLAG,flag,sizeof flag,&n)){
         if(!read_local(src,PROFILE_FILE,(UINT8*)&binding,sizeof binding,&n)||
            n!=sizeof binding||!profile_valid(&binding))return EFI_LOAD_ERROR;
+        system_boot(image,src);
         // No installed countdown. Accept an explicit pending U at startup.
         EFI_INPUT_KEY key;
         if(!EFI_ERROR(ST->ConIn->ReadKeyStroke(ST->ConIn,&key))&&
@@ -225,6 +240,8 @@ static EFI_STATUS portable_select(EFI_LOADED_IMAGE *src){
         Print(L"   [Enter]  Run Live     Desktop and files in RAM\r\n"
               L"   [U]      Live online  Check the app catalogue with firmware HTTPS\r\n"
               L"   [I]      Install      Choose a dedicated empty NVMe partition\r\n"
+              L"   [A]      Update       Apply a signed system release\r\n"
+              L"   [R]      Roll back    Return to the previous system release\r\n"
               L"   [Esc]    Exit         Return to firmware\r\n\r\n");
         if(timeout)Print(L"   Live starts in 8 seconds. Internal disks stay untouched.\r\n");
         CHAR16 key=setup_key(timeout);
@@ -233,5 +250,6 @@ static EFI_STATUS portable_select(EFI_LOADED_IMAGE *src){
         if(key==27)return EFI_ABORTED;
         timeout=0;
         if(key=='I')setup_install(src);
+        if(key=='A'||key=='R')setup_system(src,key=='R');
     }
 }

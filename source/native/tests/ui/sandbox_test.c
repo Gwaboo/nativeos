@@ -12,10 +12,17 @@ static void timer_rearm(void){}
 static unsigned pause_now;
 #define DISPLAY_WAKE() pause_now
 #define DISPLAY_DUE() 0
+#define NATIVE_X64_HOST 1
+static const char *nx_reason;
+static char nx_output[48];
+static uint64_t pages_get(unsigned,int);
+static int pages_put(uint64_t);
+static int native_x64_run(const unsigned char *,unsigned,unsigned,int *);
 #include "desktop_fixture.h"
+#include "apps/x64/view.h"
 
-static uint8_t file[NAPP_SOURCE+1];
-static unsigned size,reads,changed,short_read,revision;
+static uint8_t file[NX64_CAP];
+static unsigned size,reads,changed,short_read,revision,directory,close_error;
 unsigned ws_revision(unsigned i){return i?0:revision;}
 int ws_idle(void){return !opened;}
 int volume_space(unsigned i,uint64_t *total,uint64_t *space){
@@ -23,18 +30,19 @@ int volume_space(unsigned i,uint64_t *total,uint64_t *space){
 }
 int ws_stat(const char *path,unsigned h,unsigned *a){
     assert(!desk.borrowed&&!path&&h&&h==opened);
-    a[0]=size;a[1]=0100644;a[2]=0;return 0;
+    a[0]=size;a[1]=directory?0040755:0100644;a[2]=0;return 0;
 }
 int ws_open(const char *path,unsigned flags,unsigned *h){
     assert(!opened&&flags==1&&under_path(path,HOME_PATH));
-    if(strcmp(path,"/workspace/score.napp")&&strcmp(path,"/workspace/Demo.txt"))return 2;
+    if(strcmp(path,"/workspace/score.napp")&&strcmp(path,"/workspace/Demo.txt")&&
+       strcmp(path,"/workspace/Local app.nx64"))return 2;
     opened=*h=1;return 0;
 }
 int ws_io(unsigned h,int write,uint64_t pos,uint8_t *b,unsigned n,unsigned *done){
     assert(h==opened&&opened&&!write&&!pos&&n>=size);
     memcpy(b,file,size);*done=size-short_read;reads++;revision+=changed;return 0;
 }
-int ws_close(unsigned h){assert(h&&h==opened);opened=0;return 0;}
+int ws_close(unsigned h){assert(h&&h==opened);opened=0;return close_error;}
 int ws_change(unsigned op,const char *s,const char *t){(void)op;(void)s;(void)t;abort();}
 int ws_next(unsigned h,char *name,unsigned *a){(void)h;(void)name;(void)a;abort();}
 
@@ -42,6 +50,73 @@ static void command(const char *s){
     nav_open(APP_CONSOLE);
     assert(strlen(s)<sizeof term.input);
     strcpy(term.input,s);terminal_run();assert(!opened);
+}
+// The VM tests exercise the CPU transition. Here a fake entry checks that
+// both UI routes submit the exact private image with storage released.
+static uint8_t *loaded;
+static unsigned calls,no_pages,failed;
+static uint64_t pages_get(unsigned count,int dma){
+    assert(!loaded&&!dma&&count==17);
+    if(no_pages)return 0;
+    loaded=malloc(count*4096);assert(loaded);return (uintptr_t)loaded;
+}
+static int pages_put(uint64_t base){
+    assert(loaded&&(uintptr_t)loaded==base);free(loaded);loaded=NULL;return 1;
+}
+static int native_x64_run(const uint8_t *code,unsigned n,unsigned entry_offset,int *result){
+    assert(!opened&&loaded&&code==loaded+8&&size==n+8&&entry_offset==1&&!memcmp(code,file+8,n));
+    calls++;
+    if(failed){nx_reason="Program fault.";return 0;}
+    strcpy(nx_output,"Local");*result=INT32_MIN;return 1;
+}
+static const char *last_line(void){return term.lines[(term.written-1)%96];}
+static void check_nx64(void){
+    const char *run="app run /workspace/Local app.nx64";
+    unsigned entry_offset,initial=reads;
+    command("app example");sandbox_dispatch();assert(sandbox.armed);
+    uint64_t alarm=sandbox.alarm.due;
+    memcpy(file,"NX64\1\0\0\0\0\0",10);
+    for(unsigned n=0;n<10;n++)assert(!nx64_image(file,n,&entry_offset));
+    assert(!nx64_image(file,NX64_CAP+1,&entry_offset)&&nx64_image(file,NX64_CAP,&entry_offset));
+    command("app run /efi/a.nx64");command("app run /workspace/../a.nx64");
+    assert(!strcmp(last_line(),"Choose a .nx64 program under Home."));
+    size=NX64_CAP+1;command(run);
+    size=10;directory=1;command(run);directory=0;
+    no_pages=1;command(run);no_pages=0;
+    assert(reads==initial&&!strcmp(last_line(),"Insufficient memory."));
+    for(unsigned i=0;i<4;i++){file[i]^=1;command(run);file[i]^=1;}
+    file[7]=255;command(run);file[7]=0;
+    assert(!strcmp(last_line(),"Invalid NX64 image."));
+    changed=1;command(run);changed=0;
+    short_read=1;command(run);short_read=0;
+    close_error=1;command(run);close_error=0;
+    assert(!loaded&&!calls);
+    size=NX64_CAP;command(run);
+    assert(calls==1&&!loaded&&!strcmp(last_line(),"x86-64 returned -2147483648"));
+    assert(!strcmp(term.lines[(term.written-2)%96],"Local"));
+    size=10;failed=1;command(run);failed=0;
+    assert(calls==2&&!loaded&&!strcmp(last_line(),"Program fault."));
+    // Simulate a selected row. Enter alone or repeated Enter cannot run it.
+    desk.windows[APP_FILES].visible=1;nav_open(APP_FILES);
+    browser.count=1;browser.sel=0;browser.revision=revision;browser.media=media;
+    strcpy(browser.path,HOME_PATH);strcpy(browser.items[0].name,"Local app.nx64");
+    key_event(HID_ENTER,0);assert(files_modal()&&browser.cancel);
+    key_event(HID_ENTER,0);assert(!files_modal()&&calls==2);
+    key_event(HID_ENTER,0);key_event(HID_TAB,0);key_event(HID_ENTER,KEY_REPEAT);
+    assert(files_modal()&&!browser.cancel&&calls==2);
+    key_event(HID_A,0);assert(!strcmp(browser.edit,run+8));
+    revision++;key_event(HID_ENTER,0);
+    assert(!files_modal()&&calls==2&&begins(browser.status,"Drive busy or changed."));
+    browser.revision=revision;
+    key_event(HID_ENTER,0);key_event(HID_TAB,0);key_event(HID_ENTER,0);
+    assert(foreground()==APP_CONSOLE&&calls==3);
+    nav_open(APP_FILES);file_command(ACT_OPEN);
+    Bounds b=desk.windows[APP_FILES].b,run_button=button_rect(window_dialog(b),dialog_buttons[DIALOG_APPLY]);
+    files_press(b,run_button.x+4,run_button.y+3);
+    assert(foreground()==APP_CONSOLE&&!files_modal()&&calls==4&&!loaded&&!opened);
+    assert(sandbox.active&&sandbox.armed&&sandbox.alarm.due==alarm&&timers.head==&sandbox.alarm);
+    command("app stop");assert(!timers.head);
+    puts("PASS NX64 validation, workspace revisions, Files confirmation and Console results");
 }
 static void check_parser(void){
     NappProgram p;NappState state={0};NappResult result;
@@ -104,6 +179,17 @@ static void check_parser(void){
     }
 }
 static void check_app(void){
+    const char *dma[]={"dma","dma reads 0","dma reads 1","dma reads 2","dma reads 3",
+        "dma desktop 0","dma desktop 1","dma desktop 2","dma desktop 3",
+        "dma remote 0","dma remote 1","dma remote 2","dma remote 3"};
+    for(unsigned i=0;i<sizeof dma/sizeof *dma;i++){
+        command(dma[i]);
+        char expected[30];snprintf(expected,sizeof expected,"Device report %u",55+i);
+        assert(!strcmp(term.lines[(term.written-1)%96],expected));
+    }
+    command("dma reads 2 extra");
+    assert(!strcmp(term.lines[(term.written-1)%96],"Unknown command. Type help."));
+
     command("app edit");assert(pad.dirty&&!strcmp(pad.text,sandbox_example));
     strcpy(pad.text,"Keep this change");command("app edit");assert(!strcmp(pad.text,"Keep this change"));
     now=UINT64_MAX-hz+1;
@@ -151,11 +237,27 @@ static void check_app(void){
     command("app example");sandbox_dispatch();key_event(HID_ESC,0);
     assert(!sandbox.active&&!sandbox_ready()&&!timers.head&&!sandbox.state.r[0]&&!desk.windows[APP_SANDBOX].visible);
 }
+static void check_native_view(void){
+    NativeWindow m={.magic=NX_MAIL_WINDOW,.title="Test",.line={"OK"},.after_ms=50};
+    assert(nx_valid_view(&m));
+    m.after_ms=0;assert(nx_valid_view(&m));
+    m.after_ms=49;assert(!nx_valid_view(&m));
+    m.after_ms=3600001;assert(!nx_valid_view(&m));
+    m.after_ms=3600000;assert(nx_valid_view(&m));
+    m.title[0]=0;assert(!nx_valid_view(&m));
+    memset(m.title,'A',sizeof m.title);assert(!nx_valid_view(&m));
+    m.title[32]=0;
+    memset(m.line[3],'x',sizeof m.line[3]);assert(!nx_valid_view(&m));
+    m.line[3][64]=0;assert(nx_valid_view(&m));
+    m.line[3][63]=31;assert(!nx_valid_view(&m));
+    m.line[3][63]=0;m.magic=0;assert(!nx_valid_view(&m));
+}
 int main(void){
+    check_native_view();
     hz=1000000;
     screen=(Display){NULL,1920,1080,1920,0};
     uint32_t *arena=calloc(1,canvas_bytes());assert(arena);
-    canvas_init(arena);desktop_start();check_parser();check_app();
+    canvas_init(arena);desktop_start();check_parser();check_app();check_nx64();
     free(arena);
     printf("PASS bounded NAPP text, workspace load and replacement, private state, timer wrap, paused paint, input queue and stop (%zu bytes)\n",sizeof sandbox+sizeof sandbox_view);
 }

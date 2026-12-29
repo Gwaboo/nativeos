@@ -14,6 +14,11 @@ extern volatile UINT64 clock_irqs,foreground_irqs;
 #include "drivers/gpu/output.h"
 static void web_request(void);
 #define STORE_ONLINE_REFRESH() web_request()
+static int native_x64_run(const unsigned char *,unsigned,unsigned,int *);
+#define NATIVE_X64_HOST 1
+#define NATIVE_X64_WINDOWS 1
+static const char *nx_reason;
+static char nx_output[48];
 #include "ui/panel.h"
 
 static void stop(const char *why) __attribute__((noreturn));
@@ -31,6 +36,12 @@ static void save_frequency(unsigned target);
 #include "core/cpu/telemetry.h"
 #include "core/memory/cache.h"
 #include "drivers/ethernet/controller.h"
+static unsigned nv_selected_reader(void);
+static int nv_workers_idle(void);
+static int nv_worker_read(unsigned core,uint32_t rel,unsigned count,uint8_t *dst);
+#define NV_WORKER_IDLE nv_workers_idle
+#define NV_WORKER_SELECTED nv_selected_reader
+#define NV_WORKER_READ nv_worker_read
 #include "drivers/nvme/storage.h"
 #include "platform/discover.h"
 #include "platform/pci.h"
@@ -58,6 +69,7 @@ static const char *settings_warning;
 #include "services/console.h"
 #include "core/interrupts/device_irq.h"
 #include "drivers/nvme/nv_irq.h"
+#include "drivers/nvme/owners.h"
 #include "platform/platform.h"
 #include "drivers/audio/hda.h"
 #include "drivers/wifi/iwl8265.h"
@@ -79,6 +91,7 @@ static const char *settings_warning;
 #include "ui/adapters/settings.h"
 #include "services/board.h"
 #include "core/dispatch.h"
+#include "apps/x64/runtime.h"
 #include "network/dhcp.h"
 #ifdef NATIVE_VM_TEST
 #include "tests/vm/boot.h"
@@ -97,6 +110,7 @@ static void boot_devices(void){
 #else
     speed_init(0);
 #endif
+    nv_bind_workers();
     store_init();
 #ifdef NATIVE_PORTABLE
     if(online_catalog.size)store_download(online_catalog.bytes,online_catalog.size);

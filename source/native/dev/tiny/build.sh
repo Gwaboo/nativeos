@@ -6,21 +6,37 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 mkdir sys
+python3 -c 'import json,pathlib,sys;print(json.dumps(pathlib.Path(sys.argv[1]).read_text()))' \
+    "$dir/include/native.h" > window.inc
 for h in stdlib stdio string errno math fcntl setjmp time unistd sys/time sys/mman assert inttypes; do
     touch "$h.h"
 done
+guest(){
+local name=$1 target=$2
 clang --target=riscv64-unknown-elf -march=rv64im -mabi=lp64 -fno-builtin -ffreestanding -mno-relax \
+    -DTCC_TARGET_"$target"=1 \
     -ffunction-sections -fdata-sections -Oz -I. -I"$dir" -I"$dir/vendor" -Wall -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable \
     -c "$dir/guest.c" -o guest.o
 ld.lld --error-limit=0 -T "$dir/guest.ld" --gc-sections guest.o -o guest.elf
 llvm-objcopy -O binary guest.elf tiny.bin
-python3 - "$out/tiny.h" <<'PY'
+python3 - "$out/tiny.h" "$name" "$target" <<'PY'
 import pathlib,sys
 b=pathlib.Path('tiny.bin').read_bytes()
-with open(sys.argv[1],'w') as out:
-    print('static const unsigned char tiny_compiler[]={', file=out)
+with open(sys.argv[1],'a') as out:
+    print('static const unsigned char '+sys.argv[2]+'[]={', file=out)
     for i in range(0,len(b),24):
         print(','.join(map(str,b[i:i+24]))+',',file=out)
     print('};', file=out)
-print('TinyCC RV64IM guest',len(b),'bytes')
+print('TinyCC RV64IM guest targeting',sys.argv[3],len(b),'bytes')
+PY
+}
+: > "$out/tiny.h"
+guest tiny_compiler RISCV64
+guest tiny_cross X86_64
+python3 - "$dir/../examples/window.c" >> "$out/tiny.h" <<'PY'
+import json,pathlib,sys
+demo=pathlib.Path(sys.argv[1]).read_text(encoding='ascii')
+print('#ifdef NATIVE_X64_WINDOWS')
+print('static const char tiny_window_demo[]='+json.dumps(demo)+';')
+print('#endif')
 PY

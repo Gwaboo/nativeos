@@ -20,6 +20,10 @@ truncate -s 24M "$img"
 mkfs.fat --invariant -F16 -n NATIVELIVE "$img" >/dev/null
 mmd -i "$img" ::EFI ::EFI/BOOT ::EFI/NativeOS
 mcopy -i "$img" "$out/native.efi" ::EFI/BOOT/BOOTX64.EFI
+if [[ -n ${NATIVE_UPDATE_MANIFEST:-} ]]; then
+    python3 -B media/update.py verify "$out/native.efi" "$NATIVE_UPDATE_MANIFEST"
+    mcopy -i "$img" "$NATIVE_UPDATE_MANIFEST" ::EFI/NativeOS/Update.sig
+fi
 mcopy -i "$img" packages/seed/native.cat ::EFI/NativeOS/Native.cat
 printf NATIVE21 > "$tmp/Live.txt"
 mcopy -i "$img" "$tmp/Live.txt" ::EFI/NativeOS/
@@ -30,12 +34,14 @@ if [[ -f "$wall" ]]; then
 fi
 fsck.fat -n "$img"
 cp media/README.md "$tmp/iso/README.TXT"
+cp media/updates.md "$tmp/iso/updates.md"
 mkdir "$tmp/iso/licenses"
 cp network/https/BearSSL-LICENSE.txt "$tmp/iso/licenses/BearSSL.txt"
 cp dev/tiny/vendor/COPYING "$tmp/iso/licenses/TinyCC.txt"
 # Ship the compiler sources and guest linker scripts with the image.
 tar --sort=name --mtime=@0 --owner=0 --group=0 -czf "$tmp/iso/TinyCC-source.tar.gz" \
-    dev/tiny/vendor dev/tiny/{config.h,guest.c,guest.ld,runtime.h,build.sh,README.md}
+    dev/examples/window.c dev/tiny/vendor \
+    dev/tiny/{include/native.h,config.h,guest.c,guest.ld,nxlink.h,runtime.h,build.sh,README.md}
 xorriso -as mkisofs -quiet -R -J -V NATIVEOS -o "$tmp/NativeOS.iso" \
   -append_partition 2 0xef "$img" -appended_part_as_gpt \
   -e --interval:appended_partition_2:all:: -no-emul-boot "$tmp/iso"
