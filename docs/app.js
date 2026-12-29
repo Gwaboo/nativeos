@@ -131,21 +131,3 @@ viewer.addEventListener('click', event => {
   if (event.target === viewer) viewer.close();
 });
 viewer.addEventListener('close', () => video.pause());
-
-// Matched windows from comparison.csv in the public measurement archive.
-const loads = {
-  loaded: [331, 586, '200,000 matched deadlines per build, with three workers active'],
-  idle: [298, 573, '100,000 deadlines per build, with all three workers idle']
-};
-const switches = document.querySelectorAll('[data-load]');
-for (const button of switches) {
-  button.addEventListener('click', () => {
-    const [current, previous, caption] = loads[button.dataset.load];
-    for (const item of switches) item.setAttribute('aria-pressed', String(item === button));
-    document.querySelector('#now').value = current;
-    document.querySelector('#then').value = previous;
-    document.querySelector('#latest').textContent = current + ' ns';
-    document.querySelector('#prior').textContent = previous + ' ns';
-    document.querySelector('#chart-caption').textContent = 'Median lateness across ' + caption + '. Lower is better.';
-  });
-}

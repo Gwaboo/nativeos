@@ -19,8 +19,8 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/home.webp" as="image">
-  <link rel="stylesheet" href="style.css?v=22">
-  <script src="app.js?v=22" defer></script>
+  <link rel="stylesheet" href="style.css?v=22.1">
+  <script src="app.js?v=22.1" defer></script>
 </head>
 <body id="overview">
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -98,37 +98,28 @@
     </section>
     <section id="benchmarks" class="performance" aria-labelledby="perf-title">
       <div class="wrap section">
-        <p class="eyebrow">Performance</p>
+        <p class="eyebrow">Performance · Native 20.22</p>
         <div class="results">
           <div>
-            <h2 id="perf-title">Inside a million <br>timer deadlines.</h2>
-            <p>While three cores filtered data, the fourth handled the desktop, network traffic and a timer set for every 100 microseconds.</p>
-            <p>Native skipped <strong>zero periods</strong> on the test PC. Four deadlines were at least 1,000 ns late. The longest timer delay was 1,687 ns.</p>
-            <a class="download" download href="native-20.22-measurements.zip"><svg><use href="#save"/></svg>Download results <span>CSV · 2.7 MiB</span></a>
+            <h2 id="perf-title"><span class="timing">331 <span>ns</span></span>Median timer response under load</h2>
+            <p>All ten runs on the OptiPlex 3050 returned the same median. Three cores filtered a combined <strong>9.77 billion samples per second</strong> while core 0 ran the desktop and handled Ethernet.</p>
+            <a class="download" download href="native-20.22-measurements.zip"><svg><use href="#save"/></svg>Download results <span>CSV · 2.5 MiB</span></a>
           </div>
-          <div class="chart">
-            <div class="chart-head">
-              <h3>Timer lateness</h3>
-              <div role="group" class="switch" aria-label="Timer workload">
-                <button aria-pressed="true" data-load="loaded">Loaded</button>
-                <button aria-pressed="false" data-load="idle">Idle</button>
-              </div>
-            </div>
-            <div id="chart-values" aria-live="polite" aria-atomic="true">
-              <p class="bar-label">Native 20.22 <strong id="latest">331 ns</strong></p>
-              <meter id="now" min="0" max="650" value="331" aria-label="Native 20.22 median lateness in nanoseconds"></meter>
-              <p class="bar-label">Native 20.20 <strong id="prior">586 ns</strong></p>
-              <meter id="then" min="0" max="650" value="586" aria-label="Native 20.20 median lateness in nanoseconds"></meter>
-              <p class="legend" id="chart-caption">Median lateness across 200,000 matched deadlines per build, with three workers active. Lower is better.</p>
-            </div>
-          </div>
+          <figure class="chart">
+            <h3>One million timer checks</h3>
+            <img src="assets/timing.svg" width="498" height="225" loading="lazy" alt="Each pair of rows shows one run. The median timer response in every group of 1,000 checks was between 328 and 333 nanoseconds.">
+            <figcaption>
+              <div class="scale" aria-hidden="true">328 ns <span></span> 333 ns</div>
+              Each square shows the median of 1,000 checks. Just 5 ns separates the darkest and lightest squares.
+            </figcaption>
+          </figure>
         </div>
         <details>
-          <summary>How we measured timing and power</summary>
+          <summary>How we measured performance</summary>
           <div class="method">
-            <p>Core 0 compares a scheduled deadline with the time it observes the wake. Each window contains 1,000 deadlines. The chart reports the median of the window medians. Its loaded comparison uses the first 200,000 deadlines of the million, matched against 20.20. The idle comparison uses 100,000 per build.</p>
-            <p>Native measures time in timestamp counter ticks. On this PC the counter ran at 792,139,100 ticks per second. CPU cycles vary with clock speed. At 2.80 GHz, 331 ns is about 927 cycles. This estimate depends on the active clock.</p>
-            <p>Keeping core 0 awake costs power. Median idle CPU package power rose from 1.56 W to 6.99 W over 16 one-second readings per build. Other work can still run late. A status refresh reached 22,323 ns. These tests measure timer behaviour and give no guarantee of display latency or real-time execution.</p>
+            <p>Native scheduled a timer every 100 microseconds. Core 0 measured the time from each scheduled tick to the moment the waiting command resumed. Each run covers 100 groups of 1,000 checks. The figure of 331 ns is the median of those group medians.</p>
+            <p>Native reads the hardware timestamp counter to measure time in nanoseconds. At a CPU clock speed of 2.80 GHz, 331 ns corresponds to about 927 CPU cycles. The exact count depends on the active clock speed.</p>
+            <p>With Monitor open, three cores each ran a five-tap filter. We added their rates for each run and took the median of the ten totals. The Dell also answered 434,333 Ethernet ping requests during testing. The download includes the timing, network and power records.</p>
           </div>
         </details>
       </div>
@@ -151,7 +142,7 @@
           <div><dt>Display</dt><dd>1920 × 1080 · CPU rendered</dd></div>
           <div><dt>Native.efi</dt><dd>1.02 MiB · desktop binary only</dd></div>
         </dl>
-        <p>There’s no universal installer. Even another 3050 needs its own disk and partition IDs for NVMe writes. <a href="https://github.com/terrafirma2026/optiplex-lab#hardware-discovery-and-portability">Check compatibility</a>.</p>
+        <p>Building Native for your own 3050? Configure its disk and partition IDs to enable NVMe writes. <a href="https://github.com/terrafirma2026/optiplex-lab#hardware-discovery-and-portability">Check compatibility</a>.</p>
       </div>
     </section>
   </main>
@@ -159,7 +150,7 @@
     <div class="wrap bar">
       <a class="brand" href="#overview"><img src="favicon.svg" width="28" height="28" alt="">Native</a>
       <a href="https://github.com/terrafirma2026/optiplex-lab/tree/main/source/native">Source code <svg><use href="#out"/></svg></a>
-      <a href="native-20.3-measurements.zip" download>20.3 data archive</a>
+      <a href="https://github.com/terrafirma2026/optiplex-lab#desktop">Desktop guide <svg><use href="#out"/></svg></a>
       <a href="#overview">Back to top <svg class="up"><use href="#arrow"/></svg></a>
     </div>
   </footer>

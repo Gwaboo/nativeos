@@ -37,11 +37,11 @@ svg { width: 1.25em; height: 1.25em; flex: none; stroke: currentColor; stroke-wi
 .skip { position: fixed; top: -5em; z-index: 5; padding: .6rem 1rem; background: white }
 .skip:focus { top: 8px; left: 8px }
 .wrap { width: min(87%, 1320px); margin-inline: auto }
-.bar, .brand, .source, nav, .actions, .button, #watch, footer a, .menu, .download, .apps button, .chart-head, .viewer-title, .viewer-title button {
+.bar, .brand, .source, nav, .actions, .button, #watch, footer a, .menu, .download, .apps button, .viewer-title, .viewer-title button {
   display: flex;
   align-items: center;
 }
-.bar, .chart-head, .viewer-title { justify-content: space-between }
+.bar, .viewer-title { justify-content: space-between }
 
 /* Navigation */
 header {
@@ -239,23 +239,21 @@ small { font-size: .82rem; color: var(--mid) }
 .performance { color: white; background: #1b1c1f }
 .results, .hardware { display: grid; grid-template-columns: 42% 48%; justify-content: space-between }
 .results { align-items: center }
-.results p:not(.bar-label), .hardware p:not(.eyebrow), .method { font-size: clamp(16px, 1.18vw, 18px); letter-spacing: -.014em; line-height: 1.65; color: var(--mid); margin-top: 24px }
-.results p:not(.bar-label), .method { color: #c4c6c9 }
+.results p, .hardware p:not(.eyebrow), .method { font-size: clamp(16px, 1.18vw, 18px); letter-spacing: -.014em; line-height: 1.65; color: var(--mid); margin-top: 24px }
+.results p, .method { color: #c4c6c9 }
 .results strong { color: white; font-weight: 560 }
 .download { gap: 10px; margin-top: 32px; width: fit-content; flex-wrap: wrap }
 .download span { font: .8rem var(--mono); color: #bfc0c1 }
 .download:hover { color: #ff9067 }
-.switch { display: flex; padding: 4px; border-radius: 8px; background: #2b2c2f }
-.switch button { color: #d6d7d9; padding: 9px 16px; line-height: 1.2; font-size: .875rem; border-radius: 5px }
-.switch [aria-pressed="true"] { color: var(--ink); background: white }
-.bar-label { margin: 32px 0 12px; display: flex; align-items: baseline; justify-content: space-between; font-size: .95rem; color: #e3e3e4 }
-.bar-label strong { font: 500 1.25rem var(--mono) }
-meter { width: 100%; display: block; appearance: none; height: 15px; border: 0; border-radius: 3px; background: #303135; --color: #ff6b37 }
-#then { --color: #aeb1b6 }
-meter::-webkit-meter-bar { height: 15px; background: none; border: none }
-meter::-webkit-meter-optimum-value { background: var(--color); border-radius: 3px }
-meter::-moz-meter-bar { background: var(--color); border-radius: 3px }
-.results p.legend { font-size: .92rem; max-width: 38em }
+.results h2 { font-size: clamp(1.25rem, 1.65vw, 1.6rem); letter-spacing: -.035em; line-height: 1.25; text-wrap: pretty }
+.timing { display: block; font-size: clamp(5rem, 8.6vw, 8.25rem); font-weight: 550; line-height: 1; letter-spacing: -.075em; margin: 0 0 16px -.04em }
+.timing span { font-size: .62em; color: #ff7847; letter-spacing: -.045em; margin-left: -.09em }
+.chart { margin: 0 }
+.chart h3 { font-size: clamp(1.15rem, 1.5vw, 1.4rem) }
+.chart img { margin: 22px 0 12px; width: 100% }
+.chart figcaption { color: #c4c6c9; font-size: .92rem; line-height: 1.6 }
+.scale { display: flex; gap: 14px; align-items: center; margin-bottom: 16px; font: 500 .81rem var(--mono); color: #e5e5e7 }
+.scale span { flex: 1; height: 5px; background: linear-gradient(90deg, #a04b30, #c25c34, #df6c39, #f58649, #ffac6e, #ffdaaa) }
 details { border-top: 1px solid #ffffff30; margin-top: 52px }
 summary { display: flex; align-items: center; justify-content: space-between; gap: 20px; list-style: none; padding-top: 25px; font-weight: 525; letter-spacing: -.02em }
 summary::-webkit-details-marker { display: none }
@@ -330,8 +328,6 @@ video { aspect-ratio: 1 }
   .demo p { margin-top: 16px; font-size: 1rem }
   .tour { margin-top: 36px }
   .method { grid-template-columns: 1fr; gap: 16px }
-  .chart-head h3 { font-size: 1.13rem }
-  .switch button { padding-inline: 12px }
   dl div { font-size: .9rem }
 }
 @media (max-width: 760px) {
@@ -366,11 +362,9 @@ video { aspect-ratio: 1 }
   .demo p { min-height: 0; margin-top: 15px }
   small { display: block; font-size: .8rem }
   .results, .hardware { gap: 40px }
-  .results p:not(.bar-label), .hardware p:not(.eyebrow) { margin-top: 18px }
-  .results p.legend, .hardware .specs p { font-size: .875rem }
-  .results h2 br { display: none }
+  .results p, .hardware p:not(.eyebrow) { margin-top: 18px }
+  .chart figcaption, .hardware .specs p { font-size: .875rem }
   .download { margin-top: 24px }
-  .bar-label { margin-top: 22px }
   details { margin-top: 32px }
   .hardware .button { margin-top: 24px }
   footer .bar { display: grid; grid-template-columns: auto auto; gap: 23px 12px }
