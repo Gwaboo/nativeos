@@ -9,7 +9,7 @@ static struct {
 static struct {
     NativeTimer timer;
     uint64_t deadline,start;
-    unsigned phase,due,index,scale;
+    unsigned phase,due,index,scale,monitor,millihz,restoring;
     Display before,after;
     MonitorList previous,next;
     SklModeset intel;
@@ -17,7 +17,7 @@ static struct {
 } trial;
 static int gpu_switching(void){return trial.phase==MODE_SET||trial.phase==MODE_UNDO;}
 static unsigned ui_mode_trial(void){
-    if(!trial.phase)return 0;
+    if(!trial.phase||trial.restoring)return 0;
     if(gpu_switching())return 15;
     uint64_t now=ticks();
     return tick_before(now,trial.deadline)?1+(trial.deadline-now-1)/hz:1;
@@ -155,8 +155,9 @@ static void mode_publish(int undo){
         gpu.front=0;
         gpu.distance=(uint64_t)d.pitch*d.height*4;
     }
-    if(undo){
-        displays.scale=trial.scale;
+    if(undo||trial.restoring){
+        if(undo)displays.scale=trial.scale;
+        else gpu_fb[trial.index].hz=0;
         mode_end();
     }else{
         trial.phase=MODE_TEST;
@@ -166,6 +167,7 @@ static void mode_publish(int undo){
     // Both layouts were validated with these exact surfaces. External
     // topology changes cancel the transaction before reaching this path.
     apply_layout(list,list->monitors,list->count);
+    if(trial.restoring)recall_display(&connected);
     if(gpu.front)screen.pixels+=gpu.distance/4;
     surface->initialized=surface->valid=panel_valid=0;
     output_changed();
@@ -204,7 +206,7 @@ static int mode_advance(void){
     gpu_detect_later();
     return status==1||undo;
 }
-static int ui_try_mode(unsigned id,unsigned choice,unsigned revision){
+static int mode_request(unsigned id,unsigned choice,unsigned revision,int restoring){
     int slot=mode_output(id);
     if(slot<0||!clock_ready||!hz||painting||desk.borrowed||trial.phase||gpu.pending||
        gpu.debouncing||gpu.restore||!choice||id!=choices.id||choice>=choices.count||
@@ -216,6 +218,7 @@ static int ui_try_mode(unsigned id,unsigned choice,unsigned revision){
     trial.index=idx;trial.previous=connected;trial.scale=displays.scale;
     trial.before=gpu_fb[idx].mode;trial.after=mode_surface(idx,target);
     if(!mode_layout(slot))return 0;
+    trial.monitor=id;trial.millihz=timing_millihz(target);trial.restoring=restoring;
     if(gpu.kind==GPU_INTEL){
         trial.scratch=surface->scratch;
         surface->scratch=NULL;
@@ -223,6 +226,9 @@ static int ui_try_mode(unsigned id,unsigned choice,unsigned revision){
     trial.timer.fire=mode_wake;
     trial.start=ticks();trial.phase=MODE_SET;
     return mode_advance();
+}
+static int ui_try_mode(unsigned id,unsigned choice,unsigned revision){
+    return mode_request(id,choice,revision,0);
 }
 static int ui_confirm_mode(int keep){
     if(trial.phase!=MODE_TEST||painting||desk.borrowed)return 0;
@@ -232,6 +238,7 @@ static int ui_confirm_mode(int keep){
     if(keep&&tick_before(ticks(),trial.deadline)){
         mode_end();
         gpu_fb[trial.index].hz=0;
+        save_mode(trial.monitor,trial.millihz);
         return 1;
     }
     timer_cancel(&trial.timer);

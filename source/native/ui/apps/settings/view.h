@@ -22,6 +22,9 @@ static int draw_settings(Bounds b){
     }
     if(desk.section==SEC_SOUND){
         if(!draw_sound(body))return 0;
+#ifdef NATIVE_OUTPUT
+        if(settings_warning){statusbar(b,settings_warning);return 1;}
+#endif
         statusbar(b,"O Output   I Input   Left/Right Level   M Mute   Enter Source   Space Preview");
         return 1;
     }
@@ -114,11 +117,20 @@ static int draw_settings(Bounds b){
         if(a->section!=desk.section)continue;
         const char *text=i==TOGGLE_CLOCK&&desk.clock_off?"Show clock":a->label;
         int active=(i==WALL_ALPINE&&!desk.solid)||(i==WALL_SOLID&&desk.solid);
+        if(i==SCREEN_SAVER){
+            char *p=append_text(v,a->label);
+            if(desk.blank_minutes)append_text(number(p,desk.blank_minutes)," min");
+            else append_text(p,"Off");
+            text=v;active=desk.blank_minutes!=0;
+        }
         paint_button(body,a->bounds,text,active);
     }
     static const char *const foot[]={"Enter  Open Monitor",NULL,
         "Link and address update automatically","Enter  Open Files",
         "Left / Right  Adjust target     M  Max     Enter  Monitor","F11  Toggle keyboard test"};
+#ifdef NATIVE_OUTPUT
+    if(settings_warning){statusbar(b,settings_warning);return 1;}
+#endif
     statusbar(b,desk.section==SEC_DISPLAY?display_help():foot[desk.section]);
     return 1;
 }

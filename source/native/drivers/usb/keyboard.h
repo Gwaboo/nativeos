@@ -2,7 +2,7 @@
 // Keep tap tracking local to each keyboard. A shortcut cancels the tap
 // even when its regular key is released before the modifier.
 typedef struct {
-    unsigned char held[6],mods,gui_tap,repeat;
+    unsigned char held[6],mods,gui_tap,repeat,wake_held;
     uint64_t due;
 } BootKeyboard;
 
@@ -30,6 +30,14 @@ static unsigned keyboard_report(BootKeyboard *kb,const unsigned char data[8],uin
         previous|=kb->held[j];
         if(data[j+2]==kb->repeat)held=1;
     }
+#ifdef NATIVE_SAVER_H
+    // Consume the entire waking chord, including modifiers and GUI release.
+    // The next ordinary press starts with no tap or repeat in flight.
+    if(kb->wake_held||((busy||mods||previous||kb->mods)&&saver_input())){
+        *kb=(BootKeyboard){.wake_held=!!(busy||mods)};
+        return 0;
+    }
+#endif
     if(!gui){
         if(kb->gui_tap&&!busy&&!mods){
             desktop_key(kb->gui_tap==8?HID_LEFT_GUI:HID_RIGHT_GUI,0);

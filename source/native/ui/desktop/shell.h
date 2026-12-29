@@ -79,6 +79,22 @@ static void desktop_draw(void){
 #endif
     frame_work.cursor=(StripCursor){0};
     desk.dirty=0;
+#ifdef NATIVE_SAVER_H
+    // Let gpu_begin service hotplug even while blank. Switch only between
+    // complete frames, and invalidate the scene on both scanout pages.
+    if(saver.drawn!=saver.blank){
+        saver.drawn=saver.blank;
+        surface->initialized=surface->valid=panel_valid=0;
+    }
+    if(saver.blank){
+        if(surface->valid&&panel_valid)return;
+        begin_frame();
+        emit_op(0,0,screen.width,screen.height,FILL,0,0);
+        painting=FRAME_DAMAGE;
+        desktop_resume();
+        return;
+    }
+#endif
     painting=FRAME_BAR;
     desktop_resume();
 }

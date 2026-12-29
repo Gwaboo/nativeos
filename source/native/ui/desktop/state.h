@@ -28,6 +28,7 @@ typedef struct { int key,mods,x,y,buttons,wheel; } UiInput;
 enum { MENU_NONE, MENU_START, MENU_DESK, MENU_FILE, MENU_WINDOW, MENU_FOLDER, MENU_DRIVE, MENU_EMPTY, MENU_BAR };
 enum { DRAG_NONE,DRAG_MOVE,DRAG_SIZE,DRAG_SCROLL,DRAG_LEVEL,DRAG_MONITOR };
 #include "../apps/catalog.h"
+#include "blank_options.h"
 enum { WIN_MINIMIZE,WIN_MAXIMIZE,WIN_CLOSE };
 static const char *const sections[SECTIONS]={"System","Display","Network","Storage","Processor","USB","Sound","Wi-Fi","Device Manager","About"};
 static struct {
@@ -38,7 +39,7 @@ static struct {
     int errors,events,drops,full_mask,locks,icon,key_test;
     char held_keys[180];
     char time[10];
-    unsigned rx,tx,acks,up,presents;
+    unsigned rx,tx,acks,up,presents,blank_minutes;
     const uint32_t *wall;
     UiInput queue[INPUT_QUEUE];
     unsigned head,tail;

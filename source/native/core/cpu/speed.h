@@ -165,6 +165,6 @@ static __attribute__((cold)) void speed_init(int test){
     speed_caps=(UINT32)cpu_counter(0x771);
     for(unsigned i=0;i<3;i++)speed_pages[i][0x204/4]=2;
     UINT32 state[4]={0};
-    lab_frequency(3100,state);
+    apply_frequency(3100,state);
 }
 #endif

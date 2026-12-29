@@ -24,6 +24,10 @@ static int engine_dispatch(void){
         io_advance(&turn);
         if(!was_awake&&timers.woke)return 1;
     }
+    if(pending_settings.due||power_pending){
+        int saving=settings_dispatch();
+        if(saving&&power_pending)return 0;
+    }
     if(power_pending){power_service();return 0;}
     audio_service();
     if(!was_awake&&timers.woke)return 1;
@@ -60,7 +64,7 @@ static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
     if(timers.woke){timers.woke=0;return 0;}
     // The final timer batch may have advanced a flip or woken link training
     // after this turn's display service. Only runnable work prevents idle.
-    if(remote_call.ready||trial.due)return 0;
+    if(remote_call.ready||trial.due||(pending_settings.due&&!desktop_job.run))return 0;
     if(!power_pending){
         if(painting||refresh_status||paint_charts)return 0;
         if(!desktop_job.run&&!gpu_switching()&&

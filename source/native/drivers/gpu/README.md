@@ -1,6 +1,6 @@
 # Native display driver
 
-Native 20.26 keeps one C renderer. The CPU draws the scene. The GPU display engine reads completed pixels and sends them to the monitor. This driver does not submit 3D, compute or blitter commands.
+Native 20.27 keeps one C renderer. The CPU draws the scene. The GPU display engine reads completed pixels and sends them to the monitor. This driver does not submit 3D, compute or blitter commands.
 
 ## Ownership
 
@@ -32,6 +32,6 @@ Hardware references include the [Skylake display sequences](https://cdrdv2-publi
 
 [Layout validation](layout.h) requires one primary and an edge-connected set of non-overlapping rectangles. [Output routing](output.h) clips strips to the correct pitch on each output, skips gaps and follows each relative mouse report across shared edges. Horizontal crossings preserve desktop Y, vertical crossings preserve X. A blocked component stops at the wall while the other can still slide. The traversal is bounded by the number of screens, independent of mouse speed. The first report starts at the primary centre. Rearranging tiles keeps the pointer on its original physical screen. Surfaces must have matching color order. Mirrored endpoints are shown once per connector and share one draw target. The virtual desktop is bounded to 16384 pixels per dimension.
 
-[Display settings](../../ui/apps/settings/displays.h) and Device Manager read the same monitor revision. A saved [preference record](../../ui/adapters/display_store.h) contains geometry, display IDs, scale and a CRC. The driver validates the live topology again on restore. Changes use the existing workspace lock, verify readback and leave an unrelated file with the same name alone.
+[Display settings](../../ui/apps/settings/displays.h) and Device Manager read the same monitor revision. The [display profiles](../../ui/adapters/display_store.h) keep the last four edited layouts. The driver matches each connector and validates the complete layout. Unknown monitor identities can restore matching geometry only. After **Keep**, the driver records the exact size and refresh in millihertz. It replays that selection once at startup through the regular mode checks on a matching, identified output or QEMU DISPI. Unconfirmed trials, reverted modes and unplug events never replace a saved mode. The legacy layout contains no permission to change hardware timing.
 
 Use `gpu` in the local or primary SSH console for diagnostics. Use `desktop display` over SSH to open Settings. [Host tests](../../tests/gpu) use synthetic PCI, EDID and MMIO inputs. The storage VM exercises real emulated DISPI changes. The Intel register sequence, AUX replies and three-screen pointer layouts have synthetic tests. Physical validation requires a separate boot and cable test.

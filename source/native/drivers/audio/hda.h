@@ -7,6 +7,7 @@
 static IoMutex audio_control;
 static IoTask audio_task;
 static int audio_closing;
+static void sound_restore(void);
 static inline int audio_busy(void){
     return audio_task.run||audio_closing||io_locked(&audio_control);
 }
@@ -64,6 +65,7 @@ failed:
 static int ha_init(void){
     io_lock(&audio_control);
     int ok=!audio_closing&&ha_initialize();
+    if(sound_pending)sound_restore();
     io_unlock(&audio_control);
     return ok;
 }

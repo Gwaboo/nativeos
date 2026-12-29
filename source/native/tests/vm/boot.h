@@ -322,9 +322,23 @@ static void vm_mode_geometry(unsigned w,unsigned h,int redraw){
     if(!panel_valid||painting||gpu.retired!=before+1||gpu.front==page||d[BGA_Y]!=gpu.front*h)
         stop("VM GPU resized desktop pan");
 }
+// Remount to discard the filesystem cache. Restore through the same
+// inventory and first desktop paint used at startup, with no open trial.
+static void vm_reload_settings(unsigned w,unsigned h,int clock_off,uint64_t sequence){
+    if(!ws_all_idle()||!nv_queue_idle()||!ws_mount())stop("VM workspace remount");
+    settings_load();
+    if(settings_warning||settings_sequence!=sequence)stop("VM settings generation");
+    if(desk.clock_off!=clock_off)stop("VM saved clock");
+    desktop_draw();
+    if(gpu.restore||ui_mode_trial()||!panel_valid)stop("VM saved mode confirmation");
+    if(pending_settings.dirty||pending_settings.due)stop("VM restore queued new save");
+    vm_mode_geometry(w,h,0);
+}
 static void vm_modes(void){
     if(!clock_ready||ui_mode_trial()||shown(APP_SETTINGS))stop("VM GPU trial setup");
+    if(!lab_enabled||!file_devices[0].rw)stop("VM writable workspace");
     Display boot=screen;
+    int clock_off=desk.clock_off;
     unsigned id=connected.monitors[0].id,rev=ui_display_revision();
     UiMode target;
     unsigned small=vm_mode_index(id,0,0,&target);
@@ -337,6 +351,17 @@ static void vm_modes(void){
     vm_mode_geometry(w,h,1);
     if(!ui_confirm_mode(1)||ui_mode_trial())stop("VM GPU keep");
     vm_mode_geometry(w,h,0);
+
+    settings_action(TOGGLE_CLOCK);
+    settings_flush();
+    // Simulate a restart at firmware geometry. Discard the unflushed
+    // changes so neither value can come from the current desktop.
+    unsigned reset=vm_mode_index(id,boot.width,boot.height,NULL);
+    if(!ui_try_mode(id,reset,ui_display_revision())||!ui_confirm_mode(1))
+        stop("VM reset to boot mode");
+    settings_action(TOGGLE_CLOCK);
+    vm_mode_geometry(boot.width,boot.height,0);
+    vm_reload_settings(w,h,!clock_off,1);
 
     // Explicit revert and deadline expiry must both restore the *kept*
     // smaller mode. The timeout belongs to the driver, outside Settings.
@@ -352,6 +377,12 @@ static void vm_modes(void){
         if(ui_mode_trial()||timer_cancel(&trial.timer))stop("VM GPU stuck trial");
         if(pass<2)vm_mode_geometry(w,h,0);
     }
+    // Save the original settings in the other slot and check that the
+    // newer record wins. Keep subsequent input and storage tests isolated.
+    settings_action(TOGGLE_CLOCK);
+    settings_flush();
+    vm_reload_settings(boot.width,boot.height,clock_off,2);
+    refresh_desktop();
     vm_mode_geometry(boot.width,boot.height,1);
     if(screen.pitch!=boot.pitch||screen.red_first!=boot.red_first)
         stop("VM GPU boot pitch or format");
@@ -359,10 +390,82 @@ static void vm_modes(void){
     // callbacks before the following interrupt delivery test.
     timer_dispatch(ticks());
 }
+static void vm_saver(void){
+    // Advance only the idle sample. Keep USB, NVMe and the GPU on real time.
+    desk.blank_minutes=1;
+    for(unsigned key=0;key<2;key++){
+        uint64_t end=ticks()+ticks_seconds(3);
+        while(saver_busy()){
+            vm_usb_service();desktop_tick();
+            if(tick_before(end,ticks()))stop("VM held input before blanking");
+            engine_idle(ticks(),hz/100,0);
+        }
+        saver_sample(ticks());
+        saver_sample(saver.deadline-1);
+        if(saver.blank)stop("VM early blank");
+        saver_sample(saver.deadline);
+        desktop_draw();
+        if(!saver.blank||!saver.drawn||!panel_valid||painting)stop("VM missing black frame");
+        for(unsigned y=0;y<screen.height;y+=17)for(unsigned x=0;x<screen.width;x+=17)
+            if(screen.pixels[y*screen.pitch+x])stop("VM visible desktop during blank");
+        unsigned before=gpu.retired;
+        int events=desk.events;
+        desktop_draw();
+        if(gpu.retired!=before)stop("VM blank redraw");
+        __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)(key?',':'/')));
+        end=ticks()+ticks_seconds(3);
+        do{
+            vm_usb_service();
+            if(tick_before(end,ticks()))stop("VM missing wake");
+            if(saver.blank||saver_busy())engine_idle(ticks(),hz/100,0);
+        }while(saver.blank||saver_busy());
+        if(!desk.dirty||desk.events!=events||desk.head!=desk.tail)stop("VM wake input leaked");
+        desktop_draw();
+        if(saver.drawn||!panel_valid||gpu.retired!=before+1||canvas_visible()->used<2)
+            stop("VM missing wake frame");
+    }
+    desk.blank_minutes=0;
+    saver_sample(ticks());
+}
+#ifdef NATIVE_VM_RESTART
+// Two independent VM processes share only the emulated persistent media.
+static void vm_cold_settings(void){
+    if(!lab_enabled||!file_devices[0].rw||!clock_ready||settings_warning)stop("VM cold setup");
+    unsigned id=connected.monitors[0].id;
+    unsigned w=bochs_boot.width==800&&bochs_boot.height==600?640:800,h=w==640?480:600;
+    if(!settings_sequence){
+        unsigned pick=vm_mode_index(id,w,h,NULL);
+        if(!ui_try_mode(id,pick,ui_display_revision())||!ui_confirm_mode(1))stop("VM cold mode");
+        settings_action(TOGGLE_CLOCK);
+        settings_action(SCREEN_SAVER);
+        // Exercise the fast shutdown path without resetting the host test harness.
+        power_pending=1;
+        int submitted=settings_dispatch();
+        power_pending=0;
+        if(!submitted||!desktop_job.run)stop("VM cold submission");
+        uint64_t end=ticks()+ticks_ms(5000);
+        while((pending_settings.dirty||desktop_job.run)&&tick_before(ticks(),end)){
+            engine_dispatch();
+            if(pending_settings.dirty||desktop_job.run)engine_wait(end,0);
+        }
+        if(settings_sequence!=1||settings_warning||!ws_all_idle()||pending_settings.dirty||
+           desktop_job.run)stop("VM cold write");
+        stop("STORED");
+    }
+    if(settings_sequence!=1||gpu.restore||ui_mode_trial()||!desk.clock_off||desk.blank_minutes!=1||
+       pending_settings.dirty)
+        stop("VM cold restore");
+    vm_mode_geometry(w,h,0);
+    stop("RESTORED");
+}
+#endif
 static void vm_check(void){
     if(gpu.kind!=GPU_BOCHS||!bochs_y||!surface->scratch||gpu.retired<2||
        gpu.failures||outputs.count!=1||connected.count!=1||*bochs_y!=gpu.front*screen.height)
         stop("VM GPU scanout");
+#ifdef NATIVE_VM_RESTART
+    vm_cold_settings();
+#endif
     unsigned before=gpu.retired,page=gpu.front;
     desktop_draw();
     if(gpu.retired!=before+1||gpu.front==page||*bochs_y!=gpu.front*screen.height)
@@ -624,6 +727,7 @@ static void vm_check(void){
     }
     if(primary->removed!=10||primary->quarantined||primary->attached!=19)stop("Slot counts");
     win_action(APP_SETTINGS,WIN_CLOSE);select_section(SEC_SYSTEM);
+    vm_saver();
     __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'%'));
     UINT64 m_end=ticks()+3*hz;
     while(!panel.pointer||panel.mx==(int)screen.width/2){

@@ -46,8 +46,34 @@ static int ui_frequency(unsigned target){
     desk.last_target=values[0];return 1;
 }
 static const char *ui_wifi_status(void){return wifi.status;}
+static void saver_redraw(void){desk.dirty=1;}
+// Check held keys only when the timer expires. Do not interrupt a drag,
+// an outstanding shortcut, a queued input batch or a display mode trial.
+static int saver_busy(void){
+    if(desk.buttons||desk.drag||panel.buttons||desk.head!=desk.tail||ui_mode_trial())return 1;
+    for(unsigned h=0;h<xhost_count;h++)for(unsigned i=0;i<xhosts[h].used;i++){
+        const XSlot *s=xhosts[h].slots_used[i];
+        if(!s||s->retiring||!s->ready||s->cls!=USB_HID)continue;
+        if(s->keyboard.mods||s->keyboard.wake_held||(s->mouse&&s->mouse->buttons))return 1;
+        for(unsigned j=0;j<6;j++)if(s->keyboard.held[j])return 1;
+    }
+    return 0;
+}
+static void saver_sample(uint64_t now){
+    if(!desk.blank_minutes&&!saver.minutes)return;
+    if(saver.activity||saver.minutes!=desk.blank_minutes){
+        saver.activity=0;
+        saver.minutes=desk.blank_minutes;
+        saver.deadline=now+ticks_seconds(60u*saver.minutes);
+        if(saver.blank){saver.blank=0;saver_redraw();}
+    }else if(!saver.blank&&!tick_before(now,saver.deadline)&&!saver_busy()){
+        saver.blank=1;
+        saver_redraw();
+    }
+}
 static void ui_metrics(void){
     UINT64 now=ticks();
+    saver_sample(now);
     mouse_rates(now);
     desk.up=(now-network_epoch)/hz;
     if(wall_valid){

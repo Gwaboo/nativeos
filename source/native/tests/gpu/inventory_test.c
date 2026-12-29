@@ -65,6 +65,9 @@ static Damage desktop_primary(void){
 static int shown(int app){return app==APP_SETTINGS;}
 static void device_sync(void){syncs++;}
 static int recall_display(MonitorList *list){(void)list;return 0;}
+static void restore_display(void){}
+static unsigned kept_id,kept_rate;
+static void save_mode(unsigned id,unsigned rate){kept_id=id;kept_rate=rate;}
 static void copy_text(char *out,unsigned n,const char *s){snprintf(out,n,"%s",s);}
 #include "drivers/gpu/timing.h"
 static GpuTimings gpu_timings[DISPLAY_MAX];
@@ -217,8 +220,15 @@ static void switch_test(void){
     painting=0;gpu_service();settle();
     assert(!ui_mode_trial()&&surface->scratch&&screen.width==1920&&screen.height==1080);
     assert(ui_modes(17,options,&current)==3&&ui_try_mode(17,2,monitor_revision));
-    settle();assert(ui_confirm_mode(1)&&surface->scratch&&!trial.timer.due);
+    settle();assert(!kept_id&&ui_confirm_mode(1)&&surface->scratch&&!trial.timer.due);
+    assert(kept_id==17&&kept_rate==50000);
     assert(ui_modes(17,options,&current)>=2&&options[0].millihz==50000);
+    // Replaying an already confirmed mode never opens another visible
+    // countdown, changes the last explicit choice or leaves a timer armed.
+    assert(mode_request(17,1,monitor_revision,1)&&!ui_mode_trial());
+    settle();
+    assert(!ui_mode_trial()&&!trial.timer.due&&screen.width==1280&&kept_rate==50000);
+    assert(ui_modes(17,options,&current)>=2&&options[0].millihz==60000);
     assert(ui_try_mode(17,1,monitor_revision));settle();
     HPD=0;ui_detect();assert(!ui_mode_trial()&&!connected.count&&!trial.timer.due);
     HPD=PORT_B;ui_detect();

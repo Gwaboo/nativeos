@@ -1,28 +1,28 @@
 // One selection per direction. The old owner stops before a selection
 // changes. An input is never left open when the Sound page closes.
+#include "ui/adapters/sound_store.h"
 static int sound_stop(unsigned in){
     if(!sound_active(in))return 1;
     XSlot *usb=sound_usb(in);
     return usb?ua_stop(usb,in):ha_stop(in);
 }
-static void sound_change(unsigned action,unsigned in,unsigned value){
+// Return true only for a successful change that should be persisted.
+static int sound_change(unsigned action,unsigned in,unsigned value){
     if(action==SOUND_CLOSE){
-        sound_stop(1);sound.channels[1].muted=1;return;
+        sound_stop(1);sound.channels[1].muted=1;return 0;
     }
-    if(in>1)return;
+    if(in>1)return 0;
     if(!hd.started&&hd.dev&&!hd.fault)ha_initialize();
+    if(sound_pending)sound_restore();
     SoundChannel *c=&sound.channels[in];
-    if(!c->count)return;
+    if(!c->count)return 0;
     if(action==SOUND_OPEN){
         if(sound_usb(in))sound.status="USB audio   /   48 kHz PCM";
-        return;
+        return 0;
     }
-    if(action==SOUND_VOLUME){
-        c->level=value>100?100:value;
-        if(!in){if(!sound_stop(0))goto failed;return;}
-    }
-    if(action==SOUND_MUTE)c->muted=!c->muted;
     if(!sound_stop(in)||!c->count)goto failed;
+    if(action==SOUND_VOLUME)c->level=value>100?100:value;
+    if(action==SOUND_MUTE)c->muted=!c->muted;
     if(action==SOUND_SELECT){
         c->selected=(c->selected+1)%c->count;
         sound.status=sound_usb(in)?"USB audio   /   48 kHz PCM":"HD Audio   /   48 kHz stereo";
@@ -33,15 +33,18 @@ static void sound_change(unsigned action,unsigned in,unsigned value){
         XSlot *usb=sound_usb(in);
         if(!(usb?ua_start(usb,in):ha_start(in)))goto failed;
     }
-    return;
+    return action==SOUND_SELECT||action==SOUND_VOLUME||(!in&&action==SOUND_MUTE);
 failed:
     if(in)c->muted=1;
     sound.status="Audio stream unavailable";
+    return 0;
 }
 static void sound_action(unsigned action,unsigned in,unsigned value){
     io_lock(&audio_control);
-    if(!audio_closing)sound_change(action,in,value);
+    int changed=!audio_closing&&sound_change(action,in,value)&&sound_remember(in);
+    if(sound_pending)sound_restore();
     io_unlock(&audio_control);
+    if(changed)save_sound();
 }
 // Completion drops RUN immediately. The route and endpoint teardown can
 // then park without delaying the dispatcher or a different controller.
@@ -62,6 +65,7 @@ static void audio_retire(void){
         }
     }
 done:
+    if(sound_pending)sound_restore();
     io_unlock(&audio_control);
 }
 static UINT64 audio_delay(UINT64 now,UINT64 delay){

@@ -232,9 +232,10 @@ static int gpu_begin(void){
         if(shown(APP_SETTINGS))device_sync();
     }
     if(gpu.rescan&&!desk.borrowed)gpu_scan(0);
-    if(gpu.restore&&!desk.borrowed){
+    if(gpu.restore&&!desk.borrowed&&!gpu.debouncing){
         gpu.restore=0;
-        if(recall_display(&connected))output_changed();
+        restore_display();
+        if(gpu_switching())return 0;
     }
     raster_origin=0;
     if(surface->scratch){

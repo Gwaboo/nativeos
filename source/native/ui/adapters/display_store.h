@@ -1,75 +1,123 @@
-// Persist positions only. Storage never supplies a framebuffer address,
-// connector capability, output mode or a hardware register value.
+// The old geometry-only file remains read-only. Conversion never grants
+// permission to change the physical mode of a monitor.
 typedef struct {
     uint32_t magic,count,scale,main;
     struct {uint32_t id,w,h;int32_t x,y;} entries[DISPLAY_MAX];
     uint32_t crc;
-} DisplayPreferences;
-static DisplayPreferences saved_display;
-static const char layout_path[]="/workspace/.native-display";
-enum { DISPLAY_PREFS_V1=0x314c5044 };
-static uint32_t display_crc(const DisplayPreferences *p){
-    return ~crc_feed(~0u,(const uint8_t *)p,offsetof(DisplayPreferences,crc));
+} LegacyDisplay;
+
+static unsigned display_adapter(void){return gpu.device?gpu.device->id:0;}
+static uint64_t monitor_sink(const MonitorList *list,unsigned i){
+    unsigned k=list->index[i];
+    return !gpu.generation&&k<gpu_count?gpu_sink_id[k]:0;
 }
-static int display_read(DisplayPreferences *p){
-    unsigned h,n=0,a[3];
-    int status=ws_stat(layout_path,0,a);
-    if(status==2)return 2;
-    if(status||a[2]||a[0]!=sizeof *p||ws_open(layout_path,1,&h))return 1;
-    int rc=ws_io(h,0,0,(uint8_t *)p,sizeof *p,&n);
-    return ws_close(h)||rc||n!=sizeof *p||p->magic!=DISPLAY_PREFS_V1||
-           !p->count||p->count>DISPLAY_MAX||p->scale<75||p->scale>200||
-           p->scale%25||display_crc(p)!=p->crc;
+static const SavedMonitor *profile_entry(const DisplayProfile *p,unsigned id){
+    for(unsigned i=0;i<p->count;i++)if(p->entry[i].id==id)return p->entry+i;
+    return NULL;
 }
+// Match connector IDs, never enumeration order. Replug invalidates the
+// firmware EDID. Only the live driver can authorize a timing change.
+static int matching_profile(const MonitorList *list,int geometry){
+    if(!list->count)return -1;
+    for(unsigned j=0;j<DISPLAY_PROFILES;j++){
+        const DisplayProfile *p=preferences.profile+j;
+        if(p->adapter!=display_adapter()||p->count!=list->count)continue;
+        unsigned i=0;
+        for(;i<list->count;i++){
+            const UiMonitor *m=list->monitors+i;
+            const SavedMonitor *e=profile_entry(p,m->id);
+            uint64_t sink=monitor_sink(list,i);
+            if(!e)break;
+            // A layout edited after hotplug has no trusted EDID until
+            // startup. Only reuse coordinates on identical live geometry.
+            if(e->sink!=sink&&(!geometry||(e->sink&&sink)||m->width!=e->w||m->height!=e->h))break;
+        }
+        if(i==list->count)return (int)j;
+    }
+    return -1;
+}
+static int find_display(const MonitorList *list){return matching_profile(list,0);}
 static int recall_display(MonitorList *list){
-    const DisplayPreferences *p=&saved_display;
-    if(!p->count||p->count!=list->count)return 0;
+    int index=matching_profile(list,1);
+    if(index<0)return 0;
+    const DisplayProfile *p=preferences.profile+index;
     UiMonitor request[DISPLAY_MAX];
-    for(unsigned i=0;i<p->count;i++){
+    for(unsigned i=0;i<list->count;i++){
         UiMonitor m=list->monitors[i];
-        if(m.id!=p->entries[i].id||m.width!=p->entries[i].w||m.height!=p->entries[i].h)return 0;
-        m.x=p->entries[i].x;m.y=p->entries[i].y;m.primary=p->main==m.id;
+        const SavedMonitor *e=profile_entry(p,m.id);
+        if(!e||m.width!=e->w||m.height!=e->h)return 0;
+        m.x=e->x;m.y=e->y;m.primary=m.id==p->main;
         request[i]=m;
     }
-    if(!apply_layout(list,request,p->count))return 0;
+    if(!apply_layout(list,request,list->count))return 0;
     displays.scale=p->scale;
     return 1;
 }
-static int load_display(void){
-    DisplayPreferences data;
-    if(!ws_idle()||display_read(&data))return 0;
-    saved_display=data;
-    return 1;
+static void read_legacy_display(void){
+    LegacyDisplay old;
+    if(!connected.count||settings_read("/workspace/.native-display",&old,sizeof old)!=1||
+       old.magic!=0x314c5044||old.count!=connected.count||!valid_scale(old.scale)||
+       settings_crc(&old,offsetof(LegacyDisplay,crc))!=old.crc)return;
+    DisplayProfile p={.adapter=display_adapter(),.count=old.count,.scale=old.scale,.main=old.main};
+    for(unsigned i=0;i<old.count;i++){
+        const UiMonitor *m=connected.monitors+i;
+        unsigned j=0;
+        while(j<old.count&&old.entries[j].id!=m->id)j++;
+        if(j==old.count||m->width!=old.entries[j].w||m->height!=old.entries[j].h)return;
+        p.entry[i]=(SavedMonitor){.id=m->id,.w=m->width,.h=m->height,.sink=monitor_sink(&connected,i),
+            .x=old.entries[j].x,.y=old.entries[j].y};
+    }
+    if(valid_profile(&p))preferences.profile[0]=p;
 }
-static int store_display(void){
-    DisplayPreferences p={.magic=DISPLAY_PREFS_V1,.count=connected.count,.scale=displays.scale};
+// Called only for explicit layout/scale edits or after Keep. Sound, clock
+// and CPU saves never snapshot an unconfirmed display trial.
+static void capture_display(unsigned kept,unsigned millihz){
+    if(!connected.count||trial.phase)return;
+    int index=find_display(&connected);
+    DisplayProfile p={.adapter=display_adapter(),.count=connected.count,.scale=displays.scale};
     for(unsigned i=0;i<p.count;i++){
-        UiMonitor *m=connected.monitors+i;
+        const UiMonitor *m=connected.monitors+i;
+        SavedMonitor *e=p.entry+i;
+        *e=(SavedMonitor){.id=m->id,.x=m->x,.y=m->y,.w=m->width,.h=m->height,
+                          .sink=monitor_sink(&connected,i)};
         if(m->primary)p.main=m->id;
-        p.entries[i].id=m->id;p.entries[i].w=m->width;p.entries[i].h=m->height;
-        p.entries[i].x=m->x;p.entries[i].y=m->y;
+        if(!independent(m))continue;
+        if(kept==m->id){
+            // 1 encodes an explicit size with device-controlled refresh.
+            if(e->sink||gpu.kind==GPU_BOCHS)e->rate=millihz+1;
+            else displays.message="Mode kept for this session. Monitor identity unavailable.";
+        }else if(index>=0){
+            const SavedMonitor *old=profile_entry(preferences.profile+index,m->id);
+            if(old&&old->w==e->w&&old->h==e->h)e->rate=old->rate;
+        }
     }
-    if(!p.main)return 0;
-    p.crc=display_crc(&p);
-    saved_display=p;
-    DisplayPreferences prior;
-    int rc=display_read(&prior);
-    // Never truncate another file that happens to have the reserved name.
-    if(rc==1)return 0;
-    if(!rc&&eq((uint8_t *)&p,(uint8_t *)&prior,sizeof p))return 1;
-    unsigned h,n=0;
-    if(ws_open(layout_path,rc==2?2|8|32:2,&h))return 0;
-    rc=ws_io(h,1,0,(uint8_t *)&p,sizeof p,&n);
-    return !ws_close(h)&&!rc&&n==sizeof p&&!display_read(&prior)&&
-           eq((uint8_t *)&p,(uint8_t *)&prior,sizeof p);
+    if(!valid_profile(&p))return;
+    // Most recently edited layout first. A temporary dock or unplugged
+    // monitor never erases the settings for the other configuration.
+    if(index<0)index=DISPLAY_PROFILES-1;
+    for(int i=index;i>0;i--)preferences.profile[i]=preferences.profile[i-1];
+    preferences.profile[0]=p;
+    settings_changed_later();
 }
-static void save_display(void){
-    extern void ws_save_begin(void),ws_save_end(void);
-    int ok=0;
-    if(ws_idle()&&!desk.borrowed){
-        ws_save_begin();
-        ok=store_display();
-        ws_save_end();
+static void save_display(void){capture_display(0,0);}
+static void save_mode(unsigned id,unsigned millihz){capture_display(id,millihz);}
+
+// Execute only once at startup. Resolve the saved tuple through the live
+// driver, including the same capability and layout checks as manual Apply.
+// The current modesetting drivers support one active output at a time.
+static void restore_display(void){
+    int index=find_display(&connected);
+    if(!gpu.generation&&connected.count==1&&index>=0&&index==matching_profile(&connected,1)){
+        const SavedMonitor *e=preferences.profile[index].entry;
+        if(e->rate&&(e->sink||gpu.kind==GPU_BOCHS)){
+            UiMode modes[UI_MODE_MAX];unsigned current=0;
+            unsigned count=ui_modes(e->id,modes,&current);
+            for(unsigned j=0;j<count;j++){
+                if(modes[j].width!=e->w||modes[j].height!=e->h||modes[j].millihz!=e->rate-1)continue;
+                if(j!=current&&mode_request(e->id,j,monitor_revision,1))return;
+                break;
+            }
+        }
     }
-    displays.message=ok?NULL:"Applied for this session. Could not save display preferences.";
+    if(recall_display(&connected))output_changed();
 }

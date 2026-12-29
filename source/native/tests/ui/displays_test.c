@@ -10,6 +10,28 @@ static Bounds body(void){return settings_body(desk.windows[APP_SETTINGS].b);}
 static void redraw(void){
     desktop_draw();assert(panel_valid&&desk.errors==0);
 }
+static Bounds saver_button(void){
+    return button_rect(display_wall(body()),settings_actions[SCREEN_SAVER].bounds);
+}
+static void test_screen_saver(void){
+    Window *w=desk.windows+APP_SETTINGS;
+    Bounds old=w->b;
+    w->b=(Bounds){40,20,WIN_MIN_W,WIN_MIN_H};
+    Bounds r=saver_button(),b=body();
+    assert(contains(b,r.x,r.y)&&contains(b,r.x+r.w-1,r.y+r.h-1));
+    assert(!desk.blank_minutes&&blank_minutes_valid(0));
+    assert(!blank_minutes_valid(3)&&!blank_minutes_valid(61)&&!blank_minutes_valid(256));
+    key_event(HID_B,KEY_REPEAT);key_event(HID_B,MOD_CTRL);
+    click_rect((Bounds){r.x-1,r.y,1,1});assert(!desk.blank_minutes);
+    const unsigned minutes[]={1,2,5,10,15,30,60,0};
+    for(unsigned i=0;i<sizeof minutes/sizeof *minutes;i++){
+        if(i&1)key_event(HID_B,0);else click_rect(r);
+        assert(desk.blank_minutes==minutes[i]&&blank_minutes_valid(minutes[i]));
+        if(minutes[i]==60)redraw();
+    }
+    w->b=old;
+    puts("PASS screen saver intervals, compact controls, keyboard, mouse and Off");
+}
 static void test_modes(void){
     mock_mode_head=10;
     mock_modes[0]=(UiMode){1920,1080,60000};
@@ -39,6 +61,7 @@ static void test_modes(void){
     select_section(SEC_DEVICES);
     assert(desk.section==SEC_DISPLAY&&!settings_enabled(NAV_ACTION));
     click_rect(button_rect(body(),display_buttons[DISP_DETECT]));assert(!mock_detected);
+    click_rect(saver_button());key_event(HID_B,0);assert(!desk.blank_minutes);
     key_event(HID_K,KEY_REPEAT);key_event(HID_H,0);key_event(HID_ENTER,0);
     assert(!mock_keep&&mock_trial&&timing.choice==2);
     mock_refused=1;key_event(HID_K,0);assert(mock_trial&&displays.message);mock_refused=0;
@@ -178,6 +201,6 @@ int main(void){
     mock_outputs[3]=(UiMonitor){.id=13,.name="HDMI D"};
     mock_heads=4;mock_revision++;
     desktop_start();nav_open(GO_SETTINGS+SEC_DISPLAY);redraw();
-    test_modes();test_layout();test_hotplug();test_scale();
+    test_screen_saver();test_modes();test_layout();test_hotplug();test_scale();
     free(screen.pixels);free(arena);
 }

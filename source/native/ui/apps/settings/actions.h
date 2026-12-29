@@ -1,12 +1,13 @@
-enum { OPEN_MONITOR, WALL_ALPINE, WALL_SOLID, TOGGLE_CLOCK, OPEN_FILES,
+enum { OPEN_MONITOR, WALL_ALPINE, WALL_SOLID, TOGGLE_CLOCK, SCREEN_SAVER, OPEN_FILES,
        CPU_DOWN, CPU_UP, CPU_MAX, CPU_MONITOR, OPEN_DEVICES, SETTING_ACTIONS };
 typedef struct {unsigned char section;Button bounds;const char *label;} SettingAction;
 static const SettingAction settings_actions[SETTING_ACTIONS]={
     [OPEN_MONITOR]={SEC_SYSTEM, {0,230,146},"Open Monitor"},
     [OPEN_DEVICES]={SEC_SYSTEM, {156,230,175},"Device Manager"},
-    [WALL_ALPINE] ={SEC_DISPLAY,{0,0,126},"Alpine"},
-    [WALL_SOLID]  ={SEC_DISPLAY,{135,0,126},"Solid"},
-    [TOGGLE_CLOCK]={SEC_DISPLAY,{270,0,166},"Hide clock"},
+    [WALL_ALPINE] ={SEC_DISPLAY,{0,0,80},"Alpine"},
+    [WALL_SOLID]  ={SEC_DISPLAY,{89,0,73},"Solid"},
+    [TOGGLE_CLOCK]={SEC_DISPLAY,{171,0,114},"Hide clock"},
+    [SCREEN_SAVER]={SEC_DISPLAY,{294,0,218},"Screen saver (B)   "},
     [OPEN_FILES]  ={SEC_STORAGE,{0,180,128},"Computer"},
     [CPU_DOWN]    ={SEC_CPU,{0,150,116},"-" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
     [CPU_UP]      ={SEC_CPU,{125,150,116},"+" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
@@ -53,6 +54,11 @@ static void settings_action(int action){
     case WALL_ALPINE:if(desk.wall)change_wall(0);break;
     case WALL_SOLID:change_wall(1);break;
     case TOGGLE_CLOCK:desk.clock_off=!desk.clock_off;break;
+    case SCREEN_SAVER:{
+        unsigned next=blank_index(desk.blank_minutes)+1;
+        desk.blank_minutes=next<sizeof blank_options?blank_options[next]:0;
+        break;
+    }
     case OPEN_FILES:nav_open(GO_COMPUTER);break;
     case CPU_DOWN:case CPU_UP:case CPU_MAX:
         if(desk.last_target){
@@ -62,6 +68,10 @@ static void settings_action(int action){
         }
         break;
     }
+#ifdef NATIVE_OUTPUT
+    if(action==WALL_SOLID||action==TOGGLE_CLOCK||action==SCREEN_SAVER||
+       (action==WALL_ALPINE&&desk.wall))save_desktop();
+#endif
 }
 static Scroll settings_scroll(Bounds b){
     if(desk.section==SEC_WIFI)return wireless_scroll(settings_body(b));
@@ -119,6 +129,7 @@ static void settings_key(int key,int mods){
         if(key==HID_A)settings_action(WALL_ALPINE);
         if(key==HID_S)settings_action(WALL_SOLID);
         if(key==HID_C)settings_action(TOGGLE_CLOCK);
+        if(key==HID_B&&!(mods&(KEY_REPEAT|MOD_SHORTCUT)))settings_action(SCREEN_SAVER);
     }else if(desk.section==SEC_SOUND)sound_key(key,mods);
     else if(key==HID_ENTER||key==HID_KP_ENTER){
         if(desk.section==SEC_SYSTEM||desk.section==SEC_CPU)settings_action(OPEN_MONITOR);

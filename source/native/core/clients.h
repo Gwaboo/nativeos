@@ -75,6 +75,11 @@ static void power_service(void){
             power_cancel("Device busy. Power action cancelled.");
         return;
     }
+    if(pending_settings.power_error){
+        pending_settings.power_error=0;
+        power_cancel("Settings save failed. Power action cancelled.");
+        return;
+    }
     if(!ws_all_idle()||!nv_power_idle()){
         power_cancel("Storage busy. Power action cancelled.");
         return;

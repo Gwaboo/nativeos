@@ -19,6 +19,12 @@ cp -r "$s/services/"{*.h,reports} "$d/services/"
 cp -r "$s/services/console/"{Cargo.lock,Cargo.toml,src,vendor} "$d/services/console/"
 # Only the isolated copy receives the VM harness.
 sed -i '1i#define NATIVE_VM_TEST 1' "$d/native.c" "$d/core/interrupts/irq.S"
+# Keep all GPT and FAT validation, but pin the disposable VM build to a
+# smaller LABDATA partition directly after the parser fixture.
+lab_first=$((288*2048))
+lab_count=$((2048*2048))
+sed -i "s/^#define LAB_FIRST .*/#define LAB_FIRST ${lab_first}ULL/;s/^#define LAB_COUNT .*/#define LAB_COUNT ${lab_count}u/" "$d/platform/optiplex.h"
+if [ "${NATIVE_VM_RESTART:-0}" = 1 ];then sed -i '1i#define NATIVE_VM_RESTART 1' "$d/native.c";fi
 bash "$d/build.sh" 2>"$d/buildlog" || { tail -14 "$d/buildlog";exit 1; }
 truncate -s 32M "$d/second.img"
 mkfs.fat -F16 "$d/second.img" >/dev/null
@@ -58,6 +64,14 @@ mcopy -i "$hd" "$s/build/native.efi" ::EFI/OptiPlexLab/Native.efi
 dd if="$hd" of="$d/hd.img" bs=1M seek=1 conv=notrunc,sparse status=none
 gcc -Wall -Wextra -Werror -O2 -g -fsanitize=address,undefined -no-pie -I"$s" "$s/tests/vm/volume_test.c" -o "$d/voltest"
 "$d/voltest" "$d/hd.img" 512
+# The parser loads its entire input. Grow the sparse image only afterwards
+# and format in place. Use 32 sectors per track so mkfs cannot round the
+# FAT size down. Add space for the backup GPT after formatting.
+truncate -s $(((lab_first+lab_count)*512)) "$d/hd.img"
+mkfs.fat -F32 -s32 -g 64/32 -n LABDATA --offset="$lab_first" "$d/hd.img" >/dev/null
+truncate -s +1M "$d/hd.img"
+sgdisk -e -n "4:$lab_first:+$lab_count" -t 4:0700 -u 4:b969eec9-b629-48af-98cb-cf13f2e11217 "$d/hd.img" >>"$d/sglog"
+mmd -i "$d/hd.img@@$((lab_first*512))" ::workspace
 cp "$OVMF_VARS" "$d/vars.fd"
 # Nine peers have identical root hub paths. Put a second disk on the
 # same port number as the writable stick, owned by a different xHC.
@@ -66,6 +80,7 @@ for i in {1..9};do
   peers+=(-device "qemu-xhci,addr=$(printf '%x' $((7+i))),id=peer$i"
           -device "usb-hub,id=leaf$i,bus=peer$i.0,port=3")
 done
+launch_guest(){
 : >"$d/debug"
 {
 sent=0
@@ -85,6 +100,8 @@ if [ "$count" -gt "$sent" ];then
     '<') echo "device_del drive1";;
     '>') echo "device_add usb-storage,id=drive2,drive=next,bus=x.0,port=2";;
     '%') echo "mouse_move 20 10";;
+    '/') echo "mouse_move 3 2";;
+    ',') echo "sendkey f5 60";;
     '{') echo "mouse_move 0 0 1";;
     '?') echo "sendkey f1";;
     '[') echo "sendkey meta_l";;
@@ -117,11 +134,20 @@ echo "screendump $d/screen.ppm"; sleep .3; echo quit
 -device usb-hub,id=hub5,bus=x.0,port=3.2.3.4.5 -device usb-mouse,id=mouse,bus=x.0,port=3.2.3.4.5.1 \
 -device usb-storage,id=drive1,drive=stick,bus=x.0,port=2 -display none -serial file:"$d/log" -debugcon file:"$d/debug" -monitor stdio >"$d/mon" 2>&1 || { tail -c 240 "$d/mon";exit 1; }
 tail -c 180 "$d/log"; echo;cat "$d/debug";echo
+}
+launch_guest
+if [ "${NATIVE_VM_RESTART:-0}" = 1 ];then
+  grep -qx STORED "$d/debug"
+  launch_guest
+  grep -qx RESTORED "$d/debug"
+  echo 'PASS resolution, clock and blanking timeout restored after a cold boot on the same NVMe disk'
+  exit 0
+fi
 python3 - <<'PY'
 from pathlib import Path
 import zlib,os
 b=Path("source/native/build/native.efi").read_bytes()
-n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>;:&[]=(_){#$|").partition("!")[0].split()[:16]]
+n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>;:&[]=(_){#$|/,").partition("!")[0].split()[:16]]
 print(n)
 assert len(n)==16 and n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
 print("PASS 64-bit worker startup, per-core SIMD validation, timers and dispatch",os.environ.get("NATIVE_VM_CPU","qemu64"))
@@ -135,6 +161,8 @@ with wave.open(str(Path(os.environ["LAB_TEST_DIR"])/"usb.wav"),"rb") as wav:
     assert samples[::2]==samples[1::2], "USB stereo channels disagree"
 print("PASS USB playback, repeated preview, WAV capture, mute, 64 ISO completions during a parked NVMe read and unplug")
 print("PASS GPU dual-page scanout, stale mode rejection, DISPI resize and pan, Keep, Revert, driver timeout and boot geometry restore")
+print("PASS saved resolution and clock restored from remounted NVMe workspace after simulated restart")
+print("PASS screen saver blank frame, no repeated flips, USB mouse and keyboard wake without click-through")
 print("PASS HD Audio codec discovery, DMA, volume preview, output and microphone mute")
 print("PASS desktop offline, left/right Windows key, Win+D, Shift, Caps Lock, Left, End, numpad, HID F5 Settings, F2 Files, context menu and USB text preview")
 print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")

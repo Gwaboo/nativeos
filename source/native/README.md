@@ -201,6 +201,12 @@ Run [check.sh](check.sh) for host checks including DHCP retries, delayed replies
 
 ## Desktop internals
 
+[Settings](ui/adapters/settings.h) loads the latest valid [workspace record](ui/adapters/settings_file.h) after storage and CPU startup. Each control updates its own fields. A one-shot deadline coalesces edits. The desktop task takes a snapshot, checks the on-disk generation under the workspace lock, writes the alternate record and reads it back. Pending edits during a suspended write go into the next snapshot. The foreground dispatcher drains pending changes before a requested power action.
+
+[Screen blanking](ui/desktop/saver.h) samples real keyboard and mouse activity on the existing status refresh. The desktop sends a single black scene through the regular compositor and keeps servicing changes to display topology. HID reports wake immediately. The driver absorbs the waking key chord or held mouse buttons through release.
+
+Use `NATIVE_VM_RESTART=1 bash check-storage.sh` to launch two independent VM processes on one temporary NVMe disk. The second boot must restore the confirmed mode, clock setting and blanking interval.
+
 [Desktop](ui/desktop/desktop.h) composes the shell, windows, controls, input and applications as one freestanding C translation unit. The same composition runs in host tests. The xHCI path queues HID input. Core 0 drains it outside the controller handler so opening a folder cannot recursively enter the USB driver. A single window per app shares focus, title bar, taskbar, resize and menu handling. The US keyboard map covers printable ASCII. The clock advances from firmware time sampled at launch.
 
 [Vertical scrolling](ui/controls/scroll.h) uses one row range, track and thumb for drawing and input. Use `scroll_rows` for a viewport and connect it in `app_scroll`. Console stores its distance from the end to follow new output. Files and About store the top row. [About](ui/apps/settings/about.h) uses font advances to wrap text and draws visible lines only. It advances on the existing desktop tick when requested.

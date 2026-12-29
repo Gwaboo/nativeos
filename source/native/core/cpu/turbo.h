@@ -24,7 +24,7 @@ static uint32_t request_peak(CpuId cpu,uint64_t misc){
            ((unsigned)(target==result)<<24);
 }
 static uint32_t speed_caps;
-int lab_frequency(uint32_t mhz,uint32_t *state);
+static int apply_frequency(uint32_t mhz,uint32_t *state);
 #ifdef LAB_SPEED_TEST
 static int speed_post(unsigned ratio){return ratio>=8&&ratio<=31;}
 static unsigned speed_confirmed(unsigned ratio){return speed_post(ratio)?4:0;}
@@ -33,7 +33,7 @@ static unsigned speed_confirmed(unsigned ratio){return speed_post(ratio)?4:0;}
 #endif
 // 0 queries only. All other inputs are checked again at the hardware boundary.
 // The boot-time device, CPU and SpeedStep checks must already have succeeded.
-int lab_frequency(uint32_t mhz,uint32_t *state){
+static int apply_frequency(uint32_t mhz,uint32_t *state){
     if(mhz && (mhz<800 || mhz>3100 || mhz%100))return 0;
     if((turbo_state!=TURBO_ENABLED && turbo_state!=TURBO_ALREADY) ||
        (perf_result & 255)!=PERF_REQUEST || !(perf_result>>24))return 0;
@@ -72,6 +72,13 @@ int lab_frequency(uint32_t mhz,uint32_t *state){
     state[1]=(uint32_t)bins;
     state[2]=speed_confirmed(state[0]/100);
     return !mhz || state[0]==mhz;
+}
+int lab_frequency(uint32_t mhz,uint32_t *state){
+    if(!apply_frequency(mhz,state))return 0;
+#ifndef LAB_SPEED_TEST
+    if(mhz)save_frequency(state[0]);
+#endif
+    return 1;
 }
 static int turbo_brand(const uint8_t brand[48]){
     static const char sku[]="i5-6500T";

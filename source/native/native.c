@@ -25,6 +25,7 @@ static void stop(const char *why){
 static void fence(void){__asm__ volatile("mfence":::"memory");}
 #include "core/memory/pages.h"
 #include "core/task.h"
+static void save_frequency(unsigned target);
 #include "core/cpu/telemetry.h"
 #include "core/memory/cache.h"
 #include "drivers/ethernet/controller.h"
@@ -41,6 +42,12 @@ static void gpu_shutdown(void);
 static void gpu_detect_later(void);
 static const char *gpu_name(const Device *d);
 static void save_display(void);
+static void save_mode(unsigned id,unsigned millihz);
+static void save_desktop(void);
+static void save_sound(void);
+static int recall_display(MonitorList *list);
+static void restore_display(void);
+static const char *settings_warning;
 #include "platform/reset.h"
 #include "boot/bootvars.h"
 #include "core/cpu/cores.h"
@@ -53,13 +60,14 @@ static void save_display(void);
 #include "drivers/audio/hda.h"
 #include "drivers/wifi/iwl8265.h"
 #include "filesystem/ntfs/native.h"
+#include "ui/desktop/saver.h"
 #include "drivers/usb/xhci.h"
 #include "drivers/audio/router.h"
 #include "ui/adapters/usb.h"
 #include "ui/adapters/native.h"
 #include "boot/display_cache.h"
-#include "ui/adapters/display_store.h"
 #include "drivers/gpu/driver.h"
+#include "ui/adapters/settings.h"
 #include "services/board.h"
 #include "core/dispatch.h"
 #include "network/dhcp.h"
@@ -80,7 +88,7 @@ static void boot_devices(void){
 #else
     speed_init(0);
 #endif
-    if(load_display())gpu.restore=1;
+    settings_load();
     places_start();
     ui_begin();
     bench_turn=benchmark_turn;

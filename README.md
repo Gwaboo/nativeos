@@ -198,9 +198,11 @@ Open **Settings / Display** or use **Display settings** on the desktop context m
 
 The pointer follows the map in desktop pixels. A sideways crossing stays on the same row, and moving up or down stays in the same column. Only the shared part of an edge is open. Motion along an exposed edge slides against it, including fast movements across multiple displays.
 
-When the driver offers modes, select a screen, choose a resolution and refresh rate, then press **Apply**. Choose **Keep** within 15 seconds or Native requests the previous mode. This choice lasts for the session. A disconnected cable or failed link may require a reboot.
+When the driver offers modes, select a screen, choose a resolution and refresh rate, then press **Apply**. Choose **Keep** within 15 seconds or Native requests the previous mode. On startup Native looks for the same adapter, connector, monitor and exact mode, including the refresh rate. It applies a confirmed mode only if the current driver still offers it. A disconnected cable or failed link may require a reboot.
 
-The driver saves the most recent layout, main display and scale to `/workspace/.native-display` when you change them. It restores those preferences when the connector IDs and dimensions match. An unavailable workspace leaves the change in effect for the session.
+Native remembers the four most recently edited display configurations, including the main screen, positions and scale. It matches connectors independently of discovery order. After a cable change the driver can reuse positions for the same connector geometry. A physical timing change needs a fresh monitor identity. Identical screens without unique serial numbers may share an identity.
+
+Choose **Settings > Display > Screen saver** or press **B** on the Display page. Cycle through Off (the default), 1, 2, 5, 10, 15, 30 or 60 minutes. When idle, Native paints the active screens black and leaves the monitors powered. Move the mouse, scroll, click or press a key to wake the desktop. The wake gesture is consumed. This feature provides no access lock.
 
 On supported Skylake graphics, the [display driver](source/native/drivers/gpu/README.md) samples live connector signals at the normal status refresh and checks a change again after 100 ms. Empty ports do not appear as monitors. Settings and Device Manager use the same snapshot. A mirror shares its source screen. A connected display with no usable active surface is listed as inactive. Extending the desktop requires independent active framebuffers from firmware. Changing physical timing currently requires a single qualifying Intel 8086:1912 DisplayPort SST link. QEMU Standard VGA supports resolution changes with the emulator's default refresh. Other outputs keep their boot mode. Native cannot light an unused port or split a clone into independent desktops.
 
@@ -208,7 +210,13 @@ On supported Skylake graphics, the [display driver](source/native/drivers/gpu/RE
 
 Press either Windows key or click Native and choose **Restart** or **Shut down**. Cancel is selected first. Use Tab or Right, then Enter to confirm, or click the action. Escape cancels. If Notepad has unsaved text, the dialog offers a return to Notepad. Save or discard the changes and try again. The local menu checks for open file handles and cancels on USB flush failure. These checks apply to the desktop prompt. Existing SSH commands retain their original behavior.
 
-The release includes `EFI/OptiPlexLab/Alpine.bgrx`. Put it beside Native.efi for the 1920 Ã— 1080 wallpaper. Each pixel takes four bytes in blue, green, red, unused order. If absent or invalid in length, Native starts with a solid background. Switching to Solid in Display keeps the image in memory for instant switching. Wallpaper and clock changes last for the current session.
+The release includes `EFI/OptiPlexLab/Alpine.bgrx`. Put it beside Native.efi for the 1920 Ã— 1080 wallpaper. Each pixel takes four bytes in blue, green, red, unused order. If absent or invalid in length, Native starts with a solid background. Switching to Solid in Display keeps the image in memory for instant switching. Native remembers the background choice and whether the taskbar clock is visible.
+
+### Saved settings
+
+Native stores display preferences, the blanking timeout, the desktop, the last confirmed CPU speed request and audio choices in two alternating files, `/workspace/.native-settings.0` and `/workspace/.native-settings.1`. Audio follows matching hardware, including the USB port path. The microphone always starts muted and streams stay stopped. Wi-Fi credentials, unsaved documents and open windows are outside these settings.
+
+Changes are grouped for 250 ms. A normal restart or shutdown drains pending settings before leaving Native. If that save fails, Native cancels the power action and displays an error. A second request can proceed without those changes. An abrupt power loss can discard the latest changes. Settings shows a warning if the workspace cannot save. Without a writable workspace, changes last for the session. The older `/workspace/.native-display` layout can be imported when no current record is usable. Native leaves that file intact.
 
 ## Live display and frequency
 
@@ -236,7 +244,7 @@ freq 2400
 freq max
 ```
 
-Use whole MHz from 800 to 3100 in 100 MHz steps. A request stays in effect across SSH connections until changed or rebooted. The next Native boot starts at maximum. The command verifies the target on each core and displays the latest desktop clock sample. That sample can predate a new request. It also shows the CPU's Turbo ratios by active core count. A single running Native thread does not guarantee the processor counts only one core as active. See [Intel power management](https://cdrdv2-public.intel.com/850979/253669-087-sdm-vol-3b.pdf#page=6) and [Skylake Turbo limit status](https://www.intel.com/content/dam/develop/external/us/en/documents/335592-sdm-vol-4.pdf#page=289).
+Use whole MHz from 800 to 3100 in 100 MHz steps. A request stays in effect across SSH connections. Once all four cores confirm it and the workspace save completes, Native requests the same target on subsequent boots on a matching, supported processor. The command verifies the target on each core and displays the latest desktop clock sample. That sample can predate a new request. It also shows the CPU's Turbo ratios by active core count. A single running Native thread does not guarantee the processor counts only one core as active. See [Intel power management](https://cdrdv2-public.intel.com/850979/253669-087-sdm-vol-3b.pdf#page=6) and [Skylake Turbo limit status](https://www.intel.com/content/dam/develop/external/us/en/documents/335592-sdm-vol-4.pdf#page=289).
 
 ## CPU measurements
 

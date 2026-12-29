@@ -23,7 +23,10 @@ static int ua_bind(XSlot *s,const AudioFormat *fmt,unsigned cfg){
         s->audio->stream[in].fmt=fmt[in];
         added+=sound_add(in,s->audio->label,s,0);
     }
-    if(added)sound.status="USB audio available   /   48 kHz PCM";
+    if(added){
+        sound.status="USB audio available   /   48 kHz PCM";
+        if(!audio_busy())sound_restore();
+    }
     return added!=0;
 }
 static void ua_disconnect(XSlot *s){

@@ -6,7 +6,7 @@ struct MouseInput {
     HidLayout layout;
     UINT64 posted[MOUSE_QUEUE],sample;
     unsigned depth,packet,endpoint,interval_us,buttons;
-    unsigned reports,previous,rate,rejected;
+    unsigned reports,previous,rate,rejected,wake_held;
 };
 _Static_assert(sizeof(MouseInput)<=3072-MOUSE_STATE,"HID page overlap");
 static void desktop_mouse(int,int,int,int);
@@ -53,7 +53,15 @@ static void mouse_input(XSlot *s,UINT64 ptr,unsigned result,unsigned left){
         // Give the buffer back before the desktop processes any input.
         mouse_post(s,i);xkick(s,m->endpoint);
         if(!ok){m->rejected++;return;}
-        m->reports++;m->buttons=motion.buttons;
+        m->reports++;
+        if(!motion.x&&!motion.y&&!motion.wheel&&motion.buttons==m->buttons)return;
+        m->buttons=motion.buttons;
+#ifdef NATIVE_SAVER_H
+        if(m->wake_held||saver_input()){
+            m->wake_held=!!m->buttons;
+            return;
+        }
+#endif
         if(!panel.pointer)output_center(&panel.mx,&panel.my);
         panel.pointer=1;
         output_move(&panel.mx,&panel.my,motion.x,motion.y);
