@@ -23,3 +23,4 @@ for src in tests/{audio,gpu,network,cpu,memory,timers,ui,usb}/*_test.c; do
   -fsanitize=undefined,address -no-pie "$src" -o "build/$t"
   "build/$t" build/regression.pcap
 done
+bash design/check.sh --suite

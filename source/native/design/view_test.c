@@ -1,4 +1,4 @@
-// Host-only check against the resumable window bodies in the 20.24 snapshot.
+// Host-only check against the current resumable window bodies.
 // Elapsed supplies content. Only the host records drawing operations.
 static unsigned view_irq, view_due;
 #define DISPLAY_WAKE() view_irq

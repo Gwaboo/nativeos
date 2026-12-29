@@ -1,22 +1,16 @@
 # Native • Phase 2 design
 
-**Baseline** [Native 20.23, 00618c0](https://github.com/terrafirma2026/optiplex-lab/commit/00618c0e18e44ad1f759158fd4571859819e44b1)
+This host prototype tests two C interfaces and a sample application called Elapsed. It uses the Native timer queue, device work records, DMA leases and window renderer. The prototype stays outside the boot image.
 
-**Status** Proposed interfaces with host-side tests. No changes to the running desktop, EFI image or release process.
+## Integrating with the desktop
 
-## Compatibility with the 20.24 work in progress
+[`view_test.c`](view_test.c) runs Elapsed through the existing `WindowView.body` interface and scene recorder on the host. It forces a pause after the heading, changes the app text from `0 s` to `1 s` and resumes the old frame. Both the interrupt and deadline cases produce the original uninterrupted drawing commands. Only the next frame sees the new label. This checks drawing behaviour. Start menu registration and on-device execution remain future work.
 
-The first design targeted 20.23. The additional desktop check uses a private snapshot of the 20.24 work in progress. It includes 59 modified and 16 untracked files at capture. All 318 source files matched byte for byte before the design edits. The separate GPU worktree remains independent. This snapshot is a development baseline, not a release.
+The first runtime implementation should follow three rules.
 
-The new `view_test.c` runs Elapsed through the existing `WindowView.body` interface and scene recorder on the host. It forces a pause after the heading, changes the app text from `0 s` to `1 s` and resumes the old frame. Both the interrupt and deadline cases produce the original uninterrupted drawing commands. Only the next frame sees the new label. This checks drawing behaviour. Start menu registration and on-device execution remain future work.
-
-Three integration decisions follow from the snapshot.
-
-1. Keep application dispatch in the outer `engine_dispatch()` after its power check. In 20.24, `desktop_service()` can start a resumable desktop task. Putting app dispatch in `desktop_tick()` could enter an app from inside `io_advance()`. Use the same eligibility predicate when calculating the next idle deadline.
+1. Keep application dispatch in the outer `engine_dispatch()` after its power check. `desktop_service()` can start a resumable desktop task. Putting app dispatch in `desktop_tick()` could enter an app from inside `io_advance()`. Use the same eligibility predicate when calculating the next idle deadline.
 2. Preserve the current renderer's integer body result. Zero pauses at `body_row` and one completes the body. Hold a host-owned, immutable view across pauses. A later publication must mark the following frame dirty. Quiesce outstanding views during power transitions.
-3. Keep app operations separate from the filesystem and audio locks. A raw I/O step still owns only its ring. The new task-only path can coordinate child operations through `io_incoming`. Keep all of this behind the public C interface.
-
-Before integrating, compare the then-current source against the snapshot, especially the overlapping changes to `ui/desktop/shell.h`, `ui/desktop/desktop.h` and `native.c`. Transfer only the reviewed design work. Do not replace active trees with this copy.
+3. Keep app operations separate from the filesystem and audio locks. A raw I/O step still owns only its ring. Resumable tasks coordinate child operations through `io_incoming`. Keep all of this behind the public C interface.
 
 ## The first milestone
 
@@ -32,7 +26,7 @@ This milestone tests both sides of the design. The desktop gives the app a windo
                      app host • public C interface
                   windows   time   files*   jobs*
                         └─────┬──────┴───────┘
-                 Native 20.23 event engine
+                 Native event engine
                   timers   I/O owners   IRQs
                               │
                  driver registry • private C interface
@@ -51,7 +45,7 @@ This milestone tests both sides of the design. The desktop gives the app a windo
 |---|---|---|
 | 2A | Two C contracts and a standalone host model | Compile the same app with GCC and Clang. Exercise the actual timer, I/O and DMA primitives. Compare HDA recognition with the current probe. |
 | 2B | Built-in Elapsed using a host window adapter | Open two independent instances, minimise, restore, close with a pending alarm and reopen. Keep navigation IDs and shortcuts stable. No work queued after the last close. |
-| 2C | Built-in Intel HDA inventory adapter | Devices and console agree. Inventory never starts playback. Same device selection and playback behaviour as 20.23. An unsupported device stays visible. |
+| 2C | Built-in Intel HDA inventory adapter | Devices and console agree. Inventory never starts playback. Preserve existing device selection and playback behaviour. An unsupported device stays visible. |
 | 2D | Registration and teardown under load | On VM and Dell, test burst input, active audio, network, file I/O and close during paint. Record callback lateness, worst turn, skipped periods, resident bytes and leaked handles against the unchanged build. |
 | 3 | First independently built, trusted local app | Launch, stop and replace Elapsed from local storage with the same interface. The running EFI image and boot settings stay unchanged. |
 | 4–8 | Packages, distribution and development tools | Follow the gates below. Each step must work with its network source unavailable. |
@@ -164,8 +158,6 @@ Ship TinyCC as an optional app when its output passes the same ABI, isolation an
 
 ## Reproduce the proof
 
-From `source/native` on x86-64 Linux or WSL, run `bash design/check.sh`. Repeat with `CC=clang bash design/check.sh`. The portable bundle contains only the engine headers needed by these checks. In the full checkout with GNU-EFI headers installed, run `bash design/check.sh --parity`. Set `EFI_PREFIX` to the absolute dependency prefix if it differs from `/usr`.
+Run `bash check.sh` from `source/native` on x86-64 Linux or WSL to test the prototype alongside the runtime. For a focused run, use `bash design/check.sh --desktop`. It checks the HDA rules against the runtime probe, exercises the built-in window bodies and tests Elapsed across interrupted frames. Set `EFI_PREFIX` to the absolute GNU-EFI installation prefix when it differs from `/usr`.
 
-The checks use the Linux host linker, address and undefined-behaviour sanitizers, and synthetic inputs. They exercise an instrumented app and the separately compiled freestanding object. The HDA parity test uses the actual cached-device probe in the full checkout. They measure neither on-device latency nor the RAM footprint of a future app host.
-
-With the full 20.24 development checkout, use `bash design/check.sh --desktop` to include the HDA parity check, the original interrupted-body suite and the Elapsed view test. This option needs the matching UI sources, GNU-EFI headers and `tests/ui/body_test.c`. The portable archive intentionally omits unrelated in-progress UI and driver changes.
+Use `bash design/check.sh` and `CC=clang bash design/check.sh` for the standalone compiler checks. The host linker loads a freestanding object and a separately instrumented version runs under address and undefined-behaviour sanitizers. The tests use synthetic inputs. Timing and RAM use on a physical machine remain unmeasured.

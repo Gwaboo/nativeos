@@ -1,5 +1,5 @@
 #!/bin/bash
-# Optional design check. Leaves the EFI build and release directory untouched.
+# Host checks for the app and driver contracts. No EFI image is produced.
 set -euo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")"
@@ -26,7 +26,7 @@ printf 'Object file, %s bytes\n' "$(stat -c %s "$obj")"
 # Link the actual freestanding object through a standard host linker, too.
 "$cc" "${common[@]}" "${test_flags[@]}" app_test.c "$out/elapsed.o" -o "$out/app"
 "$out/app"
-if [[ ${1:-} == --parity || ${1:-} == --desktop ]]; then
+if [[ ${1:-} == --parity || ${1:-} == --desktop || ${1:-} == --suite ]]; then
     inc=${EFI_PREFIX:-/usr}/include/efi
     (cd .. && bash version.sh "$out")
     gcc -I.. -I"$out" -I"$inc" -I"$inc/x86_64" -DGNU_EFI_USE_MS_ABI \
@@ -34,12 +34,14 @@ if [[ ${1:-} == --parity || ${1:-} == --desktop ]]; then
         "${test_flags[@]}" parity_test.c -o "$out/parity"
     "$out/parity"
 fi
-if [[ ${1:-} == --desktop ]]; then
-    # Full 20.24 source tree only. Exercise built-ins and the draft view.
+if [[ ${1:-} == --desktop || ${1:-} == --suite ]]; then
+    # The full host suite already runs the built-in window tests.
     ui_flags=(-I.. -I"$out" -I"$inc" -I"$inc/x86_64" -DGNU_EFI_USE_MS_ABI
         -O2 -fshort-wchar -ffunction-sections -fdata-sections -Wl,--gc-sections)
-    gcc "${ui_flags[@]}" "${test_flags[@]}" ../tests/ui/body_test.c -o "$out/body"
-    "$out/body"
+    if [[ $1 == --desktop ]]; then
+        gcc "${ui_flags[@]}" "${test_flags[@]}" ../tests/ui/body_test.c -o "$out/body"
+        "$out/body"
+    fi
     gcc "${ui_flags[@]}" "${test_flags[@]}" view_test.c "$obj" -o "$out/view"
     "$out/view"
 fi
