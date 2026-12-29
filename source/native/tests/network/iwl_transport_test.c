@@ -5,6 +5,7 @@
 #include <string.h>
 #include "native.c"
 static unsigned turns;
+static void queued_scan(void){assert(0);}
 static void stage_turn(void *owner){
     assert(owner==&wifi);
     assert(!*(volatile UINT32 *)(wifi.regs+0x1e20));
@@ -15,6 +16,16 @@ int main(void){
     static UINT8 dma[4096*IWL_DMA_PAGES] __attribute__((aligned(4096)));
     static UINT8 bytes[IWL_TRANSFER];
     hz=1000000000;
+    // Parked startup is exclusive even before the first DMA allocation.
+    assert(!radio_busy()&&radio_idle(NULL));
+    io_lock(&radio_control);
+    assert(radio_busy()&&!radio_idle(NULL));
+    io_unlock(&radio_control);
+    radio_task.run=queued_scan;
+    assert(radio_busy()&&!radio_idle(NULL));
+    radio_task.run=NULL;radio_closing=1;
+    assert(radio_busy()&&radio_idle(NULL));
+    radio_closing=0;
     wifi.regs=(void *)csr;
     wifi.dma=dma;
     io_checkpoint=stage_turn;

@@ -36,13 +36,19 @@ static unsigned ua_other(XSlot *s,unsigned in){
     IsoPipe *p=&s->audio->stream[!in].pipe;
     return p->configured?p->ep:0;
 }
-static int ua_stop(XSlot *s,unsigned in){
+static int ua_stop_locked(XSlot *s,unsigned in){
     UsbPcm *a=s->audio->stream+in;
     a->active=0;
     if(in){sound.listening=0;sound.peak=0;}else sound.playing=0;
     int ok=iso_close(s,&a->pipe,ua_other(s,in));
     if(s->retiring||!xctrl(s,0x0b01,0,a->fmt.iface,0))ok=0;
     if(!ok)a->pipe.fault=1;
+    return ok;
+}
+static int ua_stop(XSlot *s,unsigned in){
+    if(!xlock(s))return 0;
+    int ok=s->ready&&s==sound_usb(in)&&ua_stop_locked(s,in);
+    xunlock(s);
     return ok;
 }
 // Generate output directly into returned DMA slices. Meter completed IN
@@ -93,8 +99,7 @@ static void ua_event(XSlot *s,UINT64 ptr,unsigned result,unsigned left){
         return;
     }
 }
-static int ua_start(XSlot *s,unsigned in){
-    if(!s->ready||s->retiring)return 0;
+static int ua_start_locked(XSlot *s,unsigned in){
     UsbPcm *a=s->audio->stream+in;
     AudioFormat f=a->fmt;
     if(!iso_open(s,&a->pipe,f.ep,f.packet,3,ua_other(s,in)))return 0;
@@ -111,5 +116,12 @@ static int ua_start(XSlot *s,unsigned in){
     sound.status="USB audio   /   48 kHz   /   isochronous DMA";
     return 1;
 failed:
-    ua_stop(s,in);return 0;
+    if(!s->retiring)ua_stop_locked(s,in);
+    return 0;
+}
+static int ua_start(XSlot *s,unsigned in){
+    if(!xlock(s))return 0;
+    int ok=s->ready&&s==sound_usb(in)&&ua_start_locked(s,in);
+    xunlock(s);
+    return ok;
 }

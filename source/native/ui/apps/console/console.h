@@ -118,16 +118,18 @@ static void terminal_key(int k,int mods){
     else line_edit(&term.editor,term.input,sizeof term.input,k,mods);
 }
 
-static void draw_terminal(Bounds b){
+static int draw_terminal(Bounds b){
     int x=b.x+20,y=b.y+APP_TOP+30,end=b.x+b.w-20;
     Scroll scroll=console_scroll(b);
     int rows=scroll.rows,available_lines=term.written>96?96:term.written;
     int last=term.written-term.scroll,first=last-rows;
     if(first<term.written-available_lines)first=term.written-available_lines;
-    begin_layer();
-    for(int i=first;i<last;i++){
+    if(!body_row)begin_layer();
+    y+=body_row*24;
+    for(int i=first+body_row;i<last;i++){
         const char *s=term.lines[i%96];
         label(x,y,end-8,17,s[0]=='>'?BLUE:FG,s);y+=24;
+        if(body_pause(i-first+1))return 0;
     }
     scroll_draw(scroll);
     y=b.y+b.h-52;
@@ -135,4 +137,5 @@ static void draw_terminal(Bounds b){
     label(x,y,x+20,18,GREEN,">");
     draw_edit(term.editor,term.input,x+22,y,end,18,foreground()==APP_CONSOLE);
     statusbar(b,"Local console     /     help for commands     /     Up to recall     /     PgUp and PgDn to scroll");
+    return 1;
 }

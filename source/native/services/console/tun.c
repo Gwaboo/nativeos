@@ -13,6 +13,12 @@
 #include <poll.h>
 #include <assert.h>
 #include "../../core/continuation.h"
+// Hosted filesystem calls complete inline. Native uses the same ABI and
+// completes the callback from its device queue.
+void lab_async(void (*run)(void *),void *arg){run(arg);}
+int lab_async_busy(void){return 0;}
+int lab_async_done(void){return 1;}
+void lab_async_drain(void){}
 static int fd,console_active;
 static unsigned servicing,probes;
 extern int ws_mount(void);
@@ -94,7 +100,21 @@ static void audit_guards(void){
  assert(ws_all_idle());
  fprintf(stderr,"PASS resumable exFAT audit, exclusion, cancellation and same-mount replacement\n");
 }
+static unsigned overlap,peer_file;
+static void read_overlap(void){
+ unsigned h,n;
+ uint8_t data[14];
+ assert(!ws_remote_open("/workspace/local.txt",1,&h));
+ assert(!ws_open("/workspace/local.txt",1,&peer_file));
+ overlap=1;
+ assert(!__real_ws_remote_io(h,0,0,data,sizeof data,&n));
+ assert(overlap==2&&n==13&&!memcmp(data,"removable-one",13));
+ assert(!ws_close(peer_file)&&!ws_remote_close(h));
+ overlap=0;
+ fprintf(stderr,"PASS second workspace read inside a suspended first read, independent cursors\n");
+}
 static void client_guards(void){
+ read_overlap();
  audit_guards();
  unsigned h=0,k=0,d=0,e=0,n=0,a[3];
  uint8_t data[16]={17,23,42};
@@ -197,8 +217,8 @@ int lab_board(unsigned code,unsigned char *out,unsigned cap){
  return 0;
 }
 uint32_t lab_irqs(uint64_t *a){a[0]=2;a[1]=2500000000ULL;a[2]=12;a[3]=1;a[4]=3;a[5]=7;a[6]=256;a[8]=4;a[13]=1;a[14]=73;a[15]=91;a[16]=25;a[17]=1250;a[18]=16;return 3;}
-// Exercise the production Ethernet return path with a different link
-// address on each SYN. The network namespace still transports IP via TUN.
+// Exercise the production Ethernet return path with a distinct link
+// address per peer port. The network namespace transports IP via TUN.
 typedef uint8_t UINT8;
 typedef uint16_t UINT16;
 typedef uint32_t UINT32;
@@ -238,7 +258,7 @@ int lab_read(const unsigned char **buf){
  if(poll(&p,1,servicing?0:1)<=0)return 0;
  int n=read(fd,rx+14,1500);
  if(n<40||rx[23]!=6)return 0;
- if((rx[47]&0x17)==2&&!established_path.port)hop[5]++;
+ cp(hop+4,rx+34,2);
  addr=0xc0000202;mac[0]=2;mac[5]=2;
  cp(rx,mac,6);cp(rx+6,hop,6);put16(rx+12,0x800);
  int size=tcp_input(rx,n+14);
@@ -252,7 +272,7 @@ void lab_release(void){assert(borrowed);borrowed=0;}
 unsigned char *lab_tx(void){return tx+14;}
 void lab_send(size_t len){
  if(!tcp_output(tx,len))return;
- assert(eq(tx,hop,6));
+ assert(eq(tx,hop,4)&&eq(tx+4,tx+36,2));
  assert(write(fd,tx+14,len)==(ssize_t)len);
 }
 void lab_stats(uint32_t *s){s[0]=0xc0000202;s[2]=1920;s[3]=1080;s[4]=1000;s[11]=3100;}
@@ -311,6 +331,13 @@ int usb_blocks(unsigned i,uint32_t s,unsigned n,uint8_t *p){
  return i<7&&test_blocks(drives[i],0,s,n,p);
 }
 int lab_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
+#ifdef CHECK_DIRECTORY_BATCH
+ if(!wr&&overlap==1){
+  overlap=2;
+  uint8_t b[6];unsigned n=0;
+  assert(!ws_io(peer_file,0,2,b,sizeof b,&n)&&n==6&&!memcmp(b,"movabl",6));
+ }
+#endif
  return test_blocks("LAB_TEST_WORKSPACE",wr,rel,count,buf);
 }
 int esp_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){

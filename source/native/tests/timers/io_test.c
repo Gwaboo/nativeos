@@ -144,6 +144,7 @@ static void nv_fixture(void){
     static UINT32 mmio[0x1100/4];
     zero((UINT8 *)&pages,sizeof pages);zero((UINT8 *)mmio,sizeof mmio);
     zero((UINT8 *)&nv,sizeof nv);zero((UINT8 *)&nv_io,sizeof nv_io);
+    zero((UINT8 *)&nv_peer,sizeof nv_peer);
     nv.mmio=(UINTN)mmio;nv.dma=&pages;nv.stride=4;
     nv.stage=20;nv.vol.disk.blocks=8;nv.vol.disk.count=64;nv.cursor[1].phase=1;
     nv.ns=7;lab_enabled=esp_enabled=1;
@@ -219,9 +220,114 @@ static void nv_batch_errors(void){
     }
     puts("PASS NVMe command error drains siblings, duplicate, stale, wrong SQ and timeout quarantine");
 }
+// Hold a client stack open while a second simulated task enters the same
+// API. Neither request is allowed to borrow or release the other's buffer.
+static unsigned nv_turn;
+static int nv_overlap(IoRequest *r){
+    assert(r->step==nv_client_step&&r->ctx==r->owner);
+    Engine e={ticks(),hz};
+    if(!nv_turn++){
+        assert(nv.reserved==1&&reg_get(0x1008)==4&&!nv_queue_idle());
+        assert(!nv_begin(READ_SECTOR,0,1,NULL));
+        UINT8 second[17*512+1]={0};
+        assert(lab_blocks(0,40,17,second)&&nv_turn==2&&nv.reserved==1);
+        assert(second[0]==0xb0&&second[8192]==0xb2&&!second[17*512]);
+        assert(nv_io.pending==1&&nv_peer.lease.state==DMA_FREE);
+        nv_post(6,1,4,0);
+    }else{
+        assert(nv_turn==2&&nv.reserved==3&&reg_get(0x1008)==7);
+        for(unsigned i=0;i<7;i++){
+            UINT32 *sq=nv.dma->q[1].sq[i];
+            assert(u64le((UINT8 *)(sq+6))==(UINTN)nv.dma->data+4096*i);
+            nv.dma->data[4096*i]=(i<4?0xa0:0xac)+i;
+        }
+        unsigned tags[]={2,7,1,5,3,6};
+        for(unsigned i=0;i<6;i++)nv_post(i,1,tags[i],0);
+    }
+    return io_resume(r,&e);
+}
+// Simulate a writer arriving behind an active read. A later ESP request
+// times out while queued. It must never have appeared on the SQ.
+static int nv_ordered(IoRequest *r){
+    Engine e={ticks(),hz};
+    NvWait reader={.shared=1};
+    switch(nv_turn++){
+    case 0:{
+        assert(r->step==probe_step&&nv.first==r->owner&&nv.first==nv.last);
+        assert(nv_admit(&reader)==IO_PENDING);
+        UINT8 b[512]={1};
+        assert(!esp_blocks(1,0,1,b)&&nv.first==nv.last&&!nv.first->next);
+        assert(!reg_get(0x1008)&&!nv.dma->data[0]);
+        nv.reserved=0;
+        assert(nv_admit(&reader)==IO_PENDING);
+        break;
+    }
+    case 1:
+        assert(r->step==probe_step&&nv.last==r->owner&&nv.first->next==nv.last);
+        e.now=((ProbeWait *)r->ctx)->end;
+        break;
+    case 2:
+    case 3:{
+        unsigned chunk=nv_turn-3;
+        assert(r->step==nv_client_step&&nv.reserved==3&&!nv.first&&!nv.last);
+        assert(reg_get(0x1008)==chunk+1&&nv.cursor[1].head==chunk);
+        UINT32 *sq=nv.dma->q[1].sq[chunk];
+        assert(sq[12]==((1u<<30)|(chunk?0:7))&&nv.dma->data[0]==0xa0+chunk);
+        assert(u64le((UINT8 *)(sq+10))==LAB_FIRST+32+8*chunk);
+        assert(nv_admit(&reader)==IO_PENDING);
+        nv_post(chunk,1,chunk+1,0);
+        break;
+    }
+    default:assert(0);
+    }
+    return io_resume(r,&e);
+}
+static void nv_fifo(void){
+    nv_fixture();
+    UINT8 b[NV_GROUP_BYTES]={0};
+    nv_turn=0;io_park=nv_overlap;
+    assert(lab_blocks(0,0,32,b)&&nv_queue_idle()&&nv_turn==2);
+    for(unsigned i=0;i<4;i++)assert(b[4096*i]==0xa0+i);
+    puts("PASS independent NVMe readers, interleaved CQEs, isolated DMA and second caller finishing first");
+    nv_fixture();
+    nv_turn=0;io_park=nv_ordered;
+    NvWait prior={.shared=1};
+    assert(nv_reserve(&prior)&&prior.mask==1);
+    assert(lab_blocks(1,32,9,b)&&nv_turn==4&&nv_queue_idle()&&!nv.err);
+    io_park=NULL;
+    nv_fixture();
+    nv_post(0,1,1,8);
+    assert(!lab_blocks(1,0,9,b)&&reg_get(0x1008)==1&&nv.err==8&&nv_queue_idle());
+    puts("PASS NVMe FIFO writer barrier, queued ESP expiry, FUA order and no retry after error");
+    for(unsigned fault=0;fault<3;fault++){
+        nv_fixture();
+        UINT32 a=nv_begin_group(&nv_io,LAB_READ,0,8,NULL);
+        nv.cursor[1].cid=UINT16_MAX; // Simulate the next reader lapping the first.
+        UINT32 z=nv_begin_group(&nv_peer,LAB_READ,20,16,NULL);
+        assert(a&&z&&nv_io.cid==1&&nv_peer.cid==3);
+        Engine e={nv_io.lease.end-1,100};
+        if(!fault){
+            nv_post(0,1,1,0);
+            io_again=0;
+            assert(nv_poll(&nv_peer,z,&e)==IO_PENDING&&!e.delay&&io_again);
+            io_again=0;
+            assert(nv_poll(&nv_io,a,&e)==IO_DONE&&dma_active(&nv_peer.lease,z));
+            nv_post(1,1,3,0);nv_post(2,1,2,0);
+            assert(nv_poll(&nv_peer,z,&e)==IO_DONE&&nv_queue_idle());
+        }else{
+            if(fault==1)e.now++;
+            else nv_post(0,1,42,0);
+            assert(nv_poll(&nv_peer,z,&e)==(fault==1?IO_TIMEOUT:IO_FAILED));
+            assert(nv_poll(&nv_io,a,&e)==IO_FAILED&&nv_io.lease.state==DMA_DRAINING);
+            assert(nv_peer.lease.state==DMA_DRAINING&&!nv_queue_idle()&&!lab_blocks(0,0,1,b));
+        }
+    }
+    puts("PASS NVMe live CID collision avoidance, wake borrowing and shared quarantine on invalid completion or timeout");
+}
 static void nv_lifetime(void){
     nv_batch();
     nv_batch_errors();
+    nv_fifo();
     nv_fixture();
     UINT32 id=nv_begin(READ_SECTOR,1,1,NULL);
     assert(id&&nv.cursor[1].tail==1);

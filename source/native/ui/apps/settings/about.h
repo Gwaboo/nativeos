@@ -99,13 +99,15 @@ static void about_tick(void){
     about.next=about.offset<s.limit?now+(about.line[about.offset].length?2600:700):0;
     desk.dirty=1;
 }
-static void draw_about(Bounds b){
+static int draw_about(Bounds b){
     Scroll s=about_scroll(b);
     int x=b.x+SIDE+26,end=x+about.width;
-    label(x,b.y+CONTENT_Y+46,b.x+b.w-155,27,FG,"About Native " NATIVE_VERSION);
-    if(s.limit)paint_button(b,about_play,about.next?"Pause":"Auto-scroll",about.next!=0);
-    box(x,b.y+CONTENT_Y+63,b.w-SIDE-50,1,DESK_EDGE);
-    for(int j=0;j<s.rows&&j+s.top<about.count;j++){
+    if(!body_row){
+        label(x,b.y+CONTENT_Y+46,b.x+b.w-155,27,FG,"About Native " NATIVE_VERSION);
+        if(s.limit)paint_button(b,about_play,about.next?"Pause":"Auto-scroll",about.next!=0);
+        box(x,b.y+CONTENT_Y+63,b.w-SIDE-50,1,DESK_EDGE);
+    }
+    for(int j=body_row;j<s.rows&&j+s.top<about.count;j++){
         AboutLine l=about.line[j+s.top];
         if(!l.length)continue;
         AboutBlock block=manifesto[l.block];
@@ -115,9 +117,11 @@ static void draw_about(Bounds b){
         unsigned ink=style==ABOUT_HEADING?DESK_ACCENT:style==ABOUT_SIGNATURE?DESK_DIM:
                      style==ABOUT_QUOTE?BLUE:FG;
         label(x+(style==ABOUT_ITEM?22:0),y,end,about_size(style),ink,text);
+        if(body_pause(j+1))return 0;
     }
     scroll_draw(s);
     statusbar(b,!s.limit?"Bare Metal Computing":about.next?
         "Space  Pause     /     Scroll manually to stop":
         "Space  Auto-scroll     /     PgUp and PgDn     /     Home and End     /     Tab  Sections");
+    return 1;
 }

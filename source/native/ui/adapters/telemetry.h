@@ -56,7 +56,7 @@ static void ui_network(NetPhase phase,unsigned mbps){
     desktop_draw();
 }
 static void sample_status(NativeTimer *timer,uint64_t late){
-    // Volume statistics can start I/O. Never call the filesystem here.
+    // Publish refresh work to the desktop. Timer callbacks only set flags.
     uint64_t now=timer->due+late;
     refresh_status=1;
     timer_set(now,now+hz,timer);

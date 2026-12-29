@@ -6,6 +6,7 @@ unsafe extern "C" {
     fn ws_remote_open(p: *const u8, flags: u32, handle: *mut u32) -> u32;
     fn ws_remote_close(h: u32) -> u32;
     fn ws_remote_end();
+    fn ws_remote_active() -> i32;
     fn ws_remote_stat(p: *const u8, h: u32, a: *mut u32) -> u32;
     fn ws_remote_next(h: u32, name: *mut u8, a: *mut u32) -> u32;
     fn ws_remote_io(h: u32, write: i32, pos: u64, b: *mut u8, len: u32, done: *mut u32) -> u32;
@@ -14,10 +15,11 @@ unsafe extern "C" {
 pub fn ready() -> bool {
     unsafe { ws_ready() != 0 }
 }
-struct Cleanup;
-impl Drop for Cleanup {
-    fn drop(&mut self) {
-        unsafe { ws_remote_end() }
+// Close on the primary task. A dropped channel follows this path from
+// its listener. A whole-link loss also has a final C-side cleanup.
+pub(super) async fn release() {
+    if unsafe { ws_remote_active() } != 0 {
+        unsafe { offload(|| ws_remote_end()) }.await;
     }
 }
 fn check(r: u32) -> Res<()> {
@@ -69,14 +71,14 @@ impl Path {
     fn virtual_name(&self) -> &[u8] {
         &self.0[..self.1]
     }
-    fn open(&self, flags: u32) -> Res<u32> {
+    async fn open(&self, flags: u32) -> Res<u32> {
         let mut h = 0;
-        check(unsafe { ws_remote_open(self.ptr(), flags, &mut h) })?;
+        check(unsafe { offload(|| ws_remote_open(self.ptr(), flags, &mut h)) }.await)?;
         Ok(h)
     }
-    fn stat(&self) -> Res<[u32; 3]> {
+    async fn stat(&self) -> Res<[u32; 3]> {
         let mut a = [0; 3];
-        check(unsafe { ws_remote_stat(self.ptr(), 0, a.as_mut_ptr()) })?;
+        check(unsafe { offload(|| ws_remote_stat(self.ptr(), 0, a.as_mut_ptr())) }.await)?;
         Ok(a)
     }
 }
@@ -114,7 +116,7 @@ impl Batch<'_> {
 async fn next(h: u32, name: &mut [u8; 256], batch: &mut Batch<'_>) -> Res<(usize, [u32; 3])> {
     let mut a = [0; 3];
     loop {
-        match unsafe { ws_remote_next(h, name.as_mut_ptr(), a.as_mut_ptr()) } {
+        match unsafe { offload(|| ws_remote_next(h, name.as_mut_ptr(), a.as_mut_ptr())) }.await {
             9 => {} // NTFS skipped filtered names or an unsupported inode.
             0 => {
                 let n = name.iter().position(|&x| x == 0).ok_or(4u32)?;
@@ -133,7 +135,7 @@ async fn read(h: u32, pos: u64, b: &mut [u8], batch: &mut Batch<'_>) -> Res<usiz
     batch.reserve(b.len()).await;
     loop {
         let mut n = 0;
-        match unsafe { ws_remote_io(h, 0, pos, b.as_mut_ptr(), b.len() as u32, &mut n) } {
+        match unsafe { offload(|| ws_remote_io(h, 0, pos, b.as_mut_ptr(), b.len() as u32, &mut n)) }.await {
             9 => batch.yield_turn().await,
             0 => return Ok(n as usize),
             r => return Err(r),
@@ -146,7 +148,7 @@ async fn save(h: u32, mut pos: u64, mut b: &[u8], batch: &mut Batch<'_>) -> Res<
     batch.reserve(b.len()).await;
     loop {
         let mut n = 0;
-        match unsafe { ws_remote_io(h, 1, pos, b.as_ptr() as *mut u8, b.len() as u32, &mut n) } {
+        match unsafe { offload(|| ws_remote_io(h, 1, pos, b.as_ptr() as *mut u8, b.len() as u32, &mut n)) }.await {
             9 => { batch.yield_turn().await; continue; }
             0 => {}
             r => return Err(r),
@@ -176,7 +178,6 @@ fn problem(r: u32) -> &'static str {
     }
 }
 pub async fn cli(line: &[u8], o: &mut Reply, runnable: &core::cell::Cell<bool>) -> bool {
-    let _cleanup = Cleanup;
     let line = core::str::from_utf8(line).unwrap_or("");
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     let result: Res<()> = async {
@@ -186,7 +187,7 @@ pub async fn cli(line: &[u8], o: &mut Reply, runnable: &core::cell::Cell<bool>) 
         let mut batch = Batch { runnable, bytes: 0 };
         match cmd {
             "ls" => {
-                let h = Path::new(arg.as_bytes())?.open(64)?;
+                let h = Path::new(arg.as_bytes())?.open(64).await?;
                 let mut name = [0; 256];
                 loop {
                     match next(h, &mut name, &mut batch).await {
@@ -210,7 +211,7 @@ pub async fn cli(line: &[u8], o: &mut Reply, runnable: &core::cell::Cell<bool>) 
                 }
             }
             "cat" => {
-                let h = Path::new(arg.as_bytes())?.open(1)?;
+                let h = Path::new(arg.as_bytes())?.open(1).await?;
                 let mut buf = [0; 4097];
                 let n = match read(h, 0, &mut buf, &mut batch).await {
                     Err(1) => 0,
@@ -237,15 +238,16 @@ pub async fn cli(line: &[u8], o: &mut Reply, runnable: &core::cell::Cell<bool>) 
             }
             "write" | "save" => {
                 let (path, text) = arg.split_once(' ').ok_or(5u32)?;
-                let h = Path::new(path.as_bytes())?.open(2 | 8 | 16)?;
+                let h = Path::new(path.as_bytes())?.open(2 | 8 | 16).await?;
                 save(h, 0, text.as_bytes(), &mut batch).await?;
-                check(unsafe { ws_remote_close(h) })?;
+                check(unsafe { offload(|| ws_remote_close(h)) }.await)?;
                 let _ = writeln!(o, "Saved {} bytes\r", text.len());
             }
             _ => return Err(8),
         }
         Ok(())
     }.await;
+    release().await;
     if let Err(r) = result {
         let _ = writeln!(o, "{}\r", problem(r));
         false
@@ -356,14 +358,14 @@ async fn process(op: u8, id: u32, mut p: Packet<'_>, o: &mut Out, batch: &mut Ba
                 p.attrs()?;
                 f
             };
-            let h = path.open(flags)?;
+            let h = path.open(flags).await?;
             o.start(102, id);
             o.string(&h.to_be_bytes());
         }
         4 => {
             let h = p.handle()?;
             p.end()?;
-            return Err(unsafe { ws_remote_close(h) });
+            return Err(unsafe { offload(|| ws_remote_close(h)) }.await);
         }
         5 => {
             let h = p.handle()?;
@@ -387,13 +389,13 @@ async fn process(op: u8, id: u32, mut p: Packet<'_>, o: &mut Out, batch: &mut Ba
             let path = p.path()?;
             p.end()?;
             o.start(105, id);
-            o.attrs(path.stat()?)
+            o.attrs(path.stat().await?)
         }
         8 => {
             let h = p.handle()?;
             p.end()?;
             let mut a = [0; 3];
-            check(unsafe { ws_remote_stat(core::ptr::null(), h, a.as_mut_ptr()) })?;
+            check(unsafe { offload(|| ws_remote_stat(core::ptr::null(), h, a.as_mut_ptr())) }.await)?;
             o.start(105, id);
             o.attrs(a)
         }
@@ -412,18 +414,18 @@ async fn process(op: u8, id: u32, mut p: Packet<'_>, o: &mut Out, batch: &mut Ba
             } else {
                 p.end()?
             }
-            return Err(unsafe {
+            return Err(unsafe { offload(|| {
                 ws_change(
                     op.into(),
                     path.ptr(),
                     dest.as_ref().map_or(core::ptr::null(), Path::ptr),
                 )
-            });
+            }) }.await);
         }
         16 => {
             let path = p.path()?;
             p.end()?;
-            o.name(id, path.virtual_name(), path.stat()?)
+            o.name(id, path.virtual_name(), path.stat().await?)
         }
         _ => return Err(8),
     }
@@ -433,7 +435,6 @@ pub async fn run<T: Behavior>(
     mut ch: zssh::Channel<'_, '_, T>,
     runnable: &core::cell::Cell<bool>,
 ) -> Result<(), TransportError<T>> {
-    let _cleanup = Cleanup;
     let mut b = [0; 131072];
     let mut o = Out([0; FILE_TURN + 64], 0);
     let mut initialized = false;
@@ -442,15 +443,18 @@ pub async fn run<T: Behavior>(
         let mut header = [0; 4];
         let got = ch.read_exact_stdin(&mut header).await?;
         if got == 0 {
+            release().await;
             return ch.exit(0).await;
         }
         let n = u32::from_be_bytes(header) as usize;
         if got != 4 || n < 5 || n > b.len() || ch.read_exact_stdin(&mut b[..n]).await? != n {
+            release().await;
             return ch.exit(1).await;
         }
         let id = u32::from_be_bytes(b[1..5].try_into().unwrap());
         if !initialized {
             if b[0] != 1 || id < 3 {
+                release().await;
                 return ch.exit(1).await;
             }
             initialized = true;

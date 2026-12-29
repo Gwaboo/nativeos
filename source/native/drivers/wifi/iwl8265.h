@@ -3,11 +3,7 @@
 #include "firmware.h"
 #include "networks.h"
 extern int firmware_sha256(const UINT8 *,UINTN,const UINT8 *);
-extern int ws_idle(void);
-extern int ws_open(const char*,unsigned,unsigned*);
-extern int ws_close(unsigned);
-extern int ws_stat(const char*,unsigned,unsigned*);
-extern int ws_io(unsigned,int,uint64_t,uint8_t*,unsigned,unsigned*);
+extern int ws_read_firmware(unsigned char *dst,unsigned len);
 enum {
     IWL_FW_PAGES=(IWL_SIZE+4095)/4096, IWL_RX_LOG=8, IWL_RX_PAGES=1u<<IWL_RX_LOG,
     IWL_RX=1+IWL_TRANSFER/4096, IWL_KW=IWL_RX+IWL_RX_PAGES, IWL_TX=IWL_KW+1, IWL_QUEUES=31,
@@ -276,11 +272,15 @@ static __attribute__((cold)) int iwl_boot(const IwlBundle *fw){
     if(!(wifi.csr&0x22000000))wifi.status=wifi.runtime?"No runtime response":"No INIT response";
     return 0;
 }
-// One private image. The desktop releases its filesystem handle before
-// queuing verification, device initialization and the scan.
+// UI scans own the radio task from the initial read through startup.
+// A console task already has a resumable stack and holds radio_control
+// over the same sequence. Neither may drain the other's receive ring.
 static IoTask radio_task;
+static IoMutex radio_control;
 static int radio_closing;
-static UINT8 *radio_image;
+static inline int radio_busy(void){
+    return radio_task.run||radio_closing||io_locked(&radio_control);
+}
 static __attribute__((cold)) void wifi_install(UINT8 *b,int start){
     static const UINT8 sha[32]={0x13,0x36,0xaf,0xcd,0x02,0x8e,0xd0,0x94,0xd1,0xfe,0x33,0x89,0x3c,0x84,0xc2,0x73,
         0xbb,0x57,0x11,0xbe,0x52,0x97,0x00,0x40,0x34,0x4a,0x75,0xa1,0x2f,0x27,0x6d,0x56};
@@ -306,14 +306,9 @@ static __attribute__((cold)) void wifi_install(UINT8 *b,int start){
             }
         }
     }
-    pages_put((UINTN)b);
 }
-static void wifi_install_scan(void){
-    wifi_install(radio_image,WIFI_SCAN);
-    radio_image=NULL;
-}
-static __attribute__((cold)) void wifi_load(int start){
-    if(!wifi.dev||!wifi.regs||wifi.owned||wifi.dma||io_busy(&wifi)||radio_closing)return;
+static __attribute__((cold)) void wifi_prepare(int start){
+    if(radio_closing)return;
     if(wifi.attempted){
         if(start<WIFI_SCAN)return;
         Device *dev=wifi.dev;
@@ -322,24 +317,33 @@ static __attribute__((cold)) void wifi_load(int start){
         if(!wifi.regs||wifi.dev!=dev)return;
     }
     wifi.want_scan=start>=WIFI_SCAN;
-    unsigned h,a[3],count=0;
-    if(!ws_idle()){wifi.status="Storage busy";return;}
     wifi.verified=0;
-    if(ws_open("/workspace/firmware/iwlwifi-8265-36.ucode",1,&h)){wifi.status="Firmware file missing";return;}
+    wifi.status="Reading firmware";
     UINT8 *b=(void *)(UINTN)pages_get(IWL_FW_PAGES,0);
-    int ok=b&&!ws_stat(NULL,h,a)&&!a[2]&&a[0]==IWL_SIZE&&
-        !ws_io(h,0,0,b,IWL_SIZE,&count)&&count==IWL_SIZE;
-    if(ws_close(h))ok=0;
-    if(!ok)wifi.status="Invalid firmware file";
-    else if(start!=WIFI_UI_SCAN){wifi_install(b,start);return;}
-    else if(task_start(&radio_task,&wifi,wifi_install_scan)){
-        radio_image=b;wifi.status="Verifying firmware";return;
-    }else wifi.status="Radio task unavailable";
-    if(b)pages_put((UINTN)b);
+    if(!b){wifi.status="Firmware memory unavailable";return;}
+    int rc=ws_read_firmware(b,IWL_SIZE);
+    if(rc)wifi.status=rc==2?"Firmware file missing":rc==4?"Storage busy":"Invalid firmware file";
+    else if(!radio_closing){
+        wifi.status="Verifying firmware";
+        wifi_install(b,start);
+    }
+    pages_put((UINTN)b);
+}
+static void wifi_install_scan(void){wifi_prepare(WIFI_SCAN);}
+static __attribute__((cold)) void wifi_load(int start){
+    if(!wifi.dev||!wifi.regs||wifi.owned||wifi.dma||radio_busy()||io_busy(&wifi))return;
+    if(start==WIFI_UI_SCAN){
+        wifi.status=task_start(&radio_task,&wifi,wifi_install_scan)?
+            "Reading firmware":"Radio task unavailable";
+        return;
+    }
+    io_lock(&radio_control);
+    wifi_prepare(start);
+    io_unlock(&radio_control);
 }
 static int radio_idle(void *unused){
     (void)unused;
-    return !radio_task.run;
+    return !radio_task.run&&!io_locked(&radio_control);
 }
 static int radio_stop(void){
     radio_closing=1;

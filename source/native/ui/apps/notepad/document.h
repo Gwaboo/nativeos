@@ -79,7 +79,7 @@ static int note_path(const char *p){
 }
 // Write a new sibling first, reject stale documents, then swap by rename.
 // Neither temporary name can replace an existing file.
-static void note_save(const char *dst){
+static void note_commit(const char *dst){
     unsigned h,n=0,a[3],len=0;
     int replace=*pad.path&&same_text(dst,pad.path);
     if(!note_path(dst)){note_status("Use a Home path ending in .txt, .md, .c, .h, .ini or .log");return;}
@@ -115,5 +115,15 @@ static void note_save(const char *dst){
     if(!replace)copy_text(pad.path,PATH_CAP,dst);
     pad.dirty=pad.prompt=pad.conflict=0;pad.revision=ws_revision(0);
     note_status(leftover?"Saved. Previous version retained in .prev.":"Saved");
-    if(shown(APP_FILES)&&browser.mode==FILE_LIST)file_list();
+}
+static void note_save(const char *dst){
+#if !__STDC_HOSTED__
+    extern void ws_save_begin(void),ws_save_end(void);
+    ws_save_begin();
+#endif
+    note_commit(dst);
+#if !__STDC_HOSTED__
+    ws_save_end();
+#endif
+    if(!pad.dirty&&!pad.prompt&&shown(APP_FILES)&&browser.mode==FILE_LIST)file_list();
 }

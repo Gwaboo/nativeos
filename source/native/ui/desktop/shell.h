@@ -1,5 +1,4 @@
-static FrameWork frame_work;
-static int live_frames,painting;
+static int painting;
 enum { FRAME_BAR=1,FRAME_TRAY,FRAME_ICONS,FRAME_WINDOWS,FRAME_BODY,
        FRAME_OVERLAY,FRAME_DAMAGE,FRAME_PIXELS };
 static int frame_item;
@@ -49,11 +48,13 @@ static void desktop_resume(void){
             if(frame_item==APPS){painting=FRAME_OVERLAY;break;}
             int id=desk.order[frame_item];
             window_frame(id,desk.windows[id].b,foreground()==id);
+            body_row=0;
             painting=FRAME_BODY;
             break;
         case FRAME_BODY:{
-            int app=desk.order[frame_item++];
-            apps[app].body(desk.windows[app].b);
+            int app=desk.order[frame_item];
+            if(!apps[app].body(desk.windows[app].b))return;
+            frame_item++;
             painting=FRAME_WINDOWS;
             break;
         }
@@ -65,7 +66,7 @@ static void desktop_resume(void){
             desktop_present(present_start(&frame_work,!panel_valid,raster_span,live_frames));
             return;
         }
-    }while(!live_frames||(DISPLAY_WAKE()==frame_work.cursor.wake&&!DISPLAY_DUE()));
+    }while(frame_ready());
 }
 static void desktop_draw(void){
     if(!desk.showing)return;

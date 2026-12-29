@@ -10,6 +10,7 @@ typedef struct {XTrb *p;unsigned tail,cycle;} XRing;
 enum { X_RUNNING=10 };
 enum { X_MOUNTS=8 }; // Filesystem volume names are independent of controller slots.
 typedef struct XHost XHost;
+typedef struct XWait XWait;
 typedef struct XSlot {
     XHost *host;
     struct UsbAudio *audio;
@@ -21,12 +22,14 @@ typedef struct XSlot {
     UINT8 *input,*output,*data;
     XRing ep0,rx,tx;
     UINT64 pending,probe_due;
-    unsigned probe_tries;
+    unsigned probe_tries,storage_probe;
     unsigned retiring,packet,route,tt,ports,changes,waiting;
     BootKeyboard keyboard;
     unsigned iface,led_sent;
     MouseInput *mouse;
     UINT64 led_pending;
+    IoMutex serial;
+    unsigned users,ejecting;
 } XSlot;
 // The xHC can address at most 32 contexts of 64 bytes. Store the CPU-only
 // record after that range and release the page last on successful removal.
@@ -46,6 +49,10 @@ struct XHost {
     UINT64 *dcbaa;
     XSlot **slots_used,*address_hub;
     unsigned address_port,cursor;
+    XWait *waits;
+    IoMutex command_lock;
+    unsigned command_fault;
+    IoTask task;
 };
 static XHost *xhosts;
 static unsigned xhost_count;
@@ -54,7 +61,34 @@ static XHost *xhost_for(const Device *d){
     return NULL;
 }
 static void retire_branch(XHost *,unsigned,unsigned);
-static unsigned usb_more,usb_polling;
+static unsigned usb_more,usb_polling,usb_closing,usb_pins,usb_starting;
+// A sleeping caller or lock waiter still has a live reference. Retirement
+// blocks new users immediately. The last release wakes the topology task.
+static int xpin(XSlot *s){
+    if(!s||s->retiring)return 0;
+    s->users++;usb_pins++;
+    return 1;
+}
+static void xunpin(XSlot *s){
+    usb_pins--;
+    if(!--s->users&&s->retiring)s->host->due=1;
+}
+static void xunlock(XSlot *s){
+    io_unlock(&s->serial);
+    xunpin(s);
+}
+static int xlock(XSlot *s){
+    if(!xpin(s))return 0;
+    io_lock(&s->serial);
+    if(!s->retiring)return 1;
+    xunlock(s);
+    return 0;
+}
+static inline int usb_idle(void){
+    if(usb_starting||usb_pins)return 0;
+    for(unsigned i=0;i<xhost_count;i++)if(xhosts[i].task.run||xhosts[i].waits)return 0;
+    return 1;
+}
 // Only foreground code changes topology. Maintain one invalidation counter
 // instead of summing per-host diagnostics on every network packet.
 static unsigned usb_revision;
@@ -109,6 +143,7 @@ static void retire_branch(XHost *hc,unsigned root,unsigned route){
             if(hc->address_hub==s)xrelease_address(hc);
             s->probe_due=0;
             s->retiring=1;s->pending=0;s->ready=0;
+            if(hc->waits)io_again=1;
         }
     }
     hc->due=1;
@@ -234,14 +269,15 @@ static void xbind(XHost *hc,unsigned index,unsigned port,unsigned route,unsigned
     s->input=xpage(1);s->data=xpage(1);
     if(!s->input||!s->data||!xring(&s->ep0))return;
     unsigned id=0;
-    if(!xcmd(hc,9,0,0,&id)||!id||id>hc->slots)return;
+    if(!xcommand(hc,s,9<<10,0,&id)||!id||id>hc->slots)return;
     s->slot=id;
+    if(s->retiring)return;
     hc->dcbaa[s->slot]=(UINTN)s->output;
     UINT32 *ctl=(void *)s->input;
     xcontext(s,0,0);
     unsigned packet=s->speed>=4?512:s->speed==3?64:8;
     xendpoint(s,&s->ep0,1,X_CONTROL,packet,0);
-    if(!xcmd(hc,11,s->slot,(UINTN)ctl,NULL))return;
+    if(!xep_command(s,11,0,(UINTN)ctl))return;
     if(!s->retiring)s->probe_due=ticks()+ticks_ms(5);
 }
 static __attribute__((cold)) int xdescribe(XSlot *s){
@@ -254,7 +290,7 @@ static __attribute__((cold)) int xdescribe(XSlot *s){
         cp(s->input+2*hc->stride,s->output+hc->stride,hc->stride);
         UINT32 *ep=(void *)(s->input+2*hc->stride);
         ep[1]=(ep[1]&65535)|(m<<16);
-        if(!xcmd(hc,13,s->slot,(UINTN)ctl,NULL))return 0;
+        if(!xep_command(s,13,0,(UINTN)ctl))return 0;
     }
     if(!xctrl(s,0x680,0x100,0,18)||s->data[0]!=18||s->data[1]!=1)return 0;
     s->vid=u16le(s->data+8);s->pid=u16le(s->data+10);
@@ -266,6 +302,7 @@ static __attribute__((cold)) void xprobe(XSlot *s){
     s->probe_due=0;
     int ok=s->cls==USB_STORAGE?xcapacity(s):xdescribe(s);
     if(s->retiring||s->probe_due)return;
+    s->storage_probe=0;
     s->ready=ok;
     usb_revision++;
     if(ok)xmount(s);
@@ -306,6 +343,7 @@ static void xattach(XHost *hc,unsigned port){
 static void xdetach(XHost *hc,unsigned index){
     XSlot *s=hc->slots_used[index];
     unsigned id=s->slot;
+    int disabled=!id||xcmd(hc,10,id,0,NULL);
     usb_revision++;
     if(s->audio)ua_disconnect(s);
     if(s->mouse){panel.pointer=panel.buttons=0;desktop_mouse(panel.mx,panel.my,0,0);}
@@ -313,7 +351,7 @@ static void xdetach(XHost *hc,unsigned index){
         ws_usb_remove(i);usb_disk[i]=NULL;
     }
     s->pending=0;
-    if(id&&!xcmd(hc,10,id,0,NULL)){
+    if(!disabled){
         // A timeout does not prove that the controller stopped bus mastering.
         // Never release those pages or reuse this entry until a controller reset.
         s->retiring=2; s->port=256;hc->quarantined++;return;
@@ -336,16 +374,26 @@ static void xdetach(XHost *hc,unsigned index){
         hc->root[i].waiting=0;hc->root[i].due=ticks()+ticks_ms(100);
     }
 }
-// One-based indices span roots then slots. Retire children before parents.
+static int xheld(XHost *hc,unsigned port){
+    if(!usb_pins)return 0;
+    for(unsigned i=0;i<hc->used;i++){
+        XSlot *s=hc->slots_used[i];
+        if(s&&s->port==port&&s->retiring&&s->users)return 1;
+    }
+    return 0;
+}
+// Keep a held branch intact until the last user leaves. Other root ports
+// can still advance. Retire children before parents.
 // Rebuild the deadline after each action because a command can drain port
 // changes, retire other slots or release address zero. Never cache a pointer.
 static unsigned xpick(XHost *hc,UINT64 now){
-    unsigned item=0,depth=0;
+    unsigned item=0,depth=0,held=0;
     hc->due=1;
     for(unsigned i=0;i<hc->used;i++){
         XSlot *s=hc->slots_used[i];
         if(!s||s->retiring!=1)continue;
         unsigned d=usb_depth(s->route);
+        if(xheld(hc,s->port)){held=1;continue;}
         if(!item||d>depth){item=hc->ports+1+i;depth=d;}
     }
     if(item)return item;
@@ -356,11 +404,11 @@ static unsigned xpick(XHost *hc,UINT64 now){
         item=item<span?item+1:1;
         UINT64 due;
         if(item<=hc->ports){
-            if(!root_allowed(hc,item))continue;
+            if(!root_allowed(hc,item)||(held&&xheld(hc,item)))continue;
             due=hc->root[item].due;
         }else{
             XSlot *s=hc->slots_used[item-hc->ports-1];
-            if(!s||s->retiring)continue;
+            if(!s||s->retiring||(held&&xheld(hc,s->port)))continue;
             due=s->ready&&s->cls==USB_HUB?hub_due(s):s->probe_due;
         }
         if(!due)continue;
@@ -386,21 +434,25 @@ static __attribute__((cold)) void xtopology(XHost *hc){
     }
     if((hc->events[hc->head][3]&1)==hc->cycle)hc->due=1;
 }
+static void xtopology_run(void){
+    xtopology(executing->work.owner);
+}
 static UINT64 xdelay(XHost *hc,UINT64 now,UINT64 delay,int reserve){
     if(hc->state!=X_RUNNING)return delay;
     // An IRQ is sticky in the per-host sequence until usb_events drains it.
     // An imminent timer can go first. Keep all actual deadlines below.
     if(!reserve&&hc->seen!=usb_irqs)return 0;
     if(!hc->mode&&delay>ticks_ms(1))delay=ticks_ms(1);
-    return remaining(now,delay,hc->due);
+    return hc->task.run||usb_closing?delay:remaining(now,delay,hc->due);
 }
-static int usb_events(XHost *hc){
+static int usb_events(XHost *hc,unsigned backlog){
     if(hc->state!=X_RUNNING)return 0;
     UINT64 irq=usb_irqs;
-    if(hc->mode&&hc->seen==irq&&(!hc->due||ticks()<hc->due))return 0;
+    if(hc->mode&&hc->seen==irq&&!backlog&&
+       (hc->task.run||usb_closing||!hc->due||ticks()<hc->due))return 0;
     hc->seen=irq;
     xevent(hc,0,0,NULL,NULL);
-    return hc->due&&ticks()>=hc->due;
+    return !hc->task.run&&!usb_closing&&hc->due&&ticks()>=hc->due;
 }
 // A shared wake vector only increments usb_irqs. Each host observes that
 // sequence independently and consumes only its own event ring on core 0.
@@ -413,7 +465,8 @@ static inline UINT64 usb_window(UINT64 now,UINT64 delay,int reserve){
 static inline UINT64 usb_delay(UINT64 now,UINT64 delay){
     return usb_window(now,delay,0);
 }
-// A caller waiting for a specific TRB owns that ring exclusively.
+// Preserve exclusive foreground claims. Parked USB requests register
+// their TRBs instead, so any pass can also drain HID and isochronous data.
 static void usb_progress(void *owner){
     for(unsigned i=0;i<xhost_count;i++){
         XHost *hc=xhosts+i;
@@ -423,55 +476,77 @@ static void usb_progress(void *owner){
 }
 // Drain every notified ring before starting a topology action. A busy hub
 // cannot consume another host's turn or defer HID and audio completions.
-static XHost *usb_ready_host(void){
+static XHost *usb_ready_host(unsigned backlog){
     static unsigned next;
     unsigned winner=xhost_count;
     for(unsigned i=0;i<xhost_count;i++)
-        if(usb_events(xhosts+i)&&(winner==xhost_count||(winner<next&&i>=next)))winner=i;
+        if(usb_events(xhosts+i,backlog)&&(winner==xhost_count||(winner<next&&i>=next)))winner=i;
     if(winner==xhost_count)return NULL;
     next=winner+1;
     return xhosts+winner;
 }
 static void usb_service(void){
+    unsigned backlog=usb_more;
     usb_more=0;
-    XHost *hc=usb_ready_host();
-    if(hc)xtopology(hc);
+    XHost *hc=usb_ready_host(backlog);
+    if(hc){
+        if(!io_park)xtopology(hc);
+        else if(!task_start(&hc->task,hc,xtopology_run))hc->due=ticks()+ticks_ms(50);
+    }
     if(repeat_due)usb_repeats(ticks());
 }
-static __attribute__((cold)) void usb_online(void){
-    if(xhosts)return;
-    unsigned n=0;
-    for(unsigned i=0;i<device_count;i++)if((devices[i].class_rev>>8)==0x0c0330)n++;
-    if(!n)return;
-    xhosts=xpage((n*sizeof(*xhosts)+4095)/4096);
-    if(!xhosts)return;
-    unsigned running=0;
-    for(unsigned i=0;i<device_count;i++){
-        Device *d=devices+i;
-        if((d->class_rev>>8)!=0x0c0330)continue;
-        XHost *hc=xhosts+xhost_count++;
-        if(xstart(hc,d))running++;
-    }
-    if(!running)return;
-    UINT64 settled=ticks()+ticks_ms(100);
-    for(unsigned j=0;j<xhost_count;j++){
-        XHost *hc=xhosts+j;
-        if(hc->state!=6)continue;
+// The startup task alone touches a controller until its DMA rings and
+// vector are live and the first command completes. Other hosts can run
+// during ownership handoff, reset and the command wait.
+static __attribute__((cold)) void xonline(XHost *hc){
+    if(xstart(hc)){
         xevent(hc,0,0,NULL,NULL);
+        UINT64 settled=ticks()+ticks_ms(100);
         for(unsigned i=1;i<=hc->ports;i++){
             volatile UINT8 *reg=xport(hc,i);
             UINT32 st=mm32(reg,0);
             if(st==0xffffffff)continue;
             xclear(reg,st);
-            if(st&1)hc->root[i].due=settled;
+            if(st&1)hc->due=hc->root[i].due=settled;
         }
         hc->state=X_RUNNING;
         usb_polling|=!hc->mode;
-        hc->due=settled;
+        usb_revision++;
+    }else if(hc->state==5){
+        // Keep every page reserved even if a failed start cannot halt.
+        xwr(hc->op,0,0);
+        xwait(hc->op,4,1,1);
     }
-    usb_service();
+    usb_starting--;
+}
+static void xonline_run(void){
+    xonline(executing->work.owner);
+}
+static __attribute__((cold)) void usb_online(void){
+    if(xhosts||usb_closing)return;
+    unsigned n=0;
+    for(unsigned i=0;i<device_count;i++)if((devices[i].class_rev>>8)==0x0c0330)n++;
+    if(!n)return;
+    xhosts=xpage((n*sizeof(*xhosts)+4095)/4096);
+    if(!xhosts)return;
+    for(unsigned i=0;i<device_count;i++){
+        Device *d=devices+i;
+        if((d->class_rev>>8)!=0x0c0330)continue;
+        XHost *hc=xhosts+xhost_count++;
+        hc->dev=d;hc->state=1;
+    }
+    usb_starting=n;
+    // io_submit prepends tasks. Queue in reverse PCI order for cold boot.
+    while(n){
+        XHost *hc=xhosts+--n;
+        if(!io_park)xonline(hc);
+        else if(!task_start(&hc->task,hc,xonline_run)){
+            hc->state=0;usb_starting--;
+        }
+    }
 }
 static void usb_quiesce(void){
+    usb_closing=1;
     if(!xhost_count)return;
     extern void ws_end(void);
     ws_end();

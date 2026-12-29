@@ -1,3 +1,13 @@
+// Hot-plug fixtures keep control over the desktop but run the same
+// controller tasks and deadlines as the normal engine.
+static void vm_usb_service(void){
+    if(io_work){Engine e={ticks(),0};io_advance(&e);}
+    usb_service();
+}
+static UINT64 vm_usb_delay(UINT64 now,UINT64 delay){
+    delay=usb_delay(now,delay);
+    return io_work?io_window(now,delay):delay;
+}
 // Instrumented VM build only. Never run these writes against real disks.
 volatile UINT32 vm_nest;
 static void vm_irq_check(void){
@@ -195,6 +205,22 @@ static int vm_wake_step(void *ctx,Engine *e){
     timer_dispatch(ticks());
     return IO_DONE;
 }
+static IoMutex vm_mutex;
+static void vm_follower(void){
+    io_lock(&vm_mutex);
+    if(vm_stage++!=5)stop("VM premature lock handoff");
+    io_unlock(&vm_mutex);
+}
+static void vm_leader(void){
+    io_lock(&vm_mutex);io_lock(&vm_mutex);
+    if(vm_stage++!=3||!task_start(&vm_fast,&vm_fast,vm_follower))
+        stop("VM nested submission");
+    task_yield(NULL);
+    if(!vm_fast.wait||!vm_mutex.head||vm_stage++!=4)stop("VM lost child");
+    io_unlock(&vm_mutex);
+    if(!io_locked(&vm_mutex))stop("VM early release");
+    io_unlock(&vm_mutex);
+}
 static void vm_parallel(void){
     UINT32 id=nv_begin(READ_SECTOR,nv.vol.disk.first,1,NULL);
     if(!id||!io_submit(&vm_disk,nv_step,&id,&nv)||
@@ -204,6 +230,13 @@ static void vm_parallel(void){
        io_work||executing||pending_io||nv_io.lease.state!=DMA_FREE||
        u16le(nv.dma->data+510)!=0xaa55||vm_fast.work.result!=IO_DONE||
        vm_slow.work.result!=IO_DONE)stop("VM independent completions");
+    if(!task_start(&vm_slow,&vm_slow,vm_leader))stop("VM lock owner");
+    for(unsigned n=0;io_work&&n<4;n++){
+        Engine turn={ticks(),hz};io_advance(&turn);
+        if(io_work&&turn.delay)stop("VM missed lock wake");
+    }
+    if(io_work||vm_stage!=6||io_locked(&vm_mutex)||vm_mutex.head||vm_mutex.tail)
+        stop("VM lock drain");
     pages_put((UINTN)vm_fast.base);
     pages_put((UINTN)vm_slow.base);
     // A nested checkpoint can consume command_wake. Hand control back
@@ -217,12 +250,18 @@ static void vm_parallel(void){
 }
 // The real verifier must yield through Rust on the control stack and
 // reject this synthetic image before issuing any hardware command.
+static UINT8 *radio_image;
+static void vm_verify_image(void){
+    wifi_install(radio_image,WIFI_SCAN);
+    pages_put((UINTN)radio_image);
+    radio_image=NULL;
+}
 static void vm_radio_check(void){
     UINT64 before=available;
     radio_image=(void *)(UINTN)pages_get(IWL_FW_PAGES,0);
     if(!radio_image)stop("VM radio fixture");
     zero(radio_image,IWL_SIZE);
-    if(!task_start(&radio_task,&wifi,wifi_install_scan))stop("VM radio submit");
+    if(!task_start(&radio_task,&wifi,vm_verify_image))stop("VM radio submit");
     unsigned turns=0;
     while(radio_task.run&&turns++<IWL_SIZE/256+2){
         Engine e={ticks(),hz};
@@ -234,6 +273,21 @@ static void vm_radio_check(void){
        wifi.owned||available+IO_STACK_PAGES!=before)stop("VM invalid radio image");
     pages_put((UINTN)radio_task.base);
     radio_task=(IoTask){0};
+}
+// Cancel the client after submission. Its stack buffer must stay live
+// until the real write and close finish, then be safe to reuse immediately.
+static void vm_remote_pair(void *buffer){
+    if(lab_board(52,buffer,1023))stop("VM remote storage pair");
+}
+static void vm_remote_write(void *data){
+    extern int ws_remote_open(const char *,unsigned,unsigned *);
+    extern int ws_remote_io(unsigned,int,uint64_t,uint8_t *,unsigned,unsigned *);
+    extern int ws_remote_close(unsigned);
+    unsigned h,n;
+    if(ws_remote_open("/efi/EFI/NVTest.txt",26,&h))stop("VM remote open");
+    task_yield(NULL);
+    if(ws_remote_io(h,1,0,data,7,&n)||n!=7||ws_remote_close(h))
+        stop("VM remote write");
 }
 static void vm_check(void){
     vm_irq_check();
@@ -267,7 +321,7 @@ static void vm_check(void){
     sound_action(SOUND_PREVIEW,0,0);
     if(!sound.playing)stop("VM sound start");
     UINT64 audio_end=ticks()+hz;
-    while(sound.playing&&ticks()<audio_end){audio_service();engine_wait(audio_end,0);}
+    while((sound.playing||audio_busy())&&ticks()<audio_end){engine_dispatch();engine_wait(audio_end,0);}
     if(!hd.complete||sound.playing)stop("VM sound DMA");
     if(!hd.irq||!audio_irqs)stop("VM audio interrupt");
     sound_action(SOUND_MUTE,0,0);sound_action(SOUND_PREVIEW,0,0);
@@ -356,11 +410,16 @@ static void vm_check(void){
     if(!pci_device(nv.pci)||nv.pci!=0x80003800)stop("PCI location");
     UINT8 us[1024]={0};
     lab_board(11,us,1023);
-    if(xhost_count!=10||usb_disk[0]||usb_disk[1])stop("VM USB startup blocked");
+    if(xhost_count!=10||usb_starting!=10||usb_disk[0]||usb_disk[1])stop("VM USB startup blocked");
     UINT64 root_end=ticks()+3*hz;
     unsigned passes=0;
     for(;;){
         engine_dispatch();passes++;
+        if(usb_starting){
+            if(ticks()>=root_end)stop("VM controller startup deadline");
+            engine_wait(root_end,0);
+            continue;
+        }
         unsigned pending=0;
         for(unsigned h=0;h<xhost_count;h++){
             XHost *c=xhosts+h;
@@ -371,7 +430,7 @@ static void vm_check(void){
                 if(s&&!s->route&&s->probe_due)pending++;
             }
         }
-        if(!pending&&usb_disk[0]&&usb_disk[1])break;
+        if(!pending&&usb_idle()&&usb_disk[0]&&usb_disk[1])break;
         if(ticks()>=root_end){zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);}
         engine_wait(root_end,0);
     }
@@ -397,7 +456,7 @@ static void vm_check(void){
     if(!primary->mode)stop("No USB vector");
     UINT64 hub_end=ticks()+3*hz;
     for(;;){
-        usb_service();
+        vm_usb_service();
         unsigned mouse=0;
         for(unsigned j=0;j<primary->used;j++){
             XSlot *u=primary->slots_used[j];
@@ -407,7 +466,7 @@ static void vm_check(void){
         if(mouse)break;
         UINT64 t=ticks();
         if(t>=hub_end){zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);}
-        UINT64 wait=usb_delay(t,hub_end-t);
+        UINT64 wait=vm_usb_delay(t,hub_end-t);
         if(wait)engine_idle(ticks(),wait,0);
     }
     // A separate USB sink captures only USB samples, never HDA.
@@ -423,7 +482,7 @@ static void vm_check(void){
         sound_action(SOUND_PREVIEW,0,0);
         if(!sound.playing)stop("VM ISO start");
         audio_end=ticks()+2*hz;
-        while(sound.playing&&ticks()<audio_end){
+        while((sound.playing||audio_busy())&&ticks()<audio_end){
             engine_dispatch();engine_wait(audio_end,0);
         }
         if(sound.playing||pcm->packets!=171||pcm->error||pcm->pipe.fault||pcm->pipe.configured)
@@ -446,7 +505,7 @@ static void vm_check(void){
     UINT64 audio_free=available;
     __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'|'));
     audio_end=ticks()+3*hz;
-    while(out->count==ports&&ticks()<audio_end){
+    while((out->count==ports||!usb_idle()||audio_busy())&&ticks()<audio_end){
         engine_dispatch();engine_wait(audio_end,0);
     }
     if(sound_usb(0)||sound.playing||out->count+1!=ports||available!=audio_free+6)
@@ -464,19 +523,19 @@ static void vm_check(void){
         __asm__ volatile("outb %0,$0xe9"::"a"(mark));
         UINT64 until=ticks()+3*hz,before=usb_irqs;
         for(;;){
-            usb_service();
+            vm_usb_service();
             int key=0,ready=0;
             for(unsigned i=0;i<primary->used;i++){
                 XSlot *u=primary->slots_used[i];
                 if(!u)continue;
                 if(u->cls==3&&u->protocol==1&&u->ready){key+=u->keys;ready++;}
             }
-            if((!op&&key)||(op==1&&!ready)||(op==2&&ready))break;
+            if(usb_idle()&&((!op&&key)||(op==1&&!ready)||(op==2&&ready)))break;
             UINT64 t=ticks();
             if(t>=until){
                 zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);
             }
-            UINT64 wait=usb_delay(t,until-t);
+            UINT64 wait=vm_usb_delay(t,until-t);
             if(wait)engine_idle(ticks(),wait,0);
         }
         if(usb_irqs==before)stop("No USB IRQ wake");
@@ -492,7 +551,7 @@ static void vm_check(void){
     while(!panel.pointer||panel.mx==(int)screen.width/2){
         UINT64 t=ticks();
         if(t>=m_end)stop("Mouse motion failed");
-        engine_idle(t,m_end-t,0);usb_service();
+        engine_idle(t,m_end-t,0);vm_usb_service();
     }
     desktop_tick();
     if(!panel.identify||desk.errors||desk.drops)stop("Desktop identification");
@@ -510,7 +569,7 @@ static void vm_check(void){
             continue;
         }
         for(;;){
-            usb_service();desktop_tick();
+            vm_usb_service();desktop_tick();
             if((phase==2&&foreground()==APP_SETTINGS&&!desk.section&&!desktop_charts())||
                (phase==3&&foreground()==-1&&!desk.menu)||
                (phase==4&&foreground()==APP_FILES&&browser.count&&!desk.menu)||
@@ -536,7 +595,7 @@ static void vm_check(void){
     __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'{'));
     UINT64 wheel_end=ticks()+3*hz;
     while(about.offset==initial_row){
-        usb_service();desktop_tick();
+        vm_usb_service();desktop_tick();
         if(ticks()>=wheel_end){
             zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);
         }
@@ -557,8 +616,13 @@ static void vm_check(void){
     unsigned draws=desk.presents;
     live_frames=1;
     zero(us,sizeof us);
-    if(lab_board(52,us,1023)||lab_board(52,us,1023)||io_test.good!=1||
-       nv_io.lease.state!=DMA_FREE)stop("VM storage step");
+    if(lab_board(52,us,1023))stop("VM storage sample");
+    lab_async(vm_remote_pair,us);
+    while(!lab_async_done()){
+        engine_dispatch();
+        engine_wait(0,0);
+    }
+    if(io_test.good!=1||!nv_queue_idle())stop("VM storage step");
     lab_board_cancel(52);
     if(irq_wait_mode!=IRQ_IDLE||io_test.alarm.fire||timer_cancel(&io_test.alarm))
         stop("VM storage cancel");
@@ -605,13 +669,13 @@ static void vm_check(void){
         UINT64 end=ticks()+4*hz;
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)(step?'$':'#')));
         for(;;){
-            usb_service();
+            vm_usb_service();
             XSlot *root=xfind(peer,hub_root,0);
             if(xfind(primary,hub_root,1)!=sibling||!sibling->ready)stop("Cross-controller removal");
-            if(step?(root&&root->ready):!root)break;
+            if(usb_idle()&&(step?(root&&root->ready):!root))break;
             UINT64 now=ticks();
             if(now>=end)stop("Peer USB hotplug");
-            UINT64 wait=usb_delay(now,end-now);
+            UINT64 wait=vm_usb_delay(now,end-now);
             if(wait)engine_idle(ticks(),wait,0);
         }
     }
@@ -621,7 +685,7 @@ static void vm_check(void){
         __asm__ volatile("outb %0,$0xe9"::"a"(mark));
         UINT64 deadline=ticks()+4*hz;
         for(;;){
-            usb_service();
+            vm_usb_service();
             int mouse=0;
             for(unsigned i=0;i<primary->used;i++){
                 XSlot *u=primary->slots_used[i];
@@ -629,21 +693,21 @@ static void vm_check(void){
                 if(u->route==0x15432&&u->ready&&u->cls==3&&u->protocol==2)mouse++;
             }
             if(xfind(primary,hub_root,1)!=sibling||!sibling->ready)stop("USB sibling detached");
-            if(phase==0&&!mouse&&!panel.pointer&&!xfind(primary,hub_root,2)){
+            if(usb_idle()&&phase==0&&!mouse&&!panel.pointer&&!xfind(primary,hub_root,2)){
                 if(available!=free_usb+25||primary->quarantined)stop("USB branch leak");
                 break;
             }
-            if(phase==1&&mouse){
+            if(usb_idle()&&phase==1&&mouse){
                 if(available!=free_usb)stop("USB branch reuse");
                 break;
             }
-            if(phase==2&&!usb_disk[0])break;
-            if(phase==3&&usb_disk[0])break;
+            if(usb_idle()&&phase==2&&!usb_disk[0])break;
+            if(usb_idle()&&phase==3&&usb_disk[0])break;
             UINT64 t=ticks();
             if(t>=deadline){
                 zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);
             }
-            UINT64 delay=usb_delay(t,deadline-t);
+            UINT64 delay=vm_usb_delay(t,deadline-t);
             if(delay)engine_idle(ticks(),delay,0);
         }
     }
@@ -664,9 +728,14 @@ static void vm_check(void){
     if(!nv_irq_mode)stop("Missing vector");
     unsigned h=0,done=0;
     UINT8 payload[7]={'N','V','M','E','O','K',0},readback[7]={0};
-    if(ws_open("/efi/EFI/NVTest.txt",26,&h) ||
-       ws_io(h,1,0,payload,7,&done) || done!=7 || ws_close(h) ||
-       ws_open("/efi/EFI/NVTest.txt",1,&h) ||
+    lab_async(vm_remote_write,payload);
+    Engine turn={ticks(),hz};
+    io_advance(&turn);
+    if(!remote_job.run||lab_async_done())stop("VM remote submission");
+    lab_async_drain();
+    if(remote_job.run||remote_call.arg||remote_call.ready||!ws_all_idle()||
+       !nv_queue_idle())stop("VM disconnected write drain");
+    if(ws_open("/efi/EFI/NVTest.txt",1,&h) ||
        ws_io(h,0,0,readback,7,&done) || done!=7 ||
        ws_close(h) || !eq(payload,readback,7))stop("NVMe write test failed");
     if(!nv_irqs)stop(nv_waits?"No NVMe interrupts":"No NVMe waits");

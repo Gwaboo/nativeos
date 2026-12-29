@@ -12,6 +12,7 @@ static void (*io_checkpoint)(void *owner);
 static IoRequest *pending_io;
 void device_turn(void);
 #include "work.h"
+#include "mutex.h"
 // Reuse hardware sequence numbers. No clock read or counter store per block.
 static inline void io_batch(void *owner,unsigned serial){
     if(!(serial&7)&&io_checkpoint)io_checkpoint(owner);

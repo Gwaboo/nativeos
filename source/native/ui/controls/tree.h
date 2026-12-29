@@ -105,9 +105,9 @@ static void tree_marker(int x,int y,int open){
     emit_op(left+2*u,top+4*u,5*u,u,FILL,0,display_color(FG));
     if(!open)emit_op(left+4*u,top+2*u,u,5*u,FILL,0,display_color(FG));
 }
-static void tree_draw(Tree *t,Bounds area,TreeLabel describe){
+static int tree_draw(Tree *t,Bounds area,TreeLabel describe){
     Scroll s=tree_scroll(t,area);
-    for(int j=0;j<s.rows&&s.top+j<t->visible;j++){
+    for(int j=body_row;j<s.rows&&s.top+j<t->visible;j++){
         int row=s.top+j,i=t->rows[row],y=area.y+j*TREE_PITCH;
         const TreeNode *n=t->nodes+i;
         char text[72];
@@ -117,6 +117,8 @@ static void tree_draw(Tree *t,Bounds area,TreeLabel describe){
         if(tree_branch(t,i))tree_marker(x,y,n->open);
         else box(x+4,y+10,6,6,ink);
         label(x+21,y+18,end-3,16,row==t->selected?FG:ink,text);
+        if(body_pause(j+1))return 0;
     }
     scroll_draw(s);
+    return 1;
 }

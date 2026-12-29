@@ -7,6 +7,18 @@
 #pragma GCC optimize ("Os")
 #endif
 #include "state.h"
+// One frame owns the command list. Save just the next row on an IRQ or
+// deadline and resume the same window before accepting new input.
+static FrameWork frame_work;
+static int live_frames,body_row;
+static inline int frame_ready(void){
+    return !live_frames||(DISPLAY_WAKE()==frame_work.cursor.wake&&!DISPLAY_DUE());
+}
+static int body_pause(int next){
+    if(frame_ready())return 0;
+    body_row=next;
+    return 1;
+}
 #include "../input/events.h"
 #include "../input/text.h"
 #include "../controls/layout.h"

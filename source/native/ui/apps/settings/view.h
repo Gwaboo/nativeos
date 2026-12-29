@@ -1,27 +1,29 @@
 static void prop(int x,int y,int end,const char *key,const char *value){
     label(x,y,x+185,17,DESK_DIM,key);label(x+198,y,end,18,FG,value);
 }
-static void draw_settings(Bounds b){
+static int draw_settings(Bounds b){
     char v[84];
     Bounds body=settings_body(b);
     int x=body.x,y=b.y+CONTENT_Y,end=x+body.w;
-    begin_layer();
-    if(desk.section==SEC_ABOUT){draw_about(b);return;}
-    if(desk.section==SEC_DEVICES){draw_devices(b);return;}
-    label(x,y+47,end,28,FG,sections[desk.section]);
-    box(x,y+65,end-x,1,DESK_EDGE);
+    if(!body_row)begin_layer();
+    if(desk.section==SEC_ABOUT)return draw_about(b);
+    if(desk.section==SEC_DEVICES)return draw_devices(b);
+    if(!body_row){
+        label(x,y+47,end,28,FG,sections[desk.section]);
+        box(x,y+65,end-x,1,DESK_EDGE);
+    }
     y=body.y;
     if(desk.section==SEC_WIFI){
-        draw_wireless(body);
+        if(!draw_wireless(body))return 0;
         char *p=number(v,wlan.count);
         append_text(p," networks     Enter  Scan     Up / Down  Select     Tab  Sections     Offline");
         statusbar(b,v);
-        return;
+        return 1;
     }
     if(desk.section==SEC_SOUND){
-        draw_sound(body);
+        if(!draw_sound(body))return 0;
         statusbar(b,"O Output   I Input   Left/Right Level   M Mute   Enter Source   Space Preview");
-        return;
+        return 1;
     }
     switch(desk.section){
     case SEC_SYSTEM:
@@ -52,7 +54,7 @@ static void draw_settings(Bounds b){
         prop(x,y+204,end,"Wi-Fi",ui_wifi_status());
         break;
     case SEC_STORAGE:
-        for(int k=0;k<4;k++){
+        for(int k=body_row;k<4;k++){
             if(k>=2&&!panel.drive[k])continue;
             char name[36];
             if(k<2)append_text(name,k?"EFI":"Filesystem");
@@ -69,6 +71,7 @@ static void draw_settings(Bounds b){
                 }
             }else append_text(v,panel.state[k]==4?"Safe to remove":"Unavailable");
             prop(x,y+k*42,end,name,v);
+            if(body_pause(k+1))return 0;
         }
         break;
     case SEC_CPU:
@@ -89,8 +92,9 @@ static void draw_settings(Bounds b){
             prop(x,y+190,end,"Scroll Lock",desk.locks&4?"On":"Off");
             break;
         }
-        unsigned row=0;
-        for(unsigned i=0;i<hw_usb_count();i++){
+        static unsigned row;
+        if(!body_row)row=0;
+        for(unsigned i=body_row;i<hw_usb_count();i++){
             UsbInfo u=hw_usb(i);
             if(!u.port)continue;
             if((int)(row+1)*32>body.h){
@@ -101,6 +105,7 @@ static void draw_settings(Bounds b){
             p=append_text(p,device_usb_type(u));
             append_text(append_text(p,"   /   "),device_usb_status(u));
             label(x,y+row++*32,end,17,FG,v);
+            if(body_pause(i+1))return 0;
         }
         if(!row)label(x,y,end,18,DESK_DIM,"No USB devices");
         break;
@@ -116,4 +121,5 @@ static void draw_settings(Bounds b){
         "Link and address update automatically","Enter  Open Files",
         "Left / Right  Adjust target     M  Max     Enter  Monitor","F11  Toggle keyboard test"};
     statusbar(b,foot[desk.section]);
+    return 1;
 }

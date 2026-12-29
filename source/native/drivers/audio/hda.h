@@ -2,6 +2,14 @@
 #include "pcm.h"
 #include "codec.h"
 #include "stream.h"
+// Command stacks share this gate with deferred stream cleanup. Never
+// hold a USB slot while acquiring it. Topology changes do not wait here.
+static IoMutex audio_control;
+static IoTask audio_task;
+static int audio_closing;
+static inline int audio_busy(void){
+    return audio_task.run||audio_closing||io_locked(&audio_control);
+}
 static void audio_probe(void){
     for(unsigned i=0;i<device_count;i++){
         Device *d=devices+i;
@@ -10,7 +18,7 @@ static void audio_probe(void){
         hd.dev=d;sound.status="HD Audio detected";return;
     }
 }
-static int ha_init(void){
+static int ha_initialize(void){
     if(hd.started)return !hd.fault;
     if(!hd.dev||hd.fault)return 0;
     hd.regs=device_mapping(hd.dev,0,4096,1);
@@ -36,7 +44,10 @@ static int ha_init(void){
     if(!hd.stream[0])hd.codec->ports[1]=0;
     hd.dma=(void *)(UINTN)pages_get(HA_PAGES,1);
     if(!hd.dma||!cache_dma(hd.dma,HA_PAGES*4096))goto failed;
-    zero(hd.dma,HA_PAGES*4096);
+    for(unsigned i=0;i<HA_PAGES;i++){
+        zero(hd.dma+i*4096,4096);
+        if(io_checkpoint&&i+1<HA_PAGES)io_checkpoint(&hd);
+    }
     pci_write16(hd.dev->key,4,pci_read(hd.dev->key,4)|6);
     if((pci_read(hd.dev->key,4)&6)!=6)goto failed;
     if(clock_ready)hd.irq=device_vector(hd.dev,VECTOR_AUDIO);
@@ -49,6 +60,12 @@ static int ha_init(void){
     return 1;
 failed:
     hd.fault=1;sound.status="HD Audio initialization failed";return 0;
+}
+static int ha_init(void){
+    io_lock(&audio_control);
+    int ok=!audio_closing&&ha_initialize();
+    io_unlock(&audio_control);
+    return ok;
 }
 #undef HA8
 #undef HA16

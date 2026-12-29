@@ -79,7 +79,7 @@ static void hub_port(XSlot *h,unsigned j,UINT32 st){
     }
     // USB devices share address zero from reset through Address Device.
     // Debounce all ports concurrently but allow only one reset at a time.
-    // xbind completes synchronously on the controller's event thread.
+    // The host's topology task owns address zero while xbind is parked.
     if(p->phase==HUB_DEBOUNCE&&hc->address_port)return;
     if(p->phase==HUB_RECOVER)xrelease_address(hc);
     unsigned index=xfree_index(hc);

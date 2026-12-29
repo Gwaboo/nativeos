@@ -29,9 +29,18 @@ int main(void){
     syn(81,1234);
     assert(!reply(1235,0x12)&&!reply(1234,0x10));
     assert(reply(1234,0x12)&&tx[5]==81);
-    syn(82,1235);assert(!reply(1235,0x12));
+    syn(82,1235);assert(reply(1235,0x12)&&tx[5]==82);
+    syn(83,1236);assert(!reply(1236,0x12));
+    syn(84,1234);assert(reply(1234,0x12)&&tx[5]==81);
     assert(reply(1234,0x10)&&tx[5]==81);
+    assert(reply(1235,0x10)&&tx[5]==82);
+    lab_keep_path(0xc0000201,1235);
+    assert(!reply(1234,0x10)&&reply(1235,0x10)&&tx[5]==82);
+    syn(85,1236);assert(reply(1236,0x12)&&tx[5]==85);
+    lab_keep_path(0xc0000201,1236);
+    assert(!reply(1235,0x10)&&reply(1236,0x10)&&tx[5]==85);
     lab_listen();assert(!reply(1234,0x10));
+    assert(!reply(1236,0x10));
     syn(82,1234);assert(reply(1234,0x12)&&tx[5]==82);
-    puts("PASS Ethernet replies follow the accepted connection and reset between listeners");
+    puts("PASS Ethernet replies follow two independent accepted connections and reset per listener");
 }

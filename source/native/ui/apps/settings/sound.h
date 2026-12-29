@@ -49,8 +49,8 @@ static void sound_key(int key,int mods){
         if(key==HID_SPACE&&!i)sound_action(SOUND_PREVIEW,0,0);
     }
 }
-static void draw_sound(Bounds b){
-    for(int i=0;i<2;i++){
+static int draw_sound(Bounds b){
+    for(int i=body_row;i<2;i++){
         SoundChannel *c=&sound.channels[i];
         int y=b.y+110*i,end=b.x+b.w;
         label(b.x,y+19,b.x+112,17,i==sound_focus?DESK_ACCENT:FG,i?"Input":"Output");
@@ -71,6 +71,8 @@ static void draw_sound(Bounds b){
             box(t.x,t.y+30,t.w,3,DESK_EDGE);
             if(sound.peak)box(t.x,t.y+30,t.w*sound.peak/100,3,GREEN);
         }
+        if(body_pause(i+1))return 0;
     }
     label(b.x,b.y+220,b.x+b.w,16,DESK_DIM,sound.status);
+    return 1;
 }

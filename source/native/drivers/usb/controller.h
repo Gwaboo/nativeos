@@ -45,6 +45,31 @@ typedef struct {
     UINT64 target;
     unsigned type,*slot,*residual;
 } XCompletion;
+// Only core 0 consumes the event ring. A parked caller lends its stack
+// record until resume, so a different device can drain through its event.
+struct XWait {
+    XCompletion *target;
+    XSlot *device;
+    XWait *next;
+    int result;
+};
+static int xcomplete(XCompletion *c,unsigned id,unsigned status){
+    if(c->slot)*c->slot=id;
+    if(c->residual)*c->residual=status&0xffffff;
+    return status>>24?(int)(status>>24):IO_FAILED;
+}
+static int xroute(XHost *hc,UINT64 ptr,unsigned kind,unsigned id,unsigned status){
+    for(XWait *w=hc->waits;w;w=w->next){
+        XCompletion *c=w->target;
+        if(c->target!=ptr||c->type!=kind)continue;
+        if(!w->result){
+            w->result=xcomplete(c,id,status);
+            io_again=1; // The owner may already have run in this pass.
+        }
+        return 1;
+    }
+    return 0;
+}
 static int xdrain(void *ctx){
     XCompletion *c=ctx;
     XHost *hc=c->hc;
@@ -63,11 +88,10 @@ static int xdrain(void *ctx){
         }
         xaddr(hc->intr,24,(UINTN)&hc->events[hc->head]|8);
         if(c->target&&ptr==c->target&&kind==c->type){
-            if(c->slot)*c->slot=id;
-            if(c->residual)*c->residual=status&0xffffff;
             if((hc->events[hc->head][3]&1)==hc->cycle){hc->due=1;usb_more=1;}
-            hc->code=result;return result?(int)result:IO_FAILED;
+            return xcomplete(c,id,status);
         }
+        if((kind==32||kind==33)&&hc->waits&&xroute(hc,ptr,kind,id,status))continue;
         if(kind==32)xinput_event(hc,ptr,id,result,status&0xffffff);
     }
     // Interrupt moderation can coalesce more than one batch. A ready
@@ -75,36 +99,63 @@ static int xdrain(void *ctx){
     if((hc->events[hc->head][3]&1)==hc->cycle){hc->due=1;usb_more=1;}
     return IO_PENDING;
 }
-static unsigned xevent_limit(XHost *hc,UINT64 target,unsigned type,unsigned *slot,unsigned *residual,UINT64 limit){
+static int xmatched(void *ctx){
+    XWait *w=ctx;
+    int rc=w->result?w->result:xdrain(w->target);
+    return w->device&&w->device->retiring?IO_FAILED:rc;
+}
+static unsigned xevent_limit(XHost *hc,UINT64 target,unsigned type,unsigned *slot,unsigned *residual,
+                             UINT64 limit,XSlot *device){
     XCompletion c={hc,target,type,slot,residual};
-    if(!target){xdrain(&c);return 0;}
-    int rc=io_probe(xdrain,&c,hc,ticks()+limit,hc->mode?ticks_ms(1):ticks_us(20));
-    return rc>0?(unsigned)rc:0;
+    int rc=xdrain(&c);
+    if(!target)return 0;
+    if(!rc&&(!device||!device->retiring)){
+        XWait w={&c,device,hc->waits,0};
+        hc->waits=&w;
+        rc=park_probe(xmatched,&w,NULL,ticks()+limit,hc->mode?ticks_ms(1):ticks_us(20));
+        XWait **at=&hc->waits;
+        while(*at!=&w)at=&(*at)->next;
+        *at=w.next;
+    }
+    hc->code=rc>0&&(!device||!device->retiring)?(unsigned)rc:0;
+    return hc->code;
 }
 // A timed-out endpoint may still own its data page. Detach the branch
 // before anyone can post another transfer to the same DMA storage.
 static unsigned xtransfer(XSlot *s,UINT64 target,unsigned *left,UINT64 limit){
-    unsigned code=xevent_limit(s->host,target,32,NULL,left,limit);
+    unsigned code=xevent_limit(s->host,target,32,NULL,left,limit,s);
     if(!code)retire_branch(s->host,s->port,s->route);
     return code;
 }
 static unsigned xevent(XHost *hc,UINT64 target,unsigned type,unsigned *slot,unsigned *residual){
-    return xevent_limit(hc,target,type,slot,residual,ticks_ms(500));
+    return xevent_limit(hc,target,type,slot,residual,ticks_ms(500),NULL);
 }
-static int xcommand(XHost *hc,unsigned flags,UINT64 input,unsigned *id){
-    UINT64 p=xpush(&hc->command,input,0,flags);
-    xwr(hc->db,0,0);
-    return xevent(hc,p,33,id,NULL)==1;
+static int xcommand(XHost *hc,XSlot *device,unsigned flags,UINT64 input,unsigned *id){
+    unsigned code=0;
+    io_lock(&hc->command_lock);
+    // A timed-out command may still reference its input context. Do not
+    // reuse the command ring or infer successful Disable Slot on this host.
+    if(!hc->command_fault&&(!device||!device->retiring)){
+        UINT64 p=xpush(&hc->command,input,0,flags);
+        xwr(hc->db,0,0);
+        code=xevent(hc,p,33,id,NULL);
+        if(!code){
+            hc->command_fault=1;
+            if(device)retire_branch(hc,device->port,device->route);
+        }
+    }
+    io_unlock(&hc->command_lock);
+    return code==1;
 }
 static int xcmd(XHost *hc,unsigned type,unsigned slot,UINT64 input,unsigned *id){
-    return xcommand(hc,(type<<10)|(slot<<24),input,id);
+    return xcommand(hc,NULL,(type<<10)|(slot<<24),input,id);
 }
 enum { X_RESET_EP=14, X_STOP_EP=15, X_SET_DEQUEUE=16 };
 static int xep_command(XSlot *s,unsigned type,unsigned ep,UINT64 input){
-    return xcommand(s->host,(type<<10)|(ep<<16)|(s->slot<<24),input,NULL);
+    return xcommand(s->host,s,(type<<10)|(ep<<16)|(s->slot<<24),input,NULL)&&!s->retiring;
 }
-static int xstart(XHost *hc,Device *d){
-    hc->state=1;hc->dev=d;
+static int xstart(XHost *hc){
+    Device *d=hc->dev;
     volatile UINT8 *p=mapped(d,0,0x500);
     if(!p||p[0]<32||(p[0]&3)||(mm32(p,0)>>24)!=1)return 0;
     hc->cap=p;hc->op=p+p[0];

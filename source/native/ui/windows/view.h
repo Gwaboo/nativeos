@@ -7,7 +7,7 @@ typedef struct {
     const MenuBar *menus;
     const MenuBar *(*select_menus)(void);
     const NavPane *nav;
-    void (*body)(Bounds);
+    int (*body)(Bounds); // 0 pauses at body_row, 1 completes the body.
     const char *(*title)(char *);
     int (*modal)(void);
     void (*key)(int,int);

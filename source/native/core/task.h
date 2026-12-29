@@ -6,8 +6,11 @@ typedef struct {
     UINT64 *base,*sp;
     IoRequest *wait;
     void (*run)(void);
+    unsigned pages;
 } IoTask;
 static IoTask *executing;
+static IoTask desktop_job;
+static inline void desktop_reclaim(void);
 
 static void task_entry(void) __attribute__((noreturn));
 static void task_entry(void){
@@ -22,6 +25,7 @@ static void task_yield(IoRequest *r){
     IoTask *t=executing;
     t->wait=r;
     io_switch(&t->sp);
+    if(t==&desktop_job)desktop_reclaim();
 }
 static int task_step(void *ctx,Engine *e){
     IoTask *t=ctx;
@@ -34,7 +38,9 @@ static int task_step(void *ctx,Engine *e){
         t->wait=NULL;
     }
     executing=t;
+    io_in_task=1;
     io_switch(&t->sp);
+    io_in_task=0;
     executing=NULL;
     if(*t->base!=IO_GUARD)stop("Device stack overflow");
     if(!t->run)return IO_DONE;
@@ -43,14 +49,50 @@ static int task_step(void *ctx,Engine *e){
     e->delay=0;
     return IO_PENDING;
 }
-static int task_start(IoTask *t,void *owner,void (*run)(void)){
-    if(t->run||!run)return 0;
+static int task_prepare(IoTask *t,unsigned pages){
     if(!t->base){
-        t->base=(void *)(UINTN)pages_get(IO_STACK_PAGES,0);
+        t->base=(void *)(UINTN)pages_get(pages,0);
         if(!t->base)return 0;
-        t->sp=io_frame(t->base,task_entry);
+        t->pages=pages;
+        t->sp=io_frame_pages(t->base,pages,task_entry);
     }
+    return pages<=t->pages;
+}
+static int task_start_pages(IoTask *t,void *owner,void (*run)(void),unsigned pages){
+    if(t->run||!run||!task_prepare(t,pages))return 0;
     if(!io_submit(&t->work,task_step,t,owner))return 0;
     t->run=run;
     return 1;
+}
+static int task_start(IoTask *t,void *owner,void (*run)(void)){
+    return task_start_pages(t,owner,run,IO_STACK_PAGES);
+}
+
+struct IoWaiter { IoWaiter *next; void *id; unsigned ready; };
+static inline void *io_identity(void){return executing?(void *)executing:(void *)&pending_io;}
+static int lock_step(void *ctx,Engine *e){
+    (void)e;
+    return ((IoWaiter *)ctx)->ready?IO_DONE:IO_PENDING;
+}
+void io_lock(IoMutex *m){
+    void *id=io_identity();
+    if(!m->holder||m->holder==id){
+        m->holder=id;m->depth++;return;
+    }
+    IoWaiter waiter={NULL,id,0};
+    if(m->tail)m->tail->next=&waiter;
+    else m->head=&waiter;
+    m->tail=&waiter;
+    IoRequest request={lock_step,&waiter,NULL,INT64_MAX,IO_PENDING};
+    if(!io_park||io_park(&request)!=IO_DONE)stop("I/O lock handoff");
+}
+void io_unlock(IoMutex *m){
+    if(m->holder!=io_identity())stop("Invalid I/O owner");
+    if(--m->depth)return;
+    IoWaiter *w=m->head;
+    if(!w){m->holder=NULL;return;}
+    m->head=w->next;
+    if(!m->head)m->tail=NULL;
+    m->holder=w->id;m->depth=1;w->ready=1;
+    io_again=1;
 }

@@ -164,7 +164,7 @@ static void sta_frame(const UINT8 *f,unsigned len){
     }
 }
 static int sta_select(const UINT8 *name,UINTN size,const UINT8 *pmk){
-    if(!size||size>32||wifi.owned||wifi.dma||io_busy(&wifi)||radio_closing)return 0;
+    if(!size||size>32||wifi.owned||wifi.dma||radio_busy()||io_busy(&wifi))return 0;
     for(unsigned i=0;i<size;i++)if(name[i]<32||name[i]>126)return 0;
     UINT64 seed[4];if(!new_seed(seed))return 0;
     zero((UINT8 *)&sta,sizeof sta);

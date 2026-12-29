@@ -5,6 +5,8 @@ macro_rules! native_version {
 mod boot;
 mod cores;
 mod files;
+mod offload;
+use offload::offload;
 mod telemetry;
 mod wifi;
 
@@ -25,7 +27,7 @@ pub unsafe extern "C" fn firmware_sha256(data: *const u8, size: usize, expected:
     (hash.finalize().as_slice() == digest) as i32
 }
 
-// A single-connection console. The C poller retains ownership of Ethernet,
+// The C poller retains ownership of Ethernet,
 // link changes, DHCP, ARP and ICMP. SSH authenticates the client key.
 use core::{
     cell::RefCell,
@@ -504,9 +506,9 @@ fn interrupt_report(out: &mut Reply) -> fmt::Result {
     )
 }
 
-// Drop an unfinished read-only command if its SSH future is cancelled.
-// A pending batch has more work ready, so pump the desktop and TCP without
-// waiting. No C pointer into the reply is retained across polls.
+// Arm cleanup before the first submission. On cancellation the inner
+// offload drains the pinned reply before this guard releases the audit
+// or measurement, even on disconnect during its first batch.
 async fn board_reply(code: u32, out: &mut Reply, runnable: &core::cell::Cell<bool>) {
     struct Pending(u32);
     impl Drop for Pending {
@@ -516,19 +518,18 @@ async fn board_reply(code: u32, out: &mut Reply, runnable: &core::cell::Cell<boo
             }
         }
     }
-    let mut pending = Pending(0);
-    let n = poll_fn(|_| {
-        let n = unsafe { lab_board(code, out.bytes.as_mut_ptr(), out.bytes.len() as u32) };
-        if n == 0 && matches!(code, 20..=27 | 52) {
-            pending.0 = code;
-            runnable.set(true);
-            Poll::Pending
-        } else {
+    let batched = matches!(code, 20..=27 | 52);
+    let mut pending = Pending(if batched {code} else {0});
+    let n = loop {
+        let n = unsafe { offload(|| lab_board(code, out.bytes.as_mut_ptr(), out.bytes.len() as u32)) }.await;
+        if n != 0 || !batched {
             pending.0 = 0;
-            runnable.set(false);
-            Poll::Ready(n)
+            break n;
         }
-    }).await;
+        poll_fn(|_| {
+            if runnable.replace(!runnable.get()) { Poll::Ready(()) } else { Poll::Pending }
+        }).await;
+    };
     out.len = (n.unsigned_abs() as usize).min(out.bytes.len());
     out.status = (n < 0) as _;
 }
@@ -554,7 +555,7 @@ async fn answer(cmd: Command, runnable: &core::cell::Cell<bool>) -> Reply {
   Command::Nvme|Command::Fs=>storage_reply(&mut out,cmd),
   Command::WifiJoin=>out.write_str("Use the encrypted provisioning channel.\r\n"),
   Command::SelectWifi(name,n)=>{
-    if unsafe {lab_wifi_select(name.as_ptr(),n)}!=0 {out.write_str("Checking selected WPA2 network. Use wifi for status.\r\n")}
+    if unsafe { offload(|| lab_wifi_select(name.as_ptr(),n)) }.await!=0 {out.write_str("Checking selected WPA2 network. Use wifi for status.\r\n")}
     else {out.status=1;out.write_str("Radio busy or unavailable.\r\n")}
   },
   Command::Board(code)=>{board_reply(code,&mut out,runnable).await;Ok(())},
@@ -566,7 +567,7 @@ async fn answer(cmd: Command, runnable: &core::cell::Cell<bool>) -> Reply {
   Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
   Command::Help=>out.write_str("desktop  Display state or files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\nio test  One second of paired read-only NVMe and USB checks\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Hardware clock\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\nirq latency    Timer IRQ to foreground while awake, 100 ms\r\njitter   100 ms live timer lateness and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
-  Command::Boot(b,n)=>boot::answer(&b[..n],&mut out),
+  Command::Boot(b,n)=>unsafe { offload(|| boot::answer(&b[..n],&mut out)) }.await,
   Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out,runnable).await{out.status=1;}Ok(())},
   Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},
   Command::PowerOff=>out.write_str("Powering off.\r\n"),
@@ -578,26 +579,41 @@ async fn answer(cmd: Command, runnable: &core::cell::Cell<bool>) -> Reply {
 }
 
 async fn serve<'a, 'b>(
-    opened: &core::cell::Cell<bool>,
-    runnable: &core::cell::Cell<bool>,
+    slot: &Slot,
+    peer: &Slot,
     reboot: &core::cell::Cell<Option<Command>>,
     session: Session<'a, 'b>,
 ) -> Result<(), TransportError<Session<'a, 'b>>> {
     let mut packet = [0u8; 35000];
     let mut server = Transport::new(&mut packet, session);
     let mut channel = server.accept().await?;
-    opened.set(true);
-    display(1);
+    // Only an authenticated channel can claim the device and file APIs.
+    // Keep this role until close, even if the other session disconnects.
+    let observer = peer.role.get() == Role::Primary;
+    slot.role.set(if observer { Role::Observer } else { Role::Primary });
+    if peer.role.get() == Role::Idle {
+        display(1);
+    }
+    let runnable = &slot.runnable;
     match channel.request() {
+        Request::Sftp if observer => {
+            channel.write_all_stderr(READ_ONLY).await?;
+            channel.exit(1).await
+        }
         Request::Sftp => files::run(channel, runnable).await,
-        Request::Exec(Command::WifiJoin) => {
+        Request::Exec(Command::WifiJoin) if !observer => {
             // Binary stdin only. Never put credentials in shell text or argv.
             let mut b = zeroize::Zeroizing::new([0u8;65]);
-            let ok = channel.read_exact_stdin(&mut *b).await? == b.len() && wifi::join(&b);
+            let ok = channel.read_exact_stdin(&mut *b).await? == b.len()
+                && unsafe { offload(|| wifi::join(&b)) }.await;
             drop(b);
             channel.exit(if ok {0} else {1}).await
         }
         Request::Exec(cmd) => {
+            if observer && !observable(cmd) {
+                channel.write_all_stderr(READ_ONLY).await?;
+                return channel.exit(1).await;
+            }
             if matches!(cmd,Command::Reboot|Command::PowerOff){reboot.set(Some(cmd));}
             let reply = answer(cmd, runnable).await;
             channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
@@ -610,6 +626,9 @@ async fn serve<'a, 'b>(
                 .await
         }
         Request::Shell => {
+            if observer {
+                channel.write_all_stdout(READ_ONLY).await?;
+            }
             channel
                 .write_all_stdout(concat!("OptiPlex Lab ", native_version!(), " | type help\r\nlab> ").as_bytes())
                 .await?;
@@ -633,6 +652,13 @@ async fn serve<'a, 'b>(
                             } else {
                                 parse(core::str::from_utf8(&input[..used]).unwrap_or(""))
                             };
+                            if observer && !observable(cmd) {
+                                channel.write_all_stdout(READ_ONLY).await?;
+                                channel.write_all_stdout(b"lab> ").await?;
+                                used = 0;
+                                overflow = false;
+                                continue;
+                            }
                             let reply = answer(cmd, runnable).await;
                             channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
                             if matches!(cmd,Command::Reboot|Command::PowerOff) {
@@ -659,11 +685,150 @@ async fn serve<'a, 'b>(
     }
 }
 
-// The sole executor and poll loop. Each call services a single accepted
-// connection. Recreate the socket after close to avoid a long TIME_WAIT.
-fn pump(iface: &mut Interface, set: &RefCell<SocketSet<'_>>) -> bool {
-    let (_, received) = with_transport(iface, set, || unsafe { lab_service(0) });
-    finish_turn(iface, set, received)
+const READ_ONLY: &[u8] = b"Primary console busy. Read only: status, net, irq, help, exit.\r\n";
+fn observable(cmd: Command) -> bool {
+    matches!(cmd, Command::Status | Command::Net | Command::Irq | Command::Help | Command::Exit)
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Role {
+    #[default]
+    Idle,
+    Primary,
+    Observer,
+}
+struct Slot {
+    handle: SocketHandle,
+    role: core::cell::Cell<Role>,
+    runnable: core::cell::Cell<bool>,
+}
+
+unsafe extern "C" {
+    fn lab_keep_path(ip: u32, port: u16);
+    fn lab_async_busy() -> i32;
+}
+impl Slot {
+    fn add<'a>(sockets: &mut SocketSet<'a>, buf: &'a mut [u8; 32768]) -> Self {
+        let (rx, tx) = buf.split_at_mut(16384);
+        let mut socket = tcp::Socket::new(tcp::SocketBuffer::new(rx), tcp::SocketBuffer::new(tx));
+        socket.set_timeout(Some(Duration::from_secs(300)));
+        socket.set_nagle_enabled(false);
+        socket.set_ack_delay(None);
+        Self {
+            handle: sockets.add(socket),
+            role: Default::default(),
+            runnable: Default::default(),
+        }
+    }
+
+    fn release(&self, peer: &Slot) {
+        if self.role.replace(Role::Idle) != Role::Idle && peer.role.get() == Role::Idle {
+            display(0);
+        }
+    }
+
+    async fn listen(
+        &self,
+        peer: &Slot,
+        set: &RefCell<SocketSet<'_>>,
+        address: Ipv4Address,
+        keys: &[u8; 64],
+        client: VerifyingKey,
+        mut rng: ChaCha20Rng,
+    ) {
+        loop {
+            // Reset only this socket. Its peer may still be sending, closing
+            // or waiting for the final ACK of its handshake.
+            {
+                let mut sockets = set.borrow_mut();
+                let other = sockets.get::<tcp::Socket>(peer.handle).remote_endpoint();
+                let (ip, port) = other.map(|ep| {
+                    let smoltcp::wire::IpAddress::Ipv4(ip) = ep.addr;
+                    (u32::from(ip), ep.port)
+                }).unwrap_or_default();
+                unsafe { lab_keep_path(ip, port) };
+                let tcp = sockets.get_mut::<tcp::Socket>(self.handle);
+                tcp.abort();
+                if tcp.listen((address, 2222)).is_err() {
+                    return;
+                }
+            }
+            let mut syn = None;
+            let connected = poll_fn(|_| {
+                let sockets = set.borrow();
+                let tcp = sockets.get::<tcp::Socket>(self.handle);
+                match tcp.state() {
+                    tcp::State::Listen if syn.is_none() => Poll::Pending,
+                    tcp::State::SynReceived => {
+                        let first = syn.get_or_insert_with(now);
+                        if now() - *first > Duration::from_secs(8) {
+                            Poll::Ready(false)
+                        } else {
+                            Poll::Pending
+                        }
+                    }
+                    state => Poll::Ready(state == tcp::State::Established),
+                }
+            }).await;
+            if !connected {
+                continue;
+            }
+            let reboot = core::cell::Cell::new(None);
+            {
+                let session = Session {
+                    stream: Stream { set, handle: self.handle },
+                    rng: ChaCha20Rng::from_rng(&mut rng),
+                    host: SecretKey::Ed25519 {
+                        secret_key: SigningKey::from_bytes(keys[..32].try_into().unwrap()),
+                    },
+                    client,
+                };
+                let mut fut = core::pin::pin!(serve(self, peer, &reboot, session));
+                let started = now();
+                poll_fn(|ctx| {
+                    let timeout = if self.role.get() == Role::Idle { 20 } else { 900 };
+                    if !set.borrow().get::<tcp::Socket>(self.handle).is_open()
+                        || now() - started > Duration::from_secs(timeout)
+                    {
+                        // Preserve captures until the in-flight call finishes.
+                        // The peer stays runnable even during a slow flush.
+                        if self.role.get() == Role::Primary && unsafe { lab_async_busy() } != 0 {
+                            return Poll::Pending;
+                        }
+                        Poll::Ready(())
+                    } else if fut.as_mut().poll(ctx).is_ready() {
+                        Poll::Ready(())
+                    } else {
+                        Poll::Pending
+                    }
+                }).await;
+            }
+            // Drop the pinned future and finish any device cleanup before
+            // relinquishing ownership. TCP close itself never holds the slot.
+            self.runnable.set(false);
+            if self.role.get() == Role::Primary { files::release().await; }
+            if reboot.get().is_none() {
+                self.release(peer);
+            }
+            set.borrow_mut().get_mut::<tcp::Socket>(self.handle).close();
+            let end = now() + Duration::from_secs(2);
+            poll_fn(|_| {
+                if now() >= end || !set.borrow().get::<tcp::Socket>(self.handle).is_open() {
+                    Poll::Ready(())
+                } else {
+                    Poll::Pending
+                }
+            }).await;
+            match reboot.get() {
+                Some(Command::Reboot) => unsafe { lab_reboot() },
+                Some(Command::PowerOff) => unsafe { lab_poweroff() },
+                _ => continue,
+            }
+            // The C callbacks enqueue a request. A failed reset must not
+            // leave the new listener marked as an authenticated primary.
+            self.release(peer);
+        }
+    }
 }
 
 fn finish_turn(iface: &mut Interface, set: &RefCell<SocketSet<'_>>, mut runnable: bool) -> bool {
@@ -747,110 +912,49 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
         let _ = ips.push(IpCidr::new(address.into(), 24));
     });
     let mut ctx = Context::from_waker(Waker::noop());
+    let mut storage = [SocketStorage::EMPTY, SocketStorage::EMPTY];
+    let mut sockets = SocketSet::new(&mut storage[..]);
+    let mut first_buf = [0; 32768];
+    let mut second_buf = [0; 32768];
+    let a = Slot::add(&mut sockets, &mut first_buf);
+    let b = Slot::add(&mut sockets, &mut second_buf);
+    let set = RefCell::new(sockets);
+    let mut first = core::pin::pin!(a.listen(&b, &set, address, k, client, ChaCha20Rng::from_rng(&mut rng)));
+    let mut second = core::pin::pin!(b.listen(&a, &set, address, k, client, ChaCha20Rng::from_rng(&mut rng)));
+    display(0);
+    unsafe { lab_listen() };
+    let runnable = || a.runnable.get() || b.runnable.get();
     loop {
-        display(0);
-        unsafe { lab_listen() };
-        let mut rbuf = [0u8; 16384];
-        let mut tbuf = [0u8; 16384];
-        let mut socket = tcp::Socket::new(
-            tcp::SocketBuffer::new(&mut rbuf[..]),
-            tcp::SocketBuffer::new(&mut tbuf[..]),
-        );
-        socket.set_timeout(Some(Duration::from_secs(300)));
-        socket.set_nagle_enabled(false);
-        socket.set_ack_delay(None);
-        if socket.listen((address, 2222)).is_err() {
-            return;
-        }
-        let mut storage = [SocketStorage::EMPTY];
-        let mut sockets = SocketSet::new(&mut storage[..]);
-        let h = sockets.add(socket);
-        let set = RefCell::new(sockets);
-        let mut syn = None;
-        loop {
-            if !pump(&mut iface, &set) {
-                return;
+        let (resume, received) = with_transport(&mut iface, &set, || {
+            if first.as_mut().poll(&mut ctx).is_ready() || second.as_mut().poll(&mut ctx).is_ready() {
+                return None;
             }
-            let mut s = set.borrow_mut();
-            let tcp = s.get_mut::<tcp::Socket>(h);
-            if tcp.state() == tcp::State::Established {
-                break;
-            }
-            if tcp.state() == tcp::State::SynReceived {
-                let seen = syn.get_or_insert_with(now);
-                if now() - *seen > Duration::from_secs(8) {
-                    tcp.abort()
-                }
+            let primary = if a.role.get() == Role::Primary {
+                Some(first.as_mut())
+            } else if b.role.get() == Role::Primary {
+                Some(second.as_mut())
             } else {
-                syn = None;
-            }
-            if !tcp.is_open() {
-                break;
-            }
-        }
-        if !set.borrow().get::<tcp::Socket>(h).may_send() {
-            continue;
-        }
-        let mut session_seed = [0u8; 32];
-        rng.fill_bytes(&mut session_seed);
-        let session = Session {
-            stream: Stream {
-                set: &set,
-                handle: h,
-            },
-            rng: ChaCha20Rng::from_seed(session_seed),
-            host: SecretKey::Ed25519 {
-                secret_key: SigningKey::from_bytes(k[..32].try_into().unwrap()),
-            },
-            client,
-        };
-        let opened = core::cell::Cell::new(false);
-        let reboot = core::cell::Cell::new(None);
-        let runnable = core::cell::Cell::new(false);
-        let mut fut = core::pin::pin!(serve(&opened, &runnable, &reboot, session));
-        let started = now();
-        loop {
-            let (result, received) = with_transport(&mut iface, &set, || {
-                let result = fut.as_mut().poll(&mut ctx);
-                if result.is_ready() { return Some(result); }
-                // Give a due continuation one turn before the next packet.
-                // A short, interruptible deferral returns through with_transport
-                // first, so no callback can retain the previous stack frame.
-                match unsafe { lab_service((!runnable.get()) as i32) } {
-                    -1 => None,
-                    1 => Some(fut.as_mut().poll(&mut ctx)),
-                    _ => Some(result),
+                None
+            };
+            // A command timer belongs to the primary only. Resume it before
+            // the next RX turn and never borrow another session's callback.
+            let service = unsafe { lab_service((primary.is_some() && !runnable()) as i32) };
+            if service == 1 {
+                if let Some(mut owner) = primary {
+                    if owner.as_mut().poll(&mut ctx).is_ready() {
+                        return None;
+                    }
                 }
-            });
-            let Some(result) = result else { continue };
-            if result.is_ready() {
-                break;
             }
-            if !finish_turn(&mut iface, &set, received || runnable.get()) {
-                return;
-            }
-            if !set.borrow().get::<tcp::Socket>(h).is_open()
-                || now() - started > Duration::from_secs(if opened.get() { 900 } else { 20 })
-            {
-                break;
-            }
-        }
-        set.borrow_mut().get_mut::<tcp::Socket>(h).close();
-        let end = now() + Duration::from_secs(2);
-        while now() < end {
-            if !pump(&mut iface, &set) {
-                return;
-            }
-            let state = set.borrow().get::<tcp::Socket>(h).state();
-            if matches!(state, tcp::State::TimeWait | tcp::State::Closed) {
-                break;
-            }
-        }
-
-        match reboot.get() {
-            Some(Command::Reboot) => unsafe { lab_reboot() },
-            Some(Command::PowerOff) => unsafe { lab_poweroff() },
+            Some(service)
+        });
+        match resume {
+            None => return,
+            Some(-1) => continue,
             _ => (),
+        }
+        if !finish_turn(&mut iface, &set, received || runnable()) {
+            return;
         }
     }
 }
