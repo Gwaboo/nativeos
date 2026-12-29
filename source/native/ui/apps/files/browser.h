@@ -20,8 +20,9 @@ static void file_command(int cmd);
 enum { FILE_LIST, FILE_VIEW, FILE_PATH, FILE_MKDIR, FILE_RENAME, FILE_REMOVE, FILE_RUN };
 typedef struct {char name[256];uint64_t size;int dir,volume;} Item;
 static struct {
-    char history[FILE_HISTORY][PATH_CAP],edit[PATH_CAP],status[100];
-    char preview[FILE_LINES][73];
+    char history[FILE_HISTORY][PATH_CAP],status[100];
+    // A prompt replaces the preview. Closing either returns to the listing.
+    union {char preview[FILE_LINES][73],edit[PATH_CAP];};
     Item items[FILE_PAGE];
     unsigned first;
     int count,more,page,sel,offset,lines,mode,index,length;
@@ -104,29 +105,33 @@ static int file_join(char *out,const char *name){
     append_text(p,name);
     return 1;
 }
-static void file_go(const char *path){
-    char tmp[PATH_CAP];
-    unsigned n=copy_text(tmp,sizeof tmp,path)-tmp;
-    while(n>1&&tmp[n-1]=='/')tmp[--n]=0;
-    if(tmp[0]!='/'){file_message("Enter an absolute folder path");return;}
-    if(browser.length&&!same_text(tmp,file_path())){
+static void file_go_prefix(const char *path,unsigned n){
+    while(n>1&&path[n-1]=='/')n--;
+    if(!n||path[0]!='/'){file_message("Enter an absolute folder path");return;}
+    if(browser.length&&(str_count(file_path())!=n||__builtin_memcmp(path,file_path(),n))){
         if(browser.index+1==FILE_HISTORY)browser.first=(browser.first+1)%FILE_HISTORY;
         else browser.index++;
     }
     browser.length=browser.index+1;
-    __builtin_memcpy(file_path(),tmp,n+1);
+    char *dst=file_path();
+    if(dst!=path)__builtin_memmove(dst,path,n);
+    dst[n]=0;
     browser.page=0;file_list();
 }
+static unsigned file_path_len(const char *s){
+    unsigned n=str_count(s);
+    return n<PATH_CAP?n:PATH_CAP-1;
+}
+static void file_go(const char *path){file_go_prefix(path,file_path_len(path));}
 static void file_history(int delta){
     int i=browser.index+delta;
     if(i<0||i>=browser.length)return;
     browser.index=i;browser.page=0;file_list();
 }
 static unsigned file_parent(const char *s){
-    char path[PATH_CAP];
-    unsigned n=copy_text(path,sizeof path,s)-path;
-    while(n&&path[n-1]!='/')n--;
-    if(n){path[n>1?n-1:1]=0;file_go(path);}
+    unsigned n=file_path_len(s);
+    while(n&&s[n-1]!='/')n--;
+    if(n)file_go_prefix(s,n);
     return n;
 }
 static void file_up(void){
@@ -166,7 +171,7 @@ static void file_open(void){
         if(!file_read_link(path,dst)){file_message("Invalid shortcut");return;}
         go_target(dst);return;
     }
-    uint8_t *buf=(uint8_t *)document_buffer;
+    uint8_t *buf=(uint8_t *)document_buffer();
     int n=file_transfer(path,1,buf,FILE_LINES*72);
     if(n<0){file_message(n==FILE_NO_HANDLE?"Cannot open file":"Read failed");return;}
     int line=0,col=0;browser.preview[0][0]=0;
@@ -264,12 +269,9 @@ static void file_key(int k,int mods){
     if(k==HID_ESC&&browser.mode==FILE_LIST){win_action(APP_FILES,WIN_CLOSE);return;}
     if(k==HID_ESC||k==HID_BACKSPACE||((mods&MOD_ALT)&&k==HID_UP)){file_command(ACT_UP);return;}
     if(browser.mode==FILE_VIEW){scroll_key(file_scroll(desk.windows[APP_FILES].b),k);return;}
-    if(k==HID_UP||k==HID_DOWN){file_step(k==HID_DOWN?1:-1);return;}
-    if(k==HID_HOME||k==HID_END){
-        if(browser.count){browser.sel=k==HID_HOME?0:browser.count-1;file_step(0);}
-        return;
-    }
-    if(k==HID_ENTER)file_command(ACT_OPEN);
+    if(k==HID_UP||k==HID_DOWN)file_step(k==HID_DOWN?1:-1);
+    else if(k==HID_HOME||k==HID_END)file_step(row_key(k,browser.sel,0,browser.count-1)-browser.sel);
+    else if(k==HID_ENTER)file_command(ACT_OPEN);
     else if(k==HID_PAGE_UP||k==HID_PAGE_DOWN){
         int step=k==HID_PAGE_UP?-1:1;
         if(computer())file_step(step*file_rows());else file_page(step);

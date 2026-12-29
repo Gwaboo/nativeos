@@ -4,7 +4,7 @@
 static int sound_stop(unsigned in){
     if(!sound_active(in))return 1;
     XSlot *usb=sound_usb(in);
-    return usb?ua_stop(usb,in):ha_stop(in);
+    return usb?ua_stream(usb,in,0):ha_stop(in);
 }
 // Return true only for a successful change that should be persisted.
 static int sound_change(unsigned action,unsigned in,unsigned value){
@@ -31,7 +31,7 @@ static int sound_change(unsigned action,unsigned in,unsigned value){
         // Do not start DMA unless its completion can retire asynchronously.
         if(!task_prepare(&audio_task,IO_STACK_PAGES))goto failed;
         XSlot *usb=sound_usb(in);
-        if(!(usb?ua_start(usb,in):ha_start(in)))goto failed;
+        if(!(usb?ua_stream(usb,in,1):ha_start(in)))goto failed;
     }
     return action==SOUND_SELECT||action==SOUND_VOLUME||(!in&&action==SOUND_MUTE);
 failed:

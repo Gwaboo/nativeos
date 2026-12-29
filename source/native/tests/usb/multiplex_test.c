@@ -58,7 +58,7 @@ static int nested(IoRequest *r){
     return resume(r);
 }
 static int bot(IoRequest *r){
-    XWait *w=hc.waits;
+    XCompletion *w=hc.waits;
     assert(w&&w->device==&disk&&disk.users==1&&io_locked(&disk.serial));
     unsigned index=pass++%3;
     if(!index){
@@ -69,26 +69,26 @@ static int bot(IoRequest *r){
         UINT8 *csw=input+3840;
         memset(csw,0,13);memcpy(csw,"USBS",4);csw[4]=disk.tag;
     }
-    assert(channel_pending(&w->target->ring->channel)==1);
-    event(0,w->target->target,32,1,w->target->ep,1u<<24);
+    assert(channel_pending(&w->ring->channel)==1);
+    event(0,w->target,32,1,w->ep,1u<<24);
     usb_progress(NULL);
     return resume(r);
 }
 static int removed(IoRequest *r){
-    XWait *w=hc.waits;
+    XCompletion *w=hc.waits;
     assert(w&&w->device==&disk&&disk.users==1);
     retire_branch(&hc,1,0);
     assert(!xpin(&disk)&&!xpick(&hc,ticks())&&!hc.due);
     peer.probe_due=1;
     assert(xpick(&hc,ticks())==2);
     peer.probe_due=0;hc.due=0;
-    assert(channel_draining(&w->target->ring->channel));
-    event(0,w->target->target,32,1,w->target->ep,(1u<<24)|12);
+    assert(channel_draining(&w->ring->channel));
+    event(0,w->target,32,1,w->ep,(1u<<24)|12);
     unsigned head=hc.head;
     assert(resume(r)==IO_FAILED&&hc.head==head);
     usb_progress(NULL);
-    assert(hc.head==head+1&&w->result==IO_FAILED&&!*w->target->residual);
-    EngineChannel *c=&w->target->ring->channel;
+    assert(hc.head==head+1&&w->result==IO_FAILED&&!*w->residual);
+    EngineChannel *c=&w->ring->channel;
     assert(!channel_pending(c)&&!channel_begin(c,0));
     return IO_FAILED;
 }

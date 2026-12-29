@@ -42,7 +42,7 @@ static int store_action(unsigned index,unsigned op){
 static int fd,console_active;
 static unsigned servicing,probes;
 extern int ws_mount(void);
-extern void console_run(uint32_t ip, const unsigned char *keys,const unsigned char *seed);
+#include "../session_stack.h"
 uint64_t lab_time(void){struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts);return ts.tv_sec*1000ULL+ts.tv_nsec/1000000;}
 // Force the first handshake packet through a borrowed service call. A
 // subsequent empty direct poll must not wait before the next executor turn.
@@ -361,7 +361,7 @@ int main(void){
  client_guards();
 #endif
  console_active=1;
- console_run(0xc0000202,keys,seed);
+ network_session(0xc0000202,keys,seed);
  return 1;
 }
 

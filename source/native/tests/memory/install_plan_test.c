@@ -9,7 +9,7 @@ enum { BASE=2048, LENGTH=393216, END=BASE+LENGTH, BLOCKS=END+33, FAT=3072, DATA=
 static uint8_t *image;
 static DiskPlan plan,review;
 static const uint8_t did[16]={1},pid[16]={2};
-static unsigned writes,flushes,fail_at;
+static unsigned reads,writes,flushes,fail_at;
 static uint64_t log_lba[32];
 enum { OK, WRITE, PARTIAL, FLUSH, READBACK, FOREIGN };
 static int fault;
@@ -25,6 +25,7 @@ static int trip(int stage){
 }
 static int read_disk(void *ctx,uint64_t lba,unsigned n,uint8_t *out){
     assert(ctx==image&&n&&n<=DP_BATCH&&lba+n<=BLOCKS);
+    reads++;
     if(trip(READBACK))return 0;
     memcpy(out,sector(lba),n*512);
     return 1;
@@ -46,6 +47,10 @@ static DiskIO io={NULL,BLOCKS,read_disk,write_disk,flush_disk};
 static void blank_test(void){
     io.blocks=BASE+DP_MIN+33;
     assert(!disk_scan(&plan,&io)&&plan.blank&&plan.slots==1);
+    assert(reads==2); // One read for each complete GPT region.
+    sector(io.blocks-2)[511]=1;
+    assert(disk_scan(&review,&io)&&!writes);
+    sector(io.blocks-2)[511]=0;
     assert(disk_apply(&plan,&io)&&!writes);
     assert(disk_select(&plan,&io,0,DP_MIN,did,did));
     sector(BASE+1000)[5]=1;
@@ -71,7 +76,7 @@ static void publish(void){
     DiskMap *m=&review.after;
     uint32_t crc=dp_crc(m->entries,sizeof m->entries);
     for(unsigned i=0;i<2;i++){
-        uint8_t *h=m->header[i];
+        uint8_t *h=i?m->backup:m->primary;
         dp_put32(h+88,crc);dp_put32(h+16,gpt_checksum(h,92));
         memcpy(sector(i?BLOCKS-1:1),h,512);
         memcpy(sector(i?END:2),m->entries,sizeof m->entries);

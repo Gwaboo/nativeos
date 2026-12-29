@@ -41,15 +41,17 @@ static void label(int x,int y,int end,int size,uint32_t c,const char *text){
         pen+=g->advance*em;
     }
 }
-static unsigned alpha(const Glyph *g,int x,int y){
-    return (unsigned)x<(unsigned)g->w && (unsigned)y<(unsigned)g->h?
-        coverage[g->at+y*g->w+x]:0;
+static inline const unsigned char *master_row(const Glyph *g,int y){
+    return (unsigned)y<(unsigned)g->h?master_ink+2u*glyph_rows[g->at+y]:NULL;
+}
+static inline unsigned alpha(const unsigned char *row,int x,int width){
+    return row&&(unsigned)x<(unsigned)width?row[x]:0;
 }
 static void letter_span(const DrawOp *op,int x,int y,int n,uint32_t *dst){
     int em=op->arg>>7;
     const Glyph *g=glyph_face(op->arg&127,em);
     if(em>=11&&em<=14){
-        const unsigned char *row=coverage+g->at+(y-op->y)*g->w+(x-op->x);
+        const unsigned char *row=hinted_ink+g->at+(y-op->y)*g->w+(x-op->x);
         for(int i=0;i<n;i++)if(row[i])dst[i]=tint(dst[i],op->ink,row[i]);
         return;
     }
@@ -62,7 +64,7 @@ static void letter_span(const DrawOp *op,int x,int y,int n,uint32_t *dst){
         unsigned u=(x-op->x)*step+step/8;
         const unsigned char *rows[4];
         for(int j=0;j<4;j++,v+=(int)(step/4))
-            rows[j]=((unsigned)v>>10)<(unsigned)g->h?coverage+g->at+(v>>10)*g->w:NULL;
+            rows[j]=master_row(g,v>>10);
         for(int i=0;i<n;i++,u+=step){
             unsigned sum=0;
             for(int k=0;k<4;k++){
@@ -80,10 +82,11 @@ static void letter_span(const DrawOp *op,int x,int y,int n,uint32_t *dst){
         return;
     }
     int v=(2*(y-op->y)+1)*8192/em-128,b=v>>8,t=v&255;
+    const unsigned char *upper=master_row(g,b),*lower=master_row(g,b+1);
     for(int i=0;i<n;i++){
         int u=(2*(x+i-op->x)+1)*8192/em-128,a=u>>8,s=u&255;
-        unsigned top=alpha(g,a,b)*(256-s)+alpha(g,a+1,b)*s;
-        unsigned bot=alpha(g,a,b+1)*(256-s)+alpha(g,a+1,b+1)*s;
+        unsigned top=alpha(upper,a,g->w)*(256-s)+alpha(upper,a+1,g->w)*s;
+        unsigned bot=alpha(lower,a,g->w)*(256-s)+alpha(lower,a+1,g->w)*s;
         unsigned m=(top*(256-t)+bot*t)>>16;
         if(m)dst[i]=tint(dst[i],op->ink,m);
     }

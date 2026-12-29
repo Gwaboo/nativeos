@@ -94,7 +94,7 @@ int main(void){
     unsigned char seed[32];assert(getrandom(seed,32,0)==32);
     wired.addr=0x0a00020f;mac[0]=2;mac[5]=15;
     wired.route=(LeaseRoute){0xffffff00,0x0a000202,0x0a000203};
-    console_run(wired.addr,NULL,seed);
+    network_session(wired.addr,NULL,seed);
     slirp_cleanup(gw);
     fprintf(stderr,"Native client tx=%u rx=%u status=%u\n",ntx,nrx,fail);
     return !finished||fail;

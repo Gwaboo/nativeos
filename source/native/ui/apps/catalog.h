@@ -14,11 +14,13 @@ enum { ACT_CLOSE=100, ACT_OPEN, ACT_CREATE, ACT_RENAME, ACT_DELETE, ACT_PATH, AC
 // restores that window without resetting its page.
 enum { GO_HOME=APPS, GO_COMPUTER, GO_DESKTOP_DIR, GO_DESKTOP, GO_SETTINGS };
 enum { GO_ELAPSED=GO_SETTINGS+SECTIONS };
-typedef struct { const char *label;int key,to; } Launcher;
+// Keep labels inline. Repeated per-row pointers each cost an EFI relocation.
+typedef struct {char text[20],hint[14];uint16_t command;} MenuEntry;
+typedef struct {MenuEntry row;uint8_t key;} Launcher;
 static const Launcher launchers[]={
-    {"Files",HID_F2,GO_HOME},{"Console",HID_F3,APP_CONSOLE},{"Monitor",HID_F4,APP_MONITOR},
-    {"Settings",HID_F5,APP_SETTINGS},{"Notepad",HID_F7,APP_NOTEPAD},
-    {"Computer",HID_F8,GO_COMPUTER},{"Elapsed",0,GO_ELAPSED},{"Store",0,APP_STORE},
-    {"Show desktop",HID_F12,GO_DESKTOP}
+    {{"Files","",GO_HOME},HID_F2},{{"Console","",APP_CONSOLE},HID_F3},
+    {{"Monitor","",APP_MONITOR},HID_F4},{{"Settings","",APP_SETTINGS},HID_F5},
+    {{"Notepad","",APP_NOTEPAD},HID_F7},{{"Computer","",GO_COMPUTER},HID_F8},
+    {{"Elapsed","",GO_ELAPSED},0},{{"Store","",APP_STORE},0},{{"Show desktop","",GO_DESKTOP},HID_F12}
 };
 enum { LAUNCHERS=sizeof launchers/sizeof launchers[0] };

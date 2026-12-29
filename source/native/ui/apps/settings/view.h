@@ -13,22 +13,15 @@ static int draw_settings(Bounds b){
         box(x,y+65,end-x,1,DESK_EDGE);
     }
     y=body.y;
-    if(desk.section==SEC_WIFI){
+    switch(desk.section){
+    case SEC_SOUND:
+        if(!draw_sound(body))return 0;
+        break;
+    case SEC_WIFI:
         if(!draw_wireless(body))return 0;
-        char *p=number(v,wlan.count);
-        append_text(p," networks     Enter  Scan     Up / Down  Select     Tab  Sections     Offline");
+        append_text(number(v,wlan.count)," networks     Enter  Scan     Up / Down  Select     Tab  Sections     Offline");
         statusbar(b,v);
         return 1;
-    }
-    if(desk.section==SEC_SOUND){
-        if(!draw_sound(body))return 0;
-#ifdef NATIVE_OUTPUT
-        if(settings_warning){statusbar(b,settings_warning);return 1;}
-#endif
-        statusbar(b,"O Output   I Input   Left/Right Level   M Mute   Enter Source   Space Preview");
-        return 1;
-    }
-    switch(desk.section){
     case SEC_SYSTEM:
         prop(x,y,end,"Computer",PLATFORM_MODEL);
         prop(x,y+40,end,"Version","Native " NATIVE_VERSION "   /   Bare metal");
@@ -43,7 +36,7 @@ static int draw_settings(Bounds b){
     case SEC_DISPLAY:
         draw_displays(body);
         if(timing.remaining){statusbar(b,display_help());return 1;}
-        body=display_wall(body);
+        body=display_controls(body,1);
         break;
     case SEC_NETWORK:
         ui_ip(v);prop(x,y,end,"IPv4   /   DHCP",v);
@@ -130,7 +123,8 @@ static int draw_settings(Bounds b){
     static const char *const foot[]={"Enter  Open Monitor",NULL,
         "Link and address update automatically","Enter  Open Files",
         UI_FREQ_CONTROL?"Left / Right  Adjust target     M  Max     Enter  Monitor":"Enter  Open Monitor",
-        "F11  Toggle keyboard test"};
+        "F11  Toggle keyboard test",
+        [SEC_SOUND]="O Output   I Input   Left/Right Level   M Mute   Enter Source   Space Preview"};
 #ifdef NATIVE_OUTPUT
     if(settings_warning){statusbar(b,settings_warning);return 1;}
 #endif

@@ -1,28 +1,8 @@
 // Once the runtime image is resident the 128 KiB service stage is free.
 // A parked command keeps its page until its matching reply arrives.
 static int iwl_runtime_cmd(unsigned code,const void *data,unsigned bytes){
-    unsigned idx=wifi.commands,wide=code>255,h=wide?8:4,n=h+bytes;
-    if(idx>=255||bytes>4096-h||!iwl_radio_on())return 0;
-    UINT32 ticket=iwl_command_begin(ticks_ms(250));
+    UINT32 ticket=iwl_submit(code,data,bytes,1);
     if(!ticket)return 0;
-    wifi.response=NULL;
-    UINT8 *cmd=wifi.dma+(1+idx%32)*4096;
-    UINT8 *tfd=wifi.dma+4096*IWL_TX+128*idx;
-    zero(cmd,h);zero(tfd,128);
-    cmd[0]=code;cmd[1]=code>>8;cmd[2]=idx;
-    if(wide){cmd[4]=bytes;cmd[5]=bytes>>8;}
-    cp(cmd+h,data,bytes);
-    // TB0 is the first 20 bytes. TB1 contains the remainder.
-    unsigned first=n>20?20:n;
-    tfd[3]=1+(n>first);
-    *(UINT32 *)(tfd+4)=(UINTN)cmd;
-    *(UINT16 *)(tfd+8)=first<<4;
-    if(n>first){
-        UINT32 addr=(UINTN)(cmd+first);
-        cp(tfd+10,(const UINT8 *)&addr,4);
-        *(UINT16 *)(tfd+14)=(n-first)<<4;
-    }
-    dma_publish32(&IW(0x460),++wifi.commands);
     const UINT8 *p=iwl_reply(ticket,code);
     if(!p)return 0;
     wifi.response=p+8;wifi.ack++;return 1;

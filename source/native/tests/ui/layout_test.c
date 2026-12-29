@@ -80,11 +80,11 @@ static void check_navigation(Bounds b){
 // must never be converted into a dialog ID.
 static void file_tabs(int file_count,int edit_count,int second){
     key_event(HID_F,MOD_ALT);
-    assert(desk.menu==MENU_BAR&&menu_items()==file_count&&menu_entry(file_count-1).command==ACT_CLOSE);
+    assert(desk.menu==MENU_BAR&&menu_items()==file_count&&menu_entry(file_count-1)->command==ACT_CLOSE);
     key_event(HID_RIGHT,0);
-    assert(menu_items()==edit_count&&menu_entry(0).command==ACT_PATH);
-    if(edit_count>1)assert(menu_entry(1).command==second&&menu_entry(2).command==ACT_DELETE);
-    if(edit_count==4)assert(menu_entry(3).command==ACT_SHORTCUT);
+    assert(menu_items()==edit_count&&menu_entry(0)->command==ACT_PATH);
+    if(edit_count>1)assert(menu_entry(1)->command==second&&menu_entry(2)->command==ACT_DELETE);
+    if(edit_count==4)assert(menu_entry(3)->command==ACT_SHORTCUT);
     key_event(HID_ESC,0);
 }
 static void context_checks(Bounds b){
@@ -94,7 +94,7 @@ static void context_checks(Bounds b){
     static const char *const labels[]={"New folder","Rename","Delete..."};
     for(int i=0;i<3;i++){
         app_click(APP_FILES,b,b.x+SIDE+16,b.y+LIST_Y+4,1);
-        assert(desk.menu==MENU_FILE&&same_text(menu_entry(i+1).text,labels[i]));
+        assert(desk.menu==MENU_FILE&&same_text(menu_entry(i+1)->text,labels[i]));
         mouse_event((UiInput){.x=desk.menu_x+14,.y=desk.menu_y+18+POPUP_STEP*(i+1),.buttons=1});
         mouse_event((UiInput){0});
         assert(!desk.menu&&browser.mode==prompts[i]);
@@ -115,7 +115,7 @@ static void context_checks(Bounds b){
     file_go("/efi");
     file_tabs(2,1,0);
     popup(MENU_FILE,10,10,APP_FILES);
-    assert(menu_items()==2&&menu_entry(0).command==ACT_OPEN&&menu_entry(1).command==ACT_REFRESH);
+    assert(menu_items()==2&&menu_entry(0)->command==ACT_OPEN&&menu_entry(1)->command==ACT_REFRESH);
     key_event(HID_ESC,0);
     file_go("/usb");
     file_tabs(3,3,ACT_RENAME);
@@ -124,8 +124,8 @@ static void context_checks(Bounds b){
     file_go(TRASH_PATH);
     file_tabs(3,3,ACT_SHORTCUT);
     popup(MENU_FILE,10,10,APP_FILES);
-    assert(menu_entry(1).command==ACT_SHORTCUT&&same_text(menu_entry(1).text,"Move to Home"));
-    assert(menu_entry(2).command==ACT_DELETE);
+    assert(menu_entry(1)->command==ACT_SHORTCUT&&same_text(menu_entry(1)->text,"Move to Home"));
+    assert(menu_entry(2)->command==ACT_DELETE);
     key_event(HID_ESC,0);
     file_go("/");popup(MENU_START,2,2,0);
     media++;apps_media_changed();assert(desk.menu==MENU_START);

@@ -19,7 +19,7 @@ int main(void){
     assert(pad.prompt==NOTE_SAVE&&strstr(pad.name,"Untitled.c"));
     key_event(HID_F5,0);assert(pad.prompt==NOTE_SAVE);
     key_event(HID_ESC,0);assert(!pad.prompt);
-    key_event(HID_R,MOD_ALT);assert(desk.menu==MENU_BAR&&menu_entry(0).command==NOTE_CMD_RUN);
+    key_event(HID_R,MOD_ALT);assert(desk.menu==MENU_BAR&&menu_entry(0)->command==NOTE_CMD_RUN);
     key_event(HID_ENTER,0);assert(note_result.value==42&&pad.prompt==NOTE_C_RESULT);
     key_event(HID_ESC,0);
     strcpy(pad.text,"int main(){while(1){}}");
@@ -37,7 +37,7 @@ int main(void){
 #ifdef NATIVE_TINYCC
     strcpy(pad.text,"int f(int x){return x*x;} int main(){return f(9);}");
     key_event(HID_R,MOD_ALT);
-    assert(menu_entry(1).command==NOTE_CMD_TINY);
+    assert(menu_entry(1)->command==NOTE_CMD_TINY);
     key_event(HID_DOWN,0);key_event(HID_ENTER,0);
     assert(pad.prompt==NOTE_C_RESULT&&note_compiler&&!note_result.error);
     assert(note_result.value==81&&pad.dirty&&!opened);

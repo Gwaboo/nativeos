@@ -10,10 +10,9 @@ static int dp_blank(DiskPlan *p,const DiskIO *io){
     return 1;
 }
 static int dp_map_same(DiskPlan *p,const DiskIO *io,const DiskMap *m){
-    return dp_same(p,io,0,1,m->mbr)&&dp_same(p,io,1,1,m->header[0])&&
-           dp_same(p,io,2,DP_TABLE,m->entries)&&
-           dp_same(p,io,p->blocks-33,DP_TABLE,m->entries)&&
-           dp_same(p,io,p->blocks-1,1,m->header[1]);
+    const uint8_t *raw=(const uint8_t *)m;
+    return dp_same(p,io,0,DP_TABLE+2,raw)&&
+           dp_same(p,io,p->blocks-33,DP_TABLE+1,raw+offsetof(DiskMap,entries));
 }
 static int dp_verify(DiskPlan *p,const DiskIO *io,int saved){
     if(!dp_map_same(p,io,saved?&p->after:&p->before))return 0;
@@ -30,7 +29,7 @@ static void dp_init(DiskPlan *p,const uint8_t disk_guid[16]){
     dp_put32(a+12,p->blocks-1>UINT32_MAX?UINT32_MAX:(uint32_t)(p->blocks-1));
     m->mbr[510]=0x55;m->mbr[511]=0xaa;
     for(unsigned i=0;i<2;i++){
-        uint8_t *h=m->header[i];
+        uint8_t *h=i?m->backup:m->primary;
         __builtin_memcpy(h,"EFI PART",8);
         dp_put32(h+8,0x10000);dp_put32(h+12,92);
         dp_put64(h+24,i?p->blocks-1:1);dp_put64(h+32,i?1:p->blocks-1);
@@ -50,7 +49,7 @@ static const char *disk_select(DiskPlan *p,const DiskIO *io,unsigned index,uint6
     if(index>=p->slots||sectors<DP_MIN||sectors>p->slot[index].count||sectors%DP_ALIGN)
         return "Select a whole MiB within the displayed range.";
     const DiskGap *gap=p->slot+index;
-    const uint8_t *id=p->blank?disk_guid:p->before.header[0]+56;
+    const uint8_t *id=p->blank?disk_guid:p->before.primary+56;
     if(!id||!guid||dp_zero(id,16)||dp_zero(guid,16)||same_bytes(id,guid,16))
         return "Invalid disk or partition ID.";
     for(unsigned i=0;i<DP_ENTRIES;i++)
@@ -82,7 +81,7 @@ static const char *disk_select(DiskPlan *p,const DiskIO *io,unsigned index,uint6
     __builtin_memcpy(e->guid,guid,16);
     uint32_t crc=dp_crc(p->after.entries,sizeof p->after.entries);
     for(unsigned i=0;i<2;i++){
-        uint8_t *h=p->after.header[i];
+        uint8_t *h=i?p->after.backup:p->after.primary;
         dp_put32(h+88,crc);dp_put32(h+16,gpt_checksum(h,92));
     }
     if(!dp_check_headers(&p->after,p->blocks))return "Invalid proposed GPT.";
@@ -100,16 +99,16 @@ static unsigned dp_edits(DiskPlan *p,DiskEdit *edits){
         for(unsigned j=0;j<2;j++){
             unsigned i=1-j;
             uint64_t base=p->old_first+6*i;
-            edits[n++]=(DiskEdit){base+1,1,o->info[i],v->info[i]};
-            edits[n++]=(DiskEdit){base,1,o->boot[i],v->boot[i]};
+            edits[n++]=(DiskEdit){base+1,1,o->record[i].info,v->record[i].info};
+            edits[n++]=(DiskEdit){base,1,o->record[i].boot,v->record[i].boot};
         }
     }
-    // UEFI Â§5.3.2. Write and verify the backup before touching the primary.
+    // UEFI §5.3.2. Write and verify the backup before touching the primary.
     const DiskMap *a=&p->before,*b=&p->after;
     for(unsigned j=0;j<2;j++){
         unsigned i=1-j;
         edits[n++]=(DiskEdit){i?p->blocks-33:2,DP_TABLE,a->entries,b->entries};
-        edits[n++]=(DiskEdit){i?p->blocks-1:1,1,a->header[i],b->header[i]};
+        edits[n++]=(DiskEdit){i?p->blocks-1:1,1,i?a->backup:a->primary,i?b->backup:b->primary};
     }
     if(p->blank)edits[n++]=(DiskEdit){0,1,a->mbr,b->mbr};
     return n;

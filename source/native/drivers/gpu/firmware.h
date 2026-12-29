@@ -10,7 +10,7 @@ static unsigned gpu_count;
 // A layout lookup key, independent of addresses, connector order and
 // advertised resolutions. Only called after validation of every EDID block.
 // EDID 1.x bytes 8..15 are PNP manufacturer, product and numeric serial.
-static uint64_t gpu_sink_key(const uint8_t *e){
+static __attribute__((cold)) uint64_t gpu_sink_key(const uint8_t *e){
     unsigned vendor=(e[8]<<8)|e[9];
     if(vendor&0x8000)return 0;
     for(unsigned shift=0;shift<=10;shift+=5){
@@ -62,7 +62,7 @@ static void gpu_forget_sink(unsigned index){
     gpu_timings[index].count=0;gpu_sink_id[index]=0;
 }
 
-static void gpu_firmware(void){
+static __attribute__((cold)) void gpu_firmware(void){
     gpu_count=0;
     for(unsigned j=0;j<8;j++)gpu_forget_sink(j);
     if(!screen_aperture_size)return;

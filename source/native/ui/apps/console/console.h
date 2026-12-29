@@ -5,22 +5,24 @@ static struct {
     char lines[96][77],input[74],previous[74];
     int written,scroll;Editor editor;
 } term;
-static void terminal_line(const char *s){
+static char *terminal_row(void){
     char *row=term.lines[term.written%96];
-    copy_text(row,77,s);term.written=(term.written+1)%192;
+    term.written=(term.written+1)%192;
     if(!term.written)term.written=96;
     term.scroll=0;
+    return row;
 }
+static void terminal_line(const char *s){copy_text(terminal_row(),77,s);}
 static void terminal_text(const char *s){
-    char tmp[77];
     while(*s){
+        char *row=terminal_row();
         unsigned n=0;
         while(*s&&*s!='\n'&&n<76){
-            if(*s!='\r')tmp[n++]=*s;
+            if(*s!='\r')row[n++]=*s;
             s++;
         }
         if(*s=='\n')s++;
-        tmp[n]=0;terminal_line(tmp);
+        row[n]=0;
     }
 }
 static void terminal_report(unsigned code){
@@ -72,12 +74,29 @@ static void terminal_elapsed(void){
 #ifdef NATIVE_X64_HOST
 #include "drivers.h"
 #endif
+// Tab completion and launch dispatch use the same command names.
+static const struct {char name[10];uint8_t target;} terminal_commands[]={
+    {"files",GO_HOME},{"computer",GO_COMPUTER},{"notepad",APP_NOTEPAD},{"monitor",APP_MONITOR},
+    {"settings",GO_SETTINGS+SEC_SYSTEM},{"elapsed",GO_ELAPSED},{"store",APP_STORE},
+    {"help",0},{"status",0},{"net",0},{"cpu",0},{"temp",0},{"freq",0},{"mem",0},{"fs",0},{"ls",0},{"app",0},
+#ifdef NATIVE_X64_HOST
+    {"driver",0},
+#endif
+    {"dma",0},{"board",0},{"usb",0},{"audio",0},{"wifi",0},{"pci",0},{"rtc",0},{"sensors",0},
+    {"sata",0},{"watchdog",0},{"clear",0},{"exit",0}
+};
+enum { TERMINAL_COMMANDS=sizeof terminal_commands/sizeof terminal_commands[0] };
 static void terminal_run(void){
     char v[120],*p;
     char *s=term.previous;
     copy_text(s,sizeof term.previous,term.input);term.input[0]=0;edit_reset(&term.editor,term.input,0);
     append_text(append_text(v,"> "),s);terminal_line(v);
     if(!*s)return;
+    for(unsigned i=0;i<TERMINAL_COMMANDS;i++){
+        if(terminal_commands[i].target&&same_text(s,terminal_commands[i].name)){
+            nav_open(terminal_commands[i].target);return;
+        }
+    }
     if(same_text(s,"clear"))term.written=0;
     else if(same_text(s,"help")){
         terminal_line(UI_FREQ_CONTROL?"status   net   cpu   temp   freq [MHz|max]   mem   fs   ls [path]":
@@ -93,13 +112,6 @@ static void terminal_run(void){
         terminal_line("driver    Load, replace or inspect a local driver. Type driver for help.");
 #endif
     }else if(same_text(s,"exit"))win_action(APP_CONSOLE,WIN_CLOSE);
-    else if(same_text(s,"files"))nav_open(GO_HOME);
-    else if(same_text(s,"computer"))nav_open(GO_COMPUTER);
-    else if(same_text(s,"notepad"))nav_open(APP_NOTEPAD);
-    else if(same_text(s,"monitor"))nav_open(APP_MONITOR);
-    else if(same_text(s,"settings"))nav_open(GO_SETTINGS+SEC_SYSTEM);
-    else if(same_text(s,"elapsed"))nav_open(GO_ELAPSED);
-    else if(same_text(s,"store"))nav_open(APP_STORE);
 #ifdef NATIVE_X64_HOST
     else if(same_text(s,"driver")||begins(s,"driver "))terminal_driver(s[6]?s+7:"");
 #endif
@@ -170,15 +182,10 @@ static void terminal_key(int k,int mods){
         copy_text(term.input,sizeof term.input,k==HID_UP?term.previous:"");edit_reset(&term.editor,term.input,0);
     }
     else if(k==HID_TAB){
-        static const char *const commands[]={"help","status","net","cpu","temp","freq","mem","fs","ls","app",
-#ifdef NATIVE_X64_HOST
-            "driver",
-#endif
-            "dma","board","usb","audio","wifi","pci","rtc","sensors","sata","watchdog","files","computer","notepad","monitor","settings","elapsed","store","clear","exit"};
         const char *match=NULL;
-        for(unsigned j=0;j<sizeof commands/sizeof commands[0];j++)if(begins(commands[j],term.input)){
+        for(unsigned j=0;j<TERMINAL_COMMANDS;j++)if(begins(terminal_commands[j].name,term.input)){
             if(match)return;
-            match=commands[j];
+            match=terminal_commands[j].name;
         }
         if(match){copy_text(term.input,sizeof term.input,match);edit_reset(&term.editor,term.input,0);}
     }

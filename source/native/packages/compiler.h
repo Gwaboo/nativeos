@@ -58,14 +58,7 @@ static int tiny_restore(void){
     unsigned a[3];
     tiny_installed=0;
     int rc=ws_stat(TINY_DIR,0,a);
-    if(rc==2){
-        store_busy=1;
-        ws_save_begin();
-        int ok=tiny_change(0);
-        ws_save_end();
-        store_busy=0;
-        return ok;
-    }
+    if(rc==2)return store_action(STORE_TINYCC,1);
     if(rc||(a[1]&0170000)!=0040000)return store_message("Cannot access the TinyCC folder.",0);
     rc=ws_stat(TINY_FILE,0,a);
     if(rc==2)return 1;

@@ -45,6 +45,6 @@ static void nav_request(int request){
 }
 static int nav_shortcut(int key){
     if(key==HID_F6){nav_open(GO_SETTINGS+SEC_SYSTEM);return 1;}
-    for(int i=0;key&&i<LAUNCHERS;i++)if(key==launchers[i].key){nav_open(launchers[i].to);return 1;}
+    for(int i=0;key&&i<LAUNCHERS;i++)if(key==launchers[i].key){nav_open(launchers[i].row.command);return 1;}
     return 0;
 }

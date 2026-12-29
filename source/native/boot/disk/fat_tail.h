@@ -11,7 +11,7 @@ static uint64_t dp_minimum(const DiskFat *f){
 // Walk the FAT32 root, refusing ambiguous, incomplete or oversized roots.
 static int dp_data_root(DiskPlan *p,const DiskIO *io,uint64_t first,DiskFat *f){
     static const char system_names[][9]={"EFI     ","BOOT    ","BOOTMGR ","RECOVERY","WINDOWS "};
-    const uint8_t *b=f->boot[0];
+    const uint8_t *b=f->record[0].boot;
     uint32_t c=u32le(b+44),budget=4096,proof=f->proof;
     int end=0;
     while(c>=2&&c<=f->highest+1&&budget>=f->spc){
@@ -40,16 +40,16 @@ static int dp_data_root(DiskPlan *p,const DiskIO *io,uint64_t first,DiskFat *f){
 static int dp_fat(DiskPlan *p,const DiskIO *io,uint64_t first,uint64_t count,DiskFat *f){
     if(count<DP_MIN||count>UINT32_MAX||first>io->blocks||count>io->blocks-first)return 0;
     __builtin_memset(f,0,sizeof *f);
-    const uint8_t *b=f->boot[0];
-    if(!dp_read(io,first,1,f->boot[0])||(b[0]!=0xe9&&(b[0]!=0xeb||b[2]!=0x90))||
+    const uint8_t *b=f->record[0].boot;
+    if(!dp_read(io,first,2,(uint8_t *)&f->record[0])||(b[0]!=0xe9&&(b[0]!=0xeb||b[2]!=0x90))||
        same_bytes(b+3,(const uint8_t *)"NTFS    ",8)||same_bytes(b+3,(const uint8_t *)"EXFAT   ",8)||
        same_bytes(b+3,(const uint8_t *)"-FVE-FS-",8)||b[65]||
        u16le(b+510)!=0xaa55||!same_bytes(b+82,(const uint8_t *)"FAT32   ",8)||
        u16le(b+11)!=512||u16le(b+14)<8||b[16]!=2||u16le(b+17)||u16le(b+19)||
        b[21]!=0xf8||u16le(b+22)||(u32le(b+28)&&u32le(b+28)!=first)||
        u16le(b+40)||u16le(b+42)||u16le(b+48)!=1||u16le(b+50)!=6||
-       (b[66]!=0x29&&b[66]!=0x28)||!dp_read(io,first+6,1,f->boot[1])||
-       !same_bytes(f->boot[1],b,512))return 0;
+       (b[66]!=0x29&&b[66]!=0x28)||!dp_read(io,first+6,2,(uint8_t *)&f->record[1])||
+       !same_bytes(f->record[1].boot,b,512))return 0;
     uint32_t total=u32le(b+32),size=u32le(b+36),root=u32le(b+44),reserved=u16le(b+14);
     uint64_t data=reserved+2ull*size;
     f->spc=b[13];
@@ -60,8 +60,8 @@ static int dp_fat(DiskPlan *p,const DiskIO *io,uint64_t first,uint64_t count,Dis
     if(clusters<65525||clusters>0x0fffffee||root<2||root>clusters+1||
        (uint64_t)size*128<clusters+2||size>0x200000)return 0;
     for(unsigned i=0;i<2;i++){
-        uint8_t *s=f->info[i];
-        if(!dp_read(io,first+1+6*i,1,s)||u32le(s)!=0x41615252||
+        uint8_t *s=f->record[i].info;
+        if(u32le(s)!=0x41615252||
            u32le(s+484)!=0x61417272||u32le(s+508)!=0xaa550000)return 0;
         uint32_t free_count=u32le(s+488),next=u32le(s+492);
         if((free_count!=UINT32_MAX&&free_count>clusters)||
@@ -98,8 +98,8 @@ static void dp_reduce(DiskPlan *p){
     *f=p->original;
     uint32_t clusters=((uint32_t)p->new_count-f->data)/f->spc;
     for(unsigned i=0;i<2;i++){
-        dp_put32(f->boot[i]+32,(uint32_t)p->new_count);
-        dp_put32(f->info[i]+488,clusters-f->used);
-        dp_put32(f->info[i]+492,UINT32_MAX); // No stale allocation hint.
+        dp_put32(f->record[i].boot+32,(uint32_t)p->new_count);
+        dp_put32(f->record[i].info+488,clusters-f->used);
+        dp_put32(f->record[i].info+492,UINT32_MAX); // No stale allocation hint.
     }
 }

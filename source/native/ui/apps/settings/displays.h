@@ -31,10 +31,12 @@ static int display_sync(void){
     unsigned id=had?displays.list[displays.selected].id:0;
     displays.count=ui_monitors(displays.list);
     displays.loaded=1;displays.revision=rev;
-    displays.selected=0;
-    for(unsigned i=0;i<displays.count;i++)if(displays.list[i].primary)displays.selected=i;
-    for(unsigned i=0;had&&i<displays.count;i++)if(displays.list[i].id==id)displays.selected=i;
-    display_select(displays.selected);
+    unsigned selected=0;
+    for(unsigned i=0;i<displays.count;i++){
+        if(had&&displays.list[i].id==id){selected=i;break;}
+        if(displays.list[i].primary)selected=i;
+    }
+    display_select(selected);
     if(before&&!seconds)displays.message="Display trial ended.";
     if(desk.drag==DRAG_MONITOR)desk.drag=DRAG_NONE;
     desk.dirty=1;
@@ -161,12 +163,17 @@ static DisplayMap display_map(Bounds body){
     }
     return map;
 }
-static void display_submit(UiMonitor *layout,unsigned primary){
-    if(display_sync()||timing.remaining)return;
-    int x=layout[primary].x,y=layout[primary].y;
+// Rebase every layout on its primary. Copy only at commit, after checking
+// the output list again. Failed moves leave the snapshot untouched.
+static void display_submit(unsigned primary,int x,int y){
+    if(display_sync()||timing.remaining||primary>=displays.count)return;
+    UiMonitor layout[DISPLAY_MAX];
+    __builtin_memcpy(layout,displays.list,displays.count*sizeof *layout);
+    layout[displays.selected].x=x;layout[displays.selected].y=y;
+    int left=layout[primary].x,top=layout[primary].y;
     for(unsigned i=0;i<displays.count;i++){
         layout[i].primary=i==primary;
-        if(display_independent(layout+i)){layout[i].x-=x;layout[i].y-=y;}
+        if(display_independent(layout+i)){layout[i].x-=left;layout[i].y-=top;}
     }
     if(!ui_arrange(layout,displays.count)){
         displays.message="This arrangement is unavailable. The previous layout is still active.";
@@ -179,11 +186,8 @@ static void display_submit(UiMonitor *layout,unsigned primary){
 }
 static void display_primary(void){
     if(display_sync()||!displays.count)return;
-    UiMonitor *m=displays.list+displays.selected;
-    if(m->primary||!m->selectable)return;
-    UiMonitor layout[DISPLAY_MAX];
-    for(unsigned i=0;i<displays.count;i++)layout[i]=displays.list[i];
-    display_submit(layout,displays.selected);
+    const UiMonitor *m=displays.list+displays.selected;
+    if(!m->primary&&m->selectable)display_submit(displays.selected,m->x,m->y);
 }
 // Move to the closest free edge. Never leave a pointer-sized gap between
 // adjacent displays. Alignment near the top, bottom or centre snaps exactly.
@@ -197,17 +201,13 @@ static int display_align(int requested,int start,int extent,int size,int toleran
 }
 static void display_place(int x,int y,int tolerance){
     unsigned pick=displays.selected,primary=DISPLAY_MAX;
-    UiMonitor layout[DISPLAY_MAX];
-    for(unsigned i=0;i<displays.count;i++){
-        layout[i]=displays.list[i];
-        if(layout[i].primary)primary=i;
-    }
-    if(primary==DISPLAY_MAX||!display_independent(layout+pick))return;
-    UiMonitor *m=layout+pick;
-    int w=m->width,h=m->height;
+    const UiMonitor *m=displays.list+pick;
+    if(!display_independent(m))return;
+    int w=m->width,h=m->height,best_x=m->x,best_y=m->y;
     int64_t best=INT64_MAX;
     for(unsigned i=0;i<displays.count;i++){
-        UiMonitor *a=layout+i;
+        const UiMonitor *a=displays.list+i;
+        if(a->primary)primary=i;
         if(i==pick||!display_independent(a))continue;
         int end=a->x+(int)a->width,bottom=a->y+(int)a->height;
         int xx=display_align(x,a->x,a->width,w,tolerance);
@@ -219,15 +219,14 @@ static void display_place(int x,int y,int tolerance){
             if(cost>=best)continue;
             unsigned j=0;
             for(;j<displays.count;j++){
-                UiMonitor *q=layout+j;
+                const UiMonitor *q=displays.list+j;
                 if(j!=pick&&display_independent(q)&&l<q->x+(int)q->width&&l+w>q->x&&
                    t<q->y+(int)q->height&&t+h>q->y)break;
             }
-            if(j==displays.count){best=cost;m->x=l;m->y=t;}
+            if(j==displays.count){best=cost;best_x=l;best_y=t;}
         }
     }
-    if(best!=INT64_MAX&&(m->x!=displays.list[pick].x||m->y!=displays.list[pick].y))
-        display_submit(layout,primary);
+    if(best_x!=m->x||best_y!=m->y)display_submit(primary,best_x,best_y);
 }
 static Bounds settings_body(Bounds b);
 static void display_drag(int x,int y,int release){
@@ -254,29 +253,22 @@ static void display_key(int key,int mods){
     }
     if(mods&KEY_REPEAT)return;
     if(key==HID_V||key==HID_H)mode_step(key==HID_H,(mods&MOD_SHIFT)?-1:1);
-    if(key==HID_M)display_primary();
-    if(key==HID_ENTER){
-        if(mode_pending())mode_apply();
-        else display_primary();
-    }
+    if(key==HID_ENTER&&mode_pending())mode_apply();
+    else if(key==HID_M||key==HID_ENTER)display_primary();
     if(key==HID_R)ui_detect();
     if(key==HID_MINUS||key==HID_KP_MINUS)display_scale(-25);
     if(key==HID_EQUAL||key==HID_KP_PLUS)display_scale(25);
 }
 enum {DISP_DETECT,DISP_MAKE,DISP_SMALLER,DISP_BIGGER,DISP_BUTTONS};
 static const Button display_buttons[DISP_BUTTONS]={{-94,-65,94},{0,44,145},{224,44,30},{312,44,30}};
-static Bounds display_controls(Bounds body,DisplayMap map){
-    body.y+=map.area.h;
-    return body;
-}
-static Bounds display_wall(Bounds body){
-    body.y+=display_map_height(body)+124;
+static Bounds display_controls(Bounds body,int wallpaper){
+    body.y+=display_map_height(body)+(wallpaper?124:0);
     return body;
 }
 static int display_click(Bounds body,int x,int y){
     if(display_sync())return 1;
     DisplayMap map=display_map(body);
-    Bounds bar=display_controls(body,map);
+    Bounds bar=display_controls(body,0);
     displays.message=NULL;
     if(mode_click(bar,x,y))return 1;
     for(unsigned i=0;i<displays.count;i++)if(contains(map.tile[i],x,y)){
@@ -287,10 +279,10 @@ static int display_click(Bounds body,int x,int y){
         }
         return 1;
     }
-    if(contains(button_rect(body,display_buttons[DISP_DETECT]),x,y)){ui_detect();return 1;}
-    if(contains(button_rect(bar,display_buttons[DISP_MAKE]),x,y)){display_primary();return 1;}
-    if(contains(button_rect(bar,display_buttons[DISP_SMALLER]),x,y)){display_scale(-25);return 1;}
-    if(contains(button_rect(bar,display_buttons[DISP_BIGGER]),x,y)){display_scale(25);return 1;}
+    static const uint8_t shortcut[DISP_BUTTONS]={HID_R,HID_M,HID_MINUS,HID_EQUAL};
+    for(int i=0;i<DISP_BUTTONS;i++)if(contains(button_rect(i==DISP_DETECT?body:bar,display_buttons[i]),x,y)){
+        display_key(shortcut[i],0);return 1;
+    }
     return 0;
 }
 static void display_tile(const DisplayMap *map,unsigned i){
@@ -325,7 +317,7 @@ static void display_button(Bounds bar,unsigned id,const char *s,int enabled){
 }
 static void draw_displays(Bounds body){
     DisplayMap map=display_map(body);
-    Bounds bar=display_controls(body,map);
+    Bounds bar=display_controls(body,0);
     int x=bar.x,y=bar.y,end=x+body.w;
     const UiMonitor *m=displays.count?displays.list+displays.selected:NULL;
     char text[96],*p;

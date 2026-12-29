@@ -40,8 +40,7 @@ static int ha_start(unsigned in){
     if(in)sound.listening=1;else sound.playing=1;
     return 1;
 }
-static int ua_stop(XSlot *s,unsigned in){return s->ready&&ha_stop(in);}
-static int ua_start(XSlot *s,unsigned in){return s->ready&&ha_start(in);}
+static int ua_stream(XSlot *s,unsigned in,int start){return s->ready&&(start?ha_start(in):ha_stop(in));}
 static int task_prepare(int *task,unsigned pages){return task&&pages;}
 static void task_start(int *task,void *state,void (*fn)(void)){assert(task&&state);fn();}
 static int ha_active(void){return sound.playing||sound.listening;}

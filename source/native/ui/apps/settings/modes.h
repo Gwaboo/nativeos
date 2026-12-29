@@ -44,12 +44,9 @@ static void mode_step(int rate,int direction){
 static void mode_apply(void){
     if(display_sync()||timing.remaining||!mode_pending())return;
     unsigned id=displays.list[displays.selected].id;
-    if(!ui_try_mode(id,timing.choice,displays.revision)){
-        display_sync();
-        displays.message="Display busy or mode unavailable. Detect displays and try again.";
-        return;
-    }
+    int ok=ui_try_mode(id,timing.choice,displays.revision);
     display_sync();
+    if(!ok)displays.message="Display busy or mode unavailable. Detect displays and try again.";
 }
 static void mode_confirm(int keep){
     if(display_sync()||!timing.remaining)return;
@@ -75,8 +72,8 @@ static Button mode_button(Bounds bar,int id){
 }
 static int mode_click(Bounds bar,int x,int y){
     if(timing.remaining){
-        if(contains(button_rect(bar,mode_buttons[MODE_KEEP]),x,y))mode_confirm(1);
-        else if(contains(button_rect(bar,mode_buttons[MODE_REVERT]),x,y))mode_confirm(0);
+        int button=button_at(bar,mode_buttons+MODE_KEEP,2,x,y);
+        if(button>=0)mode_confirm(button==0);
         return 1;
     }
     if(timing.count<2)return 0;
@@ -125,13 +122,9 @@ static void draw_modes(Bounds bar){
     label(x+prev.x-58,y+103,x+prev.x,15,DESK_DIM,"Refresh");
     mode_rate(value,choice.millihz);
     label(x+prev.x+32,y+103,x+next.x-1,15,FG,value);
-    if(can_size){
-        paint_button(bar,mode_buttons[MODE_RES_PREV],"<",0);
-        paint_button(bar,mode_buttons[MODE_RES_NEXT],">",0);
-    }
-    if(can_rate){
-        paint_button(bar,prev,"<",0);
-        paint_button(bar,next,">",0);
+    for(int action=0;action<MODE_TRY;action++){
+        if(action>=MODE_HZ_PREV?can_rate:can_size)
+            paint_button(bar,mode_button(bar,action),action&1?">":"<",0);
     }
     if(mode_pending())paint_button(bar,apply,"Apply",1);
     else label(x+apply.x+3,y+103,end,15,DESK_DIM,timing.count==1?"Fixed":"Current");

@@ -109,6 +109,11 @@ class Guest:
         path=self.screens/(name+".png")
         self.call("screendump",filename=str(path),format="png")
         return digest(path)
+    def select_install(self):
+        self.key("i")
+        self.expect("Select an empty")
+        self.key("1")
+        self.expect("Type INSTALL")
     def desktop(self):
         self.expect("handing off")
         time.sleep(4)
@@ -174,21 +179,42 @@ class Guest:
         self.call("quit")
         assert self.q.wait(timeout=10)==0
 
+class PreparedDisk:
+    """The install and update tests share the same occupied neighbour."""
+    def __init__(self, root):
+        self.disk = root / "test.img"
+        self.fs = root / "target.img"
+        self.volume = f"{self.disk}@@{MiB}"
+        with self.disk.open("xb") as disk:
+            disk.truncate(128 * MiB)
+        run("sgdisk", "-o", "-n", "1:2048:+96M", "-t", "1:ef00", "-n", "2:0:+16M",
+            "-t", "2:0700", str(self.disk))
+        with self.fs.open("xb") as image:
+            image.truncate(96 * MiB)
+        run("mkfs.fat", "-F32", "-n", "NATIVEOS", str(self.fs))
+        with self.disk.open("r+b") as disk, self.fs.open("rb") as image:
+            disk.seek(MiB)
+            shutil.copyfileobj(image, disk)
+            disk.write(b"CANARY" * 100000)
+        self.edges = self.edge_hashes()
+
+    def edge_hashes(self):
+        return digest(self.disk, 0, MiB), digest(self.disk, 97 * MiB)
+
+    def verify(self):
+        assert self.edge_hashes() == self.edges
+        run("sgdisk", "-v", str(self.disk))
+        with self.disk.open("rb") as disk, self.fs.open("wb") as image:
+            disk.seek(MiB)
+            for _ in range(96):
+                image.write(disk.read(MiB))
+        run("fsck.fat", "-n", str(self.fs))
+
+
 def check(root):
-    disk=root/"test.img"
-    fs=root/"target.img"
-    with disk.open("xb") as f:
-        f.truncate(128*MiB)
-    run("sgdisk","-o","-n","1:2048:+96M","-t","1:ef00","-n","2:0:+16M","-t","2:0700",str(disk))
-    with fs.open("xb") as f:
-        f.truncate(96*MiB)
-    run("mkfs.fat","-F32","-n","NATIVEOS",str(fs))
-    with disk.open("r+b") as f, fs.open("rb") as v:
-        f.seek(MiB)
-        shutil.copyfileobj(v,f)
-        f.write(b"CANARY"*100000)
-    before=digest(disk)
-    edges=(digest(disk,0,MiB),digest(disk,97*MiB))
+    target = PreparedDisk(root)
+    disk, vol = target.disk, target.volume
+    before = digest(disk)
     with Guest(root,disk,"live") as g:
         g.expect("Live starts in")
         g.screen("chooser")
@@ -208,10 +234,7 @@ def check(root):
         return
     with Guest(root,disk,"usb") as g:
         g.expect("Live starts in")
-        g.key("i")
-        g.expect("Select an empty")
-        g.key("1")
-        g.expect("Type INSTALL")
+        g.select_install()
         g.key("esc")
         time.sleep(.4)
         g.key("u")
@@ -222,16 +245,12 @@ def check(root):
     print("PASS USB boot, cancelled install, offline HTTPS fallback and zero internal changes",flush=True)
     with Guest(root,disk,"install") as g:
         g.expect("Live starts in")
-        g.key("i")
-        g.expect("Select an empty")
-        g.key("1")
-        g.expect("Type INSTALL")
+        g.select_install()
         g.screen("confirm")
         g.key(*"install")
         g.expect("Install verified",timeout=45)
         g.screen("installed-ok")
         g.quit()
-    vol=str(disk)+"@@1048576"
     assert run("mtype","-i",vol,"::EFI/BOOT/BOOTX64.EFI")==iso.with_name("native.efi").read_bytes()
     assert run("mtype","-i",vol,"::workspace/native.cat")==pathlib.Path("packages/seed/native.cat").read_bytes()
     assert len(run("mtype","-i",vol,"::EFI/NativeOS/Volume.bin"))==56
@@ -289,13 +308,7 @@ def check(root):
         g.shutdown()
     assert run("mtype","-i",vol,folder+"compiler.pkg")==compiler
     print("PASS TinyCC removal survives cold boot and offline reinstall matches exactly",flush=True)
-    assert (digest(disk,0,MiB),digest(disk,97*MiB))==edges
-    run("sgdisk","-v",str(disk))
-    with disk.open("rb") as d,fs.open("wb") as f:
-        d.seek(MiB)
-        for i in range(96):
-            f.write(d.read(MiB))
-    run("fsck.fat","-n",str(fs))
+    target.verify()
     print("PASS boot from installed NVMe, desktop, shutdown and untouched neighboring partition",flush=True)
 
 if __name__=="__main__":

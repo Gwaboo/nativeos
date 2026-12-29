@@ -351,43 +351,40 @@ int ws_io(unsigned h,int write,uint64_t pos,uint8_t *b,unsigned n,unsigned *done
 int ws_remote_io(unsigned h,int write,uint64_t pos,uint8_t *b,unsigned n,unsigned *done){
     return transfer(&remote,h,write,pos,b,n,done);
 }
-static void attrs(FILINFO *f,unsigned *a){
-    a[0]=(unsigned)f->fsize;a[2]=(unsigned)(f->fsize>>32);
-    a[1]=f->fattrib&AM_DIR?0040755:0100644;
-    if(f->fattrib&AM_RDO)a[1]&=~0222u;
-}
-static int directory_attrs(unsigned p,unsigned *a){
-    a[0]=0;
-    a[1]=readonly(p)?0040555:0040755;
+// Path, handle and listing queries expose identical size and mode fields.
+static int attrs(unsigned p,uint64_t size,unsigned flags,unsigned *a){
+    a[0]=(unsigned)size;a[2]=(unsigned)(size>>32);
+    a[1]=flags&AM_DIR?0040755:0100644;
+    if((flags&AM_RDO)||readonly(p))a[1]&=~0222u;
     return 0;
+}
+static int nt_attrs(unsigned p,int result,unsigned *a){
+    if(!result&&readonly(p))a[1]&=~0222u;
+    return result;
 }
 static int stat_handle(Client *u,const char *s,unsigned h,unsigned *a){
     a[2]=0;
     if(h){
-        if(h==u->dh&&u->rootdir)return directory_attrs(0,a);
+        if(h==u->dh&&u->rootdir)return attrs(0,0,AM_DIR,a);
         if(h!=u->fh&&h!=u->dh)return 4;
         VOLUME_LIVE(h==u->fh?u->fp:u->dp,4);
-        if(h==u->fh&&is_nt(u->fp)){
-            int r=nt_stat(u->fp-2,NULL,a);
-            if(!r&&readonly(u->fp))a[1]&=~0222u;
-            return r;
-        }
-        if(h==u->fh){a[0]=(unsigned)f_size(&u->file);a[2]=(unsigned)(f_size(&u->file)>>32);a[1]=readonly(u->fp)?0100444:0100644;return 0;}
-        if(h==u->dh)return directory_attrs(u->dp,a);
-        return 4;
+        if(h==u->dh)return attrs(u->dp,0,AM_DIR,a);
+        if(h!=u->fh)return 4;
+        if(is_nt(u->fp))return nt_attrs(u->fp,nt_stat(u->fp-2,NULL,a),a);
+        return attrs(u->fp,f_size(&u->file),0,a);
     }
     if(!s)return 3;
-    if(!strcmp(s,"/"))return directory_attrs(0,a);
+    if(!strcmp(s,"/"))return attrs(0,0,AM_DIR,a);
     char path[520];
     int r=resolve(s,path);
     if(r)return r;
     FILINFO f;
     unsigned p=path[0]-'0';
-    if(!strcmp(s,volume_name[p]))return directory_attrs(p,a);
+    if(!strcmp(s,volume_name[p]))return attrs(p,0,AM_DIR,a);
     VOLUME_LIVE(p,4);
-    r=is_nt(p)?nt_stat(p-2,path+2,a):code(f_stat(path,&f));
-    if(!r){if(!is_nt(p))attrs(&f,a);if(readonly(p))a[1]&=~0222u;}
-    return r;
+    if(is_nt(p))return nt_attrs(p,nt_stat(p-2,path+2,a),a);
+    r=code(f_stat(path,&f));
+    return r?r:attrs(p,f.fsize,f.fattrib,a);
 }
 int ws_stat(const char *s,unsigned h,unsigned *a){return stat_handle(&desktop,s,h,a);}
 int ws_remote_stat(const char *s,unsigned h,unsigned *a){return stat_handle(&remote,s,h,a);}
@@ -399,26 +396,19 @@ static int list_next(Client *u,unsigned h,char *name,unsigned *a){
             unsigned i=u->root_index++;
             if(!mounted(i))continue;
             strcpy(name,volume_name[i]+1);
-            return directory_attrs(i,a);
+            return attrs(i,0,AM_DIR,a);
         }
         return 1;
     }
     VOLUME_LIVE(u->dp,4);
     if(h!=u->dh)return 4;
     FILINFO f;
-    if(is_nt(u->dp)){
-        int r=nt_next(u->dp-2,name,a);
-        if(!r&&readonly(u->dp))a[1]&=~0222u;
-        return r;
-    }
+    if(is_nt(u->dp))return nt_attrs(u->dp,nt_next(u->dp-2,name,a),a);
     int r=code(f_readdir(&u->dir,&f));
-    if(r)return r;
-    if(!f.fname[0])return 1;
-    attrs(&f,a);
-    if(readonly(u->dp))a[1]&=~0222u;
-    unsigned i=0;
-    do{name[i]=f.fname[i];}while(f.fname[i++]&&i<256);
-    return 0;
+    if(r||!f.fname[0])return r?r:1;
+    _Static_assert(sizeof f.fname<=256,"filesystem name buffer");
+    strcpy(name,f.fname);
+    return attrs(u->dp,f.fsize,f.fattrib,a);
 }
 extern void directory_turn(void);
 int ws_next(unsigned h,char *name,unsigned *a){

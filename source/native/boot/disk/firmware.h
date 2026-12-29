@@ -1,11 +1,9 @@
 #include "plan.h"
-#include "target.h"
 typedef struct {
     InstallTarget identity;
     char model[41],serial[21];
     EFI_BLOCK_IO *raw;
     UINT64 blocks;
-    UINT8 *bounce;
     UINT64 first,count,progress;
     unsigned saving,aborted;
 } SetupDrive;
@@ -17,7 +15,7 @@ static int drive_open(EFI_HANDLE handle,SetupDrive *d){
     if(!end||!IsDevicePathEnd(end))return 0;
     if(!d)return 1; // Filtering needs only the controller path, no IDENTIFY command.
     d->raw=b;d->blocks=b->Media->LastBlock+1;d->identity=t;
-    setup_disk_name(&t,setup_buffer,d->model,d->serial);
+    setup_disk_name(&t,setup->buffer,d->model,d->serial);
     return 1;
 }
 static int drive_same(SetupDrive *d){
@@ -31,8 +29,7 @@ static int drive_same(SetupDrive *d){
 }
 static int drive_present(const SetupDrive *d){
     EFI_BLOCK_IO_MEDIA *m=d->raw->Media;
-    return m&&m->MediaPresent&&!m->ReadOnly&&m->MediaId==d->identity.media&&
-           m->BlockSize==512&&m->IoAlign<=4096&&(!m->IoAlign||!((UINTN)d->bounce%m->IoAlign))&&m->LastBlock==d->blocks-1;
+    return setup_present(m,0)&&m->MediaId==d->identity.media&&m->LastBlock==d->blocks-1;
 }
 static int drive_sync(void *ctx){
     SetupDrive *d=ctx;
@@ -42,16 +39,18 @@ static int drive_io(SetupDrive *d,int wr,UINT64 lba,unsigned n,UINT8 *data){
     if(!n||lba>=d->blocks||n>d->blocks-lba||(wr&&!d->saving)||d->aborted)return 0;
     while(n){
         if(!drive_present(d))return 0;
-        unsigned part=n<DP_BATCH?n:DP_BATCH,len=part*512;
-        EFI_STATUS s;
-        if(wr){
-            CopyMem(d->bounce,data,len);
-            s=d->raw->WriteBlocks(d->raw,d->identity.media,lba,len,d->bounce);
-        }else{
-            s=d->raw->ReadBlocks(d->raw,d->identity.media,lba,len,d->bounce);
-            if(s==EFI_SUCCESS)CopyMem(data,d->bounce,len);
-        }
+        // Full scans use the page-aligned plan scratch directly. Only small
+        // misaligned records need to pass through the shared setup page.
+        UINTN align=d->raw->Media->IoAlign;
+        int direct=align<=1||!((UINTN)data%align);
+        unsigned batch=direct?DP_BATCH:sizeof setup->buffer/512;
+        unsigned part=n<batch?n:batch,len=part*512;
+        UINT8 *buf=direct?data:setup->buffer;
+        if(wr&&!direct)CopyMem(buf,data,len);
+        EFI_STATUS s=wr?d->raw->WriteBlocks(d->raw,d->identity.media,lba,len,buf):
+                        d->raw->ReadBlocks(d->raw,d->identity.media,lba,len,buf);
         if(s!=EFI_SUCCESS)return 0;
+        if(!wr&&!direct)CopyMem(data,buf,len);
         n-=part;data+=len;lba+=part;
         if(!wr&&part==DP_BATCH&&d->progress&&lba>=d->progress){
             setup_note(L"\r   Checked %ld / %ld MiB   ",lba/2048,d->blocks/2048);
@@ -96,42 +95,33 @@ static int drive_ids(UINT8 id[32]){
 // Both the signed release checks and firmware image load run before saving.
 // The only pointer handed to FatFs is scoped to the new partition.
 static const char *drive_save(EFI_LOADED_IMAGE *src,SetupDrive *d,DiskPlan *p,const DiskIO *io){
-    InstallMedia media={0};
+    InstallMedia media __attribute__((cleanup(install_free)))={0};
     NativeProfile m;
-    const char *err="Invalid install media or unavailable memory. No writes.";
-    if(!store_seed_ok(seed_data,seed_size)||!install_load(src,&media))goto done;
-    if(!drive_same(d)){err="Drive changed. No writes.";goto done;}
+    if(!store_seed_ok(seed_data,seed_size)||!install_load(src,&media))
+        return "Invalid install media or unavailable memory. No writes.";
+    if(!drive_same(d))return "Drive changed. No writes.";
     BootDisk disk={.bytes=512,.part=p->part,.blocks=d->blocks,.first=p->first,
                    .count=p->count,.read_one=setup_sector};
     cp(disk.guid,p->guid,16);
     setup_profile(&m,&disk,d->identity.profile.ns,u32le(p->guid));
-    if(!profile_matches(&disk,&m)){err="Unsupported volume. No writes.";goto done;}
+    if(!profile_matches(&disk,&m))return "Unsupported volume. No writes.";
     setup_note(L"   Rechecking disk and saving changes. Keep power connected.\r\n");
     setup_panel();
     d->saving=1;
     if(p->blank)d->progress=524288;
-    err=disk_apply(p,io);
+    const char *err=disk_apply(p,io);
     d->progress=0;
-    if(err)goto done;
+    if(err)return err;
     setup_note(L"\r\n   Primary and backup GPT verified. Creating NATIVEOS...\r\n");
     setup_panel();
     d->first=m.first;d->count=m.count;
     InstallSink sink={d,drive_partition_io,drive_sync,(UINT32)m.count,m.first<=UINT32_MAX?(UINT32)m.first:0,m.serial};
-    const InstallFile files[]={
-        {"0:/EFI/NativeOS/Volume.bin",&m,sizeof m},
-        {"0:/EFI/NativeOS/Base.bin",&media.base,sizeof media.base},
-        {"0:/EFI/NativeOS/Alpine.bgrx",media.wall,media.wall?INSTALL_WALL_BYTES:0},
-        {"0:/workspace/native.cat",seed_data,seed_size},
-        {"0:/EFI/BOOT/BOOTX64.EFI",media.app,media.base.bytes},
-        {0}
-    };
-    err=install_fat(&sink,files,p->scratch);
+    err=install_publish(&media,&m,NULL,&sink,p->scratch);
     if(!err){
         uint32_t serial=0;
-        setup_disk=d->raw;setup_media=d->identity.media;
-        if(!drive_same(d)||!drive_sync(d)||!dp_verify(p,io,1)||!portable_layout(&disk,&serial)||
-           serial!=m.serial)err="Post-install disk validation failed";
-        setup_disk=NULL;
+        if(!drive_same(d)||!drive_sync(d)||!dp_verify(p,io,1)||
+           !setup_layout(d->raw,d->identity.media,&disk,&serial)||serial!=m.serial)
+            err="Post-install disk validation failed";
     }
     if(err){
         const char *undo=drive_same(d)?disk_restore(p,io):"Drive changed. Inspect disk before booting.";
@@ -142,7 +132,5 @@ static const char *drive_save(EFI_LOADED_IMAGE *src,SetupDrive *d,DiskPlan *p,co
               L"   Partition %d   %ld MiB\r\n   %g\r\n",m.part,m.count/2048,m.guid);
         setup_complete(&m);
     }
-done:
-    install_free(&media);
     return err;
 }

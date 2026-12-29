@@ -52,10 +52,8 @@ fn list_ids(label: &str, ids: &[u8], out: &mut Reply) -> fmt::Result {
     }
     out.write_str("\r\n")
 }
-pub fn answer(line: &[u8], out: &mut Reply) -> fmt::Result {
-    let s = core::str::from_utf8(line).unwrap_or("");
-    let args = s.split_ascii_whitespace().skip(1);
-    let mut args = args.peekable();
+pub fn answer(line: &str, out: &mut Reply) -> fmt::Result {
+    let mut args = line.split_ascii_whitespace().skip(1);
     let cmd = args.next().unwrap_or("list");
     if matches!(cmd, "order" | "next" | "clear-next") {
         let kind = if cmd == "order" { 0 } else { 1 };

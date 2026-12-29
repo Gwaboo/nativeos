@@ -2,15 +2,29 @@
 // Retain only a screenful of ASCII, never a second desktop framebuffer.
 #include <stdarg.h>
 enum { SETUP_ROWS=22, SETUP_COLS=98 };
-static struct {
+typedef struct {
     char title[72],line[SETUP_ROWS][SETUP_COLS];
     unsigned row,col,warning[SETUP_ROWS];
-} form;
+} SetupForm;
+typedef struct {
+    UINT8 buffer[4096];
+    EFI_BLOCK_IO *disk;
+    UINT32 media;
+    SetupForm form;
+} SetupSession;
+static SetupSession *setup;
+static void *setup_pages(UINTN bytes){
+    EFI_PHYSICAL_ADDRESS base=0;
+    EFI_STATUS s=BS->AllocatePages(AllocateAnyPages,EfiLoaderData,EFI_SIZE_TO_PAGES(bytes),&base);
+    return EFI_ERROR(s)?NULL:(void *)(UINTN)base;
+}
 static void setup_page(const CHAR16 *title){
-    SetMem(&form,sizeof form,0);
-    for(unsigned i=0;title[i]&&i<sizeof form.title-1;i++)form.title[i]=(char)title[i];
+    SetupForm *form=&setup->form;
+    SetMem(form,sizeof *form,0);
+    for(unsigned i=0;title[i]&&i<sizeof form->title-1;i++)form->title[i]=(char)title[i];
 }
 static void setup_note(const CHAR16 *format,...){
+    SetupForm *form=&setup->form;
     CHAR16 text[512];
     va_list ap;
     va_start(ap,format);
@@ -18,23 +32,23 @@ static void setup_note(const CHAR16 *format,...){
     va_end(ap);
     Print(L"%s",text);
     for(const CHAR16 *s=text;*s;s++){
-        unsigned i=form.row%SETUP_ROWS;
-        if(*s=='\r'){form.col=0;continue;}
+        unsigned i=form->row%SETUP_ROWS;
+        if(*s=='\r'){form->col=0;continue;}
         if(*s=='\n'){
-            form.row++;form.col=0;
-            form.line[form.row%SETUP_ROWS][0]=0;
-            form.warning[form.row%SETUP_ROWS]=0;
+            form->row++;form->col=0;
+            form->line[form->row%SETUP_ROWS][0]=0;
+            form->warning[form->row%SETUP_ROWS]=0;
             continue;
         }
         if(*s=='\b'){
-            if(form.col)form.line[i][--form.col]=0;
+            if(form->col)form->line[i][--form->col]=0;
             continue;
         }
-        if(!form.col&&*s==' ')continue;
-        if(form.col>=SETUP_COLS-1)continue;
-        if(ST->ConOut->Mode->Attribute==EFI_YELLOW)form.warning[i]=1;
-        form.line[i][form.col++]=*s>=32&&*s<127?(char)*s:'?';
-        form.line[i][form.col]=0;
+        if(!form->col&&*s==' ')continue;
+        if(form->col>=SETUP_COLS-1)continue;
+        if(ST->ConOut->Mode->Attribute==EFI_YELLOW)form->warning[i]=1;
+        form->line[i][form->col++]=*s>=32&&*s<127?(char)*s:'?';
+        form->line[i][form->col]=0;
     }
 }
 // All portable boot and setup views share the same logical coordinates.
@@ -62,18 +76,19 @@ static void setup_line(int y,const char *s,unsigned color){
     label(SETUP_TEXT,y,SETUP_END,SETUP_EM,color,s);
 }
 static void setup_panel(void){
-    if(!form.title[0]||!screen_open(640,360))return;
+    SetupForm *form=&setup->form;
+    if(!form->title[0]||!screen_open(640,360))return;
     void *mem=AllocatePool(canvas_bytes());
     if(!mem)return;
     canvas_init(mem);
-    setup_header(form.title,20);
-    unsigned first=form.row>=SETUP_ROWS?form.row-SETUP_ROWS+1:0;
+    setup_header(form->title,20);
+    unsigned first=form->row>=SETUP_ROWS?form->row-SETUP_ROWS+1:0;
     int y=SETUP_FIRST;
-    for(unsigned r=first;r<=form.row;r++){
+    for(unsigned r=first;r<=form->row;r++){
         unsigned i=r%SETUP_ROWS;
-        const char *s=form.line[i];
+        const char *s=form->line[i];
         if(!*s){y+=14;continue;}
-        unsigned accent=form.warning[i]||s[0]=='>';
+        unsigned accent=form->warning[i]||s[0]=='>';
         if(*s=='[')setup_highlight(y);
         setup_line(y,s,accent?0xffb87f:*s=='['?0xf7f9ff:0xc7d5ea);
         y+=*s=='['?SETUP_STEP:34;

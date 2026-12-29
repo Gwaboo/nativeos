@@ -48,12 +48,6 @@ static int ua_stop_locked(XSlot *s,unsigned in){
     if(!ok)a->pipe.fault=1;
     return ok;
 }
-static int ua_stop(XSlot *s,unsigned in){
-    if(!xlock(s))return 0;
-    int ok=s->ready&&s==sound_usb(in)&&ua_stop_locked(s,in);
-    xunlock(s);
-    return ok;
-}
 // Generate output directly into returned DMA slices. Meter completed IN
 // slices in place. No intermediate PCM queue or saved microphone data.
 static void ua_fill(UsbPcm *a,unsigned i){
@@ -96,9 +90,7 @@ static void ua_event(XSlot *s,UINT64 ptr,unsigned ep,unsigned result,unsigned le
     }
     ua_fill(a,(unsigned)i);
     if(!channel_live(ua_channel(a)))a->finished=1;
-    else{
-        if(channel_arm(ua_channel(a),channel_deadline(ticks(),ticks_ms(250))))xkick(s,ep);
-    }
+    else if(channel_arm(ua_channel(a),channel_deadline(ticks(),ticks_ms(250))))xkick(s,ep);
 }
 static int ua_start_locked(XSlot *s,unsigned in){
     UsbPcm *a=s->audio->stream+in;
@@ -121,9 +113,9 @@ failed:
     if(!s->retiring)ua_stop_locked(s,in);
     return 0;
 }
-static int ua_start(XSlot *s,unsigned in){
+static int ua_stream(XSlot *s,unsigned in,int start){
     if(!xlock(s))return 0;
-    int ok=s->ready&&s==sound_usb(in)&&ua_start_locked(s,in);
+    int ok=s->ready&&s==sound_usb(in)&&(start?ua_start_locked(s,in):ua_stop_locked(s,in));
     xunlock(s);
     return ok;
 }

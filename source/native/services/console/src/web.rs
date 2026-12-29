@@ -160,28 +160,16 @@ impl Client {
                     1 | 2 if !ptr.is_null() && n > 0 && n <= 32768 => (),
                     _ => return Err(4),
                 }
-                let count = if op == 1 {
-                    if !tcp.may_send() {
-                        return Err(3);
-                    }
-                    if !tcp.can_send() {
-                        return Ok(Step::Park);
-                    }
-                    let bytes = unsafe { core::slice::from_raw_parts(ptr, n as usize) };
-                    tcp.send_slice(bytes).map_err(|_| 3u32)?
+                let result = if op == 1 {
+                    send(tcp, unsafe { core::slice::from_raw_parts(ptr, n as usize) })
                 } else {
-                    if !tcp.may_recv() {
-                        return Err(3);
-                    }
-                    if !tcp.can_recv() {
-                        return Ok(Step::Park);
-                    }
-                    let bytes = unsafe { core::slice::from_raw_parts_mut(ptr, n as usize) };
-                    tcp.recv_slice(bytes).map_err(|_| 3u32)?
+                    receive(tcp, unsafe { core::slice::from_raw_parts_mut(ptr, n as usize) })
                 };
-                if count == 0 {
-                    return Ok(Step::Park);
-                }
+                let count = match result {
+                    Poll::Pending => return Ok(Step::Park),
+                    Poll::Ready(Err(_) | Ok(0)) => return Err(3),
+                    Poll::Ready(Ok(n)) => n,
+                };
                 unsafe { native_tls_ack(op, count as u32) };
             }
         }

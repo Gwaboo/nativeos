@@ -135,11 +135,11 @@ static int system_directory(EFI_FILE_HANDLE root,CHAR16 *path,const CHAR16 **all
     int ok=0;
     unsigned seen=0;
     for(;;){
-        UINTN n=sizeof setup_buffer;
-        if(EFI_ERROR(dir->Read(dir,&n,setup_buffer)))break;
+        UINTN n=sizeof setup->buffer;
+        if(EFI_ERROR(dir->Read(dir,&n,setup->buffer)))break;
         if(!n){ok=(seen&required)==required;break;}
-        EFI_FILE_INFO *info=(EFI_FILE_INFO*)setup_buffer;
-        if(n<SIZE_OF_EFI_FILE_INFO+2||n%2||setup_buffer[n-1]||setup_buffer[n-2])break;
+        EFI_FILE_INFO *info=(EFI_FILE_INFO*)setup->buffer;
+        if(n<SIZE_OF_EFI_FILE_INFO+2||n%2||setup->buffer[n-1]||setup->buffer[n-2])break;
         if(!StrCmp(info->FileName,L".")||!StrCmp(info->FileName,L".."))continue;
         unsigned i=0;
         while(allow[i]&&StriCmp(info->FileName,allow[i]+1))i++;
@@ -178,8 +178,8 @@ static EFI_FILE_HANDLE setup_volume(EFI_HANDLE device,SetupVolume *out,UINT8 *ef
     if(ok&&efi)ok=system_target(root,&out->disk,efi,&out->state);
     else if(ok){
         // At an empty FAT root the first read must report end of directory.
-        UINTN n=sizeof setup_buffer;
-        ok=!EFI_ERROR(root->Read(root,&n,setup_buffer))&&!n;
+        UINTN n=sizeof setup->buffer;
+        ok=!EFI_ERROR(root->Read(root,&n,setup->buffer))&&!n;
     }
     if(ok&&expected)ok=out->disk.media==expected->disk.media&&
         eq((UINT8*)&out->disk.profile,(const UINT8*)&expected->disk.profile,sizeof out->disk.profile)&&

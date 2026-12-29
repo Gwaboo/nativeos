@@ -315,27 +315,24 @@ static __attribute__((cold)) void wifi_install(UINT8 *b,int start){
     static const UINT8 sha[32]={0x13,0x36,0xaf,0xcd,0x02,0x8e,0xd0,0x94,0xd1,0xfe,0x33,0x89,0x3c,0x84,0xc2,0x73,
         0xbb,0x57,0x11,0xbe,0x52,0x97,0x00,0x40,0x34,0x4a,0x75,0xa1,0x2f,0x27,0x6d,0x56};
     IwlBundle fw;
-    if(!firmware_sha256(b,IWL_SIZE,sha)||!iwl_parse(&fw,b,IWL_SIZE))wifi.status="Invalid firmware file";
-    else{
-        wifi.verified=1;wifi.status="Firmware verified";
-        if(start&&!wifi.attempted){
-            wifi.cal=(void *)(UINTN)pages_get(16,0);
-            if(!wifi.cal)wifi.status="Calibration memory unavailable";
-            else{
-                iwl_boot(&fw);
-                wifi_quiesce();
-                if(wifi.cal_done&&wifi.cal_types==0x36&&!wifi.dma&&wifi.cal_count<=28){
-                    wifi.runtime=1;
-                    wifi.init_bytes=wifi.loaded;wifi.init_events=wifi.events;
-                    wifi.offset=wifi.commands=wifi.events=wifi.csr=wifi.last=0;
-                    wifi.status="Starting runtime";
-                    iwl_boot(&fw);
-                    if(!wifi.scanning)wifi_quiesce();
-                }
-                pages_put((UINTN)wifi.cal);wifi.cal=NULL;
-            }
-        }
+    if(!firmware_sha256(b,IWL_SIZE,sha)||!iwl_parse(&fw,b,IWL_SIZE)){
+        wifi.status="Invalid firmware file";return;
     }
+    wifi.verified=1;wifi.status="Firmware verified";
+    if(!start||wifi.attempted)return;
+    wifi.cal=(void *)(UINTN)pages_get(16,0);
+    if(!wifi.cal){wifi.status="Calibration memory unavailable";return;}
+    iwl_boot(&fw);
+    wifi_quiesce();
+    if(wifi.cal_done&&wifi.cal_types==0x36&&!wifi.dma&&wifi.cal_count<=28){
+        wifi.runtime=1;
+        wifi.init_bytes=wifi.loaded;wifi.init_events=wifi.events;
+        wifi.offset=wifi.commands=wifi.events=wifi.csr=wifi.last=0;
+        wifi.status="Starting runtime";
+        iwl_boot(&fw);
+        if(!wifi.scanning)wifi_quiesce();
+    }
+    pages_put((UINTN)wifi.cal);wifi.cal=NULL;
 }
 static __attribute__((cold)) void wifi_prepare(int start){
     if(radio_closing)return;

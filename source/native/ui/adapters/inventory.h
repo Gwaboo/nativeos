@@ -4,7 +4,7 @@
 enum { DEVICE_DETECTED,DEVICE_LINK,DEVICE_NO_LINK,DEVICE_READY,DEVICE_FAILED,DEVICE_RUNNING,DEVICE_STOPPED,
        DEVICE_STARTING,DEVICE_DRAINING,DEVICE_UNBOUND };
 static const char *device_pci_status(unsigned state){
-    static const char *const names[]={
+    static const char names[][14]={
         [DEVICE_DETECTED]="Detected",[DEVICE_LINK]="Link up",[DEVICE_NO_LINK]="No link",
         [DEVICE_READY]="Ready",[DEVICE_FAILED]="Init failed",[DEVICE_RUNNING]="Running",
         [DEVICE_STOPPED]="Stopped",[DEVICE_STARTING]="Starting",[DEVICE_DRAINING]="Draining",

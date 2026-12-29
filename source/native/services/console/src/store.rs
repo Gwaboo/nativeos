@@ -40,5 +40,5 @@ pub(super) async fn answer(index: u8, op: u8, out: &mut Reply) {
     let n = unsafe {
         offload(|| lab_store(index.into(), op.into(), out.bytes.as_mut_ptr(), out.bytes.len() as u32)).await
     };
-    out.finish_report(n);
+    out.append_report(n);
 }

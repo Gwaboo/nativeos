@@ -103,13 +103,15 @@ static void usb_backlog(XHost *hc){
     assert(channel_begin(&rx.channel,0));
     hc->events[first][3]|=(1u<<24)|(3u<<16);
     XCompletion c=xcompletion(hc,&rx,0x4560,1,3,&left);
+    hc->waits=&c;
     hc->due=usb_more=0;
-    assert(xdrain(&c)==IO_DONE&&left==7&&hc->head==first+1&&usb_more&&hc->due==1);
+    assert(xdrain(hc,&c)==IO_DONE&&left==7&&hc->head==first+1&&usb_more&&hc->due==1);
     c.target=0;
     hc->due=usb_more=0;
-    assert(xdrain(&c)==IO_PENDING&&hc->head==first+33&&usb_more&&hc->due==1);
+    assert(xdrain(hc,&c)==IO_PENDING&&hc->head==first+33&&usb_more&&hc->due==1);
     hc->due=usb_more=0;
-    assert(xdrain(&c)==IO_PENDING&&hc->head==first+34&&!usb_more&&!hc->due);
+    assert(xdrain(hc,&c)==IO_PENDING&&hc->head==first+34&&!usb_more&&!hc->due);
+    hc->waits=NULL;
     puts("PASS xHCI target and batch limit preserve pending events without a second IRQ");
 }
 static void usb_timeout(XHost *hc){
@@ -507,10 +509,12 @@ int main(void){
     puts("PASS parked TCP deadline, independent IRQ, queued descriptor and non-MSI recovery");
     assert(channel_begin(&hosts->command.channel,20));
     XCompletion request=xcompletion(hosts,&hosts->command,0x1230,0,0,NULL);
+    hosts->waits=&request;
     Engine e={17,200};
-    assert(engine_poll(&e,xdrain,&request,20)==IO_PENDING&&e.delay==3);
+    assert(engine_poll(&e,xmatched,&request,20)==IO_PENDING&&e.delay==3);
     rings[0][1][0]=0x1230;rings[0][1][2]=1<<24;rings[0][1][3]=(33u<<10)|1;
-    assert(engine_poll(&e,xdrain,&request,20)==IO_DONE&&hosts[0].head==2);
+    assert(engine_poll(&e,xmatched,&request,20)==IO_DONE&&hosts[0].head==2);
+    hosts->waits=NULL;
     usb_backlog(hosts);
     usb_timeout(hosts);
     nv_lifetime();

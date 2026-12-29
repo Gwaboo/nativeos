@@ -4,9 +4,7 @@
 #define NATIVE_USB_ROUTE_H
 enum { USB_HOPS=5, USB_HUB_PORTS=15 };
 static inline unsigned usb_depth(unsigned route){
-    unsigned depth=0;
-    for(;route;route>>=4)depth++;
-    return depth;
+    return route?(32u-__builtin_clz(route)+3)/4:0;
 }
 static inline unsigned usb_child(unsigned parent,unsigned port){
     unsigned depth=usb_depth(parent);
@@ -17,8 +15,8 @@ static inline unsigned usb_parent(unsigned route){
     return route?route&((1u<<(4*(usb_depth(route)-1)))-1):0;
 }
 static inline int usb_branch(unsigned parent,unsigned route){
-    while(route&&route!=parent)route=usb_parent(route);
-    return route==parent;
+    unsigned bits=4*usb_depth(parent);
+    return bits==32?route==parent:(route&((1u<<bits)-1))==parent;
 }
 // A full-speed hub below a high-speed hub inherits its upstream translator.
 // High-speed hubs run on alternate setting zero (one shared TT).

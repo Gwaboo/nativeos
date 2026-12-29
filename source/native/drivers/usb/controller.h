@@ -53,23 +53,21 @@ static void xkick(XSlot *s,unsigned ep){
 static volatile UINT8 *xport(XHost *hc,unsigned port){
     return hc->op+0x400+(port-1)*16;
 }
-typedef struct {
+// Only core 0 consumes the event ring. A parked caller lends its stack
+// record until resume, so a different device can drain through its event.
+struct XCompletion {
     XHost *hc;
     UINT64 target;
     XRing *ring;
     unsigned ticket,id,ep,*residual;
-} XCompletion;
-static XCompletion xcompletion(XHost *hc,XRing *r,UINT64 target,unsigned id,unsigned ep,unsigned *out){
-    return (XCompletion){hc,target,r,channel_ticket(&r->channel),id,ep,out};
-}
-// Only core 0 consumes the event ring. A parked caller lends its stack
-// record until resume, so a different device can drain through its event.
-struct XWait {
-    XCompletion *target;
     XSlot *device;
-    XWait *next;
+    XCompletion *next;
     int result;
 };
+static XCompletion xcompletion(XHost *hc,XRing *r,UINT64 target,unsigned id,unsigned ep,unsigned *out){
+    return (XCompletion){.hc=hc,.target=target,.ring=r,.ticket=channel_ticket(&r->channel),
+                         .id=id,.ep=ep,.residual=out};
+}
 // An EP0 halt can report the setup or data TRB instead of the status
 // TRB. Only accept a terminal error on this request, even across the link.
 static int xcontrol_fault(XRing *r,UINT64 ptr,unsigned code){
@@ -91,23 +89,11 @@ static int xcomplete(XCompletion *c,unsigned id,unsigned status){
     if(c->residual)*c->residual=c->ep?status&0xffffff:id;
     return status>>24?(int)(status>>24):IO_FAILED;
 }
-static int xroute(XHost *hc,UINT64 ptr,unsigned kind,unsigned id,unsigned ep,unsigned status){
-    for(XWait *w=hc->waits;w;w=w->next){
-        XCompletion *c=w->target;
-        if(!xmatches(c,ptr,kind,id,ep,status))continue;
-        if(!w->result){
-            // A disconnect can precede a late transfer event in this batch.
-            // Do not publish its residual to the cancelled caller.
-            w->result=xcomplete(c,id,status);
-            io_again=1; // The owner may already have run in this pass.
-        }
-        return 1;
-    }
-    return 0;
+static int xpending(XHost *hc){
+    return (hc->events[hc->head][3]&1)==hc->cycle;
 }
-static int xdrain(void *ctx){
-    XCompletion *c=ctx;
-    XHost *hc=c->hc;
+static int xdrain(XHost *hc,XCompletion *current){
+    int rc=IO_PENDING;
     for(unsigned scanned=0;scanned<32;scanned++){
         volatile UINT32 *p=hc->events[hc->head];
         if((p[3]&1)!=hc->cycle)return IO_PENDING;
@@ -125,38 +111,42 @@ static int xdrain(void *ctx){
         if((kind!=32&&kind!=33)||!(status>>24))continue;
         // We submit no Event Data TRBs. Their payload is not a TRB address.
         if(kind==32&&(flags&4))continue;
-        if(c->target&&xmatches(c,ptr,kind,id,ep,status)){
-            if((hc->events[hc->head][3]&1)==hc->cycle){hc->due=1;usb_more=1;}
-            return xcomplete(c,id,status);
+        XCompletion *c=hc->waits;
+        while(c&&!xmatches(c,ptr,kind,id,ep,status))c=c->next;
+        if(!c){
+            if(kind==32)xinput_event(hc,ptr,id,ep,status>>24,status&0xffffff);
+        }else if(c==current){
+            rc=xcomplete(c,id,status);
+            break;
+        }else if(!c->result){
+            c->result=xcomplete(c,id,status);
+            io_again=1; // The owner may already have run in this pass.
         }
-        if(hc->waits&&xroute(hc,ptr,kind,id,ep,status))continue;
-        if(kind==32)xinput_event(hc,ptr,id,ep,status>>24,status&0xffffff);
     }
     // Interrupt moderation can coalesce more than one batch. A ready
     // descriptor must force another turn without waiting for a new IRQ.
-    if((hc->events[hc->head][3]&1)==hc->cycle){hc->due=1;usb_more=1;}
-    return IO_PENDING;
+    if(xpending(hc)){hc->due=1;usb_more=1;}
+    return rc;
 }
 static int xmatched(void *ctx){
-    XWait *w=ctx;
+    XCompletion *w=ctx;
     // Retirement already woke this waiter. Leave the ring to the next
     // live consumer, including any late completions for the dead branch.
     if(w->device&&w->device->retiring)return IO_FAILED;
-    int rc=w->result?w->result:xdrain(w->target);
+    int rc=w->result?w->result:xdrain(w->hc,w);
     // Draining a port change can itself retire the branch.
     return w->device&&w->device->retiring?IO_FAILED:rc;
 }
 static unsigned xevent(XCompletion c,XSlot *device){
     XHost *hc=c.hc;
-    int rc=xdrain(&c);
-    if(!rc&&(!device||!device->retiring)){
-        XWait w={&c,device,hc->waits,0};
-        hc->waits=&w;
-        rc=park_probe(xmatched,&w,NULL,c.ring->channel.end,hc->mode?ticks_ms(1):ticks_us(20));
-        XWait **at=&hc->waits;
-        while(*at!=&w)at=&(*at)->next;
-        *at=w.next;
-    }
+    c.device=device;c.next=hc->waits;
+    hc->waits=&c;
+    int rc=xdrain(hc,&c);
+    if(!rc&&(!device||!device->retiring))
+        rc=park_probe(xmatched,&c,NULL,c.ring->channel.end,hc->mode?ticks_ms(1):ticks_us(20));
+    XCompletion **at=&hc->waits;
+    while(*at!=&c)at=&(*at)->next;
+    *at=c.next;
     hc->code=rc>0&&(!device||!device->retiring)?(unsigned)rc:0;
     if(!hc->code)channel_cancel(&c.ring->channel,c.ticket);
     return hc->code;

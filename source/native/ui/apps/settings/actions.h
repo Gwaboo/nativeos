@@ -1,19 +1,20 @@
 enum { OPEN_MONITOR, WALL_ALPINE, WALL_SOLID, TOGGLE_CLOCK, SCREEN_SAVER, OPEN_FILES,
        OPEN_DEVICES, CPU_MONITOR, CPU_DOWN, CPU_UP, CPU_MAX };
-typedef struct {unsigned char section;Button bounds;const char *label;} SettingAction;
+// Keyboard shortcuts, pointer targets and labels share a single action list.
+typedef struct {uint8_t section,key;Button bounds;char label[20];} SettingAction;
 static const SettingAction settings_actions[]={
-    [OPEN_MONITOR]={SEC_SYSTEM, {0,230,146},"Open Monitor"},
-    [OPEN_DEVICES]={SEC_SYSTEM, {156,230,175},"Device Manager"},
-    [WALL_ALPINE] ={SEC_DISPLAY,{0,0,80},"Alpine"},
-    [WALL_SOLID]  ={SEC_DISPLAY,{89,0,73},"Solid"},
-    [TOGGLE_CLOCK]={SEC_DISPLAY,{171,0,114},"Hide clock"},
-    [SCREEN_SAVER]={SEC_DISPLAY,{294,0,218},"Screen saver (B)   "},
-    [OPEN_FILES]  ={SEC_STORAGE,{0,180,128},"Computer"},
-    [CPU_MONITOR] ={SEC_CPU,{UI_FREQ_CONTROL?355:0,UI_FREQ_CONTROL?150:110,120},"Monitor"},
+    [OPEN_MONITOR]={SEC_SYSTEM,HID_ENTER,{0,230,146},"Open Monitor"},
+    [OPEN_DEVICES]={SEC_SYSTEM,0,{156,230,175},"Device Manager"},
+    [WALL_ALPINE] ={SEC_DISPLAY,HID_A,{0,0,80},"Alpine"},
+    [WALL_SOLID]  ={SEC_DISPLAY,HID_S,{89,0,73},"Solid"},
+    [TOGGLE_CLOCK]={SEC_DISPLAY,HID_C,{171,0,114},"Hide clock"},
+    [SCREEN_SAVER]={SEC_DISPLAY,HID_B,{294,0,218},"Screen saver (B)   "},
+    [OPEN_FILES]  ={SEC_STORAGE,HID_ENTER,{0,180,128},"Computer"},
+    [CPU_MONITOR] ={SEC_CPU,HID_ENTER,{UI_FREQ_CONTROL?355:0,UI_FREQ_CONTROL?150:110,120},"Monitor"},
 #ifndef NATIVE_PORTABLE
-    [CPU_DOWN]    ={SEC_CPU,{0,150,116},"-" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
-    [CPU_UP]      ={SEC_CPU,{125,150,116},"+" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
-    [CPU_MAX]     ={SEC_CPU,{250,150,96},"Max"},
+    [CPU_DOWN]    ={SEC_CPU,HID_LEFT,{0,150,116},"-" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
+    [CPU_UP]      ={SEC_CPU,HID_RIGHT,{125,150,116},"+" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
+    [CPU_MAX]     ={SEC_CPU,HID_M,{250,150,96},"Max"},
 #endif
 };
 enum { SETTING_ACTIONS=sizeof settings_actions/sizeof settings_actions[0] };
@@ -22,34 +23,27 @@ static Bounds settings_body(Bounds b){
 }
 #include "sound.h"
 #include "wireless.h"
-static void settings_changed(void){
+static void settings_visit(int n,int history){
+    if(desk.section==SEC_DISPLAY&&timing.remaining)return;
+    if(!history&&(n<0||n>=SECTIONS||n==desk.section))return;
+    about.next=0;
+    if(n>=0){
+        if(n==SEC_ABOUT&&!history)about.offset=0;
+        desk.last_section=history<0?-1:desk.section;
+        desk.next_section=history<0?desk.section:-1;
+        desk.section=n;
+    }
     sound_action(desk.section==SEC_SOUND?SOUND_OPEN:SOUND_CLOSE,0,0);
     device_sync();
 }
-static void select_section(int n){
-    if(desk.section==SEC_DISPLAY&&timing.remaining)return;
-    if(n>=0&&n<SECTIONS&&n!=desk.section){
-        about.next=0;
-        if(n==SEC_ABOUT)about.offset=0;
-        desk.last_section=desk.section;desk.section=n;desk.next_section=-1;
-        settings_changed();
-    }
+static void select_section(int n){settings_visit(n,0);}
+static void settings_history(int forward){
+    settings_visit(forward?desk.next_section:desk.last_section,forward?1:-1);
 }
 static void change_wall(int solid){
     desk.solid=solid||!desk.wall;
     canvas_background(desk.solid?NULL:desk.wall);
 }
-static void settings_history(int forward){
-    if(desk.section==SEC_DISPLAY&&timing.remaining)return;
-    about.next=0;
-    if(forward&&desk.next_section>=0){
-        desk.last_section=desk.section;desk.section=desk.next_section;desk.next_section=-1;
-    }else if(!forward&&desk.last_section>=0){
-        desk.next_section=desk.section;desk.section=desk.last_section;desk.last_section=-1;
-    }
-    settings_changed();
-}
-
 static void settings_action(int action){
     switch(action){
     case OPEN_DEVICES:nav_open(GO_SETTINGS+SEC_DEVICES);break;
@@ -115,31 +109,23 @@ static void settings_key(int key,int mods){
     }
     if(desk.section==SEC_ABOUT&&!(mods&(MOD_ALT|MOD_CTRL))){
         Bounds b=desk.windows[APP_SETTINGS].b;
-        if(key==HID_SPACE){
-            if(!(mods&KEY_REPEAT))about_toggle(b);
-            return;
-        }
-        if(scroll_key(about_scroll(b),key)){about.next=0;return;}
+        if(key==HID_SPACE){if(!(mods&KEY_REPEAT))about_toggle(b);return;}
+        if(scroll_key(about_scroll(b),key))return;
     }
     if(desk.section==SEC_WIFI&&!(mods&(MOD_ALT|MOD_CTRL))&&wireless_key(key,mods))return;
     int section=desk.section;
     int row_keycode=key==HID_PAGE_UP?HID_UP:key==HID_PAGE_DOWN?HID_DOWN:key;
     if(cycle_row(&section,SECTIONS,row_keycode,mods))select_section(section);
     else if((mods&MOD_ALT)&&(key==HID_LEFT||key==HID_RIGHT))settings_history(key==HID_RIGHT);
-    else if(desk.section==SEC_DISPLAY){
-        display_key(key,mods);
-        if(key==HID_A)settings_action(WALL_ALPINE);
-        if(key==HID_S)settings_action(WALL_SOLID);
-        if(key==HID_C)settings_action(TOGGLE_CLOCK);
-        if(key==HID_B&&!(mods&(KEY_REPEAT|MOD_SHORTCUT)))settings_action(SCREEN_SAVER);
-    }else if(desk.section==SEC_SOUND)sound_key(key,mods);
-    else if(key==HID_ENTER){
-        if(desk.section==SEC_SYSTEM||desk.section==SEC_CPU)settings_action(OPEN_MONITOR);
-        if(desk.section==SEC_STORAGE)settings_action(OPEN_FILES);
-    }else if(UI_FREQ_CONTROL&&desk.section==SEC_CPU){
-        if(key==HID_LEFT)settings_action(CPU_DOWN);
-        if(key==HID_RIGHT)settings_action(CPU_UP);
-        if(key==HID_M)settings_action(CPU_MAX);
+    else if(desk.section==SEC_SOUND)sound_key(key,mods);
+    else{
+        if(desk.section==SEC_DISPLAY)display_key(key,mods);
+        for(int i=0;key&&i<SETTING_ACTIONS;i++){
+            const SettingAction *a=settings_actions+i;
+            if(a->section!=desk.section||a->key!=key)continue;
+            if(i==SCREEN_SAVER&&(mods&(KEY_REPEAT|MOD_SHORTCUT)))return;
+            settings_action(i);return;
+        }
     }
 }
 static void settings_location(char *s){
@@ -150,12 +136,9 @@ static int settings_row(int i,char *title,int *selected){
     append_text(title,sections[i]);*selected=desk.section==i;return 1;
 }
 static void settings_button(int action){
-    switch(action){
-    case NAV_BACK:settings_history(0);break;
-    case NAV_NEXT:settings_history(1);break;
-    case NAV_UP:select_section(SEC_SYSTEM);break;
-    case NAV_ACTION:nav_open(GO_DESKTOP);break;
-    }
+    if(action==NAV_BACK||action==NAV_NEXT)settings_history(action==NAV_NEXT);
+    else if(action==NAV_UP)select_section(SEC_SYSTEM);
+    else if(action==NAV_ACTION)nav_open(GO_DESKTOP);
 }
 static int settings_enabled(int action){
     if(desk.section==SEC_DISPLAY&&timing.remaining)return 0;
@@ -179,7 +162,7 @@ static void settings_click(Bounds b,int x,int y){
     Bounds body=settings_body(b);
     if(desk.section==SEC_DISPLAY){
         if(display_click(body,x,y))return;
-        body=display_wall(body);
+        body=display_controls(body,1);
     }
     if(desk.section==SEC_WIFI){wireless_click(body,x,y);return;}
     if(desk.section==SEC_SOUND){sound_click(body,x,y);return;}

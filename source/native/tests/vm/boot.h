@@ -489,7 +489,7 @@ static void vm_elapsed_pump(void){
 static void vm_elapsed_start(int target){
     desktop_key(HID_LEFT_GUI,0);
     for(unsigned i=0;i<LAUNCHERS;i++){
-        if(launchers[i].to==target){
+        if(launchers[i].row.command==target){
             desktop_key(HID_ENTER,0);
             vm_elapsed_pump();
             return;

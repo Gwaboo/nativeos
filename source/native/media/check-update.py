@@ -7,7 +7,7 @@ import shutil
 from struct import unpack_from
 from tempfile import TemporaryDirectory
 
-from check import Guest, MiB, digest, iso, run
+from check import Guest, PreparedDisk, digest, iso, run
 from update import ROOT, read_root, verify
 
 
@@ -43,28 +43,14 @@ def check(root):
     shutil.copyfile(iso, disc)
     run("mdel", "-i", payload(disc), "::" + sigpath)
 
-    disk, fs = root / "test.img", root / "vol.img"
-    with disk.open("xb") as f:
-        f.truncate(128 * MiB)
-    run("sgdisk", "-o", "-n", "1:2048:+96M", "-t", "1:ef00", "-n", "2:0:+16M",
-        "-t", "2:0700", str(disk))
-    with fs.open("xb") as f:
-        f.truncate(96 * MiB)
-    run("mkfs.fat", "-F32", "-n", "NATIVEOS", str(fs))
-    with disk.open("r+b") as f, fs.open("rb") as src:
-        f.seek(MiB)
-        shutil.copyfileobj(src, f)
-        f.write(b"CANARY" * 100000)
-    edges = digest(disk, 0, MiB), digest(disk, 97 * MiB)
-    vol = str(disk) + "@@1048576"
+    target = PreparedDisk(root)
+    disk, vol = target.disk, target.volume
     with Guest(root, disk, "development", disc) as g:
         g.expect("Live starts in")
         g.key("a")
         g.expect("No valid signed system")
-        g.key("ret", "i")
-        g.expect("Select an empty")
-        g.key("1")
-        g.expect("Type INSTALL")
+        g.key("ret")
+        g.select_install()
         g.key(*"install")
         g.expect("Install verified", timeout=45)
         g.quit()
@@ -150,12 +136,7 @@ def check(root):
         print("PASS second bank, damaged new image recovery and previous release rollback", flush=True)
     action("rollback")
     boot(0)
-    assert (digest(disk, 0, MiB), digest(disk, 97 * MiB)) == edges
-    with disk.open("rb") as src, fs.open("wb") as out:
-        src.seek(MiB)
-        for _ in range(96):
-            out.write(src.read(MiB))
-    run("fsck.fat", "-n", str(fs))
+    target.verify()
     print("PASS confirmed rollback, original desktop, workspace, FAT and adjacent partition", flush=True)
 
 

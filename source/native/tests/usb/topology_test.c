@@ -42,6 +42,26 @@ static void hosts(void){
     assert(hc[2].head==33&&!usb_more&&usb_delay(ticks(),100)==100);
     xhosts=NULL;xhost_count=0;
 }
+static void slot_ids(void){
+    XSlot a={.port=255},b={.port=31},placeholder={0};
+    XSlot *slots[255]={&a,&b,&placeholder};
+    XHost hc={.slots=255,.used=3,.slots_used=slots};
+    assert(xassign(&hc,0,255)&&!slots[0]&&slots[254]==&a&&hc.used==255);
+    assert(!xassign(&hc,1,255)&&!xassign(&hc,1,256)&&!xassign(&hc,1,0));
+    assert(xassign(&hc,1,3)&&slots[1]==&placeholder&&slots[2]==&b);
+    a.led_pending=0x1234;
+    assert(channel_begin(&a.ep0.channel,ticks()+hz));
+    xinput_event(&hc,0x1234,2,1,1,0);
+    assert(a.led_pending);
+    xinput_event(&hc,0x1234,255,1,1,0);
+    assert(!a.led_pending&&!channel_busy(&a.ep0.channel));
+    a.retiring=b.retiring=1;
+    a.users=usb_pins=1;
+    assert(xpick(&hc,1)==3);
+    b.port=255;
+    assert(!xpick(&hc,1));
+    usb_pins=0;
+}
 static void topology(void){
     RootPort ports[3]={{0},{.due=50},{.due=25}};
     XSlot root={.probe_due=25},child={.route=2,.probe_due=50},
@@ -116,6 +136,6 @@ static void hub(void){
 }
 int main(void){
     hz=3000000000ULL;
-    hosts();topology();hub();
+    hosts();topology();hub();slot_ids();
     puts("PASS USB host and port fairness, deepest-first retirement, paced hub power, changes and address zero");
 }

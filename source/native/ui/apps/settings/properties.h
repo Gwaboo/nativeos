@@ -103,7 +103,7 @@ static void device_properties(Bounds b,uint64_t key){
         const char *driver=u.cls==1?"USB Audio Class 1":u.cls==3?"USB HID":u.cls==8?"Mass storage":u.cls==9?"USB hub":"USB";
         device_prop(b,1,"Driver",u.ready?driver:"No Native driver",FG);
         hw_pair(v,u.vid,u.pid);device_prop(b,2,"Vendor / Product",u.vid?v:"Unknown",FG);
-        static const char *const speed[]={"Unknown","Full speed","Low speed","High speed","SuperSpeed","SuperSpeedPlus"};
+        static const char speed[][16]={"Unknown","Full speed","Low speed","High speed","SuperSpeed","SuperSpeedPlus"};
         device_prop(b,3,"Bus speed",speed[u.speed<=5?u.speed:0],FG);
         if(u.cls==8){
             hw_capacity(v,u.capacity);device_prop(b,4,"Capacity",v,FG);

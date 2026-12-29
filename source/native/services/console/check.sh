@@ -105,6 +105,8 @@ if client -i good lab@192.0.2.2 core 1 benchmark;then exit 1; else test "$?" = 1
 printf 'core 2 start fir\ncore 3 benchmark\ncores\ncore 1 stop\ncore 2 stop\ncore 3 stop\nexit\n' | client -i good lab@192.0.2.2 > jobs
 grep 'Core 2 | APIC 4 | FIR filter' jobs
 grep 'Core 3 | APIC 6 | benchmark' jobs
+grep -F 'FIR | 1024 samples | 100 ms | 10240 samples/s | longest 1024-sample block 1000000 ns | result 00000000' jobs
+grep -F 'Runs for 1 second. Read with core 3 status.' jobs
 test "$(grep -c 'idle' jobs)" = 3
 echo "PASS worker command validation, core 0 protection and independent jobs"
 echo "PASS live frequency query, changes, rejection and max"

@@ -56,7 +56,7 @@ static CHAR16 setup_choice(int windows,unsigned total){
     unsigned count=live?sizeof media_actions/sizeof *media_actions:
                         sizeof installed_actions/sizeof *installed_actions-!windows;
     setup_title(live?L"UEFI x86-64":L"Start");
-    form.title[0]=0;
+    setup->form.title[0]=0;
     for(unsigned i=0;i<count;i++){
         const SetupAction *action=setup_action(live,windows,i);
         Print(L"   [%c]  %a   %a\r\n",action->key,action->title,action->detail);

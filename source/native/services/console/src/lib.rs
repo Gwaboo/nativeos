@@ -3,7 +3,6 @@ macro_rules! native_version {
     () => { concat!(env!("CARGO_PKG_VERSION_MINOR"), ".", env!("CARGO_PKG_VERSION_PATCH")) };
 }
 mod boot;
-mod cores;
 mod files;
 mod offload;
 mod store;
@@ -156,39 +155,35 @@ struct Stream<'a, 'b> {
 impl ErrorType for Stream<'_, '_> {
     type Error = ErrorKind;
 }
+// SSH and the catalogue use identical socket readiness and flow control.
+// EOF is a clean end of a byte stream. TLS requires the full outstanding span.
+type Transfer = Poll<Result<usize, ErrorKind>>;
+fn receive(tcp: &mut tcp::Socket<'_>, b: &mut [u8]) -> Transfer {
+    if b.is_empty() || !tcp.may_recv() {
+        return Poll::Ready(Ok(0));
+    }
+    if !tcp.can_recv() {
+        return Poll::Pending;
+    }
+    Poll::Ready(tcp.recv_slice(b).map_err(|_| ErrorKind::ConnectionAborted))
+}
+fn send(tcp: &mut tcp::Socket<'_>, b: &[u8]) -> Transfer {
+    if !tcp.may_send() {
+        return Poll::Ready(Err(ErrorKind::ConnectionAborted));
+    }
+    if !tcp.can_send() && !b.is_empty() {
+        return Poll::Pending;
+    }
+    Poll::Ready(tcp.send_slice(b).map_err(|_| ErrorKind::ConnectionAborted))
+}
 impl Read for Stream<'_, '_> {
     async fn read(&mut self, b: &mut [u8]) -> Result<usize, ErrorKind> {
-        poll_fn(|_| {
-            let mut set = self.set.borrow_mut();
-            let sock = set.get_mut::<tcp::Socket>(self.handle);
-            if b.is_empty() {
-                return Poll::Ready(Ok(0));
-            }
-            if sock.can_recv() {
-                return Poll::Ready(sock.recv_slice(b).map_err(|_| ErrorKind::ConnectionAborted));
-            }
-            if !sock.may_recv() {
-                return Poll::Ready(Ok(0));
-            }
-            Poll::Pending
-        })
-        .await
+        poll_fn(|_| receive(self.set.borrow_mut().get_mut(self.handle), b)).await
     }
 }
 impl Write for Stream<'_, '_> {
     async fn write(&mut self, b: &[u8]) -> Result<usize, ErrorKind> {
-        poll_fn(|_| {
-            let mut set = self.set.borrow_mut();
-            let sock = set.get_mut::<tcp::Socket>(self.handle);
-            if !sock.may_send() {
-                return Poll::Ready(Err(ErrorKind::ConnectionAborted));
-            }
-            if sock.can_send() || b.is_empty() {
-                return Poll::Ready(sock.send_slice(b).map_err(|_| ErrorKind::ConnectionAborted));
-            }
-            Poll::Pending
-        })
-        .await
+        poll_fn(|_| send(self.set.borrow_mut().get_mut(self.handle), b)).await
     }
     async fn flush(&mut self) -> Result<(), ErrorKind> {
         Ok(())
@@ -214,8 +209,8 @@ enum Command<'a> {
     Exit,
     NoReset,
     Power(Power),
-    Boot(&'a [u8]),
-    Files(&'a [u8]),
+    Boot(&'a str),
+    Files(&'a str),
     Unknown,
 }
 fn parse(s: &str) -> Command<'_> {
@@ -224,11 +219,11 @@ fn parse(s: &str) -> Command<'_> {
         "reboot" if unsafe { lab_can_reboot() } == 0 => Command::NoReset,
         "poweroff" => Command::Power(Power::Off),
         "reboot" => Command::Power(Power::Reboot),
-        t if t == "boot" || t.starts_with("boot ") => Command::Boot(t.as_bytes()),
+        t if t == "boot" || t.starts_with("boot ") => Command::Boot(t),
         t if matches!(t.split(' ').next(), Some("ls" | "cat" | "write" | "save")) =>
-            Command::Files(t.as_bytes()),
+            Command::Files(t),
         "cores" => Command::Core(4, 0),
-        t if t == "core" || t.starts_with("core ") => cores::parse(t),
+        t if t == "core" || t.starts_with("core ") => telemetry::parse_core(t),
         "freq" => Command::Freq(0),
         "freq max" => Command::Freq(3100),
         t if t.starts_with("freq ") => {
@@ -321,9 +316,9 @@ struct Reply {
     len: usize,
 }
 impl Reply {
-    fn finish_report(&mut self, n: i32) {
-        self.len = (n.unsigned_abs() as usize).min(self.bytes.len());
-        self.status = (n < 0) as _;
+    fn append_report(&mut self, n: i32) {
+        self.len = (self.len + n.unsigned_abs() as usize).min(self.bytes.len());
+        self.status |= (n < 0) as u32;
     }
 }
 impl fmt::Write for Reply {
@@ -366,7 +361,7 @@ async fn board_reply(code: u32, out: &mut Reply, runnable: &core::cell::Cell<boo
         }
         yield_turn(runnable).await;
     };
-    out.finish_report(n);
+    out.append_report(n);
 }
 
 async fn answer(cmd: Command<'_>, runnable: &core::cell::Cell<bool>, out: &mut Reply) {
@@ -378,8 +373,7 @@ async fn answer(cmd: Command<'_>, runnable: &core::cell::Cell<bool>, out: &mut R
   },
   Command::Board(code)=>{board_reply(code,out,runnable).await;Ok(())},
   Command::Store(index,op)=>{store::answer(index,op,out).await;Ok(())},
-  Command::Core(id,op)=>cores::answer(id,op,out).await,
-  Command::Read(_)|Command::Freq(_)=>telemetry::answer(cmd,out).await,
+  Command::Core(..)|Command::Read(_)|Command::Freq(_)=>telemetry::answer(cmd,out).await,
   Command::Identify=>{display(2);out.write_str("Identification banner on the local display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
   Command::Help=>out.write_str("store    list | refresh | install/update/remove NAME   See store list for names\r\ngpu      Connected monitors and hardware scanout\r\ndesktop  Display state or display, files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\ndriver check    Test bundled read-only PCI drivers\r\nio test  One second of paired read-only NVMe and USB checks\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Boot clock plus elapsed time\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Active clock and target where supported\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\nirq latency    Timer IRQ to foreground while awake, 100 ms\r\njitter   100 ms live timer lateness and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\ndma      NVMe queues | dma reads N (both), desktop N or remote N (0..3)\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart the computer\r\npoweroff Shut down\r\nidentify Show a banner on the local display\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
@@ -396,6 +390,7 @@ async fn answer(cmd: Command<'_>, runnable: &core::cell::Cell<bool>, out: &mut R
 async fn serve<'a, 'b>(
     slot: &Slot,
     peer: &Slot,
+    frame: &RefCell<files::Frame>,
     power: &core::cell::Cell<Option<Power>>,
     session: Session<'a, 'b>,
 ) -> Result<(), TransportError<Session<'a, 'b>>> {
@@ -415,7 +410,10 @@ async fn serve<'a, 'b>(
             channel.write_all_stderr(READ_ONLY).await?;
             return channel.exit(1).await;
         }
-        Request::Sftp => return files::run(channel, runnable).await,
+        Request::Sftp => {
+            let Ok(mut packet) = frame.try_borrow_mut() else { return channel.exit(1).await };
+            return files::run(channel, runnable, &mut packet).await;
+        }
         Request::Exec((line, n)) => (line, n, false),
         Request::Shell => {
             if observer { channel.write_all_stdout(READ_ONLY).await?; }
@@ -529,6 +527,7 @@ impl Slot {
         &self,
         peer: &Slot,
         set: &RefCell<SocketSet<'_>>,
+        frame: &RefCell<files::Frame>,
         address: Ipv4Address,
         keys: &[u8; 64],
         client: VerifyingKey,
@@ -581,7 +580,7 @@ impl Slot {
                     },
                     client,
                 };
-                let mut fut = core::pin::pin!(serve(self, peer, &power, session));
+                let mut fut = core::pin::pin!(serve(self, peer, frame, &power, session));
                 let started = now();
                 poll_fn(|ctx| {
                     let timeout = if self.role.get() == Role::Idle { 20 } else { 900 };
@@ -723,8 +722,9 @@ unsafe fn run_ssh(ip: u32, keys: *const [u8; 64], seed: *const [u8; 32]) {
     let a = Slot::add(&mut sockets, &mut first_buf);
     let b = Slot::add(&mut sockets, &mut second_buf);
     let set = RefCell::new(sockets);
-    let mut first = core::pin::pin!(a.listen(&b, &set, address, k, client, ChaCha20Rng::from_rng(&mut rng)));
-    let mut second = core::pin::pin!(b.listen(&a, &set, address, k, client, ChaCha20Rng::from_rng(&mut rng)));
+    let frame = RefCell::new(files::Frame::new());
+    let mut first = core::pin::pin!(a.listen(&b, &set, &frame, address, k, client, ChaCha20Rng::from_rng(&mut rng)));
+    let mut second = core::pin::pin!(b.listen(&a, &set, &frame, address, k, client, ChaCha20Rng::from_rng(&mut rng)));
     display(0);
     unsafe { lab_listen() };
     let runnable = || a.runnable.get() || b.runnable.get();

@@ -13,22 +13,28 @@ typedef struct {
 #include "panel.h"
 static EFI_HANDLE setup_source;
 #include "disk/device.h"
-static EFI_BLOCK_IO *setup_disk;
-static UINT32 setup_media;
-static UINT8 setup_buffer[4096] __attribute__((aligned(4096)));
-static const uint8_t *setup_sector(uint64_t lba){
-    if(!setup_disk||lba>setup_disk->Media->LastBlock||
-       EFI_ERROR(setup_disk->ReadBlocks(setup_disk,setup_media,lba,512,setup_buffer)))return NULL;
-    return setup_buffer;
+static int setup_present(const EFI_BLOCK_IO_MEDIA *m,int partition){
+    return m&&m->MediaPresent&&!m->ReadOnly&&!m->RemovableMedia&&m->LogicalPartition==partition&&
+           m->BlockSize==512&&m->LastBlock!=UINT64_MAX&&m->IoAlign<=sizeof setup->buffer&&
+           (!m->IoAlign||!((UINTN)setup->buffer%m->IoAlign));
 }
 static EFI_BLOCK_IO *setup_io(EFI_HANDLE device,int partition){
     EFI_BLOCK_IO *io=NULL;
-    if(EFI_ERROR(BS->HandleProtocol(device,&BlockIoProtocol,(VOID**)&io))||!io||!io->Media)return NULL;
-    EFI_BLOCK_IO_MEDIA *m=io->Media;
-    if(!m->MediaPresent||m->ReadOnly||m->RemovableMedia||m->LogicalPartition!=partition||
-       m->BlockSize!=512||m->LastBlock==UINT64_MAX||m->IoAlign>4096||
-       (m->IoAlign&&(UINTN)setup_buffer%m->IoAlign))return NULL;
-    return io;
+    if(EFI_ERROR(BS->HandleProtocol(device,&BlockIoProtocol,(VOID**)&io)))return NULL;
+    return io&&setup_present(io->Media,partition)?io:NULL;
+}
+static const uint8_t *setup_sector(uint64_t lba){
+    EFI_BLOCK_IO *io=setup->disk;
+    if(!io||lba>io->Media->LastBlock||
+       EFI_ERROR(io->ReadBlocks(io,setup->media,lba,512,setup->buffer)))return NULL;
+    return setup->buffer;
+}
+static int setup_layout(EFI_BLOCK_IO *io,UINT32 media,BootDisk *d,uint32_t *serial){
+    setup->disk=io;
+    setup->media=media;
+    int ok=portable_layout(d,serial);
+    setup->disk=NULL;
+    return ok;
 }
 static int setup_partition(EFI_HANDLE device,InstallTarget *out){
     EFI_BLOCK_IO *part=setup_io(device,1);
@@ -46,14 +52,11 @@ static int setup_partition(EFI_HANDLE device,InstallTarget *out){
     int ok=!EFI_ERROR(BS->LocateDevicePath(&BlockIoProtocol,&rest,&disk))&&rest==end;
     FreePool(copy);
     if(!ok||!setup_other_disk(disk))return 0;
-    setup_disk=setup_io(disk,0);
-    if(!setup_disk)return 0;
-    d.blocks=setup_disk->Media->LastBlock+1;
-    setup_media=setup_disk->Media->MediaId;
+    EFI_BLOCK_IO *io=setup_io(disk,0);
+    if(!io)return 0;
+    d.blocks=io->Media->LastBlock+1;
     uint32_t serial=0;
-    ok=portable_layout(&d,&serial);
-    setup_disk=NULL;
-    if(!ok)return 0;
+    if(!setup_layout(io,io->Media->MediaId,&d,&serial))return 0;
     NativeProfile *m=&out->profile;
     setup_profile(m,&d,m->ns,serial);
     out->device=device;
@@ -79,9 +82,9 @@ static int write_new(EFI_FILE_HANDLE root,CHAR16 *path,const void *bytes,UINTN s
     ok=info&&info->FileSize==size;
     if(info)FreePool(info);
     for(UINTN pos=0;ok&&pos<size;){
-        UINTN n=size-pos<sizeof(setup_buffer)?size-pos:sizeof(setup_buffer),actual=n;
-        ok=!EFI_ERROR(f->Read(f,&actual,setup_buffer))&&actual==n&&
-            eq(setup_buffer,(const UINT8*)bytes+pos,n);
+        UINTN n=size-pos<sizeof(setup->buffer)?size-pos:sizeof(setup->buffer),actual=n;
+        ok=!EFI_ERROR(f->Read(f,&actual,setup->buffer))&&actual==n&&
+            eq(setup->buffer,(const UINT8*)bytes+pos,n);
         pos+=n;
     }
     f->Close(f);
@@ -90,6 +93,7 @@ static int write_new(EFI_FILE_HANDLE root,CHAR16 *path,const void *bytes,UINTN s
 #include "choice.h"
 #include "update.h"
 
+#include "disk/target.h"
 enum { INSTALL_WALL_BYTES=1920*1080*4 };
 typedef struct {BaseSystem base;UINT8 *app,*wall;} InstallMedia;
 static int install_load(EFI_LOADED_IMAGE *src,InstallMedia *m){
@@ -102,22 +106,34 @@ static void install_free(InstallMedia *m){
     if(m->app)FreePool(m->app);
     if(m->wall)FreePool(m->wall);
 }
+// One ordered manifest. A directory has no payload, and the boot file is last.
+static const char *install_publish(const InstallMedia *m,const NativeProfile *profile,
+                                   EFI_FILE_HANDLE root,InstallSink *sink,UINT8 *scratch){
+    InstallFile files[10]={
+        {.path="0:\\workspace"},{.path="0:\\EFI"},{.path="0:\\EFI\\NativeOS"},{.path="0:\\EFI\\BOOT"},
+        {"0:\\EFI\\NativeOS\\Volume.bin",profile,sizeof *profile},
+        {"0:\\EFI\\NativeOS\\Base.bin",&m->base,sizeof m->base}
+    };
+    unsigned count=6;
+    if(m->wall)files[count++]=(InstallFile){"0:\\EFI\\NativeOS\\Alpine.bgrx",m->wall,INSTALL_WALL_BYTES};
+    if(seed_size)files[count++]=(InstallFile){"0:\\workspace\\native.cat",seed_data,seed_size};
+    files[count]=(InstallFile){"0:\\EFI\\BOOT\\BOOTX64.EFI",m->app,m->base.bytes};
+    if(sink)return install_fat(sink,files,scratch);
+    for(const InstallFile *v=files;v->path;v++){
+        CHAR16 name[64];
+        SPrint(name,sizeof name,L"%a",v->path+2); // The root handle already selects the volume.
+        if(!write_new(root,name,v->data,v->bytes))return "File creation failed";
+    }
+    return NULL;
+}
 static int install_copy(EFI_LOADED_IMAGE *src,const SetupVolume *selected){
-    InstallMedia media={0};
+    InstallMedia media __attribute__((cleanup(install_free)))={0};
+    if(!install_load(src,&media))return 0;
     SetupVolume fresh;
-    EFI_FILE_HANDLE root=install_load(src,&media)?setup_volume(selected->disk.device,&fresh,NULL,selected):NULL;
-    // Publish the bootable file last. No raw sector writes, partition edits,
-    // BootOrder changes, replacement of pre-existing files or copied keys.
-    int ok=root&&write_new(root,L"\\workspace",NULL,0)&&
-       write_new(root,L"\\EFI",NULL,0)&&write_new(root,L"\\EFI\\NativeOS",NULL,0)&&
-       write_new(root,L"\\EFI\\BOOT",NULL,0)&&
-       write_new(root,PROFILE_FILE,&fresh.disk.profile,sizeof fresh.disk.profile)&&
-       write_new(root,SYSTEM_BASE,&media.base,sizeof media.base)&&
-       (!media.wall||write_new(root,PLATFORM_WALLPAPER,media.wall,INSTALL_WALL_BYTES))&&
-       (!seed_size||write_new(root,L"\\workspace\\native.cat",seed_data,seed_size))&&
-       write_new(root,BOOT_FILE,media.app,media.base.bytes);
-    if(root)root->Close(root);
-    install_free(&media);
+    EFI_FILE_HANDLE root=setup_volume(selected->disk.device,&fresh,NULL,selected);
+    if(!root)return 0;
+    int ok=!install_publish(&media,&fresh.disk.profile,root,NULL,NULL);
+    root->Close(root);
     return ok;
 }
 #include "disk/menu.h"
@@ -199,12 +215,16 @@ static EFI_STATUS portable_select(EFI_HANDLE image,EFI_LOADED_IMAGE *src){
         if(!read_local(src,PROFILE_FILE,(UINT8*)&binding,sizeof binding,&n)||
            n!=sizeof binding||!profile_valid(&binding))return EFI_LOAD_ERROR;
         if(system_child(src))return EFI_SUCCESS;
-        EFI_STATUS choice=setup_menu(src,setup_windows());
-        if(choice==EFI_SUCCESS)system_boot(src);
-        return choice;
+    }else{
+        if(n!=sizeof flag||!eq(flag,(const UINT8*)"NATIVE21",8))return EFI_LOAD_ERROR;
+        seed_size=read_local(src,MEDIA_CATALOG,seed_data,sizeof seed_data,&n)?(unsigned)n:0;
+        live_mode=1;
     }
-    if(n!=sizeof flag||!eq(flag,(const UINT8*)"NATIVE21",8))return EFI_LOAD_ERROR;
-    seed_size=read_local(src,MEDIA_CATALOG,seed_data,sizeof seed_data,&n)?(unsigned)n:0;
-    live_mode=1;
-    return setup_menu(src,NULL);
+    setup=setup_pages(sizeof *setup);
+    if(!setup)return EFI_OUT_OF_RESOURCES;
+    EFI_STATUS choice=setup_menu(src,live_mode?NULL:setup_windows());
+    BS->FreePages((UINTN)setup,EFI_SIZE_TO_PAGES(sizeof *setup));
+    setup=NULL;
+    if(choice==EFI_SUCCESS&&!live_mode)system_boot(src);
+    return choice;
 }

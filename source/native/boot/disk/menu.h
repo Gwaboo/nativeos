@@ -70,7 +70,7 @@ static int drive_space(SetupDrive *d,const DiskPlan *p){
         setup_title(L"Install   /   Partition layout");
         setup_note(L"   ");drive_label(d);
         if(p->blank)setup_note(L"   No disk label. A full blank check is required before GPT creation.\r\n");
-        else setup_note(L"   GPT  %g\r\n",p->before.header[0]+56);
+        else setup_note(L"   GPT  %g\r\n",p->before.primary+56);
         setup_note(L"\r\n   Current partitions\r\n");
         for(unsigned i=rows;i<rows+DRIVE_PAGE&&i<parts;i++){
             const DiskPart *e=p->before.part+ids[i];
@@ -122,7 +122,7 @@ static int drive_size(const DiskGap *g){
 static int drive_review(const SetupDrive *d,const DiskPlan *p){
     setup_title(L"Install   /   Review changes");
     setup_note(L"   ");drive_label(d);
-    setup_note(L"   %s GPT   %g\r\n\r\n",p->blank?L"Create":L"Update",p->after.header[0]+56);
+    setup_note(L"   %s GPT   %g\r\n\r\n",p->blank?L"Create":L"Update",p->after.primary+56);
     if(p->shrink){
         setup_note(L"   Shrink FAT32 partition %d   %ld -> %ld MiB\r\n"
               L"   Keep start LBA %ld   End LBA %ld -> %ld\r\n",
@@ -140,11 +140,9 @@ static int drive_review(const SetupDrive *d,const DiskPlan *p){
     return setup_confirm(p->shrink?L"RESIZE":L"INSTALL");
 }
 static int drive_install(EFI_LOADED_IMAGE *src){
-    DiskPlan *p=AllocatePool(sizeof *p);
-    UINT8 *bytes=AllocatePool(65536+4095);
-    SetupDrive d={.bounce=(UINT8*)(((UINTN)bytes+4095)&~(UINTN)4095)};
-    const char *err=NULL;
-    if(!p||!bytes)err="No memory for disk preview.";
+    DiskPlan *p=setup_pages(sizeof *p);
+    SetupDrive d={0};
+    const char *err=p?NULL:"No memory for disk preview.";
     while(!err){
         int picked=choose_drive(&d);
         if(picked==DRIVE_CANCEL)break;
@@ -171,8 +169,7 @@ static int drive_install(EFI_LOADED_IMAGE *src){
         err=drive_save(src,&d,p,&io);
         break;
     }
-    if(p)FreePool(p);
-    if(bytes)FreePool(bytes);
+    if(p)BS->FreePages((UINTN)p,EFI_SIZE_TO_PAGES(sizeof *p));
     if(err)setup_note(L"\r\n   %a\r\n",err);
     // Once saving started, firmware handles may describe the old partition
     // map. Even a failed write must take the restart path.

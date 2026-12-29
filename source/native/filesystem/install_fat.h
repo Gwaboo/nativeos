@@ -37,19 +37,16 @@ const char *install_fat(InstallSink *t,const InstallFile *files,BYTE *buf){
     if(disk_write(0,buf,6,1)!=RES_OK||disk_write(0,buf,0,1)!=RES_OK||
        disk_ioctl(0,CTRL_SYNC,NULL)!=RES_OK||f_mount(&fs,"0:",1)!=FR_OK||
        fs.volbase||fs.fs_type!=FS_FAT32||f_setlabel("0:NATIVEOS")!=FR_OK)goto done;
-    err="Creating installation directories failed";
-    if(f_mkdir("0:/workspace")||f_mkdir("0:/EFI")||
-       f_mkdir("0:/EFI/NativeOS")||f_mkdir("0:/EFI/BOOT"))goto done;
     err="Copy or flush failed";
     for(const InstallFile *v=files;v->path;v++)
-        if(v->bytes&&!install_file(v,0,buf))goto done;
+        if(v->data?!install_file(v,0,buf):f_mkdir(v->path)!=FR_OK)goto done;
     err="Installation readback failed";
     if(disk_ioctl(0,CTRL_SYNC,NULL)!=RES_OK||f_mount(NULL,"0:",0)!=FR_OK||
        f_mount(&fs,"0:",1)!=FR_OK||fs.volbase||fs.fs_type!=FS_FAT32)goto done;
     char label[16]={0};DWORD id;
     if(f_getlabel("0:",label,&id)!=FR_OK||memcmp(label,"NATIVEOS",9)||id!=t->serial)goto done;
     for(const InstallFile *v=files;v->path;v++)
-        if(v->bytes&&!install_file(v,1,buf))goto done;
+        if(v->data&&!install_file(v,1,buf))goto done;
     err=NULL;
 done:
     f_mount(NULL,"0:",0);

@@ -153,3 +153,29 @@ int lab_clock_reply(unsigned request,uint32_t state[4],uint64_t *until,unsigned 
     for(unsigned i=0;i<4;i++){if(i)SAY(" / ");DEC(state[1]>>(8*i)&255);SAY("x");}
     ENDL();return r->n;
 }
+
+// Like the clock report, return zero while the worker owns a request.
+// Render only a complete snapshot, so retries never duplicate a prefix.
+int lab_core_reply(unsigned id,unsigned op,uint64_t *ticket,unsigned char *dst,unsigned cap){
+    Report out={dst,0,cap},*r=&out;
+    uint64_t v[9]={0};
+    int rc=lab_core(id,op,v,ticket);
+    if(rc==2)return 0;
+    SAY("Core ");DEC(id);SAY(" | ");
+    if(rc!=1){
+        SAY(rc==-1?"busy, stop the current job first":rc==-2?"command timed out, check status":"unavailable");
+        ENDL();return -(int)r->n;
+    }
+    SAY("APIC ");DEC(v[1]);SAY(" | ");
+    SAY(!id?"console":v[2]==1?"xorshift":v[2]==2?"FIR filter":v[2]==3?"benchmark":"idle");
+    SAY(" | ");DEC(v[0]);SAY("% load\r\n");
+    if(v[3]&&v[8]){
+        uint64_t ms=(__uint128_t)v[5]*1000/v[8],ns=(__uint128_t)v[6]*1000000000/v[8];
+        SAY(v[3]==1?"  Xorshift":v[3]==2?"  FIR":"  Benchmark");
+        SAY(" | ");DEC(v[4]);SAY(" samples | ");DEC(ms);SAY(" ms");
+        if(ms){SAY(" | ");DEC((__uint128_t)v[4]*1000/ms);SAY(" samples/s");}
+        SAY(" | longest 1024-sample block ");DEC(ns);SAY(" ns | result ");HEX(v[7],8);ENDL();
+    }
+    if(op==3){SAY("  Runs for 1 second. Read with core ");DEC(id);SAY(" status.\r\n");}
+    return r->n;
+}

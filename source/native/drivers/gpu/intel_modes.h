@@ -12,6 +12,7 @@
 typedef struct {
     uint32_t total_h,sync_h,total_v,sync_v,data_m,data_n,link_m,link_n,ddi;
 } SklStream;
+_Static_assert(sizeof(SklStream)==9*sizeof(uint32_t),"stream comparison requires no padding");
 typedef enum {
     SKL_PREPARED,SKL_CAPS,SKL_SETTINGS,SKL_INPUT,SKL_BLANK,SKL_OFF,
     SKL_IDLE,SKL_TRAIN,SKL_CHECK_TRAIN,SKL_NORMAL,SKL_START,SKL_FRAME,
@@ -267,10 +268,7 @@ static int skl_program(SklModeset *t,const SklStream *s){
 static int skl_verify_stream(SklModeset *t,const SklStream *s){
     unsigned d=t->d,w=s->total_h&8191,h=s->total_v&4095;
     SklStream live=skl_read_stream(t->regs,d);
-    return live.total_h==s->total_h&&live.sync_h==s->sync_h&&
-        live.total_v==s->total_v&&live.sync_v==s->sync_v&&
-        live.data_m==s->data_m&&live.data_n==s->data_n&&
-        live.link_m==s->link_m&&live.link_n==s->link_n&&live.ddi==s->ddi&&
+    return !__builtin_memcmp(&live,s,sizeof live)&&
         skl_mread(t,d+0x6001c)==((w<<16)|h)&&skl_mread(t,d+0x70190)==((h<<16)|w)&&
         skl_mread(t,d+0x70180)==t->plane&&skl_live(t->regs,t->pipe)==t->surface&&
         skl_mread(t,d+0x70008)==0xc0000000&&skl_mread(t,0x46140+4*t->pipe)==t->clock&&

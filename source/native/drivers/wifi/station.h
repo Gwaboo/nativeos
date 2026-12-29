@@ -78,9 +78,8 @@ static int sta_tx(unsigned type,const UINT8 *dest,const UINT8 *body,unsigned len
     if(!channel_enqueue(&iwl_tx))return 0;
     unsigned idx=sta.sent&255,slot=idx%STA_SLOTS;
     UINT8 *cmd=wifi.dma+4096*(IWL_FRAMES+slot);
-    UINT8 *tfd=wifi.dma+4096*(IWL_TX+STA_TXQ*IWL_TFD_PAGES)+128*idx;
     UINT16 *bc=(void *)(wifi.dma+4096*IWL_BC+1024*STA_TXQ);
-    zero(cmd,84);zero(tfd,128);
+    zero(cmd,84);
     cmd[0]=0x1c;cmd[2]=idx;cmd[3]=STA_TXQ;
     UINT32 *tx=(void *)(cmd+4);
     tx[0]=24+len;tx[1]=0x3008;
@@ -89,13 +88,7 @@ static int sta_tx(unsigned type,const UINT8 *dest,const UINT8 *body,unsigned len
     cmd[53]=7;cmd[54]=7;cmd[55]=(type&8)?0:8;cmd[56]=(type&8)?0:3;
     cmd[60]=type;cmd[61]=type>>8;cp(cmd+64,sta.ap.ap,6);
     cp(cmd+70,sta.local,6);cp(cmd+76,dest,6);cp(cmd+84,body,len);
-    tfd[3]=3;
-    unsigned offsets[3]={0,20,84},lengths[3]={20,64,len};
-    for(unsigned i=0;i<3;i++){
-        UINT32 p=(UINTN)(cmd+offsets[i]);
-        cp(tfd+4+6*i,(UINT8 *)&p,4);
-        *(UINT16 *)(tfd+8+6*i)=lengths[i]<<4;
-    }
+    iwl_tfd(STA_TXQ,idx,cmd,84,len);
     bc[idx]=(len+24+8+3)/4;
     if(idx<64)bc[256+idx]=bc[idx];
     sta.sent++;dma_publish32(&IW(0x460),(STA_TXQ<<8)|(sta.sent&255));return 1;

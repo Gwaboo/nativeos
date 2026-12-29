@@ -31,7 +31,7 @@ static const AboutBlock manifesto[]={
     {ABOUT_QUOTE,"Your hardware. Your performance. Your control."}
 };
 enum { ABOUT_BLOCKS=sizeof manifesto/sizeof *manifesto,ABOUT_PITCH=27 };
-typedef struct {unsigned short block,start,length;} AboutLine;
+typedef struct {uint16_t start;uint8_t block,length;} AboutLine;
 static struct {
     AboutLine line[160];
     int width,count,offset;
@@ -65,7 +65,7 @@ static void about_wrap(int width){
             }
             if(text[end]&&space>start)end=space;
             if(k==anchor.block&&start<=anchor.start)about.offset=about.count;
-            about.line[about.count++]=(AboutLine){k,start,end-start};
+            about.line[about.count++]=(AboutLine){start,k,end-start};
             start=end;
             while(text[start]==' ')start++;
         }

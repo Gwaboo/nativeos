@@ -34,9 +34,16 @@ static void vm_modules(void){
     if(module_get(1)!=a||!begins(a->image.status,"SMBus "))stop("VM PCI query");
     terminal_driver("unload 1");
     if(modules.count||ws_change(13,VM_MODULE,NULL))stop("VM PCI cleanup");
+    int before_check=term.written;
     terminal_driver("check");
     if(modules.count||!same_text(term.lines[(term.written+95)%96],
-        "Driver check | passed 2 | skipped 1 | failed 0"))stop("VM PCI diagnostics");
+        "Driver check | passed 2 | skipped 1 | failed 0")){
+        for(int i=before_check%96;i!=term.written%96;i=(i+1)%96){
+            for(const char *s=term.lines[i];*s;s++)__asm__ volatile("outb %0,$0xe9"::"a"(*s));
+            __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'\n'));
+        }
+        stop("VM PCI diagnostics");
+    }
     vm_driver_build("example edu",NULL);
     UINT64 before=available;
 #ifdef NATIVE_VM_NO_IOMMU

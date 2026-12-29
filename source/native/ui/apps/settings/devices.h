@@ -6,7 +6,7 @@ enum {HW_MONITORS=HW_SYSTEM+1};
 #define HW_MONITOR_KEY (1ULL<<40)
 _Static_assert(HW_PCI_LIMIT<=4096,"port key fits below monitor keys");
 _Static_assert(TREE_CAP>=HW_PCI_LIMIT+HW_USB_LIMIT+MODULE_LIMIT+4+HW_MONITORS+DISPLAY_MAX,"hardware tree");
-static const char *const device_groups[]={"","Computer","Processors","Memory","Display adapters",
+static const char device_groups[][21]={"","Computer","Processors","Memory","Display adapters",
     "Network adapters","Storage controllers","USB controllers","Audio","System devices"};
 static struct {
     Tree tree;

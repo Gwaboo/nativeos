@@ -103,20 +103,39 @@ static const UINT8 *iwl_reply(UINT32 ticket,unsigned code){
     channel_cancel(&iwl_request,ticket);
     return NULL;
 }
-static UINT32 iwl_post(unsigned code,const UINT8 *payload,unsigned n){
-    if(wifi.commands>=5||n>12)return 0;
-    UINT32 ticket=iwl_command_begin(code==0x6a?hz*2:ticks_ms(250));
+// All DQA queues use the same TFD. TB0 holds up to 20 command bytes,
+// TB1 the remaining header and TB2 a station frame body, if present.
+static void iwl_tfd(unsigned queue,unsigned index,UINT8 *cmd,unsigned header,unsigned body){
+    UINT8 *tfd=wifi.dma+4096*(IWL_TX+queue*IWL_TFD_PAGES)+128*index;
+    zero(tfd,128);
+    unsigned first=header<20?header:20;
+    unsigned lengths[]={first,header-first,body};
+    for(unsigned i=0;i<3&&lengths[i];i++){
+        UINT32 addr=(UINTN)cmd;
+        cp(tfd+4+6*i,(const UINT8 *)&addr,4);
+        *(UINT16 *)(tfd+8+6*i)=lengths[i]<<4;
+        cmd+=lengths[i];tfd[3]++;
+    }
+}
+static UINT32 iwl_submit(unsigned code,const void *data,unsigned bytes,int runtime){
+    unsigned idx=wifi.commands,h=runtime&&code>255?8:4;
+    if(runtime){
+        if(idx>=255||bytes>4096-h||!iwl_radio_on())return 0;
+    }else if(idx>=5||bytes>12)return 0;
+    UINT32 ticket=iwl_command_begin(!runtime&&code==0x6a?hz*2:ticks_ms(250));
     if(!ticket)return 0;
-    unsigned index=wifi.commands++;
-    UINT8 *cmd=wifi.dma+2048+64*index;
-    UINT8 *tfd=wifi.dma+4096*IWL_TX+128*index;
-    zero(cmd,64);zero(tfd,128);
-    cmd[0]=code;cmd[2]=index;cp(cmd+4,payload,n);
-    tfd[3]=1;
-    *(UINT32 *)(tfd+4)=(UINTN)cmd;
-    *(UINT16 *)(tfd+8)=(4+n)<<4;
-    dma_publish32(&IW(0x460),index+1);
+    if(runtime)wifi.response=NULL;
+    UINT8 *cmd=wifi.dma+(runtime?(1+idx%32)*4096:2048+64*idx);
+    zero(cmd,runtime?h:64);
+    cmd[0]=code;cmd[1]=code>>8;cmd[2]=idx;
+    if(h==8){cmd[4]=bytes;cmd[5]=bytes>>8;}
+    cp(cmd+h,data,bytes);
+    iwl_tfd(0,idx,cmd,h+bytes,0);
+    dma_publish32(&IW(0x460),++wifi.commands);
     return ticket;
+}
+static UINT32 iwl_post(unsigned code,const void *data,unsigned bytes){
+    return iwl_submit(code,data,bytes,0);
 }
 static const UINT8 *iwl_nvm(unsigned section,unsigned size){
     if(wifi.commands>=3||size>256||!size)return NULL;
@@ -166,13 +185,13 @@ static void iwl_calibrate(const IwlBundle *fw){
     UINT32 tx=wifi.txant&(fw->phy>>16)&15,rx=wifi.rxant&(fw->phy>>20)&15;
     if(!tx||!rx||!fw->calib[1]||!iwl_radio_on())return;
     wifi.status="Antenna setup failed";
-    UINT32 ticket=iwl_post(0x98,(const UINT8 *)&tx,4);
+    UINT32 ticket=iwl_post(0x98,&tx,4);
     if(!iwl_reply(ticket,0x98)||!iwl_radio_on())return;
     const UINT8 *p;
     UINT32 params[3]={(fw->phy&~0xff0000u)|(tx<<16)|(rx<<20),
                       iwl_le(fw->calib[1]),iwl_le(fw->calib[1]+4)};
     wifi.status="Calibration incomplete";
-    ticket=iwl_post(0x6a,(const UINT8 *)params,sizeof params);
+    ticket=iwl_post(0x6a,params,sizeof params);
     while(channel_active(&iwl_request,ticket)&&(p=iwl_next(iwl_request.end))){
         if(!iwl_radio_on())break;
         if(wifi.last==0x6b&&!iwl_phy_record(p+8,wifi.pkt_len-4)){

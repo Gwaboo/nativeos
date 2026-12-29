@@ -2,8 +2,8 @@
 #define HOME_PATH "/workspace"
 #define DESKTOP_PATH HOME_PATH "/Desktop"
 #define TRASH_PATH HOME_PATH "/Trash"
-static const char *const mounts[]={HOME_PATH,"/efi","/usb","/usb2","/usb3","/usb4","/usb5","/usb6","/usb7","/usb8"};
-static const char *const personal[]={DESKTOP_PATH,HOME_PATH "/Documents",HOME_PATH "/Downloads",
+static const char mounts[][sizeof HOME_PATH]={HOME_PATH,"/efi","/usb","/usb2","/usb3","/usb4","/usb5","/usb6","/usb7","/usb8"};
+static const char personal[][sizeof HOME_PATH "/Documents"]={DESKTOP_PATH,HOME_PATH "/Documents",HOME_PATH "/Downloads",
     HOME_PATH "/Music",HOME_PATH "/Pictures",HOME_PATH "/Videos",TRASH_PATH};
 enum { MOUNTS=sizeof mounts/sizeof mounts[0], PERSONAL=sizeof personal/sizeof personal[0],
        DRIVE_STEP=90,DESK_FILES=16 };

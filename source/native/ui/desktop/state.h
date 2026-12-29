@@ -30,7 +30,7 @@ enum { DRAG_NONE,DRAG_MOVE,DRAG_SIZE,DRAG_SCROLL,DRAG_LEVEL,DRAG_MONITOR };
 #include "../apps/catalog.h"
 #include "blank_options.h"
 enum { WIN_MINIMIZE,WIN_MAXIMIZE,WIN_CLOSE };
-static const char *const sections[SECTIONS]={"System","Display","Network","Storage","Processor","USB","Sound","Wi-Fi","Device Manager","About"};
+static const char sections[SECTIONS][16]={"System","Display","Network","Storage","Processor","USB","Sound","Wi-Fi","Device Manager","About"};
 static struct {
     Window windows[APPS];
     int order[APPS],tab,menu,menu_x,menu_y,item,drag,owner,grab_x,grab_y,buttons;
@@ -61,7 +61,7 @@ static char *copy_text(char *dst,unsigned cap,const char *s){
     *dst=0;return dst;
 }
 static char *ui_ip(char *s){
-    static const char *const phase[]={"Starting","No link","DHCP offer","DHCP request","DHCP retry","","No adapter"};
+    static const char phase[][14]={"Starting","No link","DHCP offer","DHCP request","DHCP retry","","No adapter"};
     if(panel.phase!=NET_ONLINE)return append_text(s,phase[panel.phase]);
     for(int i=3;i>=0;i--){s=number(s,(panel.ip>>(8*i))&255);if(i)*s++='.';}
     return s;

@@ -111,7 +111,7 @@ static void object_tests(void){
 }
 static void launch(int to){
     popup(MENU_START,7,task_y,0);
-    for(int i=0;i<LAUNCHERS;i++)if(menu_entry(i).command==to){
+    for(int i=0;i<LAUNCHERS;i++)if(menu_entry(i)->command==to){
         desk.item=i;assert(!local_choice(i));menu_choose();return;
     }
     assert(0);

@@ -169,8 +169,7 @@ fn problem(r: u32) -> &'static str {
         _ => "File operation failed",
     }
 }
-pub async fn cli(line: &[u8], o: &mut Reply, runnable: &core::cell::Cell<bool>) -> bool {
-    let line = core::str::from_utf8(line).unwrap_or("");
+pub async fn cli(line: &str, o: &mut Reply, runnable: &core::cell::Cell<bool>) -> bool {
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     let result: Res<()> = async {
         if !ready() {
@@ -287,9 +286,11 @@ impl<'a> Packet<'a> {
         self.0.is_empty().then_some(()).ok_or(5)
     }
 }
-// Responses contain one bounded name or up to 32 KiB of file data.
-struct Out([u8; FILE_TURN + 64], usize);
-impl Out {
+// Only the primary can own SFTP. A request is consumed before its reply
+// overwrites it, including when a write yields with a borrowed data span.
+pub(super) struct Frame([u8; 128 * 1024], usize);
+impl Frame {
+    pub const fn new() -> Self { Self([0; 128 * 1024], 0) }
     fn put(&mut self, b: &[u8]) {
         self.0[self.1..self.1 + b.len()].copy_from_slice(b);
         self.1 += b.len()
@@ -324,7 +325,9 @@ impl Out {
         &self.0[..self.1]
     }
 }
-async fn process(op: u8, id: u32, mut p: Packet<'_>, o: &mut Out, batch: &mut Batch<'_>) -> Res<()> {
+async fn process(o: &mut Frame, n: usize, id: u32, batch: &mut Batch<'_>) -> Res<()> {
+    let op = o.0[0];
+    let mut p = Packet(&o.0[5..n]);
     if !ready() {
         return Err(4);
     }
@@ -410,32 +413,29 @@ async fn process(op: u8, id: u32, mut p: Packet<'_>, o: &mut Out, batch: &mut Ba
 pub async fn run<T: Behavior>(
     mut ch: zssh::Channel<'_, '_, T>,
     runnable: &core::cell::Cell<bool>,
+    o: &mut Frame,
 ) -> Result<(), TransportError<T>> {
-    let mut b = [0; 131072];
-    let mut o = Out([0; FILE_TURN + 64], 0);
     let mut initialized = false;
     let mut batch = Batch { runnable, bytes: 0 };
-    loop {
+    let status = loop {
         let mut header = [0; 4];
         let got = ch.read_exact_stdin(&mut header).await?;
         if got == 0 {
-            release().await;
-            return ch.exit(0).await;
+            break 0;
         }
         let n = u32::from_be_bytes(header) as usize;
+        let b = &mut o.0;
         if got != 4 || n < 5 || n > b.len() || ch.read_exact_stdin(&mut b[..n]).await? != n {
-            release().await;
-            return ch.exit(1).await;
+            break 1;
         }
         let id = u32::from_be_bytes(b[1..5].try_into().unwrap());
         if !initialized {
             if b[0] != 1 || id < 3 {
-                release().await;
-                return ch.exit(1).await;
+                break 1;
             }
             initialized = true;
             o.start(2, 3);
-        } else if let Err(r) = process(b[0], id, Packet(&b[5..n]), &mut o, &mut batch).await {
+        } else if let Err(r) = process(o, n, id, &mut batch).await {
             o.start(101, id);
             o.word(r);
             o.string(problem(r).as_bytes());
@@ -443,5 +443,7 @@ pub async fn run<T: Behavior>(
         }
         ch.write_all_stdout(o.finish()).await?;
         batch.charge(n + o.1).await;
-    }
+    };
+    release().await;
+    ch.exit(status).await
 }

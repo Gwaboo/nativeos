@@ -13,8 +13,8 @@ static int ui_diagnostic(unsigned code,unsigned char *buf,unsigned cap){return l
 static unsigned long long ui_ms(void){return lab_time();}
 // Show only the keys held right now, locally, during the F11 check.
 static int ui_keys(char *out){
-    static const char *const mods[]={"L Ctrl","L Shift","L Alt","L Win","R Ctrl","R Shift","R Alt","R Win"};
-    static const char *const special[]={"Enter","Esc","Backspace","Tab","Space","-","=","[","]","\\","#",";","'","\x60",",",".","/","Caps Lock",
+    static const char mods[][8]={"L Ctrl","L Shift","L Alt","L Win","R Ctrl","R Shift","R Alt","R Win"};
+    static const char special[][12]={"Enter","Esc","Backspace","Tab","Space","-","=","[","]","\\","#",";","'","\x60",",",".","/","Caps Lock",
         "F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","PrtSc","Scroll Lock","Pause",
         "Insert","Home","PgUp","Delete","End","PgDn","Right","Left","Down","Up","Num Lock",
         "Num /","Num *","Num -","Num +","Num Enter","Num 1","Num 2","Num 3","Num 4","Num 5","Num 6","Num 7",

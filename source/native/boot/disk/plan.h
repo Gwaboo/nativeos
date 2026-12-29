@@ -27,11 +27,14 @@ typedef struct {
 } DiskGap;
 enum { DP_ALIGN=2048, DP_MIN=131072, DP_ENTRIES=128, DP_TABLE=32, DP_BATCH=128 };
 typedef struct {
-    uint8_t mbr[512],header[2][512];
+    uint8_t mbr[512],primary[512];
     union { uint8_t entries[DP_TABLE*512]; DiskPart part[DP_ENTRIES]; };
+    uint8_t backup[512];
 } DiskMap;
+// Each GPT region is contiguous on disk. Both share the same entry array.
+_Static_assert(offsetof(DiskMap,entries)==1024&&sizeof(DiskMap)==(DP_TABLE+3)*512,"GPT regions");
 typedef struct {
-    uint8_t boot[2][512],info[2][512];
+    struct { uint8_t boot[512],info[512]; } record[2];
     uint32_t data,spc,used,highest,proof;
 } DiskFat;
 typedef struct {
@@ -43,7 +46,7 @@ typedef struct {
     DiskFat original,reduced;
     uint32_t seal;
     unsigned phase;
-    uint8_t scratch[DP_BATCH*512];
+    _Alignas(4096) uint8_t scratch[DP_BATCH*512];
 } DiskPlan;
 enum { DP_SCANNED=1, DP_SELECTED, DP_SAVED, DP_STOPPED };
 static const uint8_t dp_esp[16]={0x28,0x73,0x2a,0xc1,0x1f,0xf8,0xd2,0x11,
@@ -72,11 +75,11 @@ static int dp_check_headers(const DiskMap *m,uint64_t blocks){
        u32le(a+12)!=(blocks-1<UINT32_MAX?(uint32_t)(blocks-1):UINT32_MAX)||!dp_zero(a+16,48))return 0;
     uint32_t crc=dp_crc(m->entries,sizeof m->entries);
     for(unsigned copy=0;copy<2;copy++){
-        const uint8_t *h=m->header[copy];
+        const uint8_t *h=copy?m->backup:m->primary;
         if(!dp_header_valid(h,blocks,copy)||u32le(h+20)||u32le(h+88)!=crc||
            !dp_zero(h+92,420))return 0;
     }
-    return same_bytes(m->header[0]+40,m->header[1]+40,32);
+    return same_bytes(m->primary+40,m->backup+40,32);
 }
 static inline uint64_t dp_down(uint64_t a){return a&~(uint64_t)(DP_ALIGN-1);}
 static inline uint64_t dp_up(uint64_t a){return dp_down(a+DP_ALIGN-1);}
@@ -96,10 +99,11 @@ static const char *disk_scan(DiskPlan *p,const DiskIO *io){
         return "Unsupported disk size.";
     uint64_t blocks=p->blocks=io->blocks;
     DiskMap *m=&p->before;
-    if(!dp_read(io,0,1,m->mbr)||!dp_read(io,1,1,m->header[0])||
-       !dp_read(io,blocks-1,1,m->header[1])||!dp_read(io,2,DP_TABLE,m->entries)||
-       !dp_same(p,io,blocks-33,DP_TABLE,m->entries))
+    if(!dp_read(io,0,DP_TABLE+2,(uint8_t *)m)||
+       !dp_read(io,blocks-33,DP_TABLE+1,p->scratch)||
+       !same_bytes(m->entries,p->scratch,sizeof m->entries))
         return "Cannot read both matching GPT tables.";
+    __builtin_memcpy(m->backup,p->scratch+sizeof m->entries,sizeof m->backup);
     if(dp_zero((const uint8_t *)m,sizeof *m)){
         // Only a candidate. Check the ENTIRE medium before offering to save.
         p->blank=1;p->part=1;dp_add(p,34,blocks-33,0,0);
@@ -107,7 +111,7 @@ static const char *disk_scan(DiskPlan *p,const DiskIO *io){
         if(!dp_check_headers(m,blocks))return "Unsupported or damaged GPT or protective MBR.";
         uint8_t order[DP_ENTRIES];
         unsigned used=0;
-        uint64_t lo=u64le(m->header[0]+40),hi=u64le(m->header[0]+48);
+        uint64_t lo=u64le(m->primary+40),hi=u64le(m->primary+48);
         for(unsigned i=0;i<DP_ENTRIES;i++){
             const DiskPart *e=m->part+i;
             if(dp_zero(e->type,16)){
@@ -116,7 +120,7 @@ static const char *disk_scan(DiskPlan *p,const DiskIO *io){
                 continue;
             }
             uint64_t a=e->first,b=e->last;
-            if(a<lo||b>hi||a>b||dp_zero(e->guid,16)||same_bytes(e->guid,m->header[0]+56,16))
+            if(a<lo||b>hi||a>b||dp_zero(e->guid,16)||same_bytes(e->guid,m->primary+56,16))
                 return "Invalid GPT partition range or identity.";
             for(unsigned j=0;j<used;j++){
                 const DiskPart *v=m->part+order[j];

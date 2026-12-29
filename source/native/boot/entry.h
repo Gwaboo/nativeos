@@ -34,10 +34,6 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     unsigned wall_pages=desktop_wallpaper(loaded);
     boot_clock_mark(&calibration,0);
     provisioned=read_keys(installed);
-    EFI_PHYSICAL_ADDRESS stack=0;
-    UINTN net_pages=provisioned?2048:128;
-    if(!EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,net_pages,&stack)))
-        stack_top=(void *)(UINTN)(stack+net_pages*4096);
     if(installed)storage_prepare(installed);
     visit_pci(pci_firmware);
     boot_clock_mark(&calibration,1);
@@ -51,7 +47,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     // Explicit Native allocations only. Do not charge firmware reservations
     // or hardware address holes as RAM consumed by Native.
     boot_pages=wall_pages+(canvas_bytes()+4095)/4096+sizeof(Area)/4096+
-               (loaded?(loaded->ImageSize+4095)/4096:0)+(stack_top?net_pages:0)+
+               (loaded?(loaded->ImageSize+4095)/4096:0)+
                (nv.dma?sizeof(*nv.dma)/4096:0)+(speed_pages[2]?3:0);
     EFI_MEMORY_DESCRIPTOR *map=NULL;
     UINTN bytes=0,k=0,ds=0;UINT32 ver=0;

@@ -11,7 +11,7 @@ static void redraw(void){
     desktop_draw();assert(panel_valid&&desk.errors==0);
 }
 static Bounds saver_button(void){
-    return button_rect(display_wall(body()),settings_actions[SCREEN_SAVER].bounds);
+    return button_rect(display_controls(body(),1),settings_actions[SCREEN_SAVER].bounds);
 }
 static void test_screen_saver(void){
     Window *w=desk.windows+APP_SETTINGS;
@@ -44,7 +44,7 @@ static void test_modes(void){
     mode_rate(rate,60000);assert(!strcmp(rate,"60 Hz"));
     mode_rate(rate,23976);assert(!strcmp(rate,"23.976 Hz"));
     mode_rate(rate,0);assert(!strcmp(rate,"Default"));
-    Bounds bar=display_controls(body(),display_map(body()));
+    Bounds bar=display_controls(body(),0);
     assert(timing.count==5&&!mode_pending());
     key_event(HID_H,MOD_SHIFT);assert(timing.choice==3);
     key_event(HID_V,0);assert(timing.choice==1);
@@ -128,7 +128,7 @@ static void test_layout(void){
     mock_refused=1;
     key_event(HID_M,0);assert(displays.message&&mock_outputs[0].primary);
     mock_refused=0;
-    click_rect(button_rect(display_controls(body(),map),display_buttons[DISP_MAKE]));
+    click_rect(button_rect(display_controls(body(),0),display_buttons[DISP_MAKE]));
     assert(mock_outputs[1].primary&&!mock_outputs[0].primary&&!mock_outputs[1].x);
     assert(mock_outputs[0].x==-1920&&!displays.message);
     puts("PASS proportional display map, physical edges, mouse capture, keyboard docking and primary selection");

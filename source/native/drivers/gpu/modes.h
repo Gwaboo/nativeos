@@ -32,12 +32,12 @@ static int mode_output(unsigned id){
     }
     return -1;
 }
+static int same_routes(unsigned mask,const int *routes){
+    return mask==gpu.mask&&!__builtin_memcmp(routes,gpu.route,sizeof gpu.route);
+}
 static int mode_routes_live(void){
-    if(!gpu.regs)return 1;
-    int route[5];
-    if(gpu.mask==UINT32_MAX||skl_ports(gpu.regs,route)!=gpu.mask)return 0;
-    for(unsigned i=0;i<5;i++)if(route[i]!=gpu.route[i])return 0;
-    return 1;
+    int routes[5];
+    return !gpu.regs||(gpu.mask!=UINT32_MAX&&same_routes(skl_ports(gpu.regs,routes),routes));
 }
 static Display mode_surface(unsigned idx,const GpuTiming *t){
     Display d=gpu_fb[idx].mode;
@@ -175,11 +175,11 @@ static void mode_publish(int undo){
 static void mode_fault(void){
     mode_end();
     gpu.failures++;gpu.generation++;
+    surface->scratch=NULL;
     if(gpu.kind==GPU_INTEL){
-        surface->scratch=NULL;
         gpu.mask=UINT32_MAX;
         gpu_scan(1);
-    }else surface->scratch=NULL;
+    }
     surface->valid=panel_valid=0;
     monitor_revision++;
 }

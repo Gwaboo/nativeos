@@ -1,6 +1,5 @@
 // Provisioned per installation. Never embed keys in the build.
 static UINT8 console_keys[64];
-static void *stack_top;
 static int provisioned;
 // Distinguish absence, wrong size and failed I/O for the update banks.
 // A NULL destination requests allocation only after the length is checked.

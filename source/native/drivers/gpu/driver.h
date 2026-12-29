@@ -142,8 +142,7 @@ static void gpu_scan(int immediate){
     int routes[5];
     unsigned mask=skl_ports(gpu.regs,routes);
     if(mask==UINT32_MAX)return;
-    unsigned changed=mask!=gpu.mask;
-    for(unsigned i=0;i<5;i++)if(routes[i]!=gpu.route[i])changed=1;
+    int changed=!same_routes(mask,routes);
     if(!changed&&!immediate){gpu.debouncing=0;return;}
     if(!immediate&&(!gpu.debouncing||mask!=gpu.observed)){
         gpu.observed=mask;gpu.debouncing=1;

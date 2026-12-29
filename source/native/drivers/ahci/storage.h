@@ -97,10 +97,7 @@ static int ahci_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
         if(n>8){if(io_checkpoint)io_checkpoint(&ahci);}
         else io_batch(&ahci,nv_io.lease.generation);
     }
-    int ok=!count&&(!wr||ahci_issue(ATA_FLUSH_EXT,0,0));
-    nv.reserved&=~w.mask;
-    if(nv.first)io_again=1;
-    return ok;
+    return nv_release(&w,!count&&(!wr||ahci_issue(ATA_FLUSH_EXT,0,0)));
 }
 static int ahci_shutdown(void){
     if(!ahci.active)return 1;

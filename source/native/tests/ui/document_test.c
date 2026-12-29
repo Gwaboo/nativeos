@@ -101,6 +101,7 @@ int main(void){
     note_reset();outside_edit(p,"old");assert(note_open(p));
     note_key(HID_B,0);fail_install=1;note_save(p);fail_install=0;
     assert(same_text(lookup(p)->data,"old")&&pad.dirty);
+    assert(note_unchanged(p)); // A failed publish must not promote the staging slot.
     ws_change(13,HOME_PATH "/Documents/a.c.new",NULL);
     fail_write=1;note_save(p);fail_write=0;assert(pad.dirty&&same_text(lookup(p)->data,"old"));
     note_reset();file_go(HOME_PATH "/Documents");assert(browser.count==2);

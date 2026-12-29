@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "tiny.h"
-#define STORE_DIR "/workspace/.native-apps"
+#include "packages/list.h"
 static uint8_t original[TINY_PACKAGE_BYTES],disk[TINY_PACKAGE_BYTES],guest[TINY_PACKAGE_BYTES];
 static unsigned tiny_installed,store_busy,held,opened,folder,size;
 static int missing,busy,readonly,full,fail_stage,short_read;
@@ -46,6 +46,7 @@ static int ws_close(unsigned h){assert(h&&opened);opened=0;return 0;}
 static int ws_change(unsigned op,const char *path,const char *to){
     assert(held&&op==13&&*path&&!to);size=0;return 0;
 }
+static int store_action(unsigned index,unsigned op);
 #include "packages/compiler.h"
 static int ws_stat(const char *path,unsigned h,unsigned *a){
     if(missing)return 4;
@@ -61,9 +62,10 @@ static int ws_io(unsigned h,int wr,uint64_t off,uint8_t *data,unsigned n,unsigne
     assert(h&&opened&&!wr&&off+n<=size);
     *done=n-short_read;memcpy(data,disk+off,*done);return 0;
 }
-static int change(int remove){
+static int store_action(unsigned index,unsigned op){
+    assert(index==STORE_TINYCC&&(op==1||op==2));
     assert(!store_busy);store_busy=1;ws_save_begin();
-    int ok=tiny_change(remove);
+    int ok=tiny_change(op==2);
     ws_save_end();store_busy=0;return ok;
 }
 int main(int argc,char **argv){
@@ -81,10 +83,10 @@ int main(int argc,char **argv){
         assert(!tiny_load(guest,cross));
         disk[cross?TINY_RV_BYTES:0]^=1;
         assert(tiny_load(guest,cross)&&!opened&&!tiny_installed);
-        assert(change(0)&&!tiny_load(guest,cross));
+        assert(store_action(STORE_TINYCC,1)&&!tiny_load(guest,cross));
     }
-    assert(change(1)&&!size&&tiny_restore()&&!tiny_installed&&tiny_load(guest,0));
-    fail_stage=1;assert(!change(0)&&!tiny_installed&&!size&&!held&&!store_busy);fail_stage=0;
-    assert(change(0)&&!tiny_load(guest,1)&&!opened&&!held);
+    assert(store_action(STORE_TINYCC,2)&&!size&&tiny_restore()&&!tiny_installed&&tiny_load(guest,0));
+    fail_stage=1;assert(!store_action(STORE_TINYCC,1)&&!tiny_installed&&!size&&!held&&!store_busy);fail_stage=0;
+    assert(store_action(STORE_TINYCC,1)&&!tiny_load(guest,1)&&!opened&&!held);
     puts("PASS TinyCC workspace failures, guest verification, persistent removal and offline repair");
 }

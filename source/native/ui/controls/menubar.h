@@ -2,9 +2,8 @@
 // pointer bounds and keyboard dispatch. Applications supply commands only.
 #define MENU_GROUP(name,key,width,list) {name,key,width,sizeof(list)/sizeof(list[0]),list}
 #define MENU_MODEL(groups,fn) {groups,sizeof(groups)/sizeof(groups[0]),fn}
-typedef struct {const char *text,*hint;int command;} MenuEntry;
 typedef struct {const MenuEntry *rows;int count;void (*choose)(int);} Popup;
-typedef struct {const char *name;int key,width,count;const MenuEntry *items;} MenuGroup;
+typedef struct {char name[5];uint8_t key,width,count;const MenuEntry *items;} MenuGroup;
 typedef struct {
     const MenuGroup *groups;
     int count;

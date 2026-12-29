@@ -74,20 +74,16 @@ static void file_click(Bounds b,int x,int y,int right){
         if(action==DIALOG_APPLY)file_apply();
         return;
     }
-    int rows=file_rows();
     if(browser.mode==FILE_VIEW){if(!right)file_command(ACT_UP);return;}
-    if(yy<LIST_Y){
-        if(right){popup(computer()?MENU_EMPTY:MENU_FOLDER,x,y,APP_FILES);return;}
-        if(computer())return;
-        if(!browser.page&&!browser.more)return;
-        switch(button_at(b,file_buttons,FILE_BUTTONS,x,y)){
-        case PAGE_PREV:file_page(-1);break;
-        case PAGE_NEXT:file_page(1);break;
+    int row=yy<LIST_Y?-1:(yy-LIST_Y)/row_height();
+    if(row<0||row>=file_rows()||browser.offset+row>=browser.count){
+        if(right)popup(computer()?MENU_EMPTY:MENU_FOLDER,x,y,APP_FILES);
+        else if(row<0&&!computer()&&(browser.page||browser.more)){
+            int page=button_at(b,file_buttons,FILE_BUTTONS,x,y);
+            if(page>=0)file_page(page==PAGE_PREV?-1:1);
         }
         return;
     }
-    int row=(yy-LIST_Y)/row_height();
-    if(row>=rows||browser.offset+row>=browser.count){if(right)popup(computer()?MENU_EMPTY:MENU_FOLDER,x,y,APP_FILES);return;}
     browser.sel=browser.offset+row;
     unsigned long long now=ui_ms();
     desk.last_win=-1;

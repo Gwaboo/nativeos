@@ -37,14 +37,11 @@ static Popup popup_model(int menu,int owner){
 #undef ITEM
 #undef POPUP
 static int menu_items(void){return desk.menu?active_popup.count:0;}
-static MenuEntry menu_entry(int i){
-    if(desk.menu==MENU_START){
-        if(i<LAUNCHERS)return (MenuEntry){launchers[i].label,"",launchers[i].to};
-        return power_items[i-LAUNCHERS];
-    }
-    MenuEntry row=active_popup.rows[i];
-    if(desk.menu==MENU_WINDOW&&row.command==WIN_MAXIMIZE&&desk.windows[desk.owner].full)
-        row.text="Restore";
+static const MenuEntry *menu_entry(int i){
+    static const MenuEntry restore={"Restore","",WIN_MAXIMIZE};
+    if(desk.menu==MENU_START)return i<LAUNCHERS?&launchers[i].row:&power_items[i-LAUNCHERS];
+    const MenuEntry *row=active_popup.rows+i;
+    if(desk.menu==MENU_WINDOW&&row->command==WIN_MAXIMIZE&&desk.windows[desk.owner].full)return &restore;
     return row;
 }
 static void popup(int menu,int x,int y,int owner){
@@ -60,7 +57,7 @@ static void popup(int menu,int x,int y,int owner){
 }
 static void menu_choose(void){
     if((unsigned)desk.item>=(unsigned)menu_items()){desk.menu=MENU_NONE;return;}
-    int cmd=menu_entry(desk.item).command;
+    int cmd=menu_entry(desk.item)->command;
     desk.menu=MENU_NONE;
     active_popup.choose(cmd);
 }
@@ -70,13 +67,13 @@ static void draw_popup(void){
     begin_layer();box(x-2,y-2,POPUP_WIDTH+4,height+4,DESK_EDGE);
     box(x,y,POPUP_WIDTH,height,DESK_BAR);
     for(int i=0;i<menu_items();i++){
-        MenuEntry entry=menu_entry(i);
-        button(x+8,y+9+POPUP_STEP*i,204,entry.text,i==desk.item);
-        if(*entry.hint)label(x+113,y+28+POPUP_STEP*i,x+216,15,DESK_DIM,entry.hint);
+        const MenuEntry *entry=menu_entry(i);
+        button(x+8,y+9+POPUP_STEP*i,204,entry->text,i==desk.item);
+        if(*entry->hint)label(x+113,y+28+POPUP_STEP*i,x+216,15,DESK_DIM,entry->hint);
         if(desk.menu==MENU_START){
             if(i>=LAUNCHERS){
                 int yy=y+9+POPUP_STEP*i;
-                if(entry.command==ACT_RESTART){
+                if(entry->command==ACT_RESTART){
                     box(x+8,yy-5,204,1,DESK_EDGE);
                     nav_icon((Bounds){x+168,yy,34,BUTTON_H},NAV_REFRESH,DESK_DIM);
                 }else{
@@ -92,7 +89,7 @@ static void draw_popup(void){
                 char key[8];number(append_text(key,"F"),launchers[i].key-HID_F1+1);
                 label(x+173,y+28+POPUP_STEP*i,x+213,15,DESK_DIM,key);
             }
-            int id=entry.command==GO_HOME?APP_FILES:entry.command==GO_ELAPSED?APP_ELAPSED:entry.command;
+            int id=entry->command==GO_HOME?APP_FILES:entry->command==GO_ELAPSED?APP_ELAPSED:entry->command;
             if(id<APPS)box(x+8,y+16+POPUP_STEP*i,3,13,apps[id].color);
         }
     }

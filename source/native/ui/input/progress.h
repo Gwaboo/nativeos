@@ -7,7 +7,7 @@ static int local_launch(int to){
 }
 static int local_choice(int row){
     if((unsigned)row>=(unsigned)menu_items())return 0;
-    int cmd=menu_entry(row).command;
+    int cmd=menu_entry(row)->command;
     if(desk.menu==MENU_START)return local_launch(cmd);
     if(desk.menu==MENU_WINDOW)return cmd!=WIN_CLOSE||desk.owner!=APP_SETTINGS;
     if(desk.menu==MENU_BAR&&active_popup.choose==note_command){

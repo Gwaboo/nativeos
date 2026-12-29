@@ -89,7 +89,7 @@ UINT8 *lab_tx(void){
 void lab_send(UINTN n){
     if(tcp_output(ring->out[wr],n)||(web_state==WEB_ACTIVE&&web_output(ring->out[wr],n)))send(n+14);
 }
-extern void on_stack(UINT32 ip,const UINT8 *keys,const UINT64 *seed,void *top);
+#include "session_stack.h"
 static void online_loop(void){
     UINT64 seed[4]={0};
     lease_due=renewal_tick(ticks(),wired.lease);
@@ -98,9 +98,9 @@ static void online_loop(void){
     // A fast DHCP server can reply before disk validation and worker
     // startup finish. Continue servicing packets until commands are safe.
     while(boot_loading&&lab_read(NULL)>=0)lab_wait(200000);
-    if(!session_ended&&!power_active&&stack_top&&new_seed(seed)){
+    if(!session_ended&&!power_active&&new_seed(seed)){
         web_online=1;
-        on_stack(wired.addr,provisioned?console_keys:NULL,seed,stack_top);
+        network_session(wired.addr,provisioned?console_keys:NULL,seed);
         web_online=0;
         if(web_state==WEB_PENDING||web_state==WEB_ACTIVE)lab_web_finish(3);
         for(int i=0;i<4;i++)((volatile UINT64 *)seed)[i]=0;

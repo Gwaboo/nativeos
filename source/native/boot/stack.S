@@ -1,4 +1,4 @@
-# SysV x86-64. The console is synchronous and has a private 8 MiB stack.
+# SysV x86-64. Enter the network executor on its own page-aligned stack.
 .text
 .globl on_stack
 .type on_stack,@function

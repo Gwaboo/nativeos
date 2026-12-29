@@ -445,6 +445,11 @@ static int nv_reserve(NvWait *w){
     else{w->next->prev=w->prev;io_again=1;}
     return rc==IO_DONE;
 }
+static int nv_release(NvWait *w,int ok){
+    nv.reserved&=~w->mask;
+    if(nv.first)io_again=1;
+    return ok;
+}
 static int nv_client_step(void *ctx,Engine *e){
     NvWait *w=ctx;
     return nv_poll(w->mask==2?&nv_peer:&nv_io,w->id,e);
@@ -456,12 +461,7 @@ static int nv_blocks(enum Operation op,uint32_t rel,unsigned count,uint8_t *buf)
 #endif
     if(!buf||io_busy(&w)||!nv_reserve(&w))return 0;
 #ifdef NV_WORKER_SELECTED
-    if(w.core){
-        int ok=NV_WORKER_READ(w.core,rel,count,buf);
-        nv.reserved&=~w.mask;
-        if(nv.first)io_again=1;
-        return ok;
-    }
+    if(w.core)return nv_release(&w,NV_WORKER_READ(w.core,rel,count,buf));
 #endif
     int wr=op==LAB_WRITE||op==ESP_WRITE;
     unsigned limit=w.shared?NV_READ_SECTORS:8;
@@ -488,9 +488,7 @@ static int nv_blocks(enum Operation op,uint32_t rel,unsigned count,uint8_t *buf)
         if(n>8){if(io_checkpoint)io_checkpoint(&nv);}
         else io_batch(&nv,w.id);
     }
-    nv.reserved&=~w.mask;
-    if(nv.first)io_again=1;
-    return !count;
+    return nv_release(&w,!count);
 }
 #ifdef NATIVE_PORTABLE
 #include "drivers/ahci/storage.h"

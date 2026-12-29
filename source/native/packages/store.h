@@ -200,12 +200,13 @@ static int store_bundle_verify(StoreBundle *b,unsigned size,StoreCheck *validate
         size+=sizeof(StoreEntry);
     }
     if(size<sizeof b->m||!store_signed(&b->m))return 0;
-    unsigned need=sizeof b->m;
-    for(unsigned i=0;i<b->m.count;i++)need+=b->m.app[i].bytes;
-    if(need!=size)return 0;
-    for(unsigned i=0;i<b->m.count;i++)
-        if(!validate(i,b->m.app+i,store_blob(b,i)))return 0;
-    return 1;
+    unsigned offset=0,available=size-sizeof b->m;
+    for(unsigned i=0;i<b->m.count;i++){
+        const StoreEntry *entry=b->m.app+i;
+        if(entry->bytes>available-offset||!validate(i,entry,b->bytes+offset))return 0;
+        offset+=entry->bytes;
+    }
+    return offset==available;
 }
 static inline int store_bundle_ok(StoreBundle *b,unsigned size){
     return store_bundle_verify(b,size,store_validate);
@@ -288,6 +289,7 @@ static int store_write(const char *path,const void *src,unsigned size,int replac
     return ok;
 }
 #ifdef NATIVE_TINYCC
+static int store_action(unsigned index,unsigned op);
 #include "compiler.h"
 #endif
 static void store_path(char *path,unsigned i,unsigned v,int file){
@@ -428,9 +430,7 @@ static int store_commit(unsigned i,int remove){
     StoreReceipt next={.m=remove?s->receipt.m:store_catalog,.sequence=s->receipt.sequence+1,
                        .index=i,.removed=remove};
     if(!next.sequence)return store_message("Generation limit reached.",0);
-    if(remove&&!store_installed(i))return store_message("App is not installed.",0);
     if(!remove){
-        if(!store_available(i))return store_message("Import a signed catalogue first.",0);
         if(!store_fresh(&next.m))return store_message("Check clock or import a current catalogue.",0);
         if(!store_accepts(&next.m))return store_message("Older or conflicting release rejected.",0);
         if(store_installed(i)==next.m.app[i].version)return store_message("Already installed.",1);
@@ -471,8 +471,8 @@ static int store_commit(unsigned i,int remove){
     s->installed=remove?NULL:store_cache(i,&item,check,0);
     s->receipt=next;s->slot=slot;
     zero((uint8_t *)&s->damaged,sizeof s->damaged);
+    if(i>=STORE_AUDIO)store_audio_sync();
     if(remove){
-        if(i>=STORE_AUDIO)store_audio_sync();
         // Only remove the exact installed file, after the tombstone is durable.
         // Documents, edited copies, and other files in the folder are untouched.
         store_path(path,i,item.version,1);
@@ -480,15 +480,16 @@ static int store_commit(unsigned i,int remove){
             ws_change(13,path,NULL);
         return store_message("Removed. User files kept.",1);
     }
-    if(i>=STORE_AUDIO){
-        store_audio_sync();
-        if(i==STORE_FILTER)return store_message("Filter installed. Activates on a matching audio output.",1);
-        return store_message("Profile installed. Applies to matching audio previews only.",1);
-    }
+    if(i==STORE_FILTER)return store_message("Filter installed. Activates on a matching audio output.",1);
+    if(i==STORE_AUDIO)return store_message("Profile installed. Applies to matching audio previews only.",1);
     return store_message("Installed and verified. Reopen the app.",1);
 }
 static int store_apply(unsigned index,int remove){
+#ifdef NATIVE_TINYCC
+    if(index==STORE_TINYCC)return tiny_change(remove);
+#endif
     if(remove){
+        if(!store_installed(index))return store_message("App is not installed.",0);
         for(unsigned i=0;i<STORE_COUNT;i++)
             if(store_installed(i)&&(store_active[i].receipt.m.app[i].dependencies&(1u<<index)))
                 return store_message("Required by an installed package. Remove the dependent first.",0);
@@ -518,12 +519,7 @@ static int store_action(unsigned index,unsigned op){
     if(op==3)return store_receive(NULL,0,1);
     store_busy=1;
     ws_save_begin();
-    int ok;
-#ifdef NATIVE_TINYCC
-    if(index==STORE_TINYCC)ok=tiny_change(op==2);
-    else
-#endif
-        ok=store_apply(index,op==2);
+    int ok=store_apply(index,op==2);
     ws_save_end();
     store_busy=0;
     return ok;
