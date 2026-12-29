@@ -56,8 +56,14 @@ static UINT64 device_delay(UINT64 now,UINT64 delay,int reserve){
 }
 static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
     if(timers.woke){timers.woke=0;return 0;}
-    if(remote_call.ready)return 0;
-    if(!power_pending&&(painting||refresh_status||paint_charts||(!desktop_job.run&&desk.head!=desk.tail)))return 0;
+    // The final timer batch may have advanced a flip or woken link training
+    // after this turn's display service. Only runnable work prevents idle.
+    if(remote_call.ready||trial.due)return 0;
+    if(!power_pending){
+        if(painting||refresh_status||paint_charts)return 0;
+        if(!desktop_job.run&&!gpu_switching()&&
+           (desk.head!=desk.tail||(desk.dirty&&desk.showing&&!gpu.pending)))return 0;
+    }
     Engine e={now,timer_delay(now,hz)};
     engine_due(&e,until);
     engine_due(&e,lease_due);

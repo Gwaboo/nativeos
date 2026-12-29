@@ -42,7 +42,7 @@ static int io_service(Engine *e,void *owner,unsigned backlog){
     if(trial.due)gpu_service();
     int runnable=desktop_progress()||usb_more;
     draw_budget=outer;
-    return runnable;
+    return runnable||trial.due;
 }
 // A long stream of immediately ready requests can bypass parking entirely.
 // Yield once per batch on the caller's stack, without waiting or resubmitting.

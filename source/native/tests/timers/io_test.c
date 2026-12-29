@@ -36,8 +36,25 @@ static void count_slice(void *owner){
 static void probe_paths(void){
     desk.tail=1;
     assert(!engine_delay(100,0,0));
+    // Input waits for link training. Its timer can fire at the end of
+    // dispatch, after the last chance to advance the display this turn.
+    trial.timer.fire=mode_wake;
+    assert(timer_set(100,150,&trial.timer));
+    trial.phase=MODE_SET;
+    assert(engine_delay(100,0,0)==50);
+    trial.phase=MODE_UNDO;
+    assert(engine_delay(100,0,0)==50);
     desk.tail=0;
-    puts("PASS pending desktop input prevents idle waiting between batches");
+    assert(timer_dispatch(150)&&trial.due);
+    assert(!engine_delay(150,0,0));
+    trial.phase=MODE_IDLE;
+    trial.due=0;
+    desk.showing=desk.dirty=gpu.pending=1;
+    assert(engine_delay(150,0,0)>0);
+    gpu.pending=0;
+    assert(!engine_delay(150,0,0));
+    desk.showing=desk.dirty=0;
+    puts("PASS desktop input, display timer handoff and deferred redraw after a page flip");
     UINT64 saved_rate=hz;
     hz=1000000000;
     UINT64 start=UINT64_MAX-2000000000,renew=renewal_tick(start,11);
