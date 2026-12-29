@@ -63,7 +63,8 @@ grep 'Target 1200 MHz' speed
 test "$(grep -c 'Target 3100 MHz' speed)" = 2
 client -i good lab@192.0.2.2 irq >irqs
 grep 'core 0 12 | core 1 1 | core 2 3 | core 3 7' irqs
-grep 'Core 0 foreground IRQs enabled | device interrupts while active 73' irqs
+grep 'Core 0 foreground IRQs enabled | device and worker interrupts while active 73' irqs
+grep 'worker reply IRQs 16' irqs
 grep -F 'Timer callbacks 91 | late last 25 ticks (10 ns) | max 1250 ticks (500 ns)' irqs
 client -i good lab@192.0.2.2 cores | grep 'Core 0 | APIC 0 | console'
 for cmd in 'core 0 stop' 'core 4 start' 'core 1 start bad' 'core 2 stop extra' 'core 255'; do

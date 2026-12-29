@@ -1,6 +1,7 @@
 // Boot-namespace NVMe I/O limited to the pinned LABDATA and boot ESP partitions.
 #ifndef LAB_STORAGE_H
 #define LAB_STORAGE_H
+#include "core/dma.h"
 #include "filesystem/volume.h"
 #include "platform/optiplex.h"
 #include "platform/pci_config.h"
@@ -105,7 +106,16 @@ static int nv_complete(void *ctx){
 }
 // No general command interface. All queue parameters and transfer lengths are fixed.
 enum Operation {IDENTIFY_CTRL,IDENTIFY_NS,CREATE_CQ,CREATE_SQ,READ_SECTOR,LAB_READ,LAB_WRITE,ESP_READ,ESP_WRITE};
-static int submit_nv(enum Operation op,UINT64 lba,unsigned n){
+// Single hardware data page. Keep all asynchronous state with the owner,
+// including the IRQ watchdog. Never retain a filesystem caller's pointer.
+static struct {
+    DmaLease lease;
+    UINT64 watchdog,seen,slept;
+    unsigned q,checks;
+} nv_io;
+static UINT32 nv_begin(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
+    if(nv_io.lease.state!=DMA_FREE)return 0;
+    if((op==LAB_WRITE||op==ESP_WRITE)!=!!src)return 0;
     if(nv.err||(nv.stage!=20&&ticks()-nv.started>=8*hz))return 0;
     unsigned q=op>=READ_SECTOR;
     Cursor *c=&nv.cursor[q];
@@ -142,44 +152,79 @@ static int submit_nv(enum Operation op,UINT64 lba,unsigned n){
         sq[0]=2;sq[1]=nv.ns;sq[10]=(UINT32)lba;sq[11]=lba>>32;break;
     default:return 0;
     }
+    if(src)cp(nv.dma->data,src,n*512);
+    UINT64 now=ticks();
+    UINT32 id=dma_begin(&nv_io.lease,now+2*hz);
+    nv_io.q=q;
+    nv_io.checks=q&&nv_irq_mode?3:0;
+    if(nv_io.checks){
+        nv_io.watchdog=now+ticks_ms(10);
+        nv_io.seen=nv_irqs;nv_io.slept=naps;
+    }
     sq[0]|=(UINT32)(++c->cid)<<16;
     sq[6]=(UINT32)buf;sq[7]=buf>>32;
     c->tail=(c->tail+1)%QDEPTH;
     unsigned db=0x1000+2*q*nv.stride;
     fence();reg_set(db,c->tail);
-    volatile UINT32 *cq=page->cq[c->head];
+    return id;
+}
+// One readiness probe. Only a validated completion returns the page to
+// service. Failed or timed-out operations quarantine it until reboot.
+static int nv_step(void *ctx,Engine *e){
+    UINT32 id=*(const UINT32 *)ctx;
+    DmaLease *lease=&nv_io.lease;
+    if(!dma_active(lease,id))return IO_FAILED;
+    unsigned q=nv_io.q;
+    Cursor *c=&nv.cursor[q];
+    volatile UINT32 *cq=nv.dma->q[q].cq[c->head];
     NvCompletion pending={cq,c->phase};
-    UINT64 end=ticks()+2*hz;
-    int result=IO_PENDING;
-    // An unrelated interrupt cannot extend a watchdog. Keep polling the
-    // same submission after a missed wake, never issue the command twice.
-    for(unsigned i=0;q&&nv_irq_mode&&i<3;i++){
-        UINT64 seen=nv_irqs,before=naps,now=ticks();
-        UINT64 watch=remaining(now,ticks_ms(10),end);
-        result=engine_finish(nv_complete,&pending,NULL,now+watch,watch);
-        nv_sleeps+=naps-before;
-        if(seen!=nv_irqs)nv_timeouts=0;
-        else if(naps!=before&&ticks()-now>=ticks_ms(10)&&++nv_timeouts>=3)nv_irq_mode=0;
-        if(result!=IO_TIMEOUT)break;
+    int rc=engine_poll(e,nv_complete,&pending,lease->end);
+    if(nv_io.checks){
+        UINT64 seen=nv_irqs;
+        if(seen!=nv_io.seen)nv_timeouts=0;
+        if(rc==IO_PENDING&&!tick_before(e->now,nv_io.watchdog)){
+            if(seen==nv_io.seen&&naps!=nv_io.slept&&++nv_timeouts>=3)nv_irq_mode=0;
+            nv_io.seen=seen;nv_io.slept=naps;
+            nv_io.checks--;
+            nv_io.watchdog=e->now+ticks_ms(10);
+        }
     }
-    if(result==IO_PENDING||result==IO_TIMEOUT)
-        result=engine_finish(nv_complete,&pending,NULL,end,ticks_us(20));
-    if(result!=IO_DONE){nv.err=0x10000;return 0;}
+    if(rc==IO_PENDING){
+        UINT64 left=nv_io.checks?nv_io.watchdog-e->now:ticks_us(20);
+        if(left<e->delay)e->delay=left;
+        return rc;
+    }
+    if(rc!=IO_DONE){
+        dma_detach(lease,id);
+        nv.err=0x10000;return rc;
+    }
     fence();
     UINT32 info=cq[3];
-    if((info&65535)!=c->cid||(cq[2]>>16)!=q){nv.err=0x10001;return 0;}
+    if((info&65535)!=c->cid||(cq[2]>>16)!=q){
+        dma_detach(lease,id);
+        nv.err=0x10001;return IO_FAILED;
+    }
     nv.err=info>>17;
     if(++c->head==QDEPTH){c->head=0;c->phase^=1;}
-    reg_set(db+nv.stride,c->head);
-    return !nv.err;
+    reg_set(0x1000+(2*q+1)*nv.stride,c->head);
+    dma_retire(lease,id);
+    return nv.err?IO_FAILED:IO_DONE;
 }
-static int execute_nv(enum Operation op,UINT64 lba){return submit_nv(op,lba,1);}
+// Boot and filesystem ABI still require a final result before returning.
+static int submit_nv(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
+    UINT32 id=nv_begin(op,lba,n,src);
+    if(!id)return 0;
+    UINT64 before=naps;
+    int rc=engine_join(nv_step,&id,NULL,hz);
+    if(nv_io.q&&nv_irq_mode)nv_sleeps+=naps-before;
+    return rc==IO_DONE;
+}
+static int execute_nv(enum Operation op,UINT64 lba){return submit_nv(op,lba,1,NULL);}
 int lab_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
     if(!lab_enabled||!lab_range(rel,count))return 0;
     while(count){
         unsigned n=count>8?8:count;
-        if(wr)cp(nv.dma->data,buf,n*512);
-        if(!submit_nv(wr?LAB_WRITE:LAB_READ,rel,n))return 0;
+        if(!submit_nv(wr?LAB_WRITE:LAB_READ,rel,n,wr?buf:NULL))return 0;
         if(!wr)cp(buf,nv.dma->data,n*512);
         buf+=n*512;rel+=n;count-=n;
     }
@@ -189,8 +234,7 @@ int esp_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
     if(!esp_enabled||!count||rel>=nv.vol.disk.count||count>nv.vol.disk.count-rel)return 0;
     while(count){
         unsigned n=count>8?8:count;
-        if(wr)cp(nv.dma->data,buf,n*512);
-        if(!submit_nv(wr?ESP_WRITE:ESP_READ,rel,n))return 0;
+        if(!submit_nv(wr?ESP_WRITE:ESP_READ,rel,n,wr?buf:NULL))return 0;
         if(!wr)cp(buf,nv.dma->data,n*512);
         buf+=n*512;rel+=n;count-=n;
     }

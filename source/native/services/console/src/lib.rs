@@ -444,7 +444,7 @@ fn storage_reply(out: &mut Reply, cmd: Command) -> fmt::Result {
 }
 
 fn interrupt_report(out: &mut Reply) -> fmt::Result {
-    let mut a = [0u64; 18];
+    let mut a = [0u64; 19];
     unsafe { lab_irqs(a.as_mut_ptr()) }
     let mode = match a[0] {
         2 => "TSC deadline",
@@ -465,7 +465,7 @@ fn interrupt_report(out: &mut Reply) -> fmt::Result {
         a[7],
         a[8]
     )?;
-    writeln!(out, "xHCI USB IRQs {}\r", a[12])?;
+    writeln!(out, "xHCI USB IRQs {} | worker reply IRQs {}\r", a[12], a[18])?;
     if a[1] != 0 {
         writeln!(
             out,
@@ -475,7 +475,7 @@ fn interrupt_report(out: &mut Reply) -> fmt::Result {
     }
     writeln!(
         out,
-        "Core 0 foreground IRQs {} | device interrupts while active {}\r",
+        "Core 0 foreground IRQs {} | device and worker interrupts while active {}\r",
         if a[13] != 0 { "enabled" } else { "disabled" },
         a[14]
     )?;

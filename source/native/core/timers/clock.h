@@ -12,8 +12,8 @@ static TablePtr native_table,firmware_table;
 volatile UINT32 device_pending,irq_waiting;
 volatile UINT64 foreground_irqs;
 static UINT64 naps,nap_ticks,empty_waits;
-extern void wifi_vector(void),audio_vector(void),usb_vector(void),nv_vector(void),clock_vector(void),ether_vector(void),other_vector(void),spurious_vector(void);
-volatile UINT64 wifi_irqs,audio_irqs,usb_irqs,nv_irqs,clock_irqs,ether_irqs,other_irqs;
+extern void worker_vector(void),wifi_vector(void),audio_vector(void),usb_vector(void),nv_vector(void),clock_vector(void),ether_vector(void),other_vector(void),spurious_vector(void);
+volatile UINT64 worker_irqs,wifi_irqs,audio_irqs,usb_irqs,nv_irqs,clock_irqs,ether_irqs,other_irqs;
 int irq_x2;
 static int clock_ready,tsc_mode;
 static UINT32 lapic_hz;
@@ -94,6 +94,7 @@ static void clock_setup(void){
     cp((UINT8 *)bsp_vectors,(UINT8 *)(UINTN)old.base,512);
     for(unsigned i=32;i<256;i++)bsp_gate(i,cs,other_vector);
     bsp_gate(VECTOR_CLOCK,cs,clock_vector);
+    bsp_gate(VECTOR_WORKER,cs,worker_vector);
     bsp_gate(VECTOR_WIFI,cs,wifi_vector);
     bsp_gate(VECTOR_AUDIO,cs,audio_vector);
     bsp_gate(VECTOR_USB,cs,usb_vector);
@@ -143,6 +144,7 @@ static void clock_setup(void){
             set_gate(ap_vectors[k][j],24,base+(j==VECTOR_CLOCK?0x800:j==255?0x850:0x810));
         TablePtr idtr={sizeof(ap_vectors[k])-1,(UINTN)ap_vectors[k]};
         cp((UINT8 *)p+0x250,(UINT8 *)&idtr,sizeof(idtr));
+        p[0x210/4]=cpu_leaf(1,0).b>>24;
         p[0x218/4]=tsc_mode?2:1;
         p[0x21c/4]=lapic_hz;
     }

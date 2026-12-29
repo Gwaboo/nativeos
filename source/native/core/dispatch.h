@@ -39,11 +39,11 @@ void lab_wait(uint64_t tcp_us){
 }
 void lab_irqs(uint64_t *v){
     v[0]=clock_ready?(tsc_mode?2:1):0;v[1]=hz;v[2]=clock_irqs;
-    if(speed_ready)for(unsigned i=0;i<3;i++)v[3+i]=speed_pages[i][0x220/4];
+    if(speed_ready)for(unsigned i=0;i<3;i++)v[3+i]=speed_pages[i][AP_TIMER_COUNT/4];
     v[6]=ether_irqs;v[7]=other_irqs;v[8]=irq_stage;
     v[9]=naps;v[10]=nap_ticks/(hz/1000);v[11]=empty_waits;v[12]=usb_irqs;
     v[13]=clock_ready&&interrupts_enabled();v[14]=foreground_irqs;
-    v[15]=timers.fired;v[16]=timers.last_late;v[17]=timers.worst_late;
+    v[15]=timers.fired;v[16]=timers.last_late;v[17]=timers.worst_late;v[18]=worker_irqs;
 }
 
 // The caller retains its DMA buffers and filesystem state. Only the

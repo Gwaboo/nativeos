@@ -6,6 +6,15 @@ static uint64_t now;
 static uint64_t ordered_time(void){return ++now;}
 #include "core/cpu/worker.c"
 static uint8_t page[4096] __attribute__((aligned(4096)));
+static int arrivals;
+static void mark(NativeTimer *t,uint64_t late){
+    assert(now>=t->due&&late==now-t->due);
+    arrivals++;
+    if(arrivals==1){
+        WorkerPrivate *local=(WorkerPrivate *)(page+JOB_PRIVATE);
+        assert(queue_set(&local->queue,now,now,t));
+    }
+}
 int main(void){
     uint32_t *cmd=(uint32_t *)(page+JOB_REQUEST);
     Worker *w=(Worker *)(page+JOB_REPLY);
@@ -35,6 +44,11 @@ int main(void){
     *cmd=1283;for(int i=0;i<9;i++)assert(worker_step(page));
     assert(!worker_step(page)&&w->samples==10240&&w->elapsed==10&&w->busy==12);
     assert(!worker_step(page)&&!(w->seq&1)&&w->last==3&&w->ack==1283);
+    assert(local->queue.fired==1&&!local->queue.head&&!local->alarm);
+    *cmd=0x603;assert(worker_step(page)&&local->queue.head==&local->stop);
+    *cmd=0x704;assert(!worker_step(page)&&!local->queue.head&&!local->alarm);
+    assert(local->queue.fired==1);
+    puts("PASS worker-local deadline callback and stop cancellation");
     for(unsigned path=0;path<FIR_PATHS;path++){
         if(path==FIR_AVX2&&!__builtin_cpu_supports("avx2"))continue;
         if(path==FIR_FMA&&!__builtin_cpu_supports("fma"))continue;
@@ -50,5 +64,11 @@ int main(void){
         *cmd+=258;
         assert(!worker_step(page));
     }
+    NativeTimer early={.fire=mark},later={.fire=mark};
+    assert(queue_set(&local->queue,now,now+1,&early));
+    assert(queue_set(&local->queue,now,now+2,&later));
+    assert(worker_step(page)&&arrivals==1);
+    assert(!worker_step(page)&&arrivals==3&&!local->queue.head);
+    puts("PASS idle worker overlapping deadlines and immediate rearm");
     puts("PASS independent worker job lifecycle, FIR reference, timing and auto-stop");
 }

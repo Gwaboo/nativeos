@@ -27,21 +27,70 @@ static void completions(void){
     nv.mmio=0;
     puts("PASS shared NVMe completion, register match, fatal status and missing device");
 }
+static void dma_lifetime(void){
+    DmaLease d={0};
+    uint32_t tag=dma_begin(&d,5);
+    assert(tag&&dma_active(&d,tag)&&!dma_begin(&d,6));
+    assert(!dma_detach(&d,tag+1)&&dma_detach(&d,tag));
+    assert(!dma_detach(&d,tag)&&!dma_begin(&d,7)&&d.state==DMA_DRAINING);
+    assert(!dma_retire(&d,tag+1)&&d.state==DMA_DRAINING);
+    assert(!dma_retire(&d,tag)&&d.state==DMA_FREE);
+    uint32_t next=dma_begin(&d,8);
+    assert(next!=tag&&!dma_retire(&d,tag)&&dma_active(&d,next));
+    assert(dma_retire(&d,next)&&!dma_retire(&d,next));
+    d.generation=UINT32_MAX;
+    assert(dma_begin(&d,0)==1);
+    puts("PASS DMA cancellation, late retirement, stale generation and exact-once release");
+}
+static void nv_lifetime(void){
+    static StoragePages pages;
+    static UINT32 mmio[0x1100/4];
+    nv.mmio=(UINTN)mmio;nv.dma=&pages;nv.stride=4;
+    nv.stage=20;nv.vol.disk.blocks=8;nv.cursor[1].phase=1;
+    hz=1000000;
+    UINT32 id=nv_begin(READ_SECTOR,1,1,NULL);
+    assert(id&&nv.cursor[1].tail==1);
+    UINT32 stale=id+1;
+    Engine e={nv_io.lease.end-1,1000};
+    assert(nv_step(&stale,&e)==IO_FAILED&&nv_step(&id,&e)==IO_PENDING&&e.delay==1);
+    volatile UINT32 *cq=pages.q[1].cq[0];
+    cq[2]=1<<16;cq[3]=(1<<16)|nv.cursor[1].cid;
+    e.now++;
+    assert(nv_step(&id,&e)==IO_DONE&&!nv_io.lease.state&&nv.cursor[1].head==1);
+    assert(nv_step(&id,&e)==IO_FAILED);
+    id=nv_begin(READ_SECTOR,2,1,NULL);
+    assert(id);e.now=nv_io.lease.end;
+    assert(nv_step(&id,&e)==IO_TIMEOUT&&nv_io.lease.state==DMA_DRAINING);
+    cq=pages.q[1].cq[1];cq[2]=1<<16;cq[3]=(1<<16)|nv.cursor[1].cid;
+    pages.data[0]=91;
+    UINT8 src[512]={0};
+    lab_enabled=1;
+    assert(!lab_blocks(1,0,1,src)&&pages.data[0]==91);
+    assert(nv_step(&id,&e)==IO_FAILED&&nv.cursor[1].head==1);
+    assert(nv_io.lease.state==DMA_DRAINING&&nv.err==0x10000);
+    puts("PASS NVMe boundary success, stale ticket and DMA page quarantined on timeout");
+}
 static void worker_wake(void){
     uint64_t until=0;
     hz=1000000;
-    assert(await_worker(10,&until)==2&&until==100010&&command_wake.due==110);
+    assert(await_worker(10,&until,1)==2&&until==100010&&command_wake.due==110);
     assert(wake_at_ticks(85));
-    assert(await_worker(80,&until)==2&&command_wake.due==110);
+    assert(await_worker(80,&until,1)==2&&command_wake.due==110);
     assert(wake_cancel());
-    assert(await_worker(109,&until)==2&&command_wake.due==110);
-    assert(await_worker(110,&until)==2&&command_wake.due==210);
-    assert(await_worker(100000,&until)==2&&command_wake.due==until);
-    assert(await_worker(until,&until)==-2&&!timers.head);
-    puts("PASS early device wake preserves worker probe and original timeout");
+    assert(await_worker(109,&until,1)==2&&command_wake.due==110);
+    assert(await_worker(110,&until,1)==2&&command_wake.due==210);
+    assert(await_worker(100000,&until,1)==2&&command_wake.due==until);
+    assert(await_worker(until,&until,1)==-2&&!timers.head);
+    worker_irqs=1;until=0;
+    assert(await_worker(42,&until,1)==2&&command_wake.due==until);
+    assert(await_worker(43,&until,0)==2&&command_wake.due==143);
+    assert(await_worker(52,&until,1)==2&&command_wake.due==143);
+    assert(timer_cancel(&command_wake));worker_irqs=0;
+    puts("PASS early device wake preserves worker probe, verified IPI removes probes");
 }
 int main(void){
     completions();
+    dma_lifetime();
     worker_wake();
     XHost hosts[2]={0};
     unsigned called=0;
@@ -68,5 +117,6 @@ int main(void){
     assert(engine_poll(&e,xdrain,&request,20)==IO_PENDING&&e.delay==3);
     rings[0][1][0]=0x1230;rings[0][1][2]=1<<24;rings[0][1][3]=(33u<<10)|1;
     assert(engine_poll(&e,xdrain,&request,20)==IO_DONE&&hosts[0].head==2);
+    nv_lifetime();
     puts("PASS I/O progress, owner exclusion, reentry, borrowed RX and cancelled sessions");
 }

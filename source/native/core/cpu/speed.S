@@ -1,6 +1,7 @@
 # One SIPI page per idle sibling. No shared stack or firmware calls.
 # Page-relative offsets are identical on all three APs. The BSP fills in
 # the GDTR and far pointer before leaving firmware. Each local timer has a private 64-bit IDT.
+#include "../interrupts/vectors.h"
 .text
 .balign 16
 .global speed_start,speed_end
@@ -89,6 +90,7 @@ speed_start:
     call *0x260(%r12)
     movq %r12,%rsi
     call .Lclock_init
+    xorl %r15d,%r15d
     movl $1,%eax
     cpuid
     # R13D = MWAIT hint or -1 (poll without MONITOR).
@@ -147,11 +149,19 @@ speed_start:
     movl %ebx,0x304(%rsi)
     movl %r13d,0x30c(%rsi)
     movl %ebp,0x300(%rsi)
+    call .Lnotify
 .Lwork:
-    call .Ljob_timer
+    movl AP_TIMER_COUNT(%rsi),%r14d
     movq %r12,%rdi
     call *0x268(%r12)
     movq %r12,%rsi
+    cmpl 0x344(%rsi),%r15d
+    je .Lcheck_speed
+    movl 0x344(%rsi),%r15d
+    pushq %rax
+    call .Lnotify
+    popq %rax
+.Lcheck_speed:
     cmpl %ebp,0x280(%rsi)
     jne .Lapply
     test %eax,%eax
@@ -170,9 +180,11 @@ speed_start:
     movl 0x284(%rsi),%eax
     cmpl 0x344(%rsi),%eax
     jne .Lwork
+    cmpl AP_TIMER_COUNT(%rsi),%r14d
+    jne .Lwork
     movl %r13d,%eax
     mwait
-    jmp .Lwait
+    jmp .Lwork
 .Lstop:
     hlt
     jmp .Lstop

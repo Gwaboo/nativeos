@@ -2,7 +2,7 @@
 # Interrupts can land inside C with any register values and a high stack.
 # Resolve this AP's page from RIP. No vector state is touched by these stubs.
 .org speed_start+0x800
-    incl .Lpage+0x220(%rip)
+    incl .Lpage+AP_TIMER_COUNT(%rip)
     jmp .Lap_eoi
 .org speed_start+0x810
 .Lap_eoi:
@@ -63,15 +63,14 @@
     call .Llocal_write
     mfence
     # Start a short one-shot so the BSP can verify delivery on every AP.
-    movl $1,%ebx
-    call .Larm
+    call .Lprobe_alarm
     sti
     # Capture the first interrupt before MWAIT. Bound the probe by TSC.
     rdtsc
     movl %eax,%ebp
 .Lprobe:
     pause
-    cmpl $0,0x220(%rsi)
+    cmpl $0,AP_TIMER_COUNT(%rsi)
     jne .Lclock_ret
     rdtsc
     subl %ebp,%eax
@@ -79,51 +78,46 @@
     jb .Lprobe
 .Lclock_ret:
     ret
-# Program a 1-s benchmark deadline, or a short probe when EBX=1.
-.Larm:
+# Bootstrap probe only. The worker queue owns all later deadlines.
+.Lprobe_alarm:
     cmpl $2,0x218(%rsi)
     jne .Lcount
-    movl 0x208(%rsi),%eax
-    movl 0x20c(%rsi),%edx
-    testl %ebx,%ebx
-    jz .Labsolute
-    shrdl $10,%edx,%eax
-    shrl $10,%edx
-.Labsolute:
-    movl %eax,%ecx
-    movl %edx,%ebx
+    movq 0x208(%rsi),%rcx
+    shrq $10,%rcx
     rdtsc
-    addl %ecx,%eax
-    adcl %ebx,%edx
+    shlq $32,%rdx
+    orq %rdx,%rax
+    addq %rcx,%rax
+    movq %rax,%rdx
+    shrq $32,%rdx
     movl $0x6e0,%ecx
     wrmsr
     ret
 .Lcount:
     movl 0x21c(%rsi),%eax
-    testl %ebx,%ebx
-    jz .Linit_count
     shrl $10,%eax
-.Linit_count:
     movl $0x838,%ecx
     jmp .Llocal_write
-.Ljob_timer:
+
+# A published reply wakes the boot core. Never spin on a busy ICR.
+# The absolute request timeout remains armed if delivery is unavailable.
+.Lnotify:
     cmpl $0,0x218(%rsi)
     je .Lclock_ret
-    movl 0x284(%rsi),%eax
-    cmpl %eax,0x228(%rsi)
-    je .Lclock_ret
-    movl %eax,0x228(%rsi)
-    cmpb $3,%al
-    jne .Lcancel
-    movl 0x220(%rsi),%eax
-    movl %eax,0x22c(%rsi)
-    xorl %ebx,%ebx
-    jmp .Larm
-.Lcancel:
-    xorl %eax,%eax
-    cmpl $2,0x218(%rsi)
-    jne .Linit_count
-    movl $0x6e0,%ecx
-    xorl %edx,%edx
+    movl 0x210(%rsi),%edx
+    cmpl $0,0x224(%rsi)
+    je .Lnotify_mmio
+    movl $0x830,%ecx
+    movl $VECTOR_WORKER,%eax
+    mfence
+    lfence
     wrmsr
+    ret
+.Lnotify_mmio:
+    movl $0xfee00300,%ecx
+    testl $0x1000,(%rcx)
+    jnz .Lclock_ret
+    shll $24,%edx
+    movl %edx,16(%rcx)
+    movl $VECTOR_WORKER,(%rcx)
     ret

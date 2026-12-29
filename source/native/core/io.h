@@ -1,13 +1,23 @@
 // Bridge for callers that must retain a DMA buffer or register transaction.
 // The engine does one readiness check per pass. Other owners may progress.
 // Keep a single compiled bridge across the driver probes, even at -O3.
-static __attribute__((noipa)) int engine_finish(Probe probe,void *ctx,void *owner,UINT64 end,UINT64 step){
+typedef int (*IoStep)(void *,Engine *);
+static __attribute__((noipa)) int engine_join(IoStep step,void *ctx,void *owner,UINT64 cap){
     for(;;){
-        Engine e={ticks(),step};
-        int rc=engine_poll(&e,probe,ctx,end);
+        Engine e={ticks(),cap};
+        int rc=step(ctx,&e);
         if(rc)return rc;
         io_yield(owner,e.now+e.delay);
     }
+}
+typedef struct {Probe probe;void *ctx;UINT64 end;} ProbeWait;
+static int probe_step(void *ctx,Engine *e){
+    ProbeWait *w=ctx;
+    return engine_poll(e,w->probe,w->ctx,w->end);
+}
+static __attribute__((noipa)) int engine_finish(Probe probe,void *ctx,void *owner,UINT64 end,UINT64 step){
+    ProbeWait w={probe,ctx,end};
+    return engine_join(probe_step,&w,owner,step);
 }
 typedef struct {
     volatile void *ptr;

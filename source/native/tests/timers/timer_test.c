@@ -47,6 +47,22 @@ static void conversion(void){
 }
 int main(void){
     conversion();
+    TimerQueue cpu[4]={0};
+    NativeTimer burst[4][TIMER_BATCH+2]={0};
+    for(unsigned i=0;i<4;i++)
+        for(unsigned k=0;k<TIMER_BATCH+2;k++)
+            assert(queue_set(&cpu[i],1,50+i,&burst[i][k]));
+    for(unsigned i=0;i<4;i++){
+        assert(!queue_take(&cpu[i],49+i));
+        assert(queue_take(&cpu[i],50+i));
+        assert(cpu[i].ready==burst[i]&&cpu[i].head==&burst[i][TIMER_BATCH]);
+        assert(!queue_take(&cpu[i],50+i)&&queue_delay(&cpu[i],50+i,100)==0);
+        queue_run(&cpu[i],ordered_time);
+        assert(queue_take(&cpu[i],50+i));
+        queue_run(&cpu[i],ordered_time);
+        assert(!cpu[i].head&&!cpu[i].ready&&cpu[i].woke);
+    }
+    puts("PASS four isolated queues, bounded burst and immediate continuation");
     now=100;
     a.fire=b.fire=c.fire=record;
     assert(timer_after_ns(10,&a)&&armed==108&&reads==1);

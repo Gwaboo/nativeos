@@ -66,6 +66,23 @@ static int vm_core(unsigned k,unsigned op,uint64_t *v){
     timer_cancel(&command_wake);
     return rc;
 }
+static void vm_async_read(void){
+    UINT32 ticket=nv_begin(READ_SECTOR,nv.vol.disk.first,1,NULL);
+    if(!ticket||nv_begin(READ_SECTOR,nv.vol.disk.first,1,NULL))
+        stop("VM NVMe slot busy");
+    // Yield to independent work after submission, before observing completion.
+    for(;;){
+        engine_dispatch();
+        UINT64 now=ticks();
+        Engine e={now,engine_delay(now,0,0)};
+        int rc=nv_step(&ticket,&e);
+        if(rc==IO_DONE)break;
+        if(rc!=IO_PENDING)stop("VM NVMe async read");
+        engine_idle(now,e.delay,0);
+    }
+    if(nv_io.lease.state!=DMA_FREE||u16le(nv.dma->data+510)!=0xaa55)
+        stop("VM NVMe async data");
+}
 static void vm_check(void){
     vm_irq_check();
     vm_timer_check();
@@ -84,6 +101,7 @@ static void vm_check(void){
     if(!policy.root)stop("VM missing cache features");
     if(frame_type!=MT_WC)stop("VM framebuffer policy");
     if(!managed||!cache_dma(nv.dma,sizeof(*nv.dma)))stop("VM RAM policy");
+    vm_async_read();
     if(!cache_mmio(nv.mmio,8192))stop("VM NVMe policy");
     if(!hd.dev)stop("VM HDA missing");
     pci_write16(hd.dev->key,4,pci_read(hd.dev->key,4)&~2u);
@@ -448,13 +466,16 @@ static void vm_check(void){
         for(unsigned u=0;u<12;u++){for(int j=7;j>=0;j--)__asm__ volatile("outb %0,$0xe9"::"a"(hx[(values[u]>>(j*4))&15])); \
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)' '));} \
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'!'));stop("Job test failed");}}while(0)
-    CHECKJOB(clock_ready&&clock_irqs);
-    for(unsigned j=0;j<3;j++)CHECKJOB(speed_pages[j][0x220/4]>0);
+    CHECKJOB(clock_ready&&clock_irqs&&worker_irqs);
+    UINT64 replies=worker_irqs;
+    for(unsigned j=0;j<3;j++)CHECKJOB(speed_pages[j][AP_TIMER_COUNT/4]>0);
     CHECKJOB(interrupts_enabled()&&ether_irqs>0);
     CHECKJOB(!vm_core(0,1,result)&&!vm_core(4,0,result));
     for(unsigned k=1;k<=3;k++)
         CHECKJOB(vm_core(k,k,result)==1&&result[2]==k&&result[4]>0);
-    CHECKJOB(vm_core(1,2,result)==-1&&speed_all(15));
+    CHECKJOB(worker_irqs>replies);
+    CHECKJOB(vm_core(1,2,result)==-1);
+    CHECKJOB(speed_all(15));
     waitms(30);
     for(unsigned k=1;k<=2;k++){
         CHECKJOB(vm_core(k,0,result)==1&&result[4]>1024);
@@ -462,7 +483,7 @@ static void vm_check(void){
     }
     waitms(1100);
     CHECKJOB(vm_core(3,0,result)==1&&!result[2]&&result[5]>=hz);
-    CHECKJOB(speed_pages[2][0x220/4]>=2);
+    CHECKJOB(speed_pages[2][AP_TIMER_COUNT/4]>=2);
     if(turbo_state!=TURBO_SKIPPED)stop("Unexpected VM Turbo change");
     const char *ht="0123456789abcdef";
     UINT32 info[16]={0};lab_storage(info);

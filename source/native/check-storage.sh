@@ -145,7 +145,8 @@ print("PASS USB MBR exFAT and GPT NTFS read/write/flush, eject, read-only guard,
 print("PASS xHCI command ring, HID F1 key and USB BOT READ CAPACITY")
 print("PASS 10 ns request skips sleep, cancellation and preserved deadline after early IRQ")
 print("PASS timers on 4 CPUs, busy-core IRQ, timer preemption of Ethernet ISR and sleep race")
-print("PASS concurrent AP jobs, speed change, stops and timed completion")
+print("PASS worker reply interrupts, concurrent AP jobs, speed change, stops and timed completion")
+print("PASS asynchronous NVMe read, exclusive submission and data after dispatch")
 print("PASS post-EBS NVMe GPT FAT32 Native CRC32 %08x"%n[14])
 PY
 

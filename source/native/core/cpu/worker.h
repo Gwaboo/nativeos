@@ -5,6 +5,7 @@
 #define LAB_WORKER_H
 #include <stdint.h>
 #include "../memory/lines.h"
+#include "../timers/queue.h"
 #define JOB_REQUEST 0x284
 #define JOB_CLOCK 0x208
 #define JOB_REPLY 0x340
@@ -15,8 +16,14 @@ typedef struct {
     uint32_t seq, ack, active, last, value, index;
     uint64_t started, elapsed, samples, worst, busy;
 } Worker;
-// FIR history is private to the worker. Never publish it to the BSP.
-typedef struct { uint32_t history[4]; } WorkerPrivate;
+// The queue and FIR history have one writer and stay in the private page.
+typedef struct {
+    uint32_t history[4];
+    TimerQueue queue;
+    NativeTimer stop;
+    uint64_t alarm;
+    uint32_t irq,expired;
+} WorkerPrivate;
 _Static_assert(sizeof(Worker)==CACHE_LINE && JOB_REPLY%CACHE_LINE==0,"one reply line");
 _Static_assert(JOB_REQUEST/CACHE_LINE==0x280/CACHE_LINE &&
                JOB_REPLY/CACHE_LINE>0x300/CACHE_LINE,"mailbox separation");

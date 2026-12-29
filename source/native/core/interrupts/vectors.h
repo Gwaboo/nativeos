@@ -3,6 +3,10 @@
 #ifndef NATIVE_VECTORS_H
 #define NATIVE_VECTORS_H
 #define VECTOR_CLOCK 0xf0
+#define VECTOR_WORKER 0xe6
+// The AP timer counter shares the monitored command line. A timer landing
+// between the final mailbox check and MWAIT also changes this line.
+#define AP_TIMER_COUNT 0x288
 #define VECTOR_WIFI 0xe5
 #define VECTOR_AUDIO 0xe4
 #define VECTOR_USB 0xe3

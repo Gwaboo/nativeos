@@ -13,6 +13,8 @@ clock_vector:
     incq \name\()_irqs(%rip)
     jmp .Ldefer
 .endm
+.globl worker_vector
+device worker
 device wifi
 device audio
 device usb

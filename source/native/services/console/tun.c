@@ -41,7 +41,7 @@ int lab_board(unsigned code,unsigned char *out,unsigned cap){
  if(code>=12)return -snprintf((char*)out,cap,"Unavailable\r\n");
  return 0;
 }
-void lab_irqs(uint64_t *a){a[0]=2;a[1]=2500000000ULL;a[2]=12;a[3]=1;a[4]=3;a[5]=7;a[6]=256;a[8]=4;a[13]=1;a[14]=73;a[15]=91;a[16]=25;a[17]=1250;}
+void lab_irqs(uint64_t *a){a[0]=2;a[1]=2500000000ULL;a[2]=12;a[3]=1;a[4]=3;a[5]=7;a[6]=256;a[8]=4;a[13]=1;a[14]=73;a[15]=91;a[16]=25;a[17]=1250;a[18]=16;}
 // Exercise the production Ethernet return path with a different link
 // address on each SYN. The network namespace still transports IP via TUN.
 typedef uint8_t UINT8;
