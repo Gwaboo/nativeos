@@ -142,7 +142,7 @@ Install the first optional app under a versioned directory in `/workspace`. Stor
 
 ### Phases 5–6 · Online distribution and store
 
-Keep the existing main-branch mirror. It pushes source commits only. A separate tested-release job should publish versioned artifacts and authenticated catalogue metadata to [terrafirma2026/optiplex-lab](https://github.com/terrafirma2026/optiplex-lab) using [GitHub Releases](https://docs.github.com/en/rest/releases/assets). Keep app and driver publishing authority separate. Check authenticity, freshness and downgrade protection before activation using a reviewed [update framework](https://theupdateframework.io/docs/overview/). A repository directory listing is insufficient.
+Keep the existing main-branch mirror. It pushes source commits only. A separate tested-release job should publish versioned artifacts and authenticated catalogue metadata to [terrafirma2026/nativeos](https://github.com/terrafirma2026/nativeos) using [GitHub Releases](https://docs.github.com/en/rest/releases/assets). Keep app and driver publishing authority separate. Check authenticity, freshness and downgrade protection before activation using a reviewed [update framework](https://theupdateframework.io/docs/overview/). A repository directory listing is insufficient.
 
 Bring up a network client independently of SSH provisioning. Resolve prefix, default route, DNS, TLS trust, clock validity and bounded downloads. Test an offline launch, an interrupted download, invalid metadata and a stale catalogue. The store displays cached information offline. Download only changed compatible artifacts. A newer ISO can be advertised without forcing installed users to download it.
 

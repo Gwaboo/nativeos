@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   mirror:
-    if: github.repository == 'terrafirma2021/optiplex-lab' && github.ref == 'refs/heads/main'
+    if: github.repository == 'terrafirma2021/nativeos' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -22,7 +22,7 @@ jobs:
           set -euo pipefail
           git init --quiet --bare "$RUNNER_TEMP/native.git"
           git -C "$RUNNER_TEMP/native.git" fetch --no-tags \
-            https://github.com/terrafirma2021/optiplex-lab.git refs/heads/main:refs/heads/main
+            https://github.com/terrafirma2021/nativeos.git refs/heads/main:refs/heads/main
 
       - name: Fast-forward the mirror and verify its commit
         env:
@@ -37,7 +37,7 @@ jobs:
           unset MIRROR_KEY
           echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$keydir/known_hosts"
           export GIT_SSH_COMMAND="ssh -i $keydir/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$keydir/known_hosts"
-          target=git@github.com:terrafirma2026/optiplex-lab.git
+          target=git@github.com:terrafirma2026/nativeos.git
           git push "$target" refs/heads/main:refs/heads/main
           expected=$(git rev-parse refs/heads/main)
           actual=$(git ls-remote --exit-code "$target" refs/heads/main | cut -f1)
