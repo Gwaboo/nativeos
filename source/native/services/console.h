@@ -44,7 +44,7 @@ void lab_fault(void) __attribute__((noreturn));
 void lab_fault(void){stop("Console stopped. Power cycle for Windows.");}
 
 #include "network/return_path.h"
-static void engine_dispatch(void);
+static int engine_dispatch(void);
 void lab_wait(uint64_t tcp_us);
 // Only the current executor frame can register a transport callback.
 // Return the next TCP service delay in microseconds. Zero means runnable.
@@ -55,11 +55,19 @@ static void *transport_arg;
 void lab_transport(TransportStep fn,void *arg){
     transport_step=fn;transport_arg=arg;transport_due=0;
 }
-void lab_service(void){engine_dispatch();}
+int lab_service(int resume){
+    if(!engine_dispatch()||!resume)return 0;
+    // The caller will poll the owner immediately, before another packet or
+    // sleep. Only consume this latch here. Later wakes set it again.
+    timers.woke=0;
+    return 1;
+}
 int lab_read(const UINT8 **dst){
     if(!dst)engine_dispatch();
     if(session_ended)return -1;
-    if(link_changed()||!link_mbps()||!tick_before(ticks(),lease_due)){
+    UINT64 now=ticks();
+    if(quiet_until&&ether_quiet(now))return 0;
+    if(!tick_before(now,lease_due)||!ether_online(now)){
         session_ended=1;
         return -1;
     }
@@ -105,6 +113,7 @@ static void online_loop(void){
         panel.ssh=-1;desktop_draw();
         while(lab_read(NULL)>=0)lab_wait(200000);
     }
+    quiet_until=phy_due=lease_due=0;
     timer_cancel(&command_wake);
     lab_listen(); // Forget the return hop, including on a lost link.
     extern void ws_end(void);

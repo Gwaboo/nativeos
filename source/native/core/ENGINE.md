@@ -31,6 +31,12 @@ values between CPUs. Pass relative durations or a command with local timing rule
    Acknowledge descriptors only after the owner has captured the result. Give
    each ready owner one bounded service turn before revisiting a busy owner.
 3. Advance input, transport and application continuations. Batch display changes.
+   If a command timer wakes during dispatch or reaches the head and expires
+   during device or desktop work, the executor can resume its owner once
+   before the next direct transport turn. This extra poll is bounded so that
+   a chain of short timers cannot starve packet processing. An immediate
+   handoff consumes the wake latch. A deferred one keeps it until the next
+   idle check.
    A worker processes at most one 1,024-sample batch before checking control and
    time again. Stop and control requests take precedence over another batch.
 4. Recheck runnable work. A ready continuation, pending IRQ, ready descriptor or
@@ -222,14 +228,27 @@ NTFS listings stop at one candidate or eight filtered names. Both clients
 can resume after a skipped entry. The pinned libntfs build resumes at the
 correct bit within the directory index bitmap byte.
 
+With Realtek MSI active, a clear interrupt status and an empty receive ring
+allow timer-only turns to skip link register reads. Each turn still checks
+both DMA cursors and the network interrupt count. A blocked transmitter, new
+packet, interrupt or expired deadline ends this shortcut. The deadline is
+bounded by the lease deadline and the next PHY check. A network event
+requires an interrupt status read, including the link change bit. With MSI
+the link speed register is sampled at most 100 ms apart even in continuous
+traffic. Unrelated timer wakes cannot postpone this check.
+
 The desktop processes at most eight input events per turn. Queued events
 keep the foreground runnable. USB topology changes advance a revision,
 so polling for UI changes no longer traverses all hosts. Before drawing or
 resuming a frame, the desktop snapshots the interrupt counters and checks
 the earliest queued deadline. A deadline that already passed defers the
-slice. Presentation checks the timer and foreground interrupt counts after
-each damaged row. If either changed, the renderer preserves the region and
-row, returns to the dispatcher and resumes the same two immutable scene lists.
+slice. The renderer checks for interrupts between construction steps, including
+each icon, window frame and window body. During presentation it checks after
+each strip of up to 256 pixels and at the end of a row. On a change it saves
+the region, row and column, returns to the dispatcher and later resumes the
+same two immutable scene lists. New invalidations carry over to the next frame.
+When a suspended UI action resumes, it can discard unsubmitted preparation
+before modifying window order. A frame already submitting pixels must finish.
 The front list changes only after the last row. The menu and initial boot frames
 still run in a single pass. An unfinished desktop frame prevents idle sleep.
 

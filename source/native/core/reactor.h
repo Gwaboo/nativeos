@@ -62,7 +62,7 @@ static void io_loop(void){
         if(backlog)usb_more=0;
         int rc=io_resume(r,&e);
         // Even a completion on the first recheck must service a due timer.
-        int fired=timer_dispatch(e.now);
+        int fired=timer_dispatch(ticks());
         if(rc){
             if(backlog)usb_more=1;
             if(*io_guard!=IO_GUARD)stop("Event stack overflow");

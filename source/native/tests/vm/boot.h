@@ -228,9 +228,10 @@ static void vm_check(void){
     // A fresh wake gets first turn, then the redraw must make progress.
     paint_charts=1;
     if(!timer_at_ticks(ordered_time(),&command_wake))stop("VM wake queue");
-    engine_dispatch();
-    if(!paint_charts||!timers.woke||engine_delay(ticks(),0,0)||timers.woke)
+    if(lab_service(0)||!paint_charts||!timers.woke||engine_delay(ticks(),0,0)||timers.woke)
         stop("VM redraw before continuation");
+    if(!timer_at_ticks(ordered_time(),&command_wake)||!lab_service(1)||timers.woke||!paint_charts)
+        stop("VM immediate continuation");
     engine_dispatch();
     if(paint_charts)stop("VM deferred redraw lost");
     uint64_t sample[13]={0};
@@ -473,9 +474,9 @@ static void vm_check(void){
     }
     if(mixed<0||io_test.alarm.fire||irq_sleep_state!=IRQ_SLEEP||
        desk.presents==draws||desk.errors||!ws_idle())stop("VM mixed storage load");
-    live_frames=0;
     // A slice can now defer before its first row if the clock expired.
     while(painting){timer_dispatch(ticks());desktop_resume();}
+    live_frames=0;
     conceal();desktop_draw();
     unsigned uf=0,ud=0;UINT8 ub[7]={0};
     cp(ub,(const UINT8*)"NVMEOK",7);

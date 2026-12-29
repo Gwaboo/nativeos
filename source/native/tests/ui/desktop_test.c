@@ -244,6 +244,13 @@ int main(int argc,char **argv){
         about.offset=at;desktop_draw();assert(panel_valid);
     }
     printf("Stress frame %u commands, %u layers\n",recording->used,recording->nlayers);
+    // Device tree, all five traces and overlapping dialogs must still
+    // leave room for a platform status message on top of the scene.
+    select_section(SEC_DEVICES);pad.prompt=NOTE_HELP;
+    power_prompt(POWER_OFF);desktop_draw();
+    assert(panel_valid&&recording->nplots==5&&recording->nlayers<MAX_LAYERS);
+    note("Restarting");assert(panel_valid);
+    power_prompt(POWER_NONE);pad.prompt=0;
     folder.count=0;desk.menu=0;desk.last_click=0;
     for(int i=0;i<APPS;i++){win_action(i,WIN_CLOSE);desk.windows[i].b=apps[i].initial;}
     scroll_checks();

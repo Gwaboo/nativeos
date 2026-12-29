@@ -17,12 +17,12 @@ typedef void (*Layers)(const void *scene,unsigned x,unsigned y,unsigned n,uint32
 #ifndef DISPLAY_DUE
 #define DISPLAY_DUE() 0
 #endif
-typedef struct {unsigned region,row;uint64_t wake;} StripCursor;
+typedef struct {unsigned region,row,column;uint64_t wake;} StripCursor;
 static inline int compose_slice(Strips *work,const uint32_t *base,
                                 Layers paint,const void *previous,const void *next,
                                 const Damage *regions,unsigned count,StripCursor *cursor){
     // A timer may have fired before the caller captured the IRQ counters.
-    // Check once per slice. Later arrivals are caught at the row boundary.
+    // Check once per slice. Later arrivals are caught between strips.
     if(cursor&&DISPLAY_DUE())return 0;
     Damage full={0,0,(int)screen.width,(int)screen.height};
     if(!previous){regions=&full;count=1;}
@@ -38,6 +38,7 @@ static inline int compose_slice(Strips *work,const uint32_t *base,
         if(cursor&&cursor->row){t=cursor->row;cursor->row=0;}
         for(unsigned y=t;y<b;y++){
             unsigned x=l;
+            if(cursor&&cursor->column){x=cursor->column;cursor->column=0;}
             while(x<e){
                 // Skip spans already submitted by an overlapping rectangle.
                 unsigned end=e,skip=x;
@@ -63,11 +64,17 @@ static inline int compose_slice(Strips *work,const uint32_t *base,
                     paint(next,x,y,n,work->after);
                     display_span(x,y,work->after,previous?old:0,n);
                     x+=n;
+                    changed=1;
+                    if(cursor&&x<e&&DISPLAY_WAKE()!=cursor->wake){
+                        cursor->region=i;
+                        cursor->row=y;
+                        cursor->column=x;
+                        display_finish();
+                        return 0;
+                    }
                 }
-                changed=1;
             }
-            // The CPU checks two interrupt counters once per damage row.
-            // The immutable scene pair and its damage list survive the yield.
+            // Even entirely covered rows must let the dispatcher run.
             if(cursor&&DISPLAY_WAKE()!=cursor->wake){
                 cursor->region=i;
                 cursor->row=y+1;

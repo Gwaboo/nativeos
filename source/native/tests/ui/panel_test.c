@@ -1,7 +1,30 @@
 // Verify the live desktop path, including pitched output and incremental updates.
+static unsigned pending,interrupts;
+#define DISPLAY_DUE() pending
+#define DISPLAY_WAKE() (++interrupts)
 #include "desktop_fixture.h"
 static void panel_draw(const Panel *p){
     panel=*p;desktop_draw();assert(panel_valid);
+}
+// Independent point oracle for the original 360-column weighted interpolation.
+static void check_plot(void){
+    uint8_t samples[HISTORY];
+    for(int i=0;i<HISTORY;i++)samples[i]=i%4<2?100:(i*37)%101;
+    viewport=(Damage){0,0,1600,900};
+    for(int first=0;first<HISTORY;first++)for(int h=22;h<=100;h++){
+        begin_frame();
+        plot(0,140,first,60,samples,h,0,0);
+        const Plot *p=recording->plots;
+        assert(recording->used==1&&p->first==first*6&&p->last==360);
+        int peak=0;
+        for(int i=p->first;i<=360;i++){
+            int a=i*60/360,t=i*60%360,b=a==60?a:a+1;
+            int value=(samples[a]*(360-t)+samples[b]*t)*h/36000;
+            assert(p->height[i]==value);
+            if(value>peak)peak=value;
+        }
+        assert(recording->ops[0].y==139-peak&&recording->ops[0].h==peak+3);
+    }
 }
 // Check the actual framebuffer, with the tray anchored to the bottom right.
 // Test the middle of each edge independently of the corner treatment.
@@ -26,6 +49,7 @@ static void render(unsigned w,unsigned h,int output){
     screen=(Display){buf,w,h,stride,screen.red_first};
     uint32_t *ram=malloc(canvas_bytes());assert(ram);
     canvas_init(ram);panel_valid=0;writes=0;
+    if(w==640)check_plot();
     Panel p={.phase=NET_ONLINE,.ssh=1,.ip=0xc0a801df,.mbps=1000,.mhz=2800,.temperature=42,
         .total={21462253568ULL,268419072},.available={21462056960ULL,195517440}};
     p.ram_free=4122326;
@@ -84,10 +108,18 @@ static void render(unsigned w,unsigned h,int output){
     for(unsigned j=0;j<stride*h;j++)changed+=old[j]!=buf[j];
     assert(writes==changed&&changed&&changed<w*h/40);
     free(old);
+    // An empty readout must not invalidate the entire window.
+    unsigned layers=recording->nlayers;
+    p.mhz=0;panel_draw(&p);
+    assert(frame_work.count==2);
+    for(unsigned i=0;i<frame_work.count;i++)assert(surface->dirty[i].w<desktop_view.w/4);
+    p.temperature=0;p.points=0;panel_draw(&p);
+    assert(!recording->nplots&&recording->nlayers==layers);
     p.job[1]=4;p.job[2]=3;p.trace[0][60]=99;p.points=20;
     p.temperature=100;p.ssh=2;p.identify=1;p.mhz=799;p.ip=0xffffffff;
     p.available[1]=p.total[1]=0;
     panel_draw(&p);
+    assert(recording->nplots==4&&recording->nlayers==layers);
     uint32_t *snapshot=malloc(stride*h*4);assert(snapshot);
     memcpy(snapshot,buf,stride*h*4);
     panel_valid=0;panel_draw(&p);
@@ -99,6 +131,48 @@ static void render(unsigned w,unsigned h,int output){
     p.drive[2]=p.drive[3]=0;p.points=1;panel_draw(&p);
     memcpy(snapshot,buf,stride*h*4);panel_valid=0;panel_draw(&p);
     assert(!memcmp(snapshot,buf,stride*h*4));
+    // Force a dispatch at every preparation step and every strip. The
+    // frame must still commit exactly once and match a continuous redraw.
+    if(w==640){
+        int before=desk.presents;
+        memset(buf,0,stride*h*4);
+        panel_valid=0;live_frames=1;pending=1;writes=0;
+        desktop_draw();
+        assert(painting==FRAME_BAR&&!writes);
+        pending=0;
+        unsigned stages=0,turns=0;
+        while(painting){
+            stages|=1u<<painting;
+            assert(++turns<5000&&desk.presents==before);
+            desktop_resume();
+        }
+        assert(stages==(2u<<FRAME_PIXELS)-2);
+        assert(desk.presents==before+1&&writes==(uint64_t)w*h);
+        assert(!memcmp(snapshot,buf,stride*h*4));
+        // A file action returns after borrowed I/O recorded the Monitor
+        // caption. The next queued action moves Console into that slot.
+        desk.dispatching=1;paint_charts=1;writes=0;
+        for(int i=0;i<32&&painting!=FRAME_BODY;i++)desktop_progress();
+        assert(painting==FRAME_BODY&&desk.order[frame_item]==APP_MONITOR&&!writes);
+        desktop_key(HID_F3,0);dispatch_input();
+        assert(foreground()==APP_CONSOLE&&!painting&&desk.dirty&&!writes);
+        desktop_draw();
+        for(int i=0;i<32&&painting!=FRAME_PIXELS;i++)desktop_progress();
+        // Once even a single strip has been submitted, never discard it.
+        desktop_reclaim();
+        assert(painting==FRAME_PIXELS);
+        desk.dispatching=0;live_frames=0;desktop_resume();
+        assert(!painting&&desk.presents==before+2);
+        memcpy(snapshot,buf,stride*h*4);
+        panel_valid=0;desktop_draw();
+        assert(!memcmp(snapshot,buf,stride*h*4));
+        live_frames=1;
+        desktop_draw();
+        assert(painting==FRAME_TRAY);
+        desktop_quiesce();
+        assert(!painting&&!desktop_progress());
+        live_frames=0;
+    }
     note("Restarting");
     free(snapshot);free(buf);free(ram);
 }

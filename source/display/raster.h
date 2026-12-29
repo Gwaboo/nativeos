@@ -56,23 +56,32 @@ static void letter_span(const DrawOp *op,int x,int y,int n,uint32_t *dst){
         if(m)dst[i]=tint(dst[i],op->ink,m);
     }
 }
-// Encode an entire chart in one instruction. Heights include the sample
-// before the first visible column only when it is part of the trace.
+// Interpolate directly into the retained plot. Only the sampled endpoints
+// can set a new peak. Round once, after interpolation and scaling.
+enum { PLOT_STEP=6 };
 static void plot(int x,int floor,int first,int last,const uint8_t *height,
-                 uint32_t line,uint32_t shade){
-    if(first<0||last<first||last>=SAMPLES||recording->nplots>=PLOTS){
+                 int scale,uint32_t line,uint32_t shade){
+    if(first<0||last<first||last>(SAMPLES-1)/PLOT_STEP||recording->nplots>=PLOTS){
         recording->failed=1;return;
     }
     unsigned k=recording->nplots++;
     Plot *p=recording->plots+k;
     p->view=viewport;
-    p->x=x;p->floor=floor;p->first=first;p->last=last;p->shade=display_color(shade);
-    int peak=0;
-    for(int i=first;i<=last;i++){
-        p->height[i]=height[i];
-        if(height[i]>peak)peak=height[i];
+    p->x=x;p->floor=floor;p->shade=display_color(shade);
+    p->first=first*PLOT_STEP;p->last=last*PLOT_STEP;
+    int left=height[first]*scale,peak=left;
+    for(int i=first;i<last;i++){
+        int right=height[i+1]*scale;
+        if(right>peak)peak=right;
+        uint8_t *out=p->height+i*PLOT_STEP;
+        if(left==right)for(int j=0;j<PLOT_STEP;j++)out[j]=left/100;
+        else for(int j=0;j<PLOT_STEP;j++)
+            out[j]=(left*(PLOT_STEP-j)+right*j)/(PLOT_STEP*100);
+        left=right;
     }
-    emit_op(dx(x+first),dy(floor-peak-1),dx(x+last+1)-dx(x+first),
+    p->height[p->last]=left/100;
+    peak/=100;
+    emit_op(dx(x+p->first),dy(floor-peak-1),dx(x+p->last+1)-dx(x+p->first),
             dy(floor+2)-dy(floor-peak-1),TRACE,k,display_color(line));
 }
 static void plot_span(const DrawOp *op,const Plot *p,int x,int y,int n,uint32_t *dst){

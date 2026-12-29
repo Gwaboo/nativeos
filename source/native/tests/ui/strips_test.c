@@ -7,7 +7,7 @@
 #include <string.h>
 #include <time.h>
 #define PANEL_TEST
-static unsigned wake,yields,slicing,due;
+static unsigned wake,yields,slicing,due,partial;
 #define DISPLAY_WAKE() (++wake/7)
 #define DISPLAY_DUE() due
 #include "../../../display/strips.h"
@@ -52,11 +52,12 @@ static void move(const Scene *a,const Scene *b){
         unsigned painted=calls;
         due=1;
         assert(!compose_slice(&tmp,background,draw,a,b,areas,count,&cursor));
-        assert(calls==painted&&cursor.row==saved.row&&cursor.region==saved.region);
+        assert(calls==painted&&cursor.row==saved.row&&cursor.region==saved.region&&cursor.column==saved.column);
         due=0;
         if(compose_slice(&tmp,background,draw,a,b,areas,count,&cursor))break;
         yields++;
-        assert(cursor.row&&yields<1000000);
+        if(cursor.column)partial++;
+        assert((cursor.row||cursor.column)&&yields<1000000);
     }while(1);
 }
 static void prepare(unsigned w,unsigned h,unsigned pad,const char *file){
@@ -160,7 +161,7 @@ int main(int argc,char **argv){
     verify(640,360,NULL);
     verify(1366,768,NULL);
     verify(1920,1080,file);
-    assert(yields>100);
+    assert(yields>100&&partial>100);
     slicing=0;
     puts("PASS interrupts between scanlines resume the same damage list without repeated writes");
     printf("PASS %s overlap, clipping, pitched output, idle, exact restoration and write counts. Scratch %zu B\n",

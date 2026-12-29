@@ -1,37 +1,87 @@
 static FrameWork frame_work;
 static int live_frames,painting;
+enum { FRAME_BAR=1,FRAME_TRAY,FRAME_ICONS,FRAME_WINDOWS,FRAME_BODY,
+       FRAME_OVERLAY,FRAME_DAMAGE,FRAME_PIXELS };
+static int frame_item;
 static void desktop_present(int result){
-    painting=result<0;
-    if(painting)return;
+    if(result<0){painting=FRAME_PIXELS;return;}
+    painting=0;
     panel_valid=result;
     if(panel_valid)desk.presents++;else desk.errors++;
 }
+// Record the next scene in small pieces. A pending frame holds the input
+// queue until presentation, and later invalidations stay in desk.dirty.
 static void desktop_resume(void){
     frame_work.cursor.wake=DISPLAY_WAKE();
-    desktop_present(present_continue(&frame_work,raster_span,1));
+    if(painting==FRAME_PIXELS){
+        desktop_present(present_continue(&frame_work,raster_span,live_frames));
+        return;
+    }
+    if(live_frames&&DISPLAY_DUE())return;
+    do{
+        switch(painting){
+        case FRAME_BAR:
+            begin_frame();
+            viewport=desktop_view;
+            desktop_bar();
+            painting=FRAME_TRAY;
+            break;
+        case FRAME_TRAY:
+            desktop_tray();
+            frame_item=0;
+            painting=FRAME_ICONS;
+            break;
+        case FRAME_ICONS:
+            if(frame_item<desktop_entries()){
+                desktop_icon(frame_item++);
+                break;
+            }
+            viewport=desktop_view;
+            frame_item=0;
+            for(int j=APPS-1;j>=0;j--){
+                int id=desk.order[j];
+                if(shown(id)&&desk.windows[id].full){frame_item=j;break;}
+            }
+            painting=FRAME_WINDOWS;
+            break;
+        case FRAME_WINDOWS:
+            while(frame_item<APPS&&!shown(desk.order[frame_item]))frame_item++;
+            if(frame_item==APPS){painting=FRAME_OVERLAY;break;}
+            int id=desk.order[frame_item];
+            window_frame(id,desk.windows[id].b,foreground()==id);
+            painting=FRAME_BODY;
+            break;
+        case FRAME_BODY:{
+            int app=desk.order[frame_item++];
+            apps[app].body(desk.windows[app].b);
+            painting=FRAME_WINDOWS;
+            break;
+        }
+        case FRAME_OVERLAY:
+            draw_popup();power_draw();viewport=(Damage){0};draw_pointer(&panel);
+            painting=FRAME_DAMAGE;
+            break;
+        case FRAME_DAMAGE:
+            desktop_present(present_start(&frame_work,!panel_valid,raster_span,live_frames));
+            return;
+        }
+    }while(!live_frames||DISPLAY_WAKE()==frame_work.cursor.wake);
 }
 static void desktop_draw(void){
     if(!desk.showing)return;
     if(painting){desk.dirty=1;return;}
-    frame_work.cursor=(StripCursor){.wake=DISPLAY_WAKE()};
-    begin_frame();
-    viewport=desktop_view;
-    desktop_base();
-    viewport=desktop_view;
-    int first=0,top=foreground();
-    for(int j=APPS-1;j>=0;j--){
-        int id=desk.order[j];
-        if(shown(id)&&desk.windows[id].full){first=j;break;}
-    }
-    for(int j=first;j<APPS;j++){
-        int id=desk.order[j];
-        if(!shown(id))continue;
-        Bounds b=desk.windows[id].b;
-        window_draw(id,b,top==id);
-    }
-    draw_popup();power_draw();viewport=(Damage){0};draw_pointer(&panel);
+    frame_work.cursor=(StripCursor){0};
     desk.dirty=0;
-    desktop_present(present_start(&frame_work,!panel_valid,raster_span,live_frames));
+    painting=FRAME_BAR;
+    desktop_resume();
+}
+
+// Power messages take ownership of the scene buffers. An I/O completion
+// during shutdown must never resume a cursor into the replaced scene.
+static inline void desktop_quiesce(void){
+    if(painting==FRAME_PIXELS)panel_valid=0;
+    desk.showing=painting=0;
+    viewport=(Damage){0};
 }
 
 static void desktop_start(void){
@@ -56,11 +106,22 @@ static void desktop_start(void){
 }
 
 enum { INPUT_BATCH=8 };
+// A suspended UI action can borrow the renderer and return mid-build.
+// Discard its unsubmitted commands before another action changes window
+// order or geometry. A pixel pass already owns immutable scenes and must finish.
+static inline void desktop_reclaim(void){
+    if(painting&&painting!=FRAME_PIXELS){
+        painting=0;
+        viewport=(Damage){0};
+        desk.dirty=1;
+    }
+}
 static void dispatch_input(void){
     UiInput e=desk.queue[desk.head];desk.head=(desk.head+1)%INPUT_QUEUE;
     int repaint=1;
     if(e.key)repaint=key_event(e.key,e.mods);
     else mouse_event(e);
+    desktop_reclaim();
     if(desk.lost_pointer&&desk.head==desk.tail){
         desk.buttons=panel.buttons;desk.drag=DRAG_NONE;desk.lost_pointer=0;repaint=1;
     }
@@ -98,13 +159,17 @@ static void desktop_tick(void){
     if(desk.requested){
         int r=desk.requested;desk.requested=0;
         if(!power_dialog.request)nav_request(r);
+        desktop_reclaim();
         desk.dirty=1;
     }
     apps_media_changed();
+    desktop_reclaim();
     for(unsigned i=0;i<INPUT_BATCH&&desk.head!=desk.tail;i++)dispatch_input();
     apps_after_input();
-    if(sound.listening&&(foreground()!=APP_SETTINGS||desk.section!=SEC_SOUND))
+    if(sound.listening&&(foreground()!=APP_SETTINGS||desk.section!=SEC_SOUND)){
         sound_action(SOUND_CLOSE,1,0);
+        desktop_reclaim();
+    }
     if(desk.dirty)desktop_draw();
     desk.dispatching=0;
 }

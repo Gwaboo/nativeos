@@ -80,7 +80,8 @@ static unsigned link_mbps(void){
 // descriptors remain queued and always preserve a newly arriving link edge.
 static int link_changed(void){
     UINT16 flags=R16(0x3e);
-    if(!flags||flags==0xffff)return 0;
+    if(flags==0xffff)return -1; // Inaccessible. Never trust a cached link.
+    if(!flags)return 0;
     if(ring->r[rd].flags&OWN){
         if(flags&0x50)overflows++;
         R16(0x3e)=flags;

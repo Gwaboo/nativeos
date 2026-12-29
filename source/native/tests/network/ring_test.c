@@ -6,8 +6,63 @@
 #include "native.c"
 #include "nic.h"
 static Area simulated __attribute__((aligned(4096)));
-static UINT16 registers[32];
+static UINT16 registers[56];
 
+static void quiet_test(void){
+    UINT8 *packet;
+    UINT64 now=1000;
+    hz=1000000;msi_live=1;ether_irqs=4;
+    R16(0x3e)=0;
+    // DHCP never borrows a previous online check.
+    assert(!lease_due&&ether_delay(now,200000)==200000&&!quiet_until);
+    lease_due=now+500000;
+    R8(0x6c)=18;
+    assert(ether_online(now)&&phy_due==now+100000);
+    R8(0x6c)=0;
+    assert(ether_online(now+10)&&!ether_online(now+100000));
+    assert(ether_delay(now+2000,200000)==98000);
+    ether_irqs++;
+    assert(!ether_quiet(now+2001));
+    R16(0x3e)=0x20;
+    assert(!ether_online(now+2001));
+    R16(0x3e)=0xffff;
+    assert(!ether_online(now+2001));
+    R16(0x3e)=0;msi_live=0;
+    assert(!ether_online(now+2001));
+    msi_live=1;phy_due=0;
+    assert(ether_delay(now,200000)==100000&&quiet_until==now+100000);
+    // Simulate a missed link MSI. Timer-only turns do not slide the cap.
+    R16(0x3e)=0x20;
+    assert(ether_quiet(now+10)&&ether_delay(now+100,200000)==99900);
+    assert(!ether_delay(now+100000,400)&&!ether_quiet(now+100000));
+    assert(!quiet_until&&link_changed());
+    R16(0x3e)=0;
+    assert(ether_delay(now,300)==300);
+    ether_irqs++;
+    assert(!ether_delay(now,300)&&!ether_quiet(now)&&!quiet_until);
+    // DMA can arrive before its MSI. A malformed frame is still recycled.
+    assert(ether_delay(now,300)==300&&ether_quiet(now));
+    ring->r[rd].flags=64;
+    assert(!ether_delay(now,300)&&!ether_quiet(now)&&!quiet_until);
+    assert(!receive(&packet)&&rd==1&&dropped==1);
+    assert(ether_delay(now,300)==300&&ether_quiet(now));
+    ring->t[wr].flags=OWN;
+    assert(!ether_quiet(now)&&!tx_credit()&&tx_blocked&&!quiet_until);
+    assert(ether_delay(now,300)==100);
+    ring->t[wr].flags=0;
+    assert(!ether_delay(now,300)&&tx_credit()&&!tx_blocked);
+    R16(0x3e)=0;
+    lease_due=now+80;
+    assert(ether_delay(now,300)==80&&!ether_delay(now+80,300)&&!ether_quiet(now+80));
+    msi_live=0;
+    assert(ether_delay(now,300)==100&&!quiet_until);
+    msi_live=1;R16(0x3e)=0xffff;
+    assert(ether_delay(now,200000)==100000&&!quiet_until);
+    lease_due=0;
+    dropped=frames=0;
+    ring_init();
+    puts("PASS quiet MSI deadline, link change, DMA before IRQ, TX credit and lease");
+}
 static UINT8 *deliver(const UINT8 *pkt,UINTN size,UINT32 flags){
     assert(size<=1514);
     unsigned i=rd;
@@ -56,12 +111,12 @@ int main(int argc,char **argv){
     assert(flush_lines==NR*24+25);
     dma_coherent=1;flush_lines=frames=0;
     ring_init();unique_slots();
-    hz=1000000;msi_live=1;
+    quiet_test();
     R16(0x3e)=0xffff;
-    assert(!link_changed()&&!overflows);
-    assert(ether_delay(1000000)==100000&&ether_delay(45)==45);
+    assert(link_changed()<0&&!overflows);
+    assert(ether_delay(0,1000000)==100000&&ether_delay(0,45)==45);
     R16(0x3e)=RTL_RX_LINK;
-    assert(ether_delay(1000000)==0);
+    assert(ether_delay(0,1000000)==0);
     // The simulated register retains the W1C write for inspection.
     R16(0x3e)=0x71;
     assert(link_changed()&&R16(0x3e)==0x71&&overflows==1);
@@ -75,13 +130,13 @@ int main(int argc,char **argv){
     R16(0x3e)=0;
     ring->t[wr].flags=OWN;
     assert(!lab_tx()&&tx_blocked&&R16(0x3c)==(RTL_RX_LINK|RTL_TX));
-    assert(tcp_retry(0)==100&&ether_delay(500)==100&&ether_delay(10)==10);
+    assert(tcp_retry(0)==100&&ether_delay(0,500)==100&&ether_delay(0,10)==10);
     assert(!rx_held&&!rd&&!wr);
     ring->t[wr].flags=0;
-    assert(!ether_delay(500)&&lab_tx()==ring->out[wr]+14&&!tx_blocked&&R16(0x3c)==RTL_RX_LINK);
-    assert(!tcp_retry(0)&&!ether_delay(500));
+    assert(!ether_delay(0,500)&&lab_tx()==ring->out[wr]+14&&!tx_blocked&&R16(0x3c)==RTL_RX_LINK);
+    assert(!tcp_retry(0)&&!ether_delay(0,500));
     msi_live=0;ring->t[wr].flags=OWN;
-    assert(!tx_credit()&&ether_delay(500)==100&&R16(0x3c)==RTL_RX_LINK);
+    assert(!tx_credit()&&ether_delay(0,500)==100&&R16(0x3c)==RTL_RX_LINK);
     ring->t[wr].flags=0;assert(tx_credit()&&!tx_blocked);
     ring_init();
     puts("PASS TX credit wake, pending RX retained, interrupt mask restore and timed recovery");

@@ -51,7 +51,7 @@ unsafe extern "C" {
     fn lab_board(code: u32, dst: *mut u8, cap: u32) -> i32;
     fn lab_irqs(data: *mut u64) -> u32;
     fn lab_listen();
-    fn lab_service();
+    fn lab_service(resume: i32) -> i32;
     fn lab_transport(step: Option<unsafe extern "C" fn(*mut ()) -> u64>, arg: *mut ());
     fn lab_read(dst: *mut *const u8) -> i32;
     fn lab_release();
@@ -653,12 +653,16 @@ async fn serve<'a, 'b>(
 
 // The sole executor and poll loop. Each call services a single accepted
 // connection. Recreate the socket after close to avoid a long TIME_WAIT.
-fn pump(iface: &mut Interface, set: &RefCell<SocketSet<'_>>, idle: bool) -> bool {
+fn pump(iface: &mut Interface, set: &RefCell<SocketSet<'_>>) -> bool {
+    let (_, received) = with_transport(iface, set, || unsafe { lab_service(0) });
+    finish_turn(iface, set, received)
+}
+
+fn finish_turn(iface: &mut Interface, set: &RefCell<SocketSet<'_>>, mut runnable: bool) -> bool {
     // A borrowed poll may have consumed the only RX interrupt. Let SSH
     // inspect the resulting bytes, send credit or handshake before idling.
-    let (_, mut received) = with_transport(iface, set, || unsafe { lab_service() });
-    let Some(delay) = transport(iface, set, &mut received) else { return false };
-    if idle && !received {
+    let Some(delay) = transport(iface, set, &mut runnable) else { return false };
+    if !runnable {
         unsafe { lab_wait(delay) };
     }
     true
@@ -756,7 +760,7 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
         let set = RefCell::new(sockets);
         let mut syn = None;
         loop {
-            if !pump(&mut iface, &set, true) {
+            if !pump(&mut iface, &set) {
                 return;
             }
             let mut s = set.borrow_mut();
@@ -798,11 +802,19 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
         let mut fut = core::pin::pin!(serve(&opened, &runnable, &reboot, session));
         let started = now();
         loop {
-            let (result, received) = with_transport(&mut iface, &set, || fut.as_mut().poll(&mut ctx));
+            let (result, received) = with_transport(&mut iface, &set, || {
+                let result = fut.as_mut().poll(&mut ctx);
+                // Give a due continuation one turn before the next packet.
+                // A second wake waits until after transport, even under load.
+                if result.is_pending() && unsafe { lab_service((!runnable.get()) as i32) } != 0 {
+                    return fut.as_mut().poll(&mut ctx);
+                }
+                result
+            });
             if result.is_ready() {
                 break;
             }
-            if !pump(&mut iface, &set, !received && !runnable.get()) {
+            if !finish_turn(&mut iface, &set, received || runnable.get()) {
                 return;
             }
             if !set.borrow().get::<tcp::Socket>(h).is_open()
@@ -814,7 +826,7 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
         set.borrow_mut().get_mut::<tcp::Socket>(h).close();
         let end = now() + Duration::from_secs(2);
         while now() < end {
-            if !pump(&mut iface, &set, true) {
+            if !pump(&mut iface, &set) {
                 return;
             }
             let state = set.borrow().get::<tcp::Socket>(h).state();

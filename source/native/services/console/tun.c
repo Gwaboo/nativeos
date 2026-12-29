@@ -21,7 +21,7 @@ uint64_t lab_time(void){struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts);r
 // Force the first handshake packet through a borrowed service call. A
 // subsequent empty direct poll must not sleep before the next executor turn.
 enum { FORCE_BORROW, RX_FORWARDED, RX_VERIFIED };
-static unsigned rx_check,board_phase;
+static unsigned rx_check,board_phase,timer_phase;
 static void test_progress(void);
 void lab_wait(uint64_t us){
  (void)us;
@@ -44,7 +44,7 @@ static void file_turn(void);
 #endif
 static unsigned directory_turns;
 void directory_turn(void){directory_turns++;}
-void lab_service(void){
+int lab_service(int resume){
  assert(progress_step);directory_reads=0;
  if(board_phase==1)board_phase=2;
 #ifdef CHECK_DIRECTORY_BATCH
@@ -55,6 +55,8 @@ void lab_service(void){
   rx_check=RX_VERIFIED;
   fprintf(stderr,"PASS borrowed TCP receive avoids sleeping over buffered work\n");
  }
+ if(timer_phase==1){assert(resume);timer_phase=2;return 1;}
+ return 0;
 }
 #ifdef CHECK_DIRECTORY_BATCH
 extern int __real_ws_remote_next(unsigned,char *,unsigned *);
@@ -223,6 +225,7 @@ static void test_progress(void){
  servicing=0;
 }
 int lab_read(const unsigned char **buf){
+ assert(timer_phase!=2);
  assert(!borrowed);
  if(!servicing&&rx_check!=RX_VERIFIED)return 0;
  struct pollfd p={.fd=fd,.events=POLLIN};
@@ -364,10 +367,12 @@ int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *name){
  return 1;
 }
 
-void lab_sample_cancel(void){}
+void lab_sample_cancel(void){timer_phase=0;}
 int lab_sample(unsigned mode,uint64_t *v,int first){
  assert(mode==2||mode==3||mode==4);
- if(first){test_progress();return -1;}
+ if(first){test_progress();timer_phase=1;return -1;}
+ assert(timer_phase==2);
+ timer_phase=0;
  if(mode==4){
   v[0]=2500000000ULL;v[2]=945;v[3]=500;v[4]=1550;v[5]=1830;v[12]=100001;
   return 965;

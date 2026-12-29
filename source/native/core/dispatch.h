@@ -1,9 +1,9 @@
 // Driver bindings for the boot CPU. Direct calls keep this table-free.
-static void engine_dispatch(void){
+static int engine_dispatch(void){
     // A wake-only timer has no callback to rearm it. Give its owner
     // this turn before starting a frame. Idle may be skipped on RX,
     // so only a fresh wake can defer service, never the sleep latch.
-    if(timer_dispatch(ticks())==TIMER_WOKE)return;
+    if(timer_dispatch(ticks())==TIMER_WOKE)return 1;
     audio_service();wifi_service();usb_service();
     if(refresh_status){
         refresh_status=paint_charts=0;
@@ -14,6 +14,9 @@ static void engine_dispatch(void){
         desk.dirty=1;
     }
     desktop_tick();
+    // A timer may have interrupted a device turn or a frame. The owner
+    // will rearm or cancel its own deadline when the executor resumes it.
+    return timers.head==&command_wake&&!tick_before(ticks(),command_wake.due);
 }
 static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
     if(timers.woke){timers.woke=0;return 0;}
@@ -30,7 +33,7 @@ static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
 static void engine_idle(UINT64 start,UINT64 delay,int network){
     if(!delay)return;
     if(network){
-        delay=ether_delay(delay);
+        delay=ether_delay(start,delay);
         // A latched status bit may need acknowledgement even when the last
         // RX descriptor has already returned to hardware.
         if(!delay){transport_due=0;return;}

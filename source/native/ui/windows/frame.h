@@ -1,4 +1,4 @@
-static void window_draw(int id,Bounds b,int focus){
+static void window_frame(int id,Bounds b,int focus){
     int x=b.x,y=b.y,w=b.w,h=b.h;
     begin_layer();
     box(x-2,y-2,w+4,h+4,focus?0x647294:DESK_EDGE);
@@ -19,5 +19,4 @@ static void window_draw(int id,Bounds b,int focus){
     }
     window_menu_bar(id,b);
     if(apps[id].nav)nav_draw(apps[id].nav,b,focus&&!app_modal(id));
-    apps[id].body(b);
 }
