@@ -167,6 +167,41 @@ static void nv_fixture(void){
     nv.ns=7;lab_enabled=esp_enabled=1;
     hz=1000000;
 }
+// Test the actual shutdown wait against private MMIO. Advance directly to
+// its deadline so a stalled controller cannot slow the host test.
+static unsigned shutdown_parks,shutdown_status;
+static int shutdown_resume(IoRequest *r){
+    assert(r->step==probe_step&&r->cap==ticks_ms(1));
+    ProbeWait *wait=r->ctx;
+    Engine turn={wait->end-r->cap,INT64_MAX};
+    assert(r->step(wait,&turn)==IO_PENDING&&turn.delay==r->cap);
+    reg_set(0x1c,shutdown_status);
+    turn.now=wait->end;
+    shutdown_parks++;
+    return r->step(wait,&turn);
+}
+static void shutdown_paths(void){
+    nv_fixture();
+    io_park=shutdown_resume;
+    reg_set(0x14,~0u);
+    assert(!power_storage()&&!shutdown_parks);
+    reg_set(0x14,1);
+    reg_set(0x1c,~0u);
+    assert(!power_storage()&&!shutdown_parks);
+    reg_set(0x14,1);
+    reg_set(0x1c,1);
+    shutdown_status=1;
+    assert(!power_storage()&&shutdown_parks==1);
+    assert(reg_get(0x14)==(1u|(1u<<14)));
+    assert(!power_storage()&&shutdown_parks==1);
+    reg_set(0x14,1);
+    shutdown_status=9;
+    assert(power_storage()&&shutdown_parks==2);
+    reg_set(0x14,1);
+    assert(power_storage()&&shutdown_parks==2);
+    io_park=NULL;
+    puts("PASS NVMe shutdown, absent registers, refused duplicate, timeout and boundary acknowledgement");
+}
 static void nv_post(unsigned pos,unsigned phase,UINT16 cid,unsigned status){
     volatile UINT32 *cq=nv.dma->q[1].cq[pos];
     cq[2]=1<<16;cq[3]=(status<<17)|(phase<<16)|cid;
@@ -461,5 +496,6 @@ int main(void){
     usb_backlog(hosts);
     usb_timeout(hosts);
     nv_lifetime();
+    shutdown_paths();
     puts("PASS I/O progress, owner exclusion, reentry, borrowed RX and cancelled sessions");
 }

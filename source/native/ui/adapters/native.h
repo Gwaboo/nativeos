@@ -4,9 +4,7 @@
 static const char *ui_power(int off){
     if(!off&&!lab_can_reboot())return "Restart is unavailable on this platform.";
     if(off&&(!RT||!RT->ResetSystem))return "Shutdown is unavailable on this platform.";
-    for(unsigned i=0;i<X_MOUNTS;i++)if(usb_disk[i]&&!usb_eject(i))
-        return "USB storage could not be flushed. Power action cancelled.";
-    power_pending=off?2:1;
+    if(!power_request(off?2:1))return "Power action already in progress.";
     return NULL;
 }
 

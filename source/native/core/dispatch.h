@@ -50,8 +50,10 @@ static int engine_dispatch(void){
 }
 static UINT64 device_delay(UINT64 now,UINT64 delay,int reserve){
     delay=usb_window(now,delay,reserve);
-    delay=audio_delay(now,delay);
-    delay=radio_window(now,delay);
+    if(!power_pending){
+        delay=audio_delay(now,delay);
+        delay=radio_window(now,delay);
+    }else if(!power_active)delay=remaining(now,delay,power_deadline);
     return io_work?io_window(now,delay):delay;
 }
 static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
@@ -106,14 +108,16 @@ static int defer_turn(void){
     engine_idle(now,left,0);
     return 1;
 }
-// -1 restarts the outer executor, 1 hands an expired timer to its owner
-// immediately. Neither path may run inside the borrowed transport callback.
+// -1 retries the executor, 1 resumes a timer owner and 2 services only
+// the transport until the power task releases ownership.
 int lab_service(int resume){
     if(resume&&defer_turn())return -1;
     // Only the owner that can defer a packet may yield a frame early.
     draw_budget=resume?turn_budget:0;
     int wake=engine_dispatch();
     draw_budget=0;
+    // Keep the transport running but fence new SSH work while devices close.
+    if(power_active)return 2;
     if(resume&&!wake&&defer_turn())return -1;
     deferred_until=tcp_due=0;
     if(!wake||!resume)return 0;

@@ -38,23 +38,52 @@ void lab_async_drain(void){
     remote_call.ready=0;
 }
 
-static void power_service(void){
-    // Existing owners may still have outstanding DMA or a queued write.
-    // Stop accepting topology changes and drain them before the reset.
-    usb_closing=1;
-    usb_service();
-    if(desktop_job.run||remote_job.run||!radio_idle(NULL)||audio_busy()||!usb_idle())return;
-    unsigned request=power_pending;
-    power_pending=0;
-    if(!ws_all_idle()||!nv_queue_idle()){
-        usb_closing=0;
-        power_prompt(request);
-        power_dialog.error="Storage busy. Power action cancelled.";
-        desk.dirty=1;
+static void power_cancel(const char *reason){
+    power_prompt(power_pending);
+    power_dialog.error=reason;
+    desk.dirty=1;
+    usb_closing=power_pending=power_active=0;
+}
+// Borrow the idle desktop stack. Driver waits yield to the same executor
+// as ordinary transfers. Only the final platform request is indivisible.
+static void power_action(void){
+    if(!usb_flush_all()){
+        power_cancel("USB flush failed. Power action cancelled.");
         return;
     }
-    power_action(request==2);
-    if(desk.showing)usb_closing=0;
+    desktop_quiesce();
+    radio_stop();
+    audio_quiesce();
+    usb_quiesce();
+    lab_enabled=esp_enabled=0;
+    ws_disable();
+    note("Closing storage");
+    if(!power_storage()){
+        note("NVMe shutdown unconfirmed. Reset cancelled.");
+        return;
+    }
+    power_handoff();
+}
+static void power_service(void){
+    // Drain completions even when topology changes and new opens are fenced.
+    usb_closing=1;
+    usb_service();
+    if(power_active)return;
+    if(desktop_job.run||remote_job.run||remote_call.ready||
+       !radio_idle(NULL)||audio_busy()||!usb_idle()){
+        if(!tick_before(ticks(),power_deadline))
+            power_cancel("Device busy. Power action cancelled.");
+        return;
+    }
+    if(!ws_all_idle()||!nv_power_idle()){
+        power_cancel("Storage busy. Power action cancelled.");
+        return;
+    }
+    if(!task_start_pages(&desktop_job,&desktop_job,power_action,32)){
+        power_cancel("Power task unavailable. Try again.");
+        return;
+    }
+    power_active=1;
 }
 
 static inline int desktop_needs_io(void){

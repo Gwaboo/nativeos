@@ -345,13 +345,10 @@ static int radio_idle(void *unused){
     (void)unused;
     return !radio_task.run&&!io_locked(&radio_control);
 }
-static int radio_stop(void){
+// Power takes ownership only after the radio task and control lock drain.
+static void radio_stop(void){
     radio_closing=1;
-    if(!radio_idle(NULL)&&io_probe(radio_idle,NULL,NULL,ticks()+10*hz,hz)!=IO_DONE){
-        radio_closing=0;return 0;
-    }
     wifi_quiesce();
-    return 1;
 }
 #include "station.h"
 #include "scan.h"

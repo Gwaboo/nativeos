@@ -138,6 +138,7 @@ print("PASS GPU dual-page scanout, stale mode rejection, DISPI resize and pan, K
 print("PASS HD Audio codec discovery, DMA, volume preview, output and microphone mute")
 print("PASS desktop offline, left/right Windows key, Win+D, Shift, Caps Lock, Left, End, numpad, HID F5 Settings, F2 Files, context menu and USB text preview")
 print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")
+print("PASS live-file power cancellation, asynchronous USB flush, host halt and NVMe shutdown acknowledgement")
 print("PASS 10 keyboard disconnect/reconnect cycles with actual IRQ wakes and DMA reclamation")
 print("PASS Device Manager hierarchy, hub child and 10 live tree removal / insertion cycles")
 print("PASS ten independent xHCI controllers, overlapping ports, peer removal and disks on separate controllers")

@@ -101,7 +101,7 @@ static void online_loop(void){
     // A fast DHCP server can reply before disk validation and worker
     // startup finish. Continue servicing packets until commands are safe.
     while(boot_loading&&lab_read(NULL)>=0)lab_wait(200000);
-    if(!session_ended&&provisioned&&stack_top&&new_seed(seed)){
+    if(!session_ended&&!power_active&&provisioned&&stack_top&&new_seed(seed)){
         on_stack(addr,console_keys,seed,stack_top);
         for(int i=0;i<4;i++)((volatile UINT64 *)seed)[i]=0;
     }

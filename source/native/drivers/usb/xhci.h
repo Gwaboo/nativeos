@@ -7,7 +7,7 @@ static void desktop_key(unsigned,unsigned);
 typedef struct MouseInput MouseInput;
 typedef volatile UINT32 XTrb[4];
 typedef struct {XTrb *p;unsigned tail,cycle;} XRing;
-enum { X_RUNNING=10 };
+enum { X_RUNNING=10,X_HALTING,X_HALT_FAILED };
 enum { X_MOUNTS=8 }; // Filesystem volume names are independent of controller slots.
 typedef struct XHost XHost;
 typedef struct XWait XWait;
@@ -545,17 +545,44 @@ static __attribute__((cold)) void usb_online(void){
         }
     }
 }
-static void usb_quiesce(void){
-    usb_closing=1;
-    if(!xhost_count)return;
+// Flush while the controller can still complete transfers. A failed eject
+// must reach the power caller before it tears down the desktop or drivers.
+static int usb_flush_all(void){
     extern void ws_end(void);
     ws_end();
-    for(unsigned i=0;i<X_MOUNTS;i++)if(usb_disk[i])usb_eject(i);
+    for(unsigned i=0;i<X_MOUNTS;i++)if(usb_disk[i]&&!usb_eject(i))return 0;
+    return 1;
+}
+static int usb_halt_probe(void *ctx){
+    (void)ctx;
+    int result=IO_DONE;
     for(unsigned i=0;i<xhost_count;i++){
         XHost *hc=xhosts+i;
-        if(hc->state<5)continue;
-        hc->state=0;
-        xwr(hc->op,0,0);
-        xwait(hc->op,4,1,1);
+        if(hc->state!=X_HALTING)continue;
+        UINT32 status=mm32(hc->op,4);
+        if(status==~0u)hc->state=X_HALT_FAILED;
+        else if(status&1)hc->state=0;
+        else result=IO_PENDING;
     }
+    return result;
+}
+static void usb_quiesce(void){
+    usb_closing=1;
+    usb_polling=usb_more=0;
+    repeat_due=0;
+    // Failed starts already requested a halt in xonline. Stop every live
+    // host before parking, so even several hung controllers cost one timeout.
+    unsigned started=0;
+    for(unsigned i=0;i<xhost_count;i++){
+        XHost *hc=xhosts+i;
+        if(hc->state!=X_RUNNING)continue;
+        hc->state=X_HALTING;
+        xwr(hc->op,0,0);
+        started++;
+    }
+    if(!started||io_probe(usb_halt_probe,NULL,NULL,ticks()+hz,ticks_ms(1))==IO_DONE)return;
+    // A timeout or missing MMIO never proves that DMA has stopped. Keep
+    // all rings, slot contexts and transfer pages reserved through reset.
+    for(unsigned i=0;i<xhost_count;i++)
+        if(xhosts[i].state==X_HALTING)xhosts[i].state=X_HALT_FAILED;
 }

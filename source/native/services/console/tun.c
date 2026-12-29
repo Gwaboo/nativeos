@@ -27,7 +27,7 @@ uint64_t lab_time(void){struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts);r
 // Force the first handshake packet through a borrowed service call. A
 // subsequent empty direct poll must not wait before the next executor turn.
 enum { FORCE_BORROW, RX_FORWARDED, RX_VERIFIED };
-static unsigned rx_check,board_phase,timer_phase;
+static unsigned rx_check,board_phase,timer_phase,power_probe;
 static void test_progress(void);
 void lab_wait(uint64_t us){
  (void)us;
@@ -61,6 +61,15 @@ int lab_service(int resume){
  else if(rx_check==RX_FORWARDED){
   rx_check=RX_VERIFIED;
   fprintf(stderr,"PASS borrowed TCP receive avoids waiting over buffered work\n");
+  // Simulate a pending flush followed by a refusal. The SSH executor
+  // has to service TCP before it can resume the normal session.
+  power_probe=1;
+  return 2;
+ }
+ if(power_probe){
+  assert(power_probe==2&&!resume);
+  power_probe=0;
+  fprintf(stderr,"PASS TCP progress during power drain and resume after cancellation\n");
  }
  if(timer_phase==1){assert(resume);timer_phase=3;return -1;}
  if(timer_phase==4){assert(resume);timer_phase=2;return 1;}
@@ -247,6 +256,7 @@ static void test_progress(void){
  servicing=0;
 }
 int lab_read(const unsigned char **buf){
+ if(power_probe==1&&!servicing)power_probe=2;
  assert(timer_phase!=2&&timer_phase!=3);
  assert(!borrowed);
  if(!servicing&&rx_check!=RX_VERIFIED)return 0;

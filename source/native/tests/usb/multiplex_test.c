@@ -76,9 +76,12 @@ static int removed(IoRequest *r){
     peer.probe_due=1;
     assert(xpick(&hc,ticks())==2);
     peer.probe_due=0;hc.due=0;
-    event(0,w->target->target,32,1,1u<<24);
+    event(0,w->target->target,32,1,(1u<<24)|12);
+    unsigned head=hc.head;
+    assert(resume(r)==IO_FAILED&&hc.head==head);
     usb_progress(NULL);
-    return resume(r);
+    assert(hc.head==head+1&&w->result==IO_FAILED&&!*w->target->residual);
+    return IO_FAILED;
 }
 static int timeout(IoRequest *r){
     Engine e={((ProbeWait *)r->ctx)->end,r->cap};
@@ -92,8 +95,11 @@ int ws_usb_mount(unsigned i){
     return 1;
 }
 void ws_usb_remove(unsigned i){(void)i;assert(0);}
+static unsigned closes,allow_eject;
+void ws_end(void){closes++;}
 int ws_usb_eject(unsigned i){
     assert(!usb_eject(i)&&disk.users==1&&!io_locked(&disk.serial));
+    if(allow_eject)return 1;
     retire_branch(&hc,1,0);
     assert(!xpick(&hc,ticks()));
     return 1;
@@ -132,6 +138,45 @@ static void startup(void){
     }
     assert(!io_work&&usb_idle());
 }
+static UINT32 halt_regs[5][2];
+static int halt_wait(IoRequest *r){
+    ProbeWait *w=r->ctx;
+    assert(!pass++&&r->step==probe_step&&w->probe==usb_halt_probe&&r->cap==ticks_ms(1));
+    assert(usb_closing&&!usb_polling&&!usb_more&&!repeat_due);
+    assert(xhosts[0].state==0&&xhosts[1].state==X_HALT_FAILED);
+    assert(xhosts[2].state==X_HALTING&&xhosts[3].state==X_HALTING);
+    for(unsigned i=0;i<4;i++){
+        assert(!halt_regs[i][0]);
+        halt_regs[i][0]=77; // Neither a recheck nor a second shutdown may write RUN again.
+    }
+    assert(halt_regs[4][0]==5&&xhosts[4].state==3);
+    Engine e={w->end-1,r->cap};
+    assert(io_resume(r,&e)==IO_PENDING&&e.delay==1);
+    halt_regs[2][1]=1; // Completion exactly at the deadline beats timeout.
+    e.now=w->end;
+    return io_resume(r,&e);
+}
+static void shutdown_hosts(void){
+    XHost hosts[5]={0};
+    xhosts=hosts;xhost_count=5;
+    for(unsigned i=0;i<5;i++){
+        halt_regs[i][0]=5;
+        hosts[i]=(XHost){.state=X_RUNNING,.op=(void *)halt_regs[i],.events=events};
+    }
+    halt_regs[0][1]=1;
+    halt_regs[1][1]=~0u;
+    hosts[4].state=3;
+    hosts[3].slots_used=slots;hosts[3].used=2;
+    usb_more=usb_polling=repeat_due=1;
+    io_park=halt_wait;pass=0;
+    usb_quiesce();
+    assert(pass==1&&hosts[2].state==0&&hosts[3].state==X_HALT_FAILED);
+    assert(hosts[3].slots_used[0]==&disk&&disk.data==data&&hosts[3].events==events);
+    usb_quiesce();
+    for(unsigned i=0;i<4;i++)assert(halt_regs[i][0]==77);
+    xhosts=NULL;xhost_count=0;
+    puts("PASS xHCI parallel halt, one deadline, absent and stuck hosts retain DMA");
+}
 int main(void){
     hz=3000000000ULL;
     setup();io_park=nested;
@@ -148,11 +193,15 @@ int main(void){
     assert(!usb_blocks(0,0,1,dst)&&!usb_blocks(0,0,1,dst)&&disk.tag==3);
     assert(usb_idle()&&hc.due&&xpick(&hc,ticks())==1&&!peer.retiring);
     setup();
-    assert(!usb_eject(0)&&usb_disk[0]==&disk&&usb_idle()&&hc.due);
-    usb_disk[0]=NULL;
+    assert(!usb_flush_all()&&closes==1&&usb_disk[0]==&disk&&usb_idle()&&hc.due);
+    assert(!usb_closing&&hc.state==X_RUNNING);
+    setup();allow_eject=1;
+    assert(usb_flush_all()&&closes==2&&!usb_disk[0]&&disk.ejected&&usb_idle());
+    assert(!usb_closing&&hc.state==X_RUNNING);
     setup();io_park=timeout;
     assert(!xcommit_endpoints(&disk)&&hc.command_fault&&disk.retiring);
     assert(!xcmd(&hc,10,1,0,NULL)&&hc.command.tail==1&&usb_idle());
     startup();
+    shutdown_hosts();
     puts("PASS xHCI queued startup, completion routing, parked BOT transfers, private mount, removal and quarantine");
 }

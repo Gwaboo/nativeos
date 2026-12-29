@@ -63,7 +63,9 @@ static int xroute(XHost *hc,UINT64 ptr,unsigned kind,unsigned id,unsigned status
         XCompletion *c=w->target;
         if(c->target!=ptr||c->type!=kind)continue;
         if(!w->result){
-            w->result=xcomplete(c,id,status);
+            // A disconnect can precede a late transfer event in this batch.
+            // Do not publish its residual to the cancelled caller.
+            w->result=w->device&&w->device->retiring?IO_FAILED:xcomplete(c,id,status);
             io_again=1; // The owner may already have run in this pass.
         }
         return 1;
@@ -101,7 +103,11 @@ static int xdrain(void *ctx){
 }
 static int xmatched(void *ctx){
     XWait *w=ctx;
+    // Retirement already woke this waiter. Leave the ring to the next
+    // live consumer, including any late completions for the dead branch.
+    if(w->device&&w->device->retiring)return IO_FAILED;
     int rc=w->result?w->result:xdrain(w->target);
+    // Draining a port change can itself retire the branch.
     return w->device&&w->device->retiring?IO_FAILED:rc;
 }
 static unsigned xevent_limit(XHost *hc,UINT64 target,unsigned type,unsigned *slot,unsigned *residual,

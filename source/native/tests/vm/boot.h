@@ -807,7 +807,6 @@ static void vm_check(void){
        ws_io(uf,0,0,ub,7,&ud)||ud!=7||!eq(ub,(const UINT8*)"SECOND!",7)||ws_close(uf))
         stop("Other USB mount changed");
     if(!usb_eject(0)||available!=free_usb||!ws_open("/usb/proof.txt",1,&uf))stop("Eject");
-    usb_quiesce();
     if(!memory_check())stop("Memory test failed");
     if(!nv_irq_mode)stop("Missing vector");
     unsigned h=0,done=0;
@@ -867,6 +866,35 @@ static void vm_check(void){
     if(turbo_state!=TURBO_SKIPPED)stop("Unexpected VM Turbo change");
     const char *ht="0123456789abcdef";
     UINT32 info[16]={0};lab_storage(info);
+    // Refuse a live file without ejecting media, then close the remaining
+    // USB disk and the real emulated NVMe controller on the desktop task.
+    if(ws_open("/efi/EFI/NVTest.txt",1,&h)||!power_request(2)||power_request(1))
+        stop("VM power request");
+    power_service();
+    if(power_pending||power_active||usb_closing||!power_dialog.error||
+       !desk.showing||!usb_disk[1]||ws_close(h))stop("VM power cancellation");
+    power_prompt(POWER_NONE);
+    UINT64 power_end=ticks()+10*hz,parked=suspended_io;
+    lab_poweroff();
+    power_service();
+    if(!power_active||desktop_job.run!=power_action||vm_handoffs)
+        stop("VM synchronous shutdown");
+    unsigned power_parked=0;
+    while(desktop_job.run&&tick_before(ticks(),power_end)){
+        if(lab_service(0)!=2)stop("VM power admission");
+        if(desktop_job.wait&&desktop_job.wait->step==delay_step&&!desk.showing&&
+           !lab_enabled&&!vm_handoffs)power_parked=1;
+        if(desktop_job.run)engine_wait(power_end,0);
+    }
+    if(desktop_job.run)stop("VM power task timeout");
+    if(parked!=suspended_io)stop("VM power parked foreground");
+    if(desk.showing||lab_enabled||esp_enabled||usb_disk[1])stop("VM power device drain");
+    if((reg_get(0x1c)&14)!=8)stop("VM power NVMe acknowledgement");
+    if(vm_handoffs!=1)stop("VM power handoff count");
+    if(!power_parked)stop("VM lost deferred handoff");
+    for(unsigned i=0;i<xhost_count;i++)
+        if(xhosts[i].state==X_RUNNING||xhosts[i].state==X_HALTING||
+           xhosts[i].state==X_HALT_FAILED)stop("VM USB shutdown");
     for(int j=0;j<16;j++){
         for(int i=7;i>=0;i--)__asm__ volatile("outb %0,$0xe9"::"a"(ht[(info[j]>>(i*4))&15]));
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)' '));

@@ -38,7 +38,7 @@ static struct {
     StoragePages *dma;
     Cursor cursor[2];
     NvWait *first,*last;
-    unsigned reserved;
+    unsigned reserved,late;
     UINT32 pci, id, ns, stride, read_count, stage, err;
     UINT64 mmio, started, counted;
     Volume vol;
@@ -235,18 +235,59 @@ static int nv_collect(NvGroup *g,Engine *e){
         NvGroup *to=g;
         unsigned bit=nv_match(g,(UINT16)info);
         if(!bit){to=peer;bit=nv_match(peer,(UINT16)info);}
-        if((cq[2]>>16)!=q||to->q!=q||!bit){
+        UINT32 queue=cq[2];
+        if((queue>>16)!=q||(UINT16)queue>=QDEPTH||to->q!=q||!bit){
             nv.err=0x10001;rc=IO_FAILED;break;
         }
         to->pending&=~bit;
         if(to==peer&&!peer->pending){e->delay=0;io_again=1;}
         // Keep the first command error and drain its siblings before
         // releasing any page. An untrusted or missing CQE quarantines all.
-        if(!nv.err)nv.err=info>>17;
+        if(!nv.err){
+            nv.err=info>>17;
+            if(nv.err&&nv.first)io_again=1;
+        }
         if(++c->head==QDEPTH){c->head=0;c->phase^=1;}
     }
     if(first!=c->head)reg_set(0x1000+(2*q+1)*nv.stride,c->head);
     return rc;
+}
+// A failed suspension is just as final for the caller as a lost completion.
+// Both groups share the CQ. Revoke both callers before either can return
+// data or publish another command. A stale ticket cannot revoke a new one.
+static void nv_quarantine(NvGroup *g,UINT32 id,int late){
+    if(!dma_detach(&g->lease,id))return;
+    DmaLease *other=&nv_other(g)->lease;
+    if(dma_detach(other,other->generation)||nv.first)io_again=1;
+    if(!nv.err)nv.err=0x10000;
+    nv.late=late&&g->q&&nv.stage==20;
+}
+// Shutdown only. A timeout or rejected park can leave valid completions
+// behind. Consume only the CQEs already present (at most two groups).
+// No retry, new command, reset, or return of data to a detached caller.
+static int nv_power_idle(void){
+    if(nv_queue_idle())return 1;
+    if(!nv.late||nv.first||nv.reserved||nv_io.lease.state==DMA_ACTIVE||
+       nv_peer.lease.state==DMA_ACTIVE)return 0;
+    nv.late=0;
+    // Trust RDY alone. A reset, shutdown, pause or fatal status cannot
+    // establish that these entries still belong to the same live queue.
+    if(nv.stage!=20||reg_get(0x1c)!=1)return 0;
+    Engine e={ticks(),0};
+    if(nv_collect(nv_io.pending?&nv_io:&nv_peer,&e)==IO_FAILED)return 0;
+    if(nv_io.pending||nv_peer.pending){
+        nv.late=1;
+        return 0;
+    }
+    // A surplus completion is also a malformed queue. Never trust it or
+    // release the pages if the controller disappeared during collection.
+    Cursor *c=&nv.cursor[1];
+    if(((nv.dma->q[1].cq[c->head][3]>>16)&1)==c->phase){nv.err=0x10001;return 0;}
+    if(reg_get(0x1c)!=1)return 0;
+    dma_retire(&nv_io.lease,nv_io.lease.generation);
+    dma_retire(&nv_peer.lease,nv_peer.lease.generation);
+    // Keep nv.err latched. Retirement permits power control, never new I/O.
+    return 1;
 }
 static int nv_poll(NvGroup *g,UINT32 id,Engine *e){
     DmaLease *lease=&g->lease;
@@ -270,10 +311,7 @@ static int nv_poll(NvGroup *g,UINT32 id,Engine *e){
         return rc;
     }
     if(rc!=IO_DONE){
-        dma_detach(lease,id);
-        DmaLease *other=&nv_other(g)->lease;
-        if(other->state==DMA_ACTIVE)dma_detach(other,other->generation);
-        if(!nv.err)nv.err=0x10000;
+        nv_quarantine(g,id,rc==IO_TIMEOUT);
         return rc;
     }
     dma_retire(lease,id);
@@ -289,6 +327,7 @@ static int execute_nv(enum Operation op,UINT64 lba){
     if(!id)return 0;
     UINT64 before=idle_waits;
     int rc=io_await(nv_step,&id,&nv,hz);
+    if(rc!=IO_DONE)nv_quarantine(&nv_io,id,1);
     if(nv_io.q&&nv_irq_mode)nv_waits+=idle_waits-before;
     io_batch(&nv,id);
     return rc==IO_DONE;
@@ -348,8 +387,7 @@ static int nv_blocks(enum Operation op,uint32_t rel,unsigned count,uint8_t *buf)
             nv_waits+=idle_waits-before;nv.counted=idle_waits;
         }
         if(rc!=IO_DONE){
-            // A failed park cannot return these pages to the allocator.
-            if(dma_detach(&g->lease,w.id))nv.err=0x10000;
+            nv_quarantine(g,w.id,1);
             break;
         }
         if(!wr)cp(buf,nv_data(g),n*512);

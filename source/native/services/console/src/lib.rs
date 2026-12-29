@@ -926,8 +926,14 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
     display(0);
     unsafe { lab_listen() };
     let runnable = || a.runnable.get() || b.runnable.get();
+    let mut closing = false;
     loop {
         let (resume, received) = with_transport(&mut iface, &set, || {
+            // Power owns the devices. Only timers, device completions and
+            // TCP may run until a refused flush returns them to the user.
+            if closing {
+                return Some(unsafe { lab_service(0) });
+            }
             if first.as_mut().poll(&mut ctx).is_ready() || second.as_mut().poll(&mut ctx).is_ready() {
                 return None;
             }
@@ -955,7 +961,9 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
             Some(-1) => continue,
             _ => (),
         }
-        if !finish_turn(&mut iface, &set, received || runnable()) {
+        let paused = closing;
+        closing = resume == Some(2);
+        if !finish_turn(&mut iface, &set, received || (!closing && (paused || runnable()))) {
             return;
         }
     }

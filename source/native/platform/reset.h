@@ -33,24 +33,41 @@ static void reset_prepare(EFI_SYSTEM_TABLE *sys){
     }
 }
 int lab_can_reboot(void){return reset_value!=0;}
-static void audio_quiesce(void);
-static void usb_quiesce(void);
-static void desktop_quiesce(void);
-static int radio_stop(void);
-// Only the foreground may replace the running desktop and shut down DMA.
-static unsigned power_pending;
-static void power_action(int off){
-    if(!off&&!reset_value)return;
-    if(!radio_stop())return;
-    desktop_quiesce();
-    audio_quiesce();
-    usb_quiesce();
-    if(nv.stage==20){
-        note("Closing NVMe");
-        reg_set(0x14,reg_get(0x14)|(1u<<14));
-        (void)io_register((void *)(UINTN)(nv.mmio+0x1c),4,12,8,5*hz,ticks_ms(1));
-    }
-    if(off){
+// The first accepted request owns the transition until cancellation or
+// hardware handoff. Admission alone never touches a controller.
+static unsigned power_pending,power_active;
+static UINT64 power_deadline;
+static int power_request(unsigned request){
+    if(power_pending||!request||request>2)return 0;
+    if(request==1?!lab_can_reboot():(!RT||!RT->ResetSystem))return 0;
+    power_deadline=ticks()+10*hz;
+    power_pending=request;
+    return 1;
+}
+void lab_reboot(void){power_request(1);}
+void lab_poweroff(void){power_request(2);}
+
+// After shutdown notification the controller must never accept more I/O.
+// A missing controller or an unconfirmed shutdown is a terminal error.
+static int power_storage(void){
+    if(nv.stage!=20)return 1;
+    UINT32 cc=reg_get(0x14);
+    if(cc==~0u||!(cc&1)||(cc&(3u<<14)))return 0;
+    reg_set(0x14,cc|(1u<<14));
+    return io_register((void *)(UINTN)(nv.mmio+0x1c),4,14,8,5*hz,ticks_ms(1));
+}
+#ifdef NATIVE_VM_TEST
+// VM tests stop at the actual controller acknowledgement, before reset.
+static unsigned vm_handoffs;
+static void power_handoff(void){
+    // Model a platform that takes time to react, even when QEMU retires
+    // every controller immediately. This never invokes firmware or ACPI.
+    io_delay(ticks_ms(2));
+    vm_handoffs++;
+}
+#else
+static void power_handoff(void){
+    if(power_pending==2){
         note("Powering off");
         firmware_enter();
         RT->ResetSystem(EfiResetShutdown,EFI_SUCCESS,0,NULL);
@@ -58,12 +75,8 @@ static void power_action(int off){
     }else{
         note("Restarting   /   ACPI reset");
         __asm__ volatile("outb %0,%w1"::"a"(reset_value),"d"(0xb2):"memory");
+        io_delay(ticks_ms(500));
     }
-    io_delay(ticks_ms(500));
     note("Reset failed. Power cycle.");
-    lab_enabled=0;
-    ws_disable();
 }
-
-void lab_reboot(void){power_pending=1;}
-void lab_poweroff(void){power_pending=2;}
+#endif
