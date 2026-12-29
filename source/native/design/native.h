@@ -1,4 +1,4 @@
-// Proposed app ABI 1.0. Only the two exported symbols below cross the link boundary.
+// Trusted app ABI 1.0. Only the two exported symbols below cross the link boundary.
 // Freestanding x86-64 SysV, little endian, natural alignment, no red zone.
 #ifndef NATIVE_DESIGN_APP_H
 #define NATIVE_DESIGN_APP_H

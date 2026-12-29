@@ -79,10 +79,10 @@ static int display_scale_ok(int percent){
     Damage next=display_density(percent),a=desktop_primary();
     return next.w<=a.w&&next.h<=a.h&&next.w>=640&&next.h>=360;
 }
-static void display_fit(Bounds *b,Bounds area){
+static void display_fit(unsigned id,Bounds *b,Bounds area){
     if(!b->w||!b->h)return;
-    b->w=clamp_value(b->w,WIN_MIN_W,area.w);
-    b->h=clamp_value(b->h,WIN_MIN_H,area.h);
+    b->w=clamp_value(b->w,window_min_w(id),area.w);
+    b->h=clamp_value(b->h,window_min_h(id),area.h);
     b->x=clamp_value(b->x,area.x,area.x+area.w-b->w);
     b->y=clamp_value(b->y,area.y,area.y+area.h-b->h);
 }
@@ -99,7 +99,7 @@ static void display_reflow(void){
         Window *w=desk.windows+i;
         Bounds *b=w->full?&w->restore:&w->b;
         b->x+=area.x-previous.x;b->y+=area.y-previous.y;
-        display_fit(b,area);
+        display_fit(i,b,area);
         if(w->full)w->b=area;
     }
     previous=area;

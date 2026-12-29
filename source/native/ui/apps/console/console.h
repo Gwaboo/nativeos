@@ -29,6 +29,48 @@ static void terminal_report(unsigned code){
     if(!n||n>=(int)sizeof buf){terminal_line("Unavailable");return;}
     buf[n]=0;terminal_text((char*)buf);
 }
+#ifdef NATIVE_ELAPSED_HOST_H
+static void terminal_store(const char *cmd){
+    if(same_text(cmd,"refresh"))store_action(0,3);
+    else if(same_text(cmd,"list")){
+        for(unsigned i=0;i<2;i++){
+            char line[80],*p=append_text(line,i?"Counter":"Elapsed");
+            p=number(append_text(p,"  installed "),store_installed(i));
+            number(append_text(p,"  available "),store_available(i));
+            terminal_line(line);
+        }
+    }else{
+        unsigned op=0;
+        if(begins(cmd,"install ")){op=1;cmd+=8;}
+        else if(begins(cmd,"update ")){op=1;cmd+=7;}
+        else if(begins(cmd,"remove ")){op=2;cmd+=7;}
+        if(!op||(!same_text(cmd,"elapsed")&&!same_text(cmd,"counter"))){
+            terminal_line("store list | refresh | install | update | remove  [elapsed | counter]");
+            return;
+        }
+        store_action(same_text(cmd,"counter"),op);
+    }
+    terminal_line(store_status);
+}
+static char *elapsed_count(char *p,uint64_t value){
+    if(value>=10)p=elapsed_count(p,value/10);
+    *p++='0'+value%10;*p=0;return p;
+}
+static void terminal_elapsed(void){
+    char line[100],*p=number(append_text(line,"Live timers "),elapsed.live);
+    p=number(append_text(p,"   alarms "),elapsed.alarms);
+    p=number(append_text(p,"   host bytes "),sizeof elapsed);
+    elapsed_count(append_text(p,"   skipped "),elapsed.skipped);
+    terminal_line(line);
+    p=elapsed_count(append_text(line,"Max delay "),elapsed.worst_late);
+    p=elapsed_count(append_text(p," ticks   max step "),elapsed.worst_step);
+    append_text(p," ticks");terminal_line(line);
+#ifndef PANEL_TEST
+    number(append_text(line,"Reserved app code bytes "),elapsed_pages?APP_PAGE*ELAPSED_SLOTS:0);
+    terminal_line(line);
+#endif
+}
+#endif
 static void terminal_run(void){
     char v[120],*p;
     char *s=term.previous;
@@ -40,12 +82,19 @@ static void terminal_run(void){
         terminal_line("status   net   cpu   temp   freq [MHz|max]   mem   fs   ls [path]");
         terminal_line("board    usb   gpu   audio   wifi   pci   rtc    sensors    sata   watchdog");
         terminal_line("files    computer    notepad    monitor    settings    clear    exit");
+        terminal_line("elapsed [stats]    store [list | refresh | install | update | remove]");
     }else if(same_text(s,"exit"))win_action(APP_CONSOLE,WIN_CLOSE);
     else if(same_text(s,"files"))nav_open(GO_HOME);
     else if(same_text(s,"computer"))nav_open(GO_COMPUTER);
     else if(same_text(s,"notepad"))nav_open(APP_NOTEPAD);
     else if(same_text(s,"monitor"))nav_open(APP_MONITOR);
     else if(same_text(s,"settings"))nav_open(GO_SETTINGS+SEC_SYSTEM);
+    else if(same_text(s,"elapsed"))nav_open(GO_ELAPSED);
+    else if(same_text(s,"store"))nav_open(APP_STORE);
+#ifdef NATIVE_ELAPSED_HOST_H
+    else if(same_text(s,"elapsed stats"))terminal_elapsed();
+    else if(begins(s,"store "))terminal_store(s+6);
+#endif
     else if(same_text(s,"ls")||begins(s,"ls ")){
         unsigned h,a[3];char name[257]={0};
         if(!ws_idle()||ws_open(s[2]?s+3:"/",64,&h)){terminal_line("Folder unavailable or busy");return;}
@@ -104,7 +153,7 @@ static void terminal_key(int k,int mods){
     }
     else if(k==HID_TAB){
         static const char *const commands[]={"help","status","net","cpu","temp","freq","mem","fs","ls",
-            "board","usb","audio","wifi","pci","rtc","sensors","sata","watchdog","files","computer","notepad","monitor","settings","clear","exit"};
+            "board","usb","audio","wifi","pci","rtc","sensors","sata","watchdog","files","computer","notepad","monitor","settings","elapsed","store","clear","exit"};
         const char *match=NULL;
         for(unsigned j=0;j<sizeof commands/sizeof commands[0];j++)if(begins(commands[j],term.input)){
             if(match)return;

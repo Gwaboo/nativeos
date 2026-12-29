@@ -25,9 +25,27 @@ static PciInfo hw_pci(unsigned i){
     }else if(wifi.dev==d){
         p.driver="Intel 8265";p.irq=wifi.irq;
         p.status=wifi.regs?DEVICE_NO_LINK:DEVICE_FAILED;
-    }else if(hd.dev==d){
-        p.driver="Intel HD Audio";p.irq=hd.irq;
-        p.status=hd.fault?DEVICE_FAILED:hd.started?DEVICE_READY:DEVICE_DETECTED;
+    }else if((d->class_rev>>16)==0x0403){
+        unsigned match=nd_pci.candidate[i];
+        if(!match||match==ND_AMBIGUOUS){
+            p.status=DEVICE_UNBOUND;
+            p.reason=match?"Multiple drivers match":"Unsupported controller";
+        }else{
+            const NdAdapter *a=&pci_adapters[match-1];
+            p.driver=a->name;
+            if(a->selected!=d){
+                p.status=DEVICE_UNBOUND;p.reason="Another controller selected";
+            }else{
+                p.generation=nd_pci.generation;p.irq=hd.irq;
+                if(ha_state.starting)p.status=DEVICE_STARTING;
+                else if(ha_state.draining)p.status=DEVICE_DRAINING;
+                else if(hd.fault||ha_state.error){
+                    p.status=DEVICE_FAILED;
+                    p.reason=ha_state.error?ha_state.error:"Controller fault";
+                }else if(ha_state.stopped)p.status=DEVICE_STOPPED;
+                else p.status=hd.started?DEVICE_READY:DEVICE_DETECTED;
+            }
+        }
     }
     return p;
 }

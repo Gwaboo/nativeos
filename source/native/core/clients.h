@@ -93,6 +93,7 @@ static void power_service(void){
         power_cancel("Power task unavailable. Try again.");
         return;
     }
+    elapsed_quiesce();
     power_active=POWER_CLOSING;
 }
 

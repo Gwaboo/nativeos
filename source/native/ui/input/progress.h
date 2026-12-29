@@ -28,9 +28,10 @@ static int local_key(int k,int mods){
         if(enter)return !(mods&MOD_SHORTCUT)&&local_choice(desk.item);
         if(desk.menu!=MENU_BAR||!(mods&MOD_CTRL))return 1;
     }
+    if(id==APP_NOTEPAD&&k==HID_F5)return 0;
     if(k>=HID_F1&&k<=HID_F12)
         return k==HID_F1||k==HID_F3||k==HID_F4||k==HID_F5||k==HID_F7||k>=HID_F9;
-    if(id<0)return (!enter&&k!=HID_SPACE)||(desk.icon>APP_FILES&&desk.icon<APPS);
+    if(id<0)return (!enter&&k!=HID_SPACE)||(desk.icon>APP_FILES&&desk.icon<DESKTOP_ICONS);
     if(id==APP_CONSOLE)return !enter;
     if(id==APP_NOTEPAD)
         return !(mods&MOD_CTRL&&(k==HID_O||k==HID_S))&&!(enter&&pad.prompt==NOTE_SAVE);
@@ -70,7 +71,7 @@ static int local_mouse(UiInput e){
     }
     if(edge&2)return 1;
     for(int i=0;i<desktop_entries();i++)
-        if(contains(icon_bounds(i),(x-primary.x)*3/4,(y-primary.y)*3/4))return i>APP_FILES&&i<APPS;
+        if(contains(icon_bounds(i),(x-primary.x)*3/4,(y-primary.y)*3/4))return i>APP_FILES&&i<DESKTOP_ICONS;
     return 1;
 }
 static int local_input(UiInput e){

@@ -9,6 +9,14 @@ static inline UINT64 radio_window(UINT64 now,UINT64 delay){
     return radio_busy()?delay:wifi_delay(now,delay);
 }
 #include "clients.h"
+// Check the same admission rule before dispatch and before sleeping.
+// An alarm can fire while a driver borrows the stack. Retain its ready bit
+// until the outer foreground is clear of both I/O ownership and deadlines.
+static inline int app_eligible(UINT64 now){
+    return elapsed.ready&&!power_pending&&!executing&&!io_granted&&!pending_io&&
+        !desk.borrowed&&!timers.dispatching&&!timers.woke&&
+        (!timers.head||(INT64)(timers.head->due-now)>(INT64)turn_budget);
+}
 // Driver bindings for the boot CPU.
 static int engine_dispatch(void){
     // A wake-only timer has no callback to rearm it. Give its owner
@@ -29,6 +37,16 @@ static int engine_dispatch(void){
         if(saving&&power_pending)return 0;
     }
     if(power_pending){power_service();return 0;}
+    if(elapsed.ready&&app_eligible(ticks())){
+        elapsed_dispatch();
+        if(timers.head&&!tick_before(ticks(),timers.head->due)){
+            if(timers.head==&command_wake)return 1;
+            if(!dispatched){
+                dispatched=timer_dispatch(ticks());
+                if(dispatched==TIMER_WOKE)return 1;
+            }
+        }
+    }
     audio_service();
     if(!was_awake&&timers.woke)return 1;
     usb_service();
@@ -67,7 +85,7 @@ static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
     if(power_runnable()||remote_call.ready||trial.due||
        (!power_active&&pending_settings.due&&!desktop_job.run))return 0;
     if(!power_pending){
-        if(painting||refresh_status||paint_charts)return 0;
+        if(painting||refresh_status||paint_charts||app_eligible(now))return 0;
         if(!desktop_job.run&&!gpu_switching()&&
            (desk.head!=desk.tail||(desk.dirty&&desk.showing&&!gpu.pending)))return 0;
     }

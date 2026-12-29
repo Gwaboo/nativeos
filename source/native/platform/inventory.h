@@ -7,7 +7,7 @@ typedef struct {char slot[28];uint64_t bytes;unsigned speed;} MemoryModule;
 static struct {
     char processor[49];
     MemoryModule modules[MODULE_LIMIT];
-    unsigned count,incomplete;
+    unsigned count,incomplete,pci_incomplete;
     uint64_t installed;
 } hardware;
 static char manufacturer[48],model_name[64];

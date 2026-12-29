@@ -1,5 +1,8 @@
 // Composition order for the firmware and the host fixtures.
 #include "platform/profile.h"
+#ifdef NATIVE_PORTABLE
+extern int portable_live(void);
+#endif
 // Favor size when composing the UI. Pixel processing and hardware drivers
 // are outside this scope and retain the build's speed optimizations.
 #if defined(__GNUC__) && !defined(__clang__)
@@ -8,6 +11,9 @@
 #endif
 #include "../adapters/displays.h"
 #include "state.h"
+#ifdef NATIVE_ELAPSED_PINS_H
+#include "../../apps/elapsed.h"
+#endif
 // One frame owns the command list. Save just the next row on an IRQ or
 // deadline and resume the same window before accepting new input.
 static FrameWork frame_work;
@@ -43,6 +49,8 @@ static int body_pause(int next){
 #include "../apps/settings/actions.h"
 #include "../apps/settings/view.h"
 #include "../apps/window_menus.h"
+#include "../apps/elapsed.h"
+#include "../apps/store.h"
 #include "../apps/apps.h"
 #include "../windows/frame.h"
 #include "../windows/manager.h"

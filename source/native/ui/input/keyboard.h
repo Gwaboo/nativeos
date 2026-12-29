@@ -55,6 +55,10 @@ static int key_event(int key,int mods){
     }
     if((mods&MOD_CTRL)&&key==HID_W&&id>=0){win_action(id,WIN_CLOSE);return 1;}
     if((mods&MOD_ALT)&&(id<0||!apps[id].nav))return 1;
+    if(id==APP_NOTEPAD&&key==HID_F5&&!(mods&(MOD_CTRL|MOD_SHIFT|MOD_ALT))){
+        if(!(mods&KEY_REPEAT))note_run();
+        return 1;
+    }
     if(nav_shortcut(key))return 1;
     if(id<0){
         int old=desk.icon;

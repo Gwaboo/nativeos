@@ -3,9 +3,13 @@
 #define LAB_STORAGE_H
 #include "core/dma.h"
 #include "filesystem/volume.h"
-#include "platform/optiplex.h"
 #include "platform/pci_config.h"
+#ifdef NATIVE_PORTABLE
+#include "platform/portable.h"
+#else
+#include "platform/optiplex.h"
 #include "filesystem/labdisk.h"
+#endif
 extern int ws_mount(void);
 static unsigned nv_irq_mode,nv_timeouts;
 static UINT64 nv_waits;
@@ -163,7 +167,12 @@ static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,
         sq[10]=((QDEPTH-1)<<16)|1;sq[11]=(1<<16)|1;break;
     case LAB_READ: case LAB_WRITE:
         if(!lab_enabled||nv.stage!=20||n>(op==LAB_READ?NV_READ_SECTORS:8)||!lab_range(lba,n))return 0;
+#ifdef NATIVE_PORTABLE
+        if(live_mode)return 0;
+        lba+=binding.first;
+#else
         lba+=LAB_FIRST;
+#endif
         // A fast client can wrap through 65,536 commands while the other
         // group waits. Skip its live CID interval, even across zero.
         NvGroup *other=nv_other(g);
@@ -400,7 +409,16 @@ static int nv_blocks(enum Operation op,uint32_t rel,unsigned count,uint8_t *buf)
     return !count;
 }
 int lab_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
-    if(!lab_enabled||!lab_range(rel,count))return 0;
+    if(!lab_enabled||!buf||!lab_range(rel,count))return 0;
+#ifdef NATIVE_PORTABLE
+    if(live_mode){
+        if(!live_ram)return 0;
+        UINT8 *memory=live_ram+(UINTN)rel*512;
+        if(wr)cp(memory,buf,count*512);
+        else cp(buf,memory,count*512);
+        return 1;
+    }
+#endif
     return nv_blocks(wr?LAB_WRITE:LAB_READ,rel,count,buf);
 }
 int esp_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
@@ -413,6 +431,18 @@ static const uint8_t *storage_sector(uint64_t lba){
     return nv.dma->data;
 }
 static __attribute__((cold)) void storage_start(void){
+#ifdef NATIVE_PORTABLE
+    if(live_mode){
+        live_ram=(void *)(UINTN)pages_get(LIVE_SECTORS/8,0);
+        if(!live_ram)stop("Live workspace needs 32 MiB of contiguous RAM.");
+        zero(live_ram,LIVE_SECTORS*512);
+        live_format(live_ram);
+        lab_enabled=1;
+        if(!ws_mount())stop("Live RAM volume failed to mount.");
+        return;
+    }
+    if(nv.ns!=binding.ns)return;
+#endif
     if(nv.stage!=5)return;
     // Keep write authorization tied to the boot partition, never its bus or controller.
     BootDisk *d=&nv.vol.disk;
@@ -466,6 +496,13 @@ static __attribute__((cold)) void storage_start(void){
     // Unmask only after both rings and the interrupt table are ready.
     nvme_events();
     d->read_one=storage_sector;
+#ifdef NATIVE_PORTABLE
+    uint32_t serial;
+    if(!portable_layout(d,&serial)||serial!=binding.serial){nv.stage=14;return;}
+    nv.stage=20;
+    lab_enabled=1;
+    if(!ws_mount())lab_enabled=0;
+#else
     unsigned check=check_volume(&nv.vol);
     nv.stage=check?13+check:20;
     esp_enabled=!check;
@@ -473,6 +510,7 @@ static __attribute__((cold)) void storage_start(void){
         lab_enabled=1;
     }
     if(!check && !ws_mount())lab_enabled=0;
+#endif
 }
 // Only fixed non-sensitive fields cross into the SSH console.
 void lab_storage(UINT32 *s){

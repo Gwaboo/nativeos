@@ -33,7 +33,7 @@ static void key_matrix(void){
             desk=saved;active_popup=saved_popup;
         }
     }
-    puts("PASS borrowed keyboard and menu routing across five windows and 16 modifier combinations");
+    puts("PASS borrowed keyboard and menu routing across eight windows and 16 modifier combinations");
 }
 int main(void){
     enum { W=800,H=450 };

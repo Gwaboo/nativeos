@@ -74,14 +74,39 @@ static int code(FRESULT r){
     default:return 4;
     }
 }
+#ifdef NATIVE_PORTABLE
+extern int portable_live(void);
+extern unsigned portable_seed(const uint8_t **);
+#endif
 int ws_mount(void){
     FILINFO f;
+#ifdef NATIVE_PORTABLE
+    // Only a dedicated, revalidated installation volume or the RAM disk
+    // can reach this path. Never expose a second /efi alias.
+    int live=portable_live();
+    ready=efi_ready=0;
+    if(f_mount(&fs,"",1)!=FR_OK||fs.volbase||
+       fs.fs_type!=(live?FS_FAT16:FS_FAT32))return 0;
+    if(live){
+        if(f_mkdir("/workspace")!=FR_OK)return 0;
+        const uint8_t *catalogue;
+        unsigned n=portable_seed(&catalogue);
+        if(n){
+            FIL file;UINT done=0;
+            if(f_open(&file,"/workspace/native.cat",FA_CREATE_NEW|FA_WRITE)!=FR_OK)return 0;
+            FRESULT r=f_write(&file,catalogue,n,&done);
+            if(f_close(&file)!=FR_OK||r!=FR_OK||done!=n)return 0;
+        }
+    }
+    ready=f_stat("/workspace",&f)==FR_OK&&(f.fattrib&AM_DIR);
+#else
     char label[16]={0};
     ready=f_mount(&fs,"",1)==FR_OK && fs.fs_type==FS_FAT32 && !fs.volbase &&
         fs.csize==32 && f_getlabel("",label,0)==FR_OK &&
         !memcmp(label,"LABDATA",8) && f_stat("/workspace",&f)==FR_OK && (f.fattrib&AM_DIR);
     efi_ready=f_mount(&efi_fs,"1:",1)==FR_OK && efi_fs.fs_type==FS_FAT32 &&
         !efi_fs.volbase && f_stat("1:/EFI/OptiPlexLab/Native.efi",&f)==FR_OK;
+#endif
     if(ready)space_prime(0);
     if(efi_ready)space_prime(1);
     return ready;
@@ -110,6 +135,9 @@ int ws_usb_mount(unsigned i){
     char drive[]={'2'+i,':',0};
     usb_present[i]=1;
     if(slice_find(i)){
+#ifdef NATIVE_PORTABLE
+        if(portable_live())media[i].rw=0;
+#endif
         if(media[i].nt){
             HOLD_MUTEX(allocator,&nt_context);
             usb_ready[i]=nt_mount(i,media[i].count,&media[i].rw);

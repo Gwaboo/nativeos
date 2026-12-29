@@ -1,16 +1,16 @@
-# Native • Phase 2 design
+# Native applications and drivers
 
-This host prototype tests two C interfaces and a sample application called Elapsed. It uses the Native timer queue, device work records, DMA leases and window renderer. The prototype stays outside the boot image.
+Native runs [Elapsed](elapsed.c) through the [public C interface](native.h). The desktop provides windows, a text label and one-shot alarms. The [driver interface](driver.h) has a separate lifetime and permission model. The standalone host fixtures below exercise both contracts.
 
 ## Integrating with the desktop
 
-[`view_test.c`](view_test.c) runs Elapsed through the existing `WindowView.body` interface and scene recorder on the host. It forces a pause after the heading, changes the app text from `0 s` to `1 s` and resumes the old frame. Both the interrupt and deadline cases produce the original uninterrupted drawing commands. Only the next frame sees the new label. This checks drawing behaviour. Start menu registration and on-device execution remain future work.
+Choose **Start → Elapsed** twice to open two independent timers. Each starts at zero. F9 minimises the active window. Click its clock on the taskbar to restore it. Ctrl+W closes it and cancels its alarm. Opening Elapsed with both slots occupied restores the less recently focused window. The local Console also accepts `elapsed` and `elapsed stats`.
 
-The first runtime implementation should follow three rules.
+The [foreground host](../apps/elapsed.h) follows three rules.
 
-1. Keep application dispatch in the outer `engine_dispatch()` after its power check. `desktop_service()` can start a resumable desktop task. Putting app dispatch in `desktop_tick()` could enter an app from inside `io_advance()`. Use the same eligibility predicate when calculating the next idle deadline.
-2. Preserve the current renderer's integer body result. Zero pauses at `body_row` and one completes the body. Hold a host-owned, immutable view across pauses. A later publication must mark the following frame dirty. Quiesce outstanding views during power transitions.
-3. Keep app operations separate from the filesystem and audio locks. A raw I/O step still owns only its ring. Resumable tasks coordinate child operations through `io_incoming`. Keep all of this behind the public C interface.
+1. [Dispatch](../core/dispatch.h) delivers one event in the outer foreground after checking power and I/O ownership. Pending app work prevents idle only when eligible. A two-bit ready set and a rotating cursor give both slots a turn.
+2. The host snapshots each label before starting a frame. A [window body](../ui/apps/elapsed.h) returning zero pauses at `body_row`. A later publication marks the next frame dirty. The snapshot remains valid even if the app closes during paint.
+3. The timer callback queues a delivery. Only the main foreground turn enters app code. No app receives a framebuffer, device handle or filesystem lock.
 
 ## The first milestone
 
@@ -50,7 +50,7 @@ This milestone tests both sides of the design. The desktop gives the app a windo
 | 3 | First independently built, trusted local app | Launch, stop and replace Elapsed from local storage with the same interface. The running EFI image and boot settings stay unchanged. |
 | 4–8 | Packages, distribution and development tools | Follow the gates below. Each step must work with its network source unavailable. |
 
-Only **2A** has a host proof here. A working loader, downloadable drivers, application isolation and a bootable live image are future work.
+The host and disposable VM tests cover different parts of these gates. The two timer windows, Store, pinned local loader, device inventory, portable boot path and a constrained C compiler are implemented. Physical Dell timing, third-party code isolation and a general package or driver ecosystem remain open.
 
 ## What the proof established
 
@@ -63,7 +63,7 @@ Only **2A** has a host proof here. A working loader, downloadable drivers, appli
 | Existing I/O and DMA primitives | Independent owners advance. Duplicate ownership is rejected. Detached DMA drains before reuse. |
 | Existing HDA probe | Same result for 5 PCI IDs × 3 class values × 256 revisions, plus a first-match ordering case |
 
-All hardware inputs were simulated. Object sizes refer to these specific compiler builds. The current boot image does not contain this proof.
+The original host measurements used simulated hardware. Its object sizes refer to those specific compiler builds. The production app builder uses a narrower ELF profile.
 
 ## Public C interface
 
@@ -95,7 +95,7 @@ These are record sizes. Window storage, labels, code, stack, alignment, allocati
 
 Keep the existing window frame, menus, scrolling, input and damage renderer. Adapt built-in windows first. Store app content in host-owned snapshots. Finish presenting a scene before freeing anything it references. Route new labels to the next scene if a frame is already in flight. A module never draws directly into the framebuffer.
 
-The existing `APPS` count also defines navigation destinations, fixed arrays, iteration limits and a minimise bit mask. Add a runtime window registry behind the existing navigation routes. Preserve `nav_request` wire IDs and the current keyboard map. F5 already opens Settings. Give the editor a separate Run command when compiler support lands.
+The [window registry](../ui/apps/apps.h) includes fixed entries for Store and two Elapsed windows. The five desktop shortcuts retain their positions. The `nav_request` wire IDs stay independent of launcher order. F5 opens Settings except while Notepad is active, where it runs the current C document.
 
 ### Async I/O extension
 
@@ -130,34 +130,38 @@ Paths start at `source/native`. These are the next integration points. The propo
 
 ### Phase 3 · Independent applications
 
-Begin with a narrow [ELF64 relocatable object](https://gabi.xinuos.com/elf/02-eheader.html) profile for this exact fixture. The first acceptance case has no imports or relocations, two required exports and no runtime library. Validate architecture, declared lengths, section bounds, alignment, overlap, permissions, symbol types and entry range before execution. Set explicit size and memory limits. Reject unsupported features. A normal desktop executable is outside this profile. Expand the format only against real compiler fixtures.
+Run `bash apps/build.sh build` from `source/native`. GCC produces independent x86-64 [ELF64 relocatable objects](https://gabi.xinuos.com/elf/02-eheader.html) in `build/elapsed1.o` and `build/elapsed2.o`. The versions display `0 s` and `0 sec` respectively. Native links the built-in fallback separately. A signed catalogue can install either pinned build. The loader also recognises the byte-exact reviewed distribution build of v2 so that changing workstation compilers need not invalidate the bundled release.
+
+The [loader](../apps/elf.h) compares the complete file with [host pins](../apps/pins.h). It accepts at most 4096 bytes and checks the architecture, section layout, permissions, alignment, ranges, two exported symbols and ABI record before copying code. This profile has no imports, relocations or runtime library. Each running instance retains a private copy of its code and 16 bytes of aligned state. Two [EFI loader code pages](../apps/executable.h) are reserved before boot services exit. The inherited mapping must allow writing and executing those pages. Unsupported mappings refuse installed launches. Removing the package restores the built-in fallback. The pages stay reserved across launches.
+
+The tests report the fixed host structure size. `elapsed stats` reports live handles, outstanding alarms, skipped periods, the worst delivery delay and the longest app step in core-0 TSC ticks. Host storage excludes the reserved code pages, package cache, renderer, shared stacks and built-in code.
 
 Start with trusted, locally built code in a disposable VM. Current shared privilege means even a signed native app could fault, corrupt memory or spin indefinitely. Before general third-party execution, require separate address spaces, privilege separation, validated copies across that boundary, fault recovery and enforceable execution limits. Replace the in-process service calls with checked gateways at that boundary. Test a failing app without losing desktop, networking or other instances. The private driver table never crosses it. Dynamic driver loading has a separate gate for resource retirement and privilege review.
 
 ### Phase 4 · Offline package management
 
-Use one resolver for local media, the installer, the updater and the future store. Each record carries stable ID, kind, version, architecture, ABI range, dependencies, required services, artifact length and digest. Include hardware matches for drivers and an activation policy. Keep firmware data, machine policy, applications, drivers and base images distinct. Metadata only describes candidates. The active driver revalidates hardware.
+**Start → Store** lists Elapsed and Counter. The first row is selected by default. Use Up or Down to change rows, **I** to install or update, **Enter** to open, **Delete** to remove, and **R** to import a signed catalogue from `/usb/native.cat` or `/workspace/native.cat`. A running timer keeps its original version until close. Close an existing window to free a slot before testing a replacement. Counter opens an editable scratch copy in Notepad.
 
-Install the first optional app under a versioned directory in `/workspace`. Store user documents and preferences separately. Validate the complete dependency plan, space and package before activation. Stage immutable files, flush and verify, then commit a generation record with integrity checks. On recovery select a complete valid generation. Avoid depending on atomic overwrite on FAT. Test unavailable storage, interrupted writes, conflicting dependencies, running-app updates and uninstall while preserving documents. Bind running instances to their original version until close.
+The [offline store](../packages/store.h) stages versioned files under `/workspace/.native-apps`, reads them back and writes alternating receipts. Recovery checks each candidate before activating it. Signing a catalogue cannot extend the executable allowlist. The local Console supports `store list`, `store refresh`, `store install elapsed`, `store update elapsed` and `store remove elapsed`. The same verbs accept `counter`.
 
 ### Phases 5–6 · Online distribution and store
 
-Keep the existing main-branch mirror. It pushes source commits only. A separate tested-release job should publish versioned artifacts and authenticated catalogue metadata to [terrafirma2026/nativeos](https://github.com/terrafirma2026/nativeos) using [GitHub Releases](https://docs.github.com/en/rest/releases/assets). Keep app and driver publishing authority separate. Check authenticity, freshness and downgrade protection before activation using a reviewed [update framework](https://theupdateframework.io/docs/overview/). A repository directory listing is insufficient.
+The [source mirror](../../../.github/workflows/mirror-main.yml) and [draft release](../../../.github/workflows/native-preview.yml) have separate triggers. The [catalogue tools](../packages/README.md) verify a specific GitHub release asset. The Pages and ISO copies of the catalogue must match. The 21.0 preview trusts a bootstrap public key. An owner build must use its own public key before publishing independently signed updates.
 
-Bring up a network client independently of SSH provisioning. Resolve prefix, default route, DNS, TLS trust, clock validity and bounded downloads. Test an offline launch, an interrupted download, invalid metadata and a stale catalogue. The store displays cached information offline. Download only changed compatible artifacts. A newer ISO can be advertised without forcing installed users to download it.
+The optional U key uses [UEFI HTTP over HTTPS](../boot/catalogue.h) before handoff. The desktop verifies the signed catalogue after storage starts and keeps local apps available offline. A post-handoff DNS and TLS client, driver packages, a general dependency resolver and automatic OS updates remain future work.
 
 ### Phase 7 · Live or installed
 
-The base image must reach the desktop offline. Bundle the supported display, input, storage and networking paths needed for bootstrap. Start from read-only media with a RAM workspace. Match local drivers first. Offer verified optional drivers from media or the network. Keep live additions in RAM unless the user explicitly chooses persistence. Boot-critical additions require the next boot.
-
-Separate the boot source, installation target and writable workspace. The current Dell policy pins a specific NVMe layout and the installed menu expects Windows. A generic live image needs its own boot policy. Prove zero writes to internal disks during live operation. Installation requires an explicit target and review of the intended changes. Derive the machine profile only for that target, preserve unrelated partitions and create per-machine credentials separately. Keep SSH off until provisioned. Never distribute `Console.key`.
+The [portable image](../media/README.md) starts offline with a RAM workspace. In Live mode the taskbar displays **Live / RAM** and Computer reports RAM for the workspace. App installs last until power off. Persistent installation requires a dedicated empty partition and explicit confirmation. The original Dell boot policy remains separate.
 
 ### Phase 8 · Native development
 
-Ship TinyCC as an optional app when its output passes the same ABI, isolation and timing checks. Keep the compiler out of the boot image. A local edit, build and run cycle should replace the application alone. Keep the workstation compiler available for performance-sensitive builds.
+Notepad's [C subset](../dev/README.md) compiles the current document to bounded interpreter instructions. Choose **Run → Run C subset** or press F5. The independent Elapsed build still uses a workstation compiler. General native compilation and execution would require an isolation boundary.
 
 ## Reproduce the proof
 
-Run `bash check.sh` from `source/native` on x86-64 Linux or WSL to test the prototype alongside the runtime. For a focused run, use `bash design/check.sh --desktop`. It checks the HDA rules against the runtime probe, exercises the built-in window bodies and tests Elapsed across interrupted frames. Set `EFI_PREFIX` to the absolute GNU-EFI installation prefix when it differs from `/usr`.
+Run `bash check.sh` from `source/native` on x86-64 Linux or WSL. The [app test](../tests/ui/elapsed_test.c) executes both objects from private read/execute mappings, changes each byte in turn, checks every truncation, and exercises two instances across a tick wrap, an interrupted paint, delayed delivery, update and removal. `bash design/check.sh --desktop` runs the original standalone proofs. Set `EFI_PREFIX` to the absolute GNU-EFI installation prefix when it differs from `/usr`.
+
+`bash check-storage.sh` runs the [VM checks](../tests/vm/boot.h) on disposable disks. It exercises a Store install from a signed workspace catalogue, a reload, audio playback, the installed callback after removal, and teardown. The VM image contains destructive test operations and belongs only on synthetic media.
 
 Use `bash design/check.sh` and `CC=clang bash design/check.sh` for the standalone compiler checks. The host linker loads a freestanding object and a separately instrumented version runs under address and undefined-behaviour sanitizers. The tests use synthetic inputs. Timing and RAM use on a physical machine remain unmeasured.

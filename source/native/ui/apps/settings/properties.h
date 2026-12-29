@@ -28,7 +28,9 @@ static void device_properties(Bounds b,uint64_t key){
         processor_name(v);device_prop(b,1,"Processor",v,FG);
         hw_capacity(v,hardware.incomplete?0:hardware.installed);
         device_prop(b,2,"Installed memory",v,FG);
-        number(v,hw_pci_count());device_prop(b,3,"PCI functions",v,FG);
+        p=number(v,hw_pci_count());
+        if(hardware.pci_incomplete)append_text(p," (list truncated)");
+        device_prop(b,3,"PCI functions",v,hardware.pci_incomplete?WARM:FG);
         number(v,manager.usb);device_prop(b,4,"USB devices",v,FG);
         device_prop(b,5,"Native",NATIVE_VERSION "   /   Bare metal",GREEN);
     }else if(key==HW_MONITORS){
@@ -81,13 +83,8 @@ static void device_properties(Bounds b,uint64_t key){
         device_prop(b,2,"Source","Firmware memory table",FG);
     }else if(key<HW_PORT){
         PciInfo d=hw_pci(key-HW_PCI);
-        static const char *const status[]={
-            [DEVICE_DETECTED]="Detected",[DEVICE_LINK]="Link up",[DEVICE_NO_LINK]="No link",
-            [DEVICE_READY]="Ready",[DEVICE_FAILED]="Init failed",[DEVICE_RUNNING]="Running",
-            [DEVICE_STOPPED]="Stopped"
-        };
         int active=d.status==DEVICE_LINK||d.status==DEVICE_READY||d.status==DEVICE_RUNNING;
-        device_prop(b,0,"Status",status[d.status],active?GREEN:d.status?WARM:FG);
+        device_prop(b,0,"Status",device_pci_status(d.status),active?GREEN:d.status?WARM:FG);
         device_prop(b,1,"Driver",d.driver?d.driver:"No Native driver",d.driver?FG:DESK_DIM);
         hw_pair(v,d.id,d.id>>16);device_prop(b,2,"Vendor / Device",v,FG);
         hw_address(v,d.address);device_prop(b,3,"PCI address",v,FG);
@@ -95,7 +92,9 @@ static void device_properties(Bounds b,uint64_t key){
         device_prop(b,4,"Class / Revision",v,FG);
         const char *cap=d.msix?(d.msi?"MSI-X, MSI":"MSI-X"):d.msi?"MSI":"None reported";
         const char *mode=d.irq==2?"MSI-X":d.irq?"MSI":"Polling";
-        device_prop(b,5,d.driver?"Interrupt mode":"IRQ capabilities",d.driver?mode:cap,FG);
+        if(d.reason)device_prop(b,5,"Reason",d.reason,WARM);
+        else if(d.generation&&!active)device_prop(b,5,"IRQ capabilities",cap,FG);
+        else device_prop(b,5,d.driver?"Interrupt mode":"IRQ capabilities",d.driver?mode:cap,FG);
     }else{
         UsbInfo u=port_info(key);
         if(!u.port){device_prop(b,0,"Status","Disconnected",DESK_DIM);return;}

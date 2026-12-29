@@ -7,6 +7,9 @@ L="$P/lib"
 D="${BUILD_DIR:-build}"
 mkdir -p "$D"
 bash version.sh "$D"
+bash apps/build.sh "$D"
+profile=()
+if [[ ${NATIVE_PORTABLE:-0} == 1 ]]; then profile=(-DNATIVE_PORTABLE=1); fi
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/build/cargo}"
 export RUSTFLAGS="-Cno-redzone=y -Crelocation-model=pic -Cforce-frame-pointers=y"
 cargo build --manifest-path services/console/Cargo.toml --locked --release
@@ -14,7 +17,7 @@ gcc -mno-red-zone -fpic -ffreestanding -O2 -c core/runtime.c -o "$D/runtime.o"
 bash filesystem/ntfs/build.sh "$D/nt.o"
 for unit in filesystem/fatfs/ff filesystem/workspace; do
   # Only the linked file operations are needed in this standalone image.
-  gcc -mno-red-zone -fpic -ffreestanding -fno-stack-protector -O2 \
+  gcc "${profile[@]}" -mno-red-zone -fpic -ffreestanding -fno-stack-protector -O2 \
     -ffunction-sections -fvisibility=hidden -c "$unit.c" -o "$D/${unit##*/}.o"
 done
 gcc -mno-red-zone -fpic -ffreestanding -fno-stack-protector -O3 -Wall -Wextra -Werror \
@@ -25,7 +28,7 @@ gcc -c core/cpu/speed.S -o "$D/speed.o"
 gcc -c core/interrupts/irq.S -o "$D/irq.o"
 gcc -c boot/stack.S -o "$D/stack.o"
 name=native
-gcc -I. -I"$D" -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -ffreestanding -fpic -fshort-wchar \
+gcc "${profile[@]}" -I. -I"$D" -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -ffreestanding -fpic -fshort-wchar \
   -fno-stack-protector -fno-stack-check -mno-red-zone -maccumulate-outgoing-args \
   -Wall -Wextra -Werror -O3 -g -c "$name.c" -o "$D/$name.o"
 ld -nostdlib -znocombreloc -T "$L/elf_x86_64_efi.lds" -shared -Bsymbolic \

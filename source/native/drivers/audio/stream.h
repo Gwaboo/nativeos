@@ -111,7 +111,10 @@ static UINT64 ha_delay(UINT64 now,UINT64 delay){
 }
 static void ha_quiesce(void){
     if(!hd.started)return;
+    ha_state.draining=1;
     if(ha_live(1))ha_stop(1);
     if(ha_live(0))ha_stop(0);
     HA32(0x20)=0;
+    ha_state.draining=0;
+    ha_state.stopped=1;
 }

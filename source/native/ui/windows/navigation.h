@@ -2,6 +2,14 @@
 // or Alt+Tab restore preserves the current document, path and dialog.
 static void nav_open(int to){
     if(to==GO_DESKTOP){conceal();return;}
+    if(to==GO_ELAPSED){
+        // Prefer a free slot. Once both are live restore the older window.
+        to=APP_ELAPSED;
+        if(desk.windows[to].visible){
+            if(!desk.windows[APP_ELAPSED2].visible)to=APP_ELAPSED2;
+            else for(int i=0;i<APPS;i++)if(timer_window(desk.order[i])){to=desk.order[i];break;}
+        }
+    }
     const char *path=NULL;
     int id=to,section=-1;
     if(to==GO_HOME||to==GO_COMPUTER||to==GO_DESKTOP_DIR){
@@ -12,6 +20,9 @@ static void nav_open(int to){
     }
     if(id<0||id>=APPS)return;
     Window *w=desk.windows+id;
+#ifdef NATIVE_ELAPSED_HOST_H
+    if(!w->visible&&timer_window(id))elapsed_open(id-APP_ELAPSED);
+#endif
     if(!w->visible&&id==APP_FILES&&!path)path=HOME_PATH;
     w->visible=1;w->minimized=0;
     focus_app(id);
@@ -34,6 +45,6 @@ static void nav_request(int request){
 }
 static int nav_shortcut(int key){
     if(key==HID_F6){nav_open(GO_SETTINGS+SEC_SYSTEM);return 1;}
-    for(int i=0;i<LAUNCHERS;i++)if(key==launchers[i].key){nav_open(launchers[i].to);return 1;}
+    for(int i=0;key&&i<LAUNCHERS;i++)if(key==launchers[i].key){nav_open(launchers[i].to);return 1;}
     return 0;
 }

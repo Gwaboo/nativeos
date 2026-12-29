@@ -4,7 +4,7 @@ set -euo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")"
 out=$(mktemp -d)
-trap 'rm -f -- "$out"/{app,driver,elapsed.o,parity,version.h,undefined,view,body}; rmdir -- "$out"' EXIT
+trap 'rm -f -- "$out"/{app,driver,elapsed.o,elapsed1.o,elapsed2.o,elapsed_pins.h,parity,version.h,undefined,view,body}; rmdir -- "$out"' EXIT
 cc=${CC:-gcc}
 common=(-std=c11 -I.. -Wall -Wextra -Werror -O2)
 test_flags=(-fsanitize=undefined,address -fno-omit-frame-pointer -no-pie)
@@ -28,7 +28,7 @@ printf 'Object file, %s bytes\n' "$(stat -c %s "$obj")"
 "$out/app"
 if [[ ${1:-} == --parity || ${1:-} == --desktop || ${1:-} == --suite ]]; then
     inc=${EFI_PREFIX:-/usr}/include/efi
-    (cd .. && bash version.sh "$out")
+    (cd .. && bash version.sh "$out" && bash apps/build.sh "$out")
     gcc -I.. -I"$out" -I"$inc" -I"$inc/x86_64" -DGNU_EFI_USE_MS_ABI \
         -O2 -fshort-wchar -flto -ffunction-sections -fdata-sections -Wl,--gc-sections \
         "${test_flags[@]}" parity_test.c -o "$out/parity"

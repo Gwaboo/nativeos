@@ -2,6 +2,10 @@
 
 NativeOS runs as a freestanding x86-64 EFI application. The boot menu and Windows loader are separate. See the [setup guide](../../GUIDE.md) for builds, VM tests, remote access and recovery.
 
+## Boot profiles
+
+The [portable chooser](boot/install.h) runs before the firmware handoff. Its default Live path uses a RAM workspace with internal storage disabled and read-only removable data. Installed mode checks the [dedicated volume](platform/portable.h) at every startup. The optional [firmware HTTPS request](boot/catalogue.h) only stages a bounded catalogue in memory. The Store authenticates it after storage starts. The original Dell profile still builds separately.
+
 ## Startup
 
 1. [Boot](boot/entry.h) prepares the framebuffer, memory, processor information and console credentials while firmware services are available.
@@ -22,7 +26,11 @@ NativeOS runs as a freestanding x86-64 EFI application. The boot menu and Window
 | [services](services) | C board and console interfaces, [hardware and benchmark reports](services/reports), Rust SSH and SFTP service |
 | [filesystem](filesystem) | Volume access and filesystem adapters, including FatFs and NTFS-3G |
 | [ui](ui) | Desktop, applications, shared controls and [adapters for live hardware data](ui/adapters) |
-| [design](design/README.md) | Phase 2 app and driver prototypes, built only for host tests |
+| [design](design/README.md) | C app and driver contracts, examples, host models and development stages |
+| [apps](apps) | Core 0 app dispatch, private instance state and pinned Elapsed object loader |
+| [packages](packages/README.md) | Signed offline catalogue, Store actions, update receipts, recovery and release tools |
+| [dev](dev/README.md) | Notepad C compiler and bounded bytecode execution |
+| [media](media/README.md) | Portable UEFI ISO build, Live mode and disposable installation checks |
 | [tests](tests) | Host tests and fixtures by subsystem, plus [VM checks](tests/vm) |
 
 [check.sh](check.sh) runs every `*_test.c` in `tests/audio`, `tests/gpu`, `tests/network`, `tests/cpu`, `tests/memory`, `tests/timers`, `tests/ui` and `tests/usb`. It also runs the [Phase 2 checks](design/check.sh). Keep test filenames unique across those folders because the executables share one build directory. [check-storage.sh](check-storage.sh) runs the volume and VM checks separately.

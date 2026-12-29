@@ -1,16 +1,16 @@
 // Local text documents. Never hold a local file handle between events.
-enum { NOTE_CAP=8192, NOTE_SAVE=1, NOTE_DISCARD, NOTE_NEW, NOTE_HELP };
+enum { NOTE_CAP=8192, NOTE_SAVE=1, NOTE_DISCARD, NOTE_NEW, NOTE_HELP, NOTE_C_RESULT, NOTE_C_GUIDE };
 static struct {
     char text[NOTE_CAP+1],saved[NOTE_CAP+1],path[PATH_CAP],name[PATH_CAP],status[96];
     Editor caret,filename;
-    int prompt,offset,dirty,crlf,conflict;
+    int prompt,offset,dirty,crlf,conflict,source;
     unsigned revision;
 } pad;
 static char note_io[NOTE_CAP+1];
 static void note_status(const char *s){copy_text(pad.status,sizeof pad.status,s);}
 static void note_reset(void){
     pad.text[0]=pad.saved[0]=pad.path[0]=pad.status[0]=0;
-    pad.caret=(Editor){0};pad.prompt=pad.dirty=pad.offset=pad.crlf=pad.conflict=0;pad.revision=ws_revision(0);
+    pad.caret=(Editor){0};pad.prompt=pad.dirty=pad.offset=pad.crlf=pad.conflict=pad.source=0;pad.revision=ws_revision(0);
 }
 static int text_name(const char *s){
     const char *ext=s;
@@ -60,7 +60,7 @@ static int note_open(const char *path){
 }
 static void note_save_as(void){
     pad.prompt=NOTE_SAVE;
-    copy_text(pad.name,PATH_CAP,*pad.path?pad.path:HOME_PATH "/Documents/Untitled.txt");
+    copy_text(pad.name,PATH_CAP,*pad.path?pad.path:pad.source?HOME_PATH "/Documents/Untitled.c":HOME_PATH "/Documents/Untitled.txt");
     edit_reset(&pad.filename,pad.name,0);
     pad.filename.anchor=pad.filename.pos;
     while(pad.filename.anchor&&pad.name[pad.filename.anchor-1]!='/')pad.filename.anchor--;

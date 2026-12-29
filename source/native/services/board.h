@@ -18,8 +18,11 @@ static void bdf(Report *r,const Device *d){
     HEX(d->key>>16&255,2);SAY(":");HEX(d->key>>11&31,2);SAY(".");DEC(d->key>>8&7);
 }
 #include "platform/pci_names.h"
+#include "reports/hda.h"
 static void pci_report(Report *r,int bars){
-    SAY("PCI segment 0 | functions ");DEC(device_count);SAY(" | firmware ");DEC(firmware_count);ENDL();
+    SAY("PCI segment 0 | functions ");DEC(device_count);SAY(" | firmware ");DEC(firmware_count);
+    if(hardware.pci_incomplete)SAY(" | inventory truncated");
+    ENDL();
     for(unsigned i=0;i<device_count;i++){
         Device *d=devices+i;
         if(bars){
@@ -34,6 +37,7 @@ static void pci_report(Report *r,int bars){
         bdf(r,d);SAY(" ");HEX(d->id&65535,4);SAY(":");HEX(d->id>>16,4);SAY(" ");
         HEX(d->class_rev>>8,6);SAY(" r");HEX(d->class_rev&255,2);SAY(" ");
         SAY(pci_class_name(d->class_rev>>8,1));
+        if((d->class_rev>>16)==0x0403){SAY(" | ");hda_pci_line(r,i);}
         if(d->msix)SAY(" MSI-X");
         if(d->msi)SAY(" MSI");
         if(d->key==nic_key)SAY(" [rtl8168h]");
@@ -65,6 +69,7 @@ static void board_report(Report *r){
     SAY(manufacturer);SAY(" ");SAY(model_name);ENDL();
     SAY("PCI functions ");DEC(device_count);SAY(" | Ethernet ");if(nic_key)bdf(r,pci_device(nic_key));
     SAY(" | NVMe ");if(nv.stage==20&&pci_device(nv.pci))bdf(r,pci_device(nv.pci));ENDL();
+    hda_inventory_report(r);
     SAY("NVMe ");SAY(nv_irq_mode==2?"MSI-X":nv_irq_mode?"MSI":"poll");
     SAY(" | IRQ ");DEC(nv_irqs);SAY(" | idle waits ");DEC(nv_waits);SAY(" | timeouts ");DEC(nv_timeouts);ENDL();
     SAY("xHCI ");
@@ -177,8 +182,9 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
     case 48:desktop_report(r,10);break;
     case 51:desktop_report(r,11);break;
     case 43:case 47:
-        sound_action(code==47?SOUND_PREVIEW:SOUND_OPEN,0,0);
-        SAY(sound.status);ENDL();
+        if(code==47)sound_action(SOUND_PREVIEW,0,0);
+        hda_inventory_report(r);
+        if(code==47||hd.started||sound.channels[0].count){SAY(sound.status);ENDL();}
         if(hd.started){
             SAY("Codec ");HEX(hd.codec->id,8);SAY(" | IRQs ");DEC(audio_irqs);
             SAY(" | previews ");DEC(hd.complete);SAY(" | input buffers ");DEC(hd.captures);ENDL();

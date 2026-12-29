@@ -40,6 +40,18 @@ static void desktop_bar(void){
     dot(271,884,8,apps[APP_SETTINGS].color);dot(271,884,5,TRAY_BG);dot(271,884,3,apps[APP_SETTINGS].color);
     rect(308,875,14,19,2,0x80c3eb);box(309,877,12,15,0xd3eaff);
     for(int j=0;j<3;j++)box(311,880+4*j,8,1,0x5786b5);
+    if(desk.windows[APP_STORE].visible){
+        rect(348,880,20,13,2,apps[APP_STORE].color);
+        box(353,875,10,5,apps[APP_STORE].color);box(355,877,6,3,TRAY_BG);
+    }
+    for(int k=APP_ELAPSED;k<=APP_ELAPSED2;k++)if(desk.windows[k].visible){
+        int x=138+k*44;
+        dot(x,884,10,apps[k].color);dot(x,884,8,TRAY_BG);
+        box(x-1,878,2,7,apps[k].color);box(x,883,5,2,apps[k].color);
+    }
+#ifdef NATIVE_PORTABLE
+    if(portable_live())str(486,889,15,DESK_ACCENT,"Live  /  RAM");
+#endif
     for(int k=0;k<APPS;k++)if(desk.windows[k].visible)
         box(125+k*44,897,27,3,foreground()==k?DESK_ACCENT:0x706885);
 }
@@ -66,14 +78,16 @@ static void desktop_tray(void){
 static void desktop_icon(int k){
     Damage p=desktop_primary();
     viewport=(Damage){p.x,p.y,desktop_view.w*4/3,desktop_view.h*4/3};
-    begin_layer();
+    // Keep adjacent icons together and leave room for all eight windows,
+    // including two independent timer readouts and a modal overlay.
+    if(!(k&1))begin_layer();
     Bounds ib=icon_bounds(k);
     int x=ib.x+41,y=ib.y+24;
     if(desk.icon==k&&foreground()<0)box(ib.x,ib.y,ib.w,ib.h,DESK_SEL);
     char short_name[15];
-    const char *title=k==APP_FILES?"Computer":k<APPS?apps[k].name:short_name;
-    if(k>=APPS){
-        Item *f=folder.items+k-APPS;
+    const char *title=k==APP_FILES?"Computer":k<DESKTOP_ICONS?apps[k].name:short_name;
+    if(k>=DESKTOP_ICONS){
+        Item *f=folder.items+k-DESKTOP_ICONS;
         int link=!f->dir&&is_shortcut(f->name);
         unsigned len=str_count(f->name)-(link?5:0);
         copy_text(short_name,len>11?10:len+1,f->name);

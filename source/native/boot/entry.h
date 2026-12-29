@@ -1,10 +1,17 @@
 #include "clock_calibration.h"
+#ifdef NATIVE_PORTABLE
+#include "install.h"
+#endif
 EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     InitializeLib(image,sys);
     reset_prepare(sys);
     platform_prepare(sys);
     EFI_LOADED_IMAGE *loaded=NULL;
     if(EFI_ERROR(BS->HandleProtocol(image,&LoadedImageProtocol,(VOID**)&loaded)))loaded=NULL;
+#ifdef NATIVE_PORTABLE
+    EFI_STATUS choice=portable_select(loaded);
+    if(choice!=EFI_SUCCESS)return choice;
+#endif
     if(!screen_open(640,360))return EFI_UNSUPPORTED;
     gpu_firmware();
     EFI_PHYSICAL_ADDRESS frames=0;
@@ -15,11 +22,20 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     canvas_init((UINT32 *)(UINTN)frames);
     unsigned wall_pages=desktop_wallpaper(loaded);
     boot_clock_mark(&calibration,0);
+#ifdef NATIVE_PORTABLE
+    provisioned=!portable_live()&&read_keys(loaded);
+#else
     provisioned=read_keys(loaded);
+#endif
     EFI_PHYSICAL_ADDRESS stack=0;
     if(provisioned && !EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,2048,&stack)))
         stack_top=(void *)(UINTN)(stack+2048*4096);
+#ifdef NATIVE_PORTABLE
+    if(!portable_live())storage_prepare(loaded);
+#else
     storage_prepare(loaded);
+#endif
+    unsigned app_pages=elapsed_reserve();
     visit_pci(pci_firmware);
     boot_clock_mark(&calibration,1);
     if(!hz)return EFI_DEVICE_ERROR;
@@ -31,7 +47,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     zero((UINT8 *)ring,sizeof(Area));
     // Explicit Native allocations only. Do not charge firmware reservations
     // or hardware address holes as RAM consumed by Native.
-    boot_pages=wall_pages+(canvas_bytes()+4095)/4096+sizeof(Area)/4096+
+    boot_pages=app_pages+wall_pages+(canvas_bytes()+4095)/4096+sizeof(Area)/4096+
                (loaded?(loaded->ImageSize+4095)/4096:0)+(stack_top?2048:0)+
                (nv.dma?sizeof(*nv.dma)/4096:0)+(speed_pages[2]?3:0);
     EFI_MEMORY_DESCRIPTOR *map=NULL;

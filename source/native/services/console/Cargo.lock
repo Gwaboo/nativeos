@@ -339,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "labconsole"
-version = "0.20.28"
+version = "0.21.0"
 dependencies = [
  "aes",
  "aes-kw",

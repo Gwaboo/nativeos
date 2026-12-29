@@ -200,7 +200,7 @@ int main(int argc,char **argv){
     tab=menu_tab(&note_menus,desk.windows[APP_NOTEPAD].b,1);
     pointer(tab.x+14,tab.y+14,0);assert(desk.tab==1);
     click(desk.menu_x+50,desk.menu_y+57);assert(!desk.menu&&same_text(clipboard,pad.text));
-    key(HID_F,MOD_ALT);key(HID_LEFT,0);assert(desk.tab==3);key(HID_ESC,0);
+    key(HID_F,MOD_ALT);key(HID_LEFT,0);assert(desk.tab==note_menus.count-1);key(HID_ESC,0);
     assert(!desk.menu&&foreground()==APP_NOTEPAD&&app_menus(APP_FILES));
     for(int i=0;i<APPS;i++){
         nav_open(i);key(HID_F,MOD_ALT);

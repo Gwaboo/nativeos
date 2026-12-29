@@ -1,11 +1,22 @@
 // The desktop reads hardware through typed snapshots. Only the native
 // adapter knows driver structs. The same interface backs host tests.
 #include "platform/inventory.h"
-enum { DEVICE_DETECTED,DEVICE_LINK,DEVICE_NO_LINK,DEVICE_READY,DEVICE_FAILED,DEVICE_RUNNING,DEVICE_STOPPED };
+enum { DEVICE_DETECTED,DEVICE_LINK,DEVICE_NO_LINK,DEVICE_READY,DEVICE_FAILED,DEVICE_RUNNING,DEVICE_STOPPED,
+       DEVICE_STARTING,DEVICE_DRAINING,DEVICE_UNBOUND };
+static const char *device_pci_status(unsigned state){
+    static const char *const names[]={
+        [DEVICE_DETECTED]="Detected",[DEVICE_LINK]="Link up",[DEVICE_NO_LINK]="No link",
+        [DEVICE_READY]="Ready",[DEVICE_FAILED]="Init failed",[DEVICE_RUNNING]="Running",
+        [DEVICE_STOPPED]="Stopped",[DEVICE_STARTING]="Starting",[DEVICE_DRAINING]="Draining",
+        [DEVICE_UNBOUND]="Unbound"
+    };
+    return state<sizeof names/sizeof *names?names[state]:"Unknown";
+}
 typedef struct {
     unsigned id,address,cls,revision,msi,msix,irq,ports;
     unsigned status;
-    const char *driver;
+    const char *driver,*reason;
+    unsigned generation;
 } PciInfo;
 typedef struct {
     unsigned controller,port,route,vid,pid,cls,protocol,ready,ejected,ports,speed,diag,mount,writable;

@@ -84,7 +84,7 @@ static void display_path(char *out,const char *path){
 static int desktop_rows(void){
     return clamp_value(((desktop_area().h*3/4)-4)/82,1,32);
 }
-static int desktop_entries(void){return APPS+folder.count;}
+static int desktop_entries(void){return DESKTOP_ICONS+folder.count;}
 static Bounds icon_bounds(int id){
     int rows=desktop_rows();
     return (Bounds){7+94*(id/rows),15+82*(id%rows),82,65};

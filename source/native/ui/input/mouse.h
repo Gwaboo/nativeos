@@ -4,8 +4,8 @@ static void drag_event(int x,int y){
         b->x=clamp_value(x-desk.grab_x,0,desktop_width-b->w);
         b->y=clamp_value(y-desk.grab_y,0,task_y-b->h-1);
     }else if(desk.drag==DRAG_SIZE){
-        b->w=clamp_value(x-b->x+desk.grab_x,WIN_MIN_W,desktop_width-b->x);
-        b->h=clamp_value(y-b->y+desk.grab_y,WIN_MIN_H,task_y-b->y-1);
+        b->w=clamp_value(x-b->x+desk.grab_x,window_min_w(desk.owner),desktop_width-b->x);
+        b->h=clamp_value(y-b->y+desk.grab_y,window_min_h(desk.owner),task_y-b->y-1);
         if(desk.owner==APP_FILES&&browser.mode<=FILE_VIEW)file_step(0);
     }else if(desk.drag==DRAG_SCROLL){
         scroll_drag(app_scroll(desk.owner),y);
@@ -63,6 +63,7 @@ static void mouse_event(UiInput e){
         if(x<TASK_START_END)popup(MENU_START,7,task_y,0);
         else if(x<TASK_APPS_END){
             int id=task_app(x);
+            if(id>=DESKTOP_ICONS&&!desk.windows[id].visible)return;
             if(right&&shown(id))popup(MENU_WINDOW,x+primary.x,y,id);
             else if(id==foreground())win_action(id,WIN_MINIMIZE);
             else nav_open(id);

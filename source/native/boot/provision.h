@@ -20,7 +20,12 @@ static int read_local(EFI_LOADED_IMAGE *loaded,CHAR16 *path,UINT8 *buf,UINTN cap
 }
 static int read_keys(EFI_LOADED_IMAGE *loaded){
     UINTN n=0;
-    if(!read_local(loaded,L"\\EFI\\OptiPlexLab\\Console.key",console_keys,sizeof(console_keys),&n)||
+#ifdef NATIVE_PORTABLE
+    CHAR16 *path=L"\\EFI\\NativeOS\\Console.key";
+#else
+    CHAR16 *path=L"\\EFI\\OptiPlexLab\\Console.key";
+#endif
+    if(!read_local(loaded,path,console_keys,sizeof(console_keys),&n)||
        n!=sizeof(console_keys))return 0;
     UINT8 empty[32]={0};
     return !eq(console_keys,empty,32)&&!eq(console_keys+32,empty,32);

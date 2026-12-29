@@ -60,6 +60,12 @@ static const char *settings_warning;
 #include "drivers/audio/hda.h"
 #include "drivers/wifi/iwl8265.h"
 #include "filesystem/ntfs/native.h"
+#include "apps/pins.h"
+#include "dev/cc.h"
+#include "packages/store.h"
+#ifdef NATIVE_PORTABLE
+#include "boot/catalogue.h"
+#endif
 #include "ui/desktop/saver.h"
 #include "drivers/usb/xhci.h"
 #include "drivers/audio/router.h"
@@ -88,7 +94,18 @@ static void boot_devices(void){
 #else
     speed_init(0);
 #endif
+    store_init();
+#ifdef NATIVE_PORTABLE
+    if(online_catalog.size)store_download(online_catalog.bytes,online_catalog.size);
+    else if(online_catalog.requested)store_status="Firmware HTTPS unavailable. Using local catalogue.";
+#endif
     settings_load();
+#ifdef NATIVE_PORTABLE
+    if(!lab_enabled){
+        settings_warning="Installed volume unavailable. Check NVMe and partition identity.";
+        store_status="Installed volume unavailable. No changes saved.";
+    }
+#endif
     places_start();
     ui_begin();
     bench_turn=benchmark_turn;

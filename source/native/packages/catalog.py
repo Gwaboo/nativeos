@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Create, verify or fetch a Native app catalogue. Requires Python cryptography."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import ssl
+import struct
+import tempfile
+import time
+from urllib.parse import urlsplit
+import urllib.request
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization as ser
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
+ROOT = Path(__file__).resolve().parent / "release.h"
+PIN = ROOT.parent / "seed" / "elapsed_pin.h"
+MAGIC = b"NCATv1\r\n"
+HEADER = struct.Struct("<8sIIQQ")
+ENTRY = struct.Struct("<16sIIIIIIII32s")
+# ID, kind, architecture, required services and hard byte cap. No plug-in drivers.
+APPS = ((b"elapsed", 1, 1, 3, 4096), (b"counter", 2, 0, 0, 2048))
+LIMIT = 256 + sum(row[-1] for row in APPS)
+REPO = "https://github.com/terrafirma2026/nativeos/releases/download/"
+HOSTS = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def raw_key(key):
+    return key.public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw)
+
+
+def export_root(path, key):
+    values = ",".join(f"0x{x:02x}" for x in raw_key(key))
+    path.write_text("// Ed25519 catalogue verification key. Keep the signing key offline.\n"
+                    f"static const unsigned char store_root[32]={{{values}}};\n", encoding="ascii", newline="\n")
+
+
+def read_root(path):
+    data = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", path.read_text("ascii")))
+    require(len(data) == 32, "invalid public key header")
+    return Ed25519PublicKey.from_public_bytes(data)
+
+
+def pinned_elapsed():
+    values = re.findall(r"0x([0-9a-f]{1,2})", PIN.read_text("ascii"))
+    blob = bytes(int(x, 16) for x in values)
+    require(0 < len(blob) <= APPS[0][-1], "invalid reviewed object")
+    return blob
+
+
+def build(key, generation, issued, expires, packages):
+    require(0 < generation <= 0xffffffff and 0 < issued < expires, "invalid generation or dates")
+    header = HEADER.pack(MAGIC, generation, len(APPS), issued, expires)
+    payload = b""
+    for (name, kind, arch, services, cap), (version, data) in zip(APPS, packages, strict=True):
+        require(0 < version <= 0xffffffff and 0 < len(data) <= cap, "version or size out of range")
+        header += ENTRY.pack(name, version, kind, arch, 1, 1, services, 0, len(data),
+                             hashlib.sha256(data).digest())
+        payload += data
+    return header + key.sign(header) + payload
+
+
+def verify(data, key, now, floor=1):
+    require(256 < len(data) <= LIMIT, "truncated or oversized catalogue")
+    key.verify(data[192:256], data[:192])
+    magic, generation, count, issued, expires = HEADER.unpack_from(data)
+    require(magic == MAGIC and count == 2 and generation >= floor, "incompatible or old catalogue")
+    require(0 < issued <= now < expires, "catalogue not yet valid or expired")
+    offset = 256
+    entries = []
+    for i, (name, kind, arch, services, cap) in enumerate(APPS):
+        row = ENTRY.unpack_from(data, 32 + i * ENTRY.size)
+        version, size, digest = row[1], row[8], row[9]
+        require(row[0] == name.ljust(16, b"\0") and version and
+                row[2:8] == (kind, arch, 1, 1, services, 0), "invalid app policy")
+        require(0 < size <= cap and offset + size <= len(data), "invalid app length")
+        blob = data[offset:offset + size]
+        require(hashlib.sha256(blob).digest() == digest, "payload hash mismatch")
+        entries.append((version, digest))
+        offset += size
+    require(offset == len(data), "trailing bytes")
+    return generation, entries
+
+
+def forward(old, new):
+    require(new[0] > old[0], "generation did not increase")
+    for (a, digest), (b, other) in zip(old[1], new[1], strict=True):
+        require(b > a or (b == a and digest == other), "downgrade or changed immutable version")
+
+
+def check_url(url):
+    u = urlsplit(url)
+    require(u.scheme == "https" and u.hostname in HOSTS and u.port in (443, None)
+            and u.username is None and u.password is None and not u.fragment, "unsafe release URL")
+
+
+class GitHubRedirect(urllib.request.HTTPRedirectHandler):
+    max_redirections = 4
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch(tag):
+    require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", tag), "invalid release tag")
+    url = REPO + tag + "/native.cat"
+    client = urllib.request.build_opener(
+        GitHubRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    with client.open(url, timeout=15) as response:
+        check_url(response.geturl())
+        require(response.status == 200, "release request failed")
+        encoding = response.headers.get("Content-Encoding", "identity")
+        require(encoding == "identity", "unexpected encoding")
+        size = response.headers.get("Content-Length")
+        if size is not None:
+            require(256 < int(size) <= LIMIT, "invalid release length")
+        data = response.read(LIMIT + 1)
+        require(len(data) <= LIMIT and (size is None or int(size) == len(data)), "incomplete download")
+        return data
+
+
+def local(path):
+    with path.open("rb") as f:
+        return f.read(LIMIT + 1)
+
+
+def replace(path, data):
+    # Same directory, then replace only after the full signed image validated.
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+            f.close()
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=ROOT, help="pinned public header from this build")
+    commands = parser.add_subparsers(dest="cmd", required=True)
+    pin = commands.add_parser("pin", help="write a new public C header from a PEM public key")
+    pin.add_argument("public", type=Path)
+    pack = commands.add_parser("pack", help="sign using an offline Ed25519 private PEM")
+    pack.add_argument("--key", type=Path, required=True)
+    pack.add_argument("--generation", type=int, required=True)
+    pack.add_argument("--days", type=int, default=30)
+    pack.add_argument("--counter", type=Path, required=True)
+    pack.add_argument("--counter-version", type=int, required=True)
+    get = commands.add_parser("fetch", help="fetch a named GitHub release over HTTPS")
+    get.add_argument("tag")
+    for cmd in (pack, get, commands.add_parser("verify")):
+        cmd.add_argument("file", type=Path)
+        cmd.add_argument("--minimum", type=int, default=1)
+    args = parser.parse_args()
+    if args.cmd == "pin":
+        public = ser.load_pem_public_key(args.public.read_bytes())
+        require(isinstance(public, Ed25519PublicKey), "expected Ed25519")
+        require(not args.root.exists(), "refusing to overwrite an existing trust root")
+        export_root(args.root, public)
+        return
+    root = read_root(args.root)
+    now = int(time.time())
+    if args.cmd == "pack":
+        require(1 <= args.days <= 365 and args.generation >= 2, "invalid validity window or generation")
+        key = ser.load_pem_private_key(args.key.read_bytes(), password=None)
+        require(isinstance(key, Ed25519PrivateKey) and
+                raw_key(key.public_key()) == raw_key(root), "wrong signing key")
+        counter = local(args.counter).replace(b"\r\n", b"\n")
+        require(counter.isascii() and b"\x00" not in counter, "expected ASCII C source")
+        data = build(key, args.generation, now - 300, now + args.days * 86400,
+                     [(2, pinned_elapsed()), (args.counter_version, counter)])
+    elif args.cmd == "fetch":
+        data = fetch(args.tag)
+        now = int(time.time())
+    else:
+        data = local(args.file)
+    require(args.minimum >= 1, "invalid generation floor")
+    result = verify(data, root, now, args.minimum)
+    expected = pinned_elapsed()
+    require(result[1][0] == (2, hashlib.sha256(expected).digest()), "unapproved release executable")
+    if args.cmd != "verify":
+        if args.file.exists():
+            old = local(args.file)
+            # An expired package is still evidence of the last accepted versions.
+            if old == data:
+                print("Already verified, unchanged")
+                return
+            previous = verify(old, root, HEADER.unpack_from(old)[3])
+            forward(previous, result)
+        replace(args.file, data)
+    print(f"Verified generation {result[0]}, Elapsed v{result[1][0][0]}, Counter v{result[1][1][0]}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, InvalidSignature, OSError, struct.error) as exc:
+        raise SystemExit(f"Catalogue rejected ({type(exc).__name__})") from None

@@ -478,6 +478,71 @@ static void vm_cold_settings(void){
     stop("RESTORED");
 }
 #endif
+static void vm_elapsed_pump(void){
+    UINT64 end=ticks()+4*hz;
+    while(desk.head!=desk.tail||elapsed.ready||desktop_job.run||painting){
+        if(!tick_before(ticks(),end))stop("VM app turn stalled");
+        engine_dispatch();
+        if(desk.head!=desk.tail||elapsed.ready||desktop_job.run||painting)engine_wait(end,0);
+    }
+}
+static void vm_elapsed_start(int target){
+    desktop_key(HID_LEFT_GUI,0);
+    for(unsigned i=0;i<LAUNCHERS;i++){
+        if(launchers[i].to==target){
+            desktop_key(HID_ENTER,0);
+            vm_elapsed_pump();
+            return;
+        }
+        desktop_key(HID_DOWN,0);
+    }
+    stop("VM missing launcher");
+}
+static void vm_elapsed_install(void){
+    vm_elapsed_start(GO_ELAPSED);
+    if(foreground()!=APP_ELAPSED||elapsed.live!=1||elapsed.alarms!=1||
+       elapsed.slot[0].step!=native_app_step)stop("VM built-in timer");
+    desktop_key(HID_F9,0);vm_elapsed_pump();
+    if(shown(APP_ELAPSED)||elapsed.alarms!=1)stop("VM timer minimize");
+    vm_elapsed_start(APP_STORE);
+    if(foreground()!=APP_STORE||store_available(0)!=2)stop("VM offline catalogue");
+    desktop_key(HID_I,0);vm_elapsed_pump();
+    if(store_installed(0)!=2)stop(store_status);
+    // A clean reload must recover the installed file from the workspace.
+    store_init();
+    if(store_installed(0)!=2)stop("VM installed timer recovery");
+    desktop_key(HID_ENTER,0);
+}
+static void vm_elapsed_remove(void){
+    vm_elapsed_pump();
+    if(foreground()!=APP_ELAPSED2||elapsed.live!=2||elapsed.alarms!=2||
+       elapsed.slot[1].step!=(NativeAppStep *)(uintptr_t)elapsed_page(1)||
+       elapsed.slot[1].version!=2)stop("VM loaded timer");
+    NativeInstance first=elapsed.slot[0].id,second=elapsed.slot[1].id;
+    vm_elapsed_start(APP_STORE);
+    desktop_key(HID_DELETE,0);vm_elapsed_pump();
+    if(store_installed(0)||elapsed.live!=2)stop("VM running uninstall");
+    UINT64 due=elapsed.slot[1].alarm.due,end=due+2*hz;
+    while(elapsed.slot[1].alarm.due==due){
+        if(!tick_before(ticks(),end))stop("VM timer delivery");
+        engine_dispatch();
+        if(elapsed.slot[1].alarm.due==due)engine_wait(end,0);
+    }
+    if(same_text(elapsed.label[1].text,"0 sec")||elapsed.slot[1].id!=second||
+       !elapsed.worst_step||elapsed.live!=2)stop("VM installed callback");
+    desktop_key(HID_W,MOD_CTRL);desktop_key(HID_W,MOD_CTRL);vm_elapsed_pump();
+    if(elapsed.live!=1||elapsed.alarms!=1||elapsed.slot[1].id)stop("VM timer close");
+    nav_open(APP_ELAPSED);
+    if(elapsed.slot[0].id!=first||!shown(APP_ELAPSED))stop("VM timer restore");
+    desktop_key(HID_W,MOD_CTRL);vm_elapsed_pump();
+    if(elapsed.live||elapsed.alarms||elapsed.ready||timer_cancel(&elapsed.slot[0].alarm)||
+       timer_cancel(&elapsed.slot[1].alarm))stop("VM timer retirement");
+    vm_elapsed_start(GO_ELAPSED);
+    if(elapsed.slot[0].id==first||elapsed.slot[0].step!=native_app_step)stop("VM timer reopen");
+    desktop_key(HID_W,MOD_CTRL);vm_elapsed_pump();
+    if(elapsed.live||elapsed.ready||elapsed.alarms||desk.errors||desk.drops)
+        stop("VM app teardown");
+}
 static void vm_check(void){
     if(gpu.kind!=GPU_BOCHS||!bochs_y||!surface->scratch||gpu.retired<2||
        gpu.failures||outputs.count!=1||connected.count!=1||*bochs_y!=gpu.front*screen.height)
@@ -518,12 +583,14 @@ static void vm_check(void){
     if(!ha_init())stop(sound.status);
     if(!sound.channels[0].count||!sound.channels[1].count)stop("VM analog routes missing");
     if(!sound.channels[1].muted||sound.listening)stop("VM mic default");
+    vm_elapsed_install();
     sound_action(SOUND_PREVIEW,0,0);
     if(!sound.playing)stop("VM sound start");
     UINT64 audio_end=ticks()+hz;
     while((sound.playing||audio_busy())&&ticks()<audio_end){engine_dispatch();engine_wait(audio_end,0);}
     if(!hd.complete||sound.playing)stop("VM sound DMA");
     if(!hd.irq||!audio_irqs)stop("VM audio interrupt");
+    vm_elapsed_remove();
     sound_action(SOUND_MUTE,0,0);sound_action(SOUND_PREVIEW,0,0);
     if(sound.playing)stop("VM output mute");
     sound_action(SOUND_MUTE,1,0);

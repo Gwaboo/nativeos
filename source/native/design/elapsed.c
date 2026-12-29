@@ -16,8 +16,12 @@ int32_t native_app_step(const NativeServices *api,NativeInstance self,
     const uint64_t rate=api->ticks_per_second;
     const uint64_t elapsed=event->now-s->opened;
     uint64_t seconds=elapsed/rate;
-    char text[22];
+    char text[24];
     uint32_t pos=sizeof text;
+#if defined(ELAPSED_VERSION) && ELAPSED_VERSION==2
+    text[--pos]='c';
+    text[--pos]='e';
+#endif
     text[--pos]='s';
     text[--pos]=' ';
     do{

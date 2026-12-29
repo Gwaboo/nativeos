@@ -1,7 +1,6 @@
 #include "control.h"
 #include "pcm.h"
 #include "codec.h"
-#include "stream.h"
 // Command stacks share this gate with deferred stream cleanup. Never
 // hold a USB slot while acquiring it. Topology changes do not wait here.
 static IoMutex audio_control;
@@ -11,17 +10,9 @@ static void sound_restore(void);
 static inline int audio_busy(void){
     return audio_task.run||audio_closing||io_locked(&audio_control);
 }
-static void audio_probe(void){
-    for(unsigned i=0;i<device_count;i++){
-        Device *d=devices+i;
-        if((d->class_rev>>8)!=0x040300)continue;
-        if(d->id!=0xa2f08086&&d->id!=0x26688086&&d->id!=0x293e8086)continue;
-        hd.dev=d;sound.status="HD Audio detected";return;
-    }
-}
-static int ha_initialize(void){
-    if(hd.started)return !hd.fault;
-    if(!hd.dev||hd.fault)return 0;
+#include "inventory.h"
+#include "stream.h"
+static int ha_activate(void){
     hd.regs=device_mapping(hd.dev,0,4096,1);
     if(!hd.regs||!policy.root){sound.status="Audio registers unavailable";return 0;}
     unsigned cap=HA16(0);
@@ -61,6 +52,16 @@ static int ha_initialize(void){
     return 1;
 failed:
     hd.fault=1;sound.status="HD Audio initialization failed";return 0;
+}
+// The existing control mutex serializes activation and teardown. Keep
+// the HDA reason separate from the currently selected USB route's text.
+static int ha_initialize(void){
+    if(hd.started||!hd.dev||hd.fault||audio_closing)return hd.started&&!hd.fault&&!audio_closing;
+    ha_state.starting=1;
+    int ok=ha_activate();
+    ha_state.error=ok?NULL:sound.status;
+    ha_state.starting=0;
+    return ok;
 }
 static int ha_init(void){
     io_lock(&audio_control);

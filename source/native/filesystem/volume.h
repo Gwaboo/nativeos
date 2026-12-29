@@ -161,7 +161,7 @@ static int check_asset(Volume *v,Entry e,enum FileId id){
     v->native_crc=~crc;
     return 1;
 }
-static unsigned check_volume(Volume *v){
+static inline unsigned check_volume(Volume *v){
     v->next_budget=20000;
     if(!gpt_boot(&v->disk))return 1;
     if(!fat_open(v))return 2;

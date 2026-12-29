@@ -25,6 +25,18 @@ static const WindowView apps[APPS]={
         .name="Notepad",.color=0x86cff8,.initial={305,156,806,532},
         .menus=&note_menus,.body=draw_note,.title=note_title,.modal=note_modal,
         .key=note_key,.click=note_click,.scroll=note_scroll,.close=note_close
+    },
+    [APP_STORE]={
+        .name="Store",.color=0xf8aa76,.initial={254,112,828,504},
+        .menus=&utility_menus,.body=draw_store,.key=store_key,.click=store_click
+    },
+    [APP_ELAPSED]={
+        .name="Elapsed",.color=0x55d6c2,.initial={342,196,422,254},
+        .menus=&utility_menus,.body=draw_elapsed_first
+    },
+    [APP_ELAPSED2]={
+        .name="Elapsed 2",.color=0x81b9ff,.initial={792,270,422,254},
+        .menus=&utility_menus,.body=draw_elapsed_second
     }
 };
 static void apps_start(void){

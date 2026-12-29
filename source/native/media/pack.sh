@@ -1,0 +1,37 @@
+#!/bin/bash
+# Build a single dual-use UEFI image. Optical and USB boot use the same
+# FAT partition. The allowlist deliberately excludes private provisioning.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=${BUILD_DIR:-build/portable}
+if [[ ${1:-} != --pack-only ]]; then
+    NATIVE_PORTABLE=1 BUILD_DIR="$out" bash build.sh
+fi
+test -f "$out/native.efi"
+test -s packages/seed/native.cat
+python3 -B packages/catalog.py verify packages/seed/native.cat
+cmp packages/seed/native.cat ../../docs/catalog/native.cat
+grep -aq NATIVE01 "$out/native.efi" || { echo 'Expected the portable EFI profile'; exit 1; }
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+img="$tmp/esp.img"
+mkdir "$tmp/iso"
+truncate -s 24M "$img"
+mkfs.fat --invariant -F16 -n NATIVELIVE "$img" >/dev/null
+mmd -i "$img" ::EFI ::EFI/BOOT ::EFI/NativeOS
+mcopy -i "$img" "$out/native.efi" ::EFI/BOOT/BOOTX64.EFI
+mcopy -i "$img" packages/seed/native.cat ::EFI/NativeOS/Native.cat
+printf NATIVE21 > "$tmp/Live.txt"
+mcopy -i "$img" "$tmp/Live.txt" ::EFI/NativeOS/
+wall=${NATIVE_WALLPAPER:-build/Alpine.bgrx}
+if [[ -f "$wall" ]]; then
+    [[ $(stat -c %s "$wall") == 8294400 ]]
+    mcopy -i "$img" "$wall" ::EFI/NativeOS/Alpine.bgrx
+fi
+fsck.fat -n "$img"
+cp media/README.md "$tmp/iso/README.TXT"
+xorriso -as mkisofs -quiet -R -J -V NATIVEOS -o "$tmp/NativeOS.iso" \
+  -append_partition 2 0xef "$img" -appended_part_as_gpt \
+  -e --interval:appended_partition_2:all:: -no-emul-boot "$tmp/iso"
+cp "$tmp/NativeOS.iso" "$out/NativeOS.iso"
+(cd "$out" && sha256sum NativeOS.iso native.efi >SHA256SUMS && cat SHA256SUMS)

@@ -39,6 +39,7 @@ int main(void){
     uint32_t *ram=calloc(1,canvas_bytes());assert(ram);
     canvas_init(ram);desktop_start();fixture_machine();
     panel.points=HISTORY;panel.ram[0]=1000;
+    check_body(APP_ELAPSED,1);check_body(APP_ELAPSED2,1);check_body(APP_STORE,3);
     check_body(APP_MONITOR,5);
     for(int i=0;i<100;i++)terminal_line("Console history");
     check_body(APP_CONSOLE,10);

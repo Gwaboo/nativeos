@@ -29,6 +29,9 @@ static void win_action(int id,int action){
     }
     if(action==WIN_CLOSE){
         if(apps[id].close&&!apps[id].close())return;
+#ifdef NATIVE_ELAPSED_HOST_H
+        if(timer_window(id))elapsed_close(id-APP_ELAPSED);
+#endif
         w->visible=0;
     }
     desk.drag=desk.menu=0;

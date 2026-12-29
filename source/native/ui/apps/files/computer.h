@@ -90,7 +90,11 @@ static int drive_rows(Bounds b,int x,int y,int edge){
             capacity(append_text(p," free of "),total,total<(1ULL<<30));
         }else append_text(s,"Capacity unavailable");
         label(a,top+67,r-80,16,DESK_DIM,s);
-        label(r-92,top+67,r,15,DESK_DIM,i>=2?"USB":"NVMe");
+        const char *media=i>=2?"USB":"NVMe";
+#ifdef NATIVE_PORTABLE
+        if(!i&&portable_live())media="RAM";
+#endif
+        label(r-92,top+67,r,15,DESK_DIM,media);
         if(body_pause(row+1))return 0;
     }
     return 1;
@@ -135,8 +139,8 @@ static void go_target(const char *path){
 static void desktop_open(int id){
     if(id<0||id>=desktop_entries())return;
     if(id==APP_FILES){nav_open(GO_COMPUTER);return;}
-    if(id<APPS){nav_open(id);return;}
-    Item *f=folder.items+id-APPS;
+    if(id<DESKTOP_ICONS){nav_open(id);return;}
+    Item *f=folder.items+id-DESKTOP_ICONS;
     char path[PATH_CAP];append_text(append_text(path,DESKTOP_PATH "/"),f->name);
     nav_open(GO_DESKTOP_DIR);
     if(!f->dir&&is_shortcut(f->name)){

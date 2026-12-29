@@ -19,6 +19,13 @@ void lab_async(void (*run)(void *),void *arg){run(arg);}
 int lab_async_busy(void){return 0;}
 int lab_async_done(void){return 1;}
 void lab_async_drain(void){}
+// The isolated SSH harness has no signed catalogue in its synthetic volume.
+int lab_store(unsigned index,unsigned op,unsigned *versions,unsigned char *status,unsigned cap){
+    (void)index;
+    memset(versions,0,4*sizeof *versions);
+    snprintf((char *)status,cap,"No catalogue on this test volume");
+    return op==0;
+}
 static int fd,console_active;
 static unsigned servicing,probes;
 extern int ws_mount(void);

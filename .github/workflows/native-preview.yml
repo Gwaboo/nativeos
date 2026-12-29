@@ -1,0 +1,63 @@
+name: NativeOS preview
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    if: github.repository == 'terrafirma2026/nativeos' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install build and virtual machine tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gnu-efi gcc binutils file python3-cryptography xorriso dosfstools mtools gdisk qemu-system-x86 ovmf
+      - name: Check the desktop, app ABI, Store and production media
+        working-directory: source/native
+        run: |
+          set -euo pipefail
+          bash check.sh
+          bash packages/check.sh
+          bash media/pack.sh
+          python3 media/check.py build/portable/NativeOS.iso
+          mkdir -p release
+          cp build/portable/NativeOS.iso packages/seed/native.cat release/
+          cd release
+          sha256sum NativeOS.iso native.cat > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: checked-media
+          path: source/native/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: checked-media
+          path: release
+      - name: Create a draft for review
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          tag="preview-${GITHUB_SHA:0:12}"
+          gh release create "$tag" NativeOS.iso native.cat SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease \
+            --title "NativeOS $tag" \
+            --notes "Unsigned x86-64 UEFI development image. Try Run Live in a disposable VM. Review the installer and catalogue trust requirements in GUIDE.md before using hardware."

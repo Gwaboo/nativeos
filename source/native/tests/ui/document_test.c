@@ -104,7 +104,7 @@ int main(void){
     note_reset();file_go(HOME_PATH "/Documents");assert(browser.count==2);
     file_prompt(FILE_REMOVE);outside_edit(p,"new");file_apply();assert(lookup(p)&&begins(browser.status,"Drive contents changed"));
     file_list();file_shortcut();refresh_desktop();assert(folder.count==2);
-    desktop_open(APPS+1);assert(same_text(pad.text,"new"));
+    desktop_open(DESKTOP_ICONS+1);assert(same_text(pad.text,"new"));
     file_list();file_prompt(FILE_REMOVE);file_apply();assert(!lookup(p)&&lookup(TRASH_PATH "/a.c"));
     file_go(TRASH_PATH);move_home();assert(lookup(HOME_PATH "/a.c"));
     assert(!opened);

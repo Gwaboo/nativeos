@@ -1,7 +1,8 @@
 enum {
     NOTE_CMD_NEW,NOTE_CMD_OPEN,NOTE_CMD_SAVE,NOTE_CMD_SAVE_AS,NOTE_CMD_EXIT,
     NOTE_CMD_CUT,NOTE_CMD_COPY,NOTE_CMD_PASTE,NOTE_CMD_DELETE,NOTE_CMD_SELECT,
-    NOTE_CMD_ZOOM_IN,NOTE_CMD_ZOOM_OUT,NOTE_CMD_ZOOM_RESET,NOTE_CMD_HELP,NOTE_CMD_ABOUT
+    NOTE_CMD_ZOOM_IN,NOTE_CMD_ZOOM_OUT,NOTE_CMD_ZOOM_RESET,NOTE_CMD_HELP,NOTE_CMD_ABOUT,
+    NOTE_CMD_RUN,NOTE_CMD_GUIDE
 };
 static const MenuEntry note_file_menu[]={
     {"New","Ctrl+N",NOTE_CMD_NEW},{"Open...","Ctrl+O",NOTE_CMD_OPEN},
@@ -17,12 +18,16 @@ static const MenuEntry note_view_menu[]={
     {"Zoom In","Ctrl++",NOTE_CMD_ZOOM_IN},{"Zoom Out","Ctrl+-",NOTE_CMD_ZOOM_OUT},
     {"Reset Zoom","Ctrl+0",NOTE_CMD_ZOOM_RESET}
 };
+static const MenuEntry note_run_menu[]={
+    {"Run C subset","F5",NOTE_CMD_RUN},{"Supported C syntax","",NOTE_CMD_GUIDE}
+};
 static const MenuEntry note_help_menu[]={
     {"Keyboard Shortcuts","",NOTE_CMD_HELP},{"About Native","",NOTE_CMD_ABOUT}
 };
 static const MenuGroup note_groups[]={
     MENU_GROUP("File",HID_F,49,note_file_menu),MENU_GROUP("Edit",HID_E,54,note_edit_menu),
-    MENU_GROUP("View",HID_V,60,note_view_menu),MENU_GROUP("Help",HID_H,58,note_help_menu)
+    MENU_GROUP("View",HID_V,60,note_view_menu),MENU_GROUP("Run",HID_R,54,note_run_menu),
+    MENU_GROUP("Help",HID_H,58,note_help_menu)
 };
 static void note_command(int command){
     switch(command){
@@ -35,6 +40,8 @@ static void note_command(int command){
     case NOTE_CMD_ZOOM_IN:note_zoom(2);break;
     case NOTE_CMD_ZOOM_OUT:note_zoom(-2);break;
     case NOTE_CMD_ZOOM_RESET:note_zoom(0);break;
+    case NOTE_CMD_RUN:note_run();break;
+    case NOTE_CMD_GUIDE:pad.prompt=NOTE_C_GUIDE;break;
     case NOTE_CMD_HELP:pad.prompt=NOTE_HELP;break;
     case NOTE_CMD_ABOUT:nav_open(GO_SETTINGS+SEC_ABOUT);break;
     default:note_action(command);break;

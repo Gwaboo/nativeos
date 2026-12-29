@@ -9,6 +9,7 @@ typedef struct {
     UINT64 length[6];
 } Device;
 static Device devices[MAX_DEVICES];
+#include "inventory.h"
 static unsigned device_count,firmware_count;
 #include "pci_config.h"
 static Device *pci_device(UINT32 key){
@@ -26,7 +27,8 @@ static UINT64 pci_base(const Device *dev,unsigned i){
     return a;
 }
 static int pci_firmware(EFI_PCI_IO_PROTOCOL *io,UINTN seg,UINTN bus,UINTN slot,UINTN func,UINT32 *cfg){
-    if(seg||device_count>=MAX_DEVICES||bus>255||slot>31||func>7)return 1;
+    if(seg||bus>255||slot>31||func>7)return 1;
+    if(device_count>=MAX_DEVICES){hardware.pci_incomplete=1;return 1;}
     Device *d=&devices[device_count++];
     d->key=0x80000000u|(bus<<16)|(slot<<11)|(func<<8);d->id=cfg[0];
     if(((cfg[3]>>16)&127)||!io->GetBarAttributes)return 1;
@@ -56,7 +58,7 @@ static void pci_discover(void){
             if(!f&&(hdr&128))count=8;
             Device *d=pci_device(key);
             if(!d){
-                if(device_count==MAX_DEVICES)continue;
+                if(device_count==MAX_DEVICES){hardware.pci_incomplete=1;continue;}
                 d=&devices[device_count++];d->key=key;
             }
             if(d->id!=id)d->assigned=0;

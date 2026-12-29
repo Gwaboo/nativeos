@@ -3,6 +3,8 @@ set -eu
 cd "$(dirname "$0")"
 mkdir -p build
 bash version.sh build
+bash apps/build.sh build
+bash dev/check.sh
 rustc --edition 2021 --test tests/timers/offload_test.rs -o build/offload_test
 build/offload_test
 P=${EFI_PREFIX:-/usr}
@@ -17,7 +19,7 @@ for src in tests/{audio,gpu,network,cpu,memory,timers,ui,usb}/*_test.c; do
   # Driver tests include native.c. Discard unreachable UI callback tables
   # before ASan registers globals so isolated tests need no storage or EFI stubs.
   flags=()
-  case "$t" in iwl_transport_test|codec_test|usb_audio_test|ring_test|mouse_ring_test|endpoint_test|topology_test|multiplex_test|io_test|cache_test|latency_test) flags=(-flto);; esac
+  case "$t" in iwl_transport_test|codec_test|hda_registry_test|usb_audio_test|ring_test|mouse_ring_test|endpoint_test|topology_test|multiplex_test|io_test|cache_test|latency_test) flags=(-flto);; esac
   gcc "${flags[@]}" -I. -Ibuild -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -O2 -fshort-wchar \
   -ffunction-sections -fdata-sections -Wl,--gc-sections \
   -fsanitize=undefined,address -no-pie "$src" -o "build/$t"

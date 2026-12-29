@@ -19,8 +19,9 @@ typedef struct {
 } Panel;
 static int panel_valid;
 static unsigned paint_charts;
-// Extra text rows for Notepad and file icons. Boot and recovery retain their smaller canvas.
-#define DISPLAY_OP_LIMIT 11264
+// Bound the combined eight-window scene, including Store and two active
+// timers. Boot and recovery retain their smaller canvas.
+#define DISPLAY_OP_LIMIT 12288
 #include "../../display/raster.h"
 static char *number(char *p,unsigned n){
     if(n>=10)p=number(p,n/10);

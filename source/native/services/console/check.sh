@@ -34,6 +34,13 @@ client(){
 }
 client -i good lab@192.0.2.2 status | grep 'Desktop | core 0 active clock 3100 MHz'
 client -i good lab@192.0.2.2 nvme | grep 'NVMe 15b7:5030'
+client -i good lab@192.0.2.2 'store list' >storeout
+grep -q 'elapsed | installed none' storeout
+grep -q 'counter | installed none' storeout
+if client -i good lab@192.0.2.2 'store install elapsed' >storeout; then exit 1; fi
+grep -q 'No catalogue' storeout
+if client -i good lab@192.0.2.2 'store remove ../file' >storeout; then exit 1; else test "$?" = 127; fi
+echo 'PASS Store SSH listing, unavailable package and invalid command handling'
 client -i good lab@192.0.2.2 fs | grep 'Native.efi 268928 bytes CRC32 dd76d266'
 for pair in 'other lab' 'good wrong';do
  read -r id user <<< "$pair"

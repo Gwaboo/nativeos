@@ -89,9 +89,12 @@ static void draw_popup(void){
                 }
                 continue;
             }
-            char key[8];number(append_text(key,"F"),launchers[i].key-HID_F1+1);
-            label(x+173,y+28+POPUP_STEP*i,x+213,15,DESK_DIM,key);
-            if(i<APPS)box(x+8,y+16+POPUP_STEP*i,3,13,apps[i].color);
+            if(launchers[i].key){
+                char key[8];number(append_text(key,"F"),launchers[i].key-HID_F1+1);
+                label(x+173,y+28+POPUP_STEP*i,x+213,15,DESK_DIM,key);
+            }
+            int id=entry.command==GO_HOME?APP_FILES:entry.command==GO_ELAPSED?APP_ELAPSED:entry.command;
+            if(id<APPS)box(x+8,y+16+POPUP_STEP*i,3,13,apps[id].color);
         }
     }
 }

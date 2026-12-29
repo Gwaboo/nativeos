@@ -14,7 +14,7 @@ d="$tmp/native"
 export LAB_TEST_DIR="$d"
 cp -r source/display "$tmp/display"
 mkdir -p "$d/services/console" "$d/build"
-cp -r "$s/"{boot,core,platform,drivers,filesystem,network,tests,ui,native.c,build.sh,version.sh} "$d/"
+cp -r "$s/"{apps,boot,core,design,dev,packages,platform,drivers,filesystem,network,tests,ui,native.c,build.sh,version.sh} "$d/"
 cp -r "$s/services/"{*.h,reports} "$d/services/"
 cp -r "$s/services/console/"{Cargo.lock,Cargo.toml,src,vendor} "$d/services/console/"
 # Only the isolated copy receives the VM harness.
@@ -72,6 +72,7 @@ mkfs.fat -F32 -s32 -g 64/32 -n LABDATA --offset="$lab_first" "$d/hd.img" >/dev/n
 truncate -s +1M "$d/hd.img"
 sgdisk -e -n "4:$lab_first:+$lab_count" -t 4:0700 -u 4:b969eec9-b629-48af-98cb-cf13f2e11217 "$d/hd.img" >>"$d/sglog"
 mmd -i "$d/hd.img@@$((lab_first*512))" ::workspace
+mcopy -i "$d/hd.img@@$((lab_first*512))" "$s/packages/seed/native.cat" ::workspace/native.cat
 cp "$OVMF_VARS" "$d/vars.fd"
 # Nine peers have identical root hub paths. Put a second disk on the
 # same port number as the writable stick, owned by a different xHC.
@@ -120,7 +121,7 @@ if [ "$count" -gt "$sent" ];then
 fi
 grep -q '[!A-Z]' "$d/debug" && break; sleep .09;done
 echo "screendump $d/screen.ppm"; sleep .3; echo quit
-} | qemu-system-x86_64 -L "$QEMU_DATA" -machine q35 -smp 4,cores=4,threads=1,sockets=1 -accel tcg -cpu "${NATIVE_VM_CPU:-qemu64}" -m 384 -no-reboot -nic none \
+} | qemu-system-x86_64 -L "$QEMU_DATA" -machine q35 -rtc base=2027-01-01T00:00:00 -smp 4,cores=4,threads=1,sockets=1 -accel tcg -cpu "${NATIVE_VM_CPU:-qemu64}" -m 384 -no-reboot -nic none \
 -drive if=pflash,unit=0,format=raw,readonly=on,file="$OVMF_CODE" \
 -drive if=pflash,unit=1,format=raw,file="$d/vars.fd" \
 -drive if=none,format=raw,id=int,file="$d/hd.img" -device nvme,drive=int,serial=TestOnly,addr=7,bootindex=1 \
@@ -163,6 +164,7 @@ print("PASS USB playback, repeated preview, WAV capture, mute, 64 ISO completion
 print("PASS GPU dual-page scanout, stale mode rejection, DISPI resize and pan, Keep, Revert, driver timeout and boot geometry restore")
 print("PASS saved resolution and clock restored from remounted NVMe workspace after simulated restart")
 print("PASS screen saver blank frame, no repeated flips, USB mouse and keyboard wake without click-through")
+print("PASS Start menu Elapsed, signed v2 reload, concurrent HD Audio, removal while running and reopen")
 print("PASS HD Audio codec discovery, DMA, volume preview, output and microphone mute")
 print("PASS desktop offline, left/right Windows key, Win+D, Shift, Caps Lock, Left, End, numpad, HID F5 Settings, F2 Files, context menu and USB text preview")
 print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")

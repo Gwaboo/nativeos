@@ -1,3 +1,4 @@
+#include "run.h"
 enum { NOTE_TOP=APP_TOP+8,NOTE_STEP=26,NOTE_ROWS=32 };
 static int note_size=18;
 static void note_zoom(int delta){note_size=delta?clamp_value(note_size+delta,16,22):18;}
@@ -26,7 +27,7 @@ static void note_action(int a){
 }
 static void note_confirm(void){
     int op=pad.prompt;
-    if(op==NOTE_HELP){pad.prompt=0;return;}
+    if(op>=NOTE_HELP){pad.prompt=0;return;}
     if(op==NOTE_SAVE){note_save(pad.name);return;}
     note_reset();
     if(op==NOTE_DISCARD)win_action(APP_NOTEPAD,WIN_CLOSE);
@@ -35,7 +36,7 @@ static void note_key(int k,int mods){
     int ctrl=mods&MOD_CTRL,shift=mods&MOD_SHIFT;
     if(pad.prompt){
         if(mods&KEY_REPEAT)return;
-        if(ctrl&&k==HID_S&&pad.prompt!=NOTE_HELP&&pad.prompt!=NOTE_SAVE){pad.prompt=0;note_action(2);return;}
+        if(ctrl&&k==HID_S&&pad.prompt<NOTE_HELP&&pad.prompt!=NOTE_SAVE){pad.prompt=0;note_action(2);return;}
         if(k==HID_ESC){pad.prompt=0;pad.status[0]=0;}
         else if(k==HID_ENTER||k==HID_KP_ENTER)note_confirm();
         else if(pad.prompt==NOTE_SAVE)line_edit(&pad.filename,pad.name,PATH_CAP,k,mods);
@@ -166,9 +167,12 @@ static int draw_note(Bounds b){
     if(!pad.prompt)return 1;
     Bounds d=window_dialog(b);begin_layer();
     box(d.x-1,d.y-1,d.w+2,d.h+2,DESK_EDGE);box(d.x,d.y,d.w,d.h,DESK_BAR);
+    if(pad.prompt==NOTE_C_RESULT||pad.prompt==NOTE_C_GUIDE){
+        note_result_dialog(d);return 1;
+    }
     if(pad.prompt==NOTE_HELP){
         label(d.x+18,d.y+31,d.x+510,19,FG,"Notepad   /   Keyboard shortcuts");
-        label(d.x+18,d.y+61,d.x+510,16,DESK_DIM,"Alt+F   File       Alt+E   Edit       Alt+V   View       Alt+H   Help");
+        label(d.x+18,d.y+61,d.x+510,16,DESK_DIM,"Alt+F   File       Alt+E   Edit       Alt+V   View       Alt+R   Run       Alt+H   Help");
         label(d.x+18,d.y+87,d.x+510,16,DESK_DIM,"Ctrl+N   New       Ctrl+O   Open       Ctrl+S   Save");
         label(d.x+18,d.y+127,d.x+391,16,DESK_DIM,"Ctrl+Shift+S   Save As       Ctrl+W   Close");
         paint_button(d,dialog_buttons[DIALOG_APPLY],"OK",1);return 1;
