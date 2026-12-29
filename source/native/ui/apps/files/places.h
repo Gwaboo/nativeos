@@ -52,20 +52,22 @@ static int standard_place(const char *s){
     }
     return 0;
 }
+static int next_item(unsigned h,Item *item){
+    unsigned a[3];
+    int r=ws_next(h,item->name,a);
+    if(r)return r;
+    item->name[sizeof item->name-1]=0;
+    item->size=((uint64_t)a[2]<<32)|a[0];
+    item->dir=(a[1]&0170000)==0040000;
+    return 0;
+}
 static void refresh_desktop(void){
-    unsigned h,a[3],rev=ws_revision(0);
+    unsigned h,rev=ws_revision(0);
     if((folder.ready&&rev==folder.revision)||!ws_idle())return;
     folder.ready=1;folder.count=0;folder.revision=rev;
     desk.icon=-1;desk.dirty=1;
     if(ws_open(DESKTOP_PATH,64,&h))return;
-    while(folder.count<DESK_FILES){
-        Item *f=folder.items+folder.count;
-        char name[257]={0};
-        if(ws_next(h,name,a))break;
-        copy_text(f->name,sizeof f->name,name);
-        f->dir=(a[1]&0170000)==0040000;
-        f->size=((uint64_t)a[2]<<32)|a[0];folder.count++;
-    }
+    while(folder.count<DESK_FILES&&!next_item(h,folder.items+folder.count))folder.count++;
     ws_close(h);
 }
 // Run once after storage discovery, never from a paint callback.

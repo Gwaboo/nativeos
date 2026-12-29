@@ -78,18 +78,18 @@ static void object_tests(void){
         for(unsigned i=0;i<APP_PAGE;i++)assert(page[i]==0x3c);
         assert(app_load(source,n,v,page,&image));
         assert(!memcmp(page,p+image.text,image.length));
-        AppElf h;AppSection s[9];
-        memcpy(&h,p,sizeof h);memcpy(s,p+h.sections,sizeof s);
+        Elf64_Ehdr h;Elf64_Shdr s[9];
+        memcpy(&h,p,sizeof h);memcpy(s,p+h.e_shoff,sizeof s);
         // Exercise bounds and permission checks separately from pinning.
 #define REJECT(at,value) do { \
             __typeof__(at) x=(value); \
-            memcpy(source+(size_t)((uint8_t *)&(at)-(uint8_t *)s)+h.sections,&x,sizeof x); \
+            memcpy(source+(size_t)((uint8_t *)&(at)-(uint8_t *)s)+h.e_shoff,&x,sizeof x); \
             assert(!app_parse(source,n,&image));memcpy(source,p,n); \
         } while(0)
-        REJECT(s[1].flags,7);REJECT(s[1].align,3);REJECT(s[1].offset,UINT64_MAX);
-        REJECT(s[1].size,UINT64_MAX);REJECT(s[2].offset,64);
-        REJECT(s[3].type,4);REJECT(s[6].link,2);REJECT(s[6].stride,1);
-        REJECT(s[7].offset,h.sections+1);REJECT(s[8].name,UINT32_MAX);
+        REJECT(s[1].sh_flags,7);REJECT(s[1].sh_addralign,3);REJECT(s[1].sh_offset,UINT64_MAX);
+        REJECT(s[1].sh_size,UINT64_MAX);REJECT(s[2].sh_offset,64);
+        REJECT(s[3].sh_type,4);REJECT(s[6].sh_link,2);REJECT(s[6].sh_entsize,1);
+        REJECT(s[7].sh_offset,h.e_shoff+1);REJECT(s[8].sh_name,UINT32_MAX);
 #undef REJECT
         static const unsigned positions[]={0,4,5,6,16,18,20,24,32,40,48,52,58,60,62};
         for(unsigned i=0;i<sizeof positions/sizeof *positions;i++){
@@ -97,12 +97,12 @@ static void object_tests(void){
             assert(!app_parse(source,n,&image));
             source[positions[i]]^=1;
         }
-        for(unsigned j=0;j<sizeof(AppSymbol)*4;j++){
-            source[s[6].offset+j]^=1;
+        for(unsigned j=0;j<sizeof(Elf64_Sym)*4;j++){
+            source[s[6].sh_offset+j]^=1;
             assert(!app_parse(source,n,&image));
-            source[s[6].offset+j]^=1;
+            source[s[6].sh_offset+j]^=1;
         }
-        source[s[4].offset+4]++;assert(!app_parse(source,n,&image));
+        source[s[4].sh_offset+4]++;assert(!app_parse(source,n,&image));
     }
 }
 static void launch(int to){

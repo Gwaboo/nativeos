@@ -51,14 +51,24 @@ static void setup_paint(int live,int windows,unsigned frame,unsigned total,unsig
     viewport=(Damage){0};
     present_frame(!surface->valid,raster_span);
 }
-static CHAR16 setup_choice(int live,int windows,unsigned total){
+static CHAR16 setup_choice(int windows,unsigned total){
+    int live=live_mode;
+    unsigned count=live?sizeof media_actions/sizeof *media_actions:
+                        sizeof installed_actions/sizeof *installed_actions-!windows;
+    setup_title(live?L"UEFI x86-64":L"Start");
+    form.title[0]=0;
+    for(unsigned i=0;i<count;i++){
+        const SetupAction *action=setup_action(live,windows,i);
+        Print(L"   [%c]  %a   %a\r\n",action->key,action->title,action->detail);
+    }
+    Print(L"   [Enter] Start selected    [Esc] Firmware\r\n\r\n");
+    if(total)Print(live?L"   Live starts in %d seconds. Internal disks stay untouched.\r\n":
+                        L"   NativeOS starts in %d seconds.\r\n",total);
     void *mem=screen_open(640,360)?AllocatePool(canvas_bytes()):NULL;
     if(mem){
         canvas_init(mem);
         ST->ConOut->EnableCursor(ST->ConOut,FALSE);
     }
-    unsigned count=live?sizeof media_actions/sizeof *media_actions:
-                        sizeof installed_actions/sizeof *installed_actions-!windows;
     // The deadline is independent of rendering speed or missed animation
     // ticks. Firmware sleeps between input, the next frame and the deadline.
     EFI_EVENT events[3]={ST->ConIn->WaitForKey,NULL,NULL};
@@ -97,26 +107,4 @@ static CHAR16 setup_choice(int live,int windows,unsigned total){
         ST->ConOut->EnableCursor(ST->ConOut,TRUE);
     }
     return key;
-}
-static EFI_STATUS installed_choice(void){
-    EFI_HANDLE win=setup_windows();
-    unsigned delay=2;
-    for(;;){
-        setup_title(L"Start");
-        Print(L"   [Enter] NativeOS    [U] Check catalogue    [Esc] Firmware\r\n");
-        if(win)Print(L"   [W]     Windows Boot Manager\r\n");
-        if(delay)Print(L"   NativeOS starts in 2 seconds.\r\n");
-        form.title[0]=0;
-        CHAR16 key=setup_choice(0,win!=NULL,delay);
-        if(!key||key=='\r'||key=='N'||key=='1')return EFI_SUCCESS;
-        if(key=='U'){net_collect();return EFI_SUCCESS;}
-        if(key==27)return EFI_ABORTED;
-        if(win&&(key=='W'||key=='2')){
-            EFI_STATUS r=setup_start_windows(win);
-            setup_title(L"Windows Boot Manager");
-            Print(L"   Returned to NativeOS (%r). Press any key.\r\n",r);
-            setup_key(0);
-        }
-        delay=0;
-    }
 }

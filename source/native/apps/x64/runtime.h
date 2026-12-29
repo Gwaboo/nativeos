@@ -2,8 +2,9 @@
 // interrupt stack. No app pointer is ever passed to a host call.
 #include <stddef.h>
 #include "address.h"
+#include "frame.h"
 typedef struct {
-    uint64_t r15,r14,r13,r12,r11,r10,r9,r8,rbp,rdi,rsi,rdx,rcx,rbx,rax;
+    uint64_t NX_FRAME_REGS;
     uint64_t vector,rip,cs,flags,rsp,ss;
 } NxFrame;
 typedef struct {

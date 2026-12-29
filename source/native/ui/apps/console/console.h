@@ -59,18 +59,14 @@ static void terminal_store(const char *cmd){
     }
     terminal_line(store_status);
 }
-static char *elapsed_count(char *p,uint64_t value){
-    if(value>=10)p=elapsed_count(p,value/10);
-    *p++='0'+value%10;*p=0;return p;
-}
 static void terminal_elapsed(void){
     char line[100],*p=number(append_text(line,"Live timers "),elapsed.live);
     p=number(append_text(p,"   alarms "),elapsed.alarms);
     p=number(append_text(p,"   host bytes "),sizeof elapsed);
-    elapsed_count(append_text(p,"   skipped "),elapsed.skipped);
+    number(append_text(p,"   skipped "),elapsed.skipped);
     terminal_line(line);
-    p=elapsed_count(append_text(line,"Max delay "),elapsed.worst_late);
-    p=elapsed_count(append_text(p," ticks   max step "),elapsed.worst_step);
+    p=number(append_text(line,"Max delay "),elapsed.worst_late);
+    p=number(append_text(p," ticks   max step "),elapsed.worst_step);
     append_text(p," ticks");terminal_line(line);
 #ifndef PANEL_TEST
     number(append_text(line,"Private app bytes "),elapsed_memory());

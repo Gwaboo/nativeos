@@ -97,10 +97,7 @@ static void note_result_dialog(Bounds d){
             label(x,d.y+60,right,17,WARM,line);
             label(x,d.y+88,right,17,FG,note_result.error);
         }else{
-            char *s=append_text(line,"Returned ");
-            unsigned v=(unsigned)note_result.value;
-            if(note_result.value<0){*s++='-';v=0u-v;}
-            number(s,v);
+            signed_number(append_text(line,"Returned "),note_result.value);
             label(x,d.y+60,right,17,GREEN,line);
             label(x,d.y+88,right,17,FG,note_result.output);
         }

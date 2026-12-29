@@ -42,11 +42,8 @@ static void device_properties(Bounds b,uint64_t key){
         device_prop(b,0,"Status",display_role(m),m->active?GREEN:DESK_DIM);
         display_mode(v,m);device_prop(b,1,"Resolution and aspect ratio",v,FG);
         if(display_independent(m)){
-            p=v;
-            if(m->x<0)*p++='-';
-            p=append_text(number(p,m->x<0?-m->x:m->x),", ");
-            if(m->y<0)*p++='-';
-            number(p,m->y<0?-m->y:m->y);
+            p=signed_number(v,m->x);
+            signed_number(append_text(p,", "),m->y);
             device_prop(b,2,"Position from main display",v,FG);
         }
     }else if(key==HW_CPU||(key<HW_DIMM&&key>=HW_CORE)){

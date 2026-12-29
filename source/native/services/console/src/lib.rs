@@ -197,6 +197,10 @@ impl Write for Stream<'_, '_> {
     }
 }
 
+// Keep the deferred power action separate from the 512-byte command payload.
+#[derive(Clone, Copy, PartialEq)]
+enum Power { Off, Reboot }
+
 #[derive(Clone, Copy, PartialEq)]
 enum Command {
     WifiJoin,
@@ -220,8 +224,7 @@ enum Command {
     Help,
     Exit,
     NoReset,
-    PowerOff,
-    Reboot,
+    Power(Power),
     Boot([u8; 512], usize),
     Files([u8; 512], usize),
     Unknown,
@@ -230,22 +233,15 @@ fn parse(s: &str) -> Command {
     match s.trim() {
         t if t == "store" || t.starts_with("store ") => store::parse(t),
         "reboot" if unsafe { lab_can_reboot() } == 0 => Command::NoReset,
-        "poweroff" => Command::PowerOff,
-        "reboot" => Command::Reboot,
+        "poweroff" => Command::Power(Power::Off),
+        "reboot" => Command::Power(Power::Reboot),
         t if t.len() <= 512
-            && matches!(t.split(' ').next(), Some("ls" | "cat" | "write" | "save")) =>
+            && matches!(t.split(' ').next(), Some("boot" | "ls" | "cat" | "write" | "save")) =>
         {
             let mut bytes = [0; 512];
             bytes[..t.len()].copy_from_slice(t.as_bytes());
-            Command::Files(bytes, t.len())
-        }
-        t if t == "boot" || t.starts_with("boot ") => {
-            if t.len() > 512 {
-                return Command::Unknown;
-            }
-            let mut b = [0; 512];
-            b[..t.len()].copy_from_slice(t.as_bytes());
-            Command::Boot(b, t.len())
+            let command = if t.starts_with("boot") { Command::Boot } else { Command::Files };
+            command(bytes, t.len())
         }
         "cores" => Command::Core(4, 0),
         t if t == "core" || t.starts_with("core ") => cores::parse(t),
@@ -552,6 +548,13 @@ fn interrupt_report(out: &mut Reply) -> fmt::Result {
     )
 }
 
+// A batch parks for one turn. Keep the foreground runnable until it resumes.
+async fn yield_turn(runnable: &core::cell::Cell<bool>) {
+    poll_fn(|_| {
+        if runnable.replace(!runnable.get()) { Poll::Ready(()) } else { Poll::Pending }
+    }).await;
+}
+
 // Arm cleanup before the first submission. On cancellation the inner
 // offload drains the pinned reply before this guard releases the audit
 // or measurement, even on disconnect during its first batch.
@@ -572,9 +575,7 @@ async fn board_reply(code: u32, out: &mut Reply, runnable: &core::cell::Cell<boo
             pending.0 = 0;
             break n;
         }
-        poll_fn(|_| {
-            if runnable.replace(!runnable.get()) { Poll::Ready(()) } else { Poll::Pending }
-        }).await;
+        yield_turn(runnable).await;
     };
     out.len = (n.unsigned_abs() as usize).min(out.bytes.len());
     out.status = (n < 0) as _;
@@ -617,8 +618,8 @@ async fn answer(cmd: Command, runnable: &core::cell::Cell<bool>) -> Reply {
   Command::Boot(b,n)=>unsafe { offload(|| boot::answer(&b[..n],&mut out)) }.await,
   Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out,runnable).await{out.status=1;}Ok(())},
   Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},
-  Command::PowerOff=>out.write_str("Powering off.\r\n"),
-  Command::Reboot=>out.write_str("Restarting NativeOS.\r\n"),
+  Command::Power(Power::Off)=>out.write_str("Powering off.\r\n"),
+  Command::Power(Power::Reboot)=>out.write_str("Restarting NativeOS.\r\n"),
   Command::Unknown=>out.write_str("Unknown command. Type help.\r\n"),
   Command::Exit=>out.write_str("Goodbye.\r\n")
  };
@@ -628,7 +629,7 @@ async fn answer(cmd: Command, runnable: &core::cell::Cell<bool>) -> Reply {
 async fn serve<'a, 'b>(
     slot: &Slot,
     peer: &Slot,
-    reboot: &core::cell::Cell<Option<Command>>,
+    power: &core::cell::Cell<Option<Power>>,
     session: Session<'a, 'b>,
 ) -> Result<(), TransportError<Session<'a, 'b>>> {
     let mut packet = [0u8; 35000];
@@ -661,16 +662,10 @@ async fn serve<'a, 'b>(
                 channel.write_all_stderr(READ_ONLY).await?;
                 return channel.exit(1).await;
             }
-            if matches!(cmd,Command::Reboot|Command::PowerOff){reboot.set(Some(cmd));}
+            if let Command::Power(action) = cmd { power.set(Some(action)); }
             let reply = answer(cmd, runnable).await;
             channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
-            channel
-                .exit(if cmd == Command::Unknown {
-                    127
-                } else {
-                    reply.status
-                })
-                .await
+            channel.exit(if cmd == Command::Unknown { 127 } else { reply.status }).await
         }
         Request::Shell => {
             if observer {
@@ -682,49 +677,32 @@ async fn serve<'a, 'b>(
             let mut input = [0u8; 512];
             let mut used = 0;
             let mut overflow = false;
-            loop {
-                // Return the complete credit to the transport before writing replies.
-                let mut buf = [0u8; 1];
-                if channel.read_exact_stdin(&mut buf).await? == 0 {
-                    break;
-                }
-                for &b in &buf {
-                    match b {
-                        b'\n' | b'\r' => {
-                            if used == 0 && !overflow {
-                                continue;
-                            }
-                            let cmd = if overflow {
-                                Command::Unknown
-                            } else {
-                                parse(core::str::from_utf8(&input[..used]).unwrap_or(""))
-                            };
-                            if observer && !observable(cmd) {
-                                channel.write_all_stdout(READ_ONLY).await?;
-                                channel.write_all_stdout(b"lab> ").await?;
-                                used = 0;
-                                overflow = false;
-                                continue;
-                            }
+            // Return each byte of transport credit before writing a reply.
+            let mut byte = [0u8; 1];
+            while channel.read_exact_stdin(&mut byte).await? != 0 {
+                match byte[0] {
+                    b'\n' | b'\r' if used == 0 && !overflow => continue,
+                    b'\n' | b'\r' => {
+                        let cmd = if overflow { Command::Unknown }
+                            else { parse(core::str::from_utf8(&input[..used]).unwrap_or("")) };
+                        used = 0;
+                        overflow = false;
+                        if observer && !observable(cmd) {
+                            channel.write_all_stdout(READ_ONLY).await?;
+                        } else {
                             let reply = answer(cmd, runnable).await;
                             channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
-                            if matches!(cmd,Command::Reboot|Command::PowerOff) {
-                                reboot.set(Some(cmd));
-                            }
-                            if cmd == Command::Exit || reboot.get().is_some() {
-                                return channel.exit(0).await;
-                            }
-                            used = 0;
-                            overflow = false;
-                            channel.write_all_stdout(b"lab> ").await?;
+                            if let Command::Power(action) = cmd { power.set(Some(action)); }
+                            if cmd == Command::Exit || power.get().is_some() { break; }
                         }
-                        8 | 127 => used = used.saturating_sub(1),
-                        32..=126 if used < input.len() => {
-                            input[used] = b;
-                            used += 1;
-                        }
-                        _ => overflow = true,
+                        channel.write_all_stdout(b"lab> ").await?;
                     }
+                    8 | 127 => used = used.saturating_sub(1),
+                    b @ 32..=126 if used < input.len() => {
+                        input[used] = b;
+                        used += 1;
+                    }
+                    _ => overflow = true,
                 }
             }
             channel.exit(0).await
@@ -754,13 +732,28 @@ unsafe extern "C" {
     fn lab_keep_path(ip: u32, port: u16);
     fn lab_async_busy() -> i32;
 }
+fn interface(address: Ipv4Address, prefix: u8, rng: &mut ChaCha20Rng) -> Interface {
+    let mut config = Config::new(HardwareAddress::Ip);
+    config.random_seed = rng.next_u64();
+    let mut iface = Interface::new(config, &mut Link(None), now());
+    iface.update_ip_addrs(|ips| {
+        let _ = ips.push(IpCidr::new(address.into(), prefix));
+    });
+    iface
+}
+
+fn tcp_socket(buf: &mut [u8]) -> tcp::Socket<'_> {
+    let (rx, tx) = buf.split_at_mut(16384);
+    let mut socket = tcp::Socket::new(tcp::SocketBuffer::new(rx), tcp::SocketBuffer::new(tx));
+    socket.set_nagle_enabled(false);
+    socket.set_ack_delay(None);
+    socket
+}
+
 impl Slot {
     fn add<'a>(sockets: &mut SocketSet<'a>, buf: &'a mut [u8; 32768]) -> Self {
-        let (rx, tx) = buf.split_at_mut(16384);
-        let mut socket = tcp::Socket::new(tcp::SocketBuffer::new(rx), tcp::SocketBuffer::new(tx));
+        let mut socket = tcp_socket(buf);
         socket.set_timeout(Some(Duration::from_secs(300)));
-        socket.set_nagle_enabled(false);
-        socket.set_ack_delay(None);
         Self {
             handle: sockets.add(socket),
             role: Default::default(),
@@ -820,7 +813,7 @@ impl Slot {
             if !connected {
                 continue;
             }
-            let reboot = core::cell::Cell::new(None);
+            let power = core::cell::Cell::new(None);
             {
                 let session = Session {
                     stream: Stream { set, handle: self.handle },
@@ -830,7 +823,7 @@ impl Slot {
                     },
                     client,
                 };
-                let mut fut = core::pin::pin!(serve(self, peer, &reboot, session));
+                let mut fut = core::pin::pin!(serve(self, peer, &power, session));
                 let started = now();
                 poll_fn(|ctx| {
                     let timeout = if self.role.get() == Role::Idle { 20 } else { 900 };
@@ -843,10 +836,8 @@ impl Slot {
                             return Poll::Pending;
                         }
                         Poll::Ready(())
-                    } else if fut.as_mut().poll(ctx).is_ready() {
-                        Poll::Ready(())
                     } else {
-                        Poll::Pending
+                        fut.as_mut().poll(ctx).map(|_| ())
                     }
                 }).await;
             }
@@ -854,7 +845,7 @@ impl Slot {
             // relinquishing ownership. TCP close itself never holds the slot.
             self.runnable.set(false);
             if self.role.get() == Role::Primary { files::release().await; }
-            if reboot.get().is_none() {
+            if power.get().is_none() {
                 self.release(peer);
             }
             set.borrow_mut().get_mut::<tcp::Socket>(self.handle).close();
@@ -866,9 +857,9 @@ impl Slot {
                     Poll::Pending
                 }
             }).await;
-            match reboot.get() {
-                Some(Command::Reboot) => unsafe { lab_reboot() },
-                Some(Command::PowerOff) => unsafe { lab_poweroff() },
+            match power.get() {
+                Some(Power::Reboot) => unsafe { lab_reboot() },
+                Some(Power::Off) => unsafe { lab_poweroff() },
                 _ => continue,
             }
             // The C callbacks enqueue a request. A failed reset must not
@@ -961,13 +952,8 @@ unsafe fn run_ssh(ip: u32, keys: *const [u8; 64], seed: *const [u8; 32]) {
         return;
     }
     let mut rng = ChaCha20Rng::from_seed(*seed);
-    let mut config = Config::new(HardwareAddress::Ip);
-    config.random_seed = rng.next_u64();
-    let mut iface = Interface::new(config, &mut Link(None), now());
     let address = Ipv4Address::from(ip.to_be_bytes());
-    iface.update_ip_addrs(|ips| {
-        let _ = ips.push(IpCidr::new(address.into(), 24));
-    });
+    let mut iface = interface(address, 24, &mut rng);
     let mut ctx = Context::from_waker(Waker::noop());
     let mut storage = [const { SocketStorage::EMPTY }; 4];
     let mut sockets = SocketSet::new(&mut storage[..]);

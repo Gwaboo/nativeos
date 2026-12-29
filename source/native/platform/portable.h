@@ -3,6 +3,7 @@
 #ifndef NATIVE_PORTABLE_H
 #define NATIVE_PORTABLE_H
 #include "../packages/source.h"
+#include "../boot/disk/gpt.h"
 typedef struct {
     uint8_t magic[8],guid[16];
     uint64_t first,count;
@@ -18,9 +19,8 @@ static unsigned seed_size;
 static uint8_t seed_data[STORE_LIMIT];
 unsigned portable_seed(const uint8_t **out){*out=seed_data;return seed_size;}
 static int profile_valid(const NativeProfile *m){
-    static const uint8_t blank[16];
     return same_bytes(m->magic,(const uint8_t*)"NATIVE01",8)&&
-        !same_bytes(m->guid,blank,16)&&m->part&&m->ns!=UINT32_MAX&&
+        !dp_zero(m->guid,16)&&m->part&&m->ns!=UINT32_MAX&&
         m->first>=34&&m->count>=131072&&m->count<=UINT32_MAX&&m->first<=UINT64_MAX-m->count&&
         m->crc==~crc_feed(~0u,(const uint8_t*)m,offsetof(NativeProfile,crc));
 }
@@ -44,32 +44,25 @@ static int lab_range(uint64_t rel,unsigned n){
 static int portable_layout(BootDisk *d,uint32_t *serial){
     if(d->bytes!=512||d->blocks<131139||d->count<131072||d->count>UINT32_MAX||
        !d->read_one||!d->part||d->part>128||d->first>=d->blocks||d->count>d->blocks-d->first)return 0;
-    uint8_t guid[16]={0},empty[16]={0};
+    if(dp_zero(d->guid,16))return 0;
+    uint8_t identity[32]; // usable LBA range and disk GUID
     uint32_t want=0;
-    uint64_t lo=0,hi=0;
     for(unsigned copy=0;copy<2;copy++){
-        uint64_t h=copy?d->blocks-1:1,t=copy?d->blocks-33:2;
-        const uint8_t *p=d->read_one(h);
-        if(!p||!same_bytes(p,(const uint8_t*)"EFI PART",8)||u32le(p+8)!=0x10000||
-           u32le(p+12)!=92||u64le(p+24)!=h||u64le(p+32)!=(copy?1:d->blocks-1)||
-           u64le(p+72)!=t||u32le(p+80)!=128||u32le(p+84)!=128||
-           same_bytes(p+56,empty,16)||same_bytes(d->guid,empty,16))return 0;
-        uint32_t crc=crc_feed(crc_feed(~0u,p,16),empty,4);
-        if(~crc_feed(crc,p+20,72)!=u32le(p+16))return 0;
+        const uint8_t *p=d->read_one(copy?d->blocks-1:1);
+        if(!dp_header_valid(p,d->blocks,copy))return 0;
         if(!copy){
-            lo=u64le(p+40);hi=u64le(p+48);want=u32le(p+88);
-            if(lo<34||lo>hi||hi>=d->blocks-33)return 0;
-            for(unsigned j=0;j<16;j++)guid[j]=p[56+j];
-        }else if(!same_bytes(guid,p+56,16)||u32le(p+88)!=want||
-                 u64le(p+40)!=lo||u64le(p+48)!=hi)return 0;
-        crc=~0u;
+            __builtin_memcpy(identity,p+40,sizeof identity);
+            want=u32le(p+88);
+        }else if(!same_bytes(identity,p+40,sizeof identity)||u32le(p+88)!=want)return 0;
+        uint64_t lo=u64le(p+40),hi=u64le(p+48),t=u64le(p+72);
+        uint32_t crc=~0u;
         for(unsigned i=0;i<32;i++){
             p=d->read_one(t+i);
             if(!p)return 0;
             crc=crc_feed(crc,p,512);
             for(unsigned j=0;j<4;j++,p+=128){
                 int target=i*4+j+1==d->part;
-                if(!target&&same_bytes(p,empty,16))continue;
+                if(!target&&dp_zero(p,16))continue;
                 uint64_t a=u64le(p+32),b=u64le(p+40);
                 if(a<lo||b>hi||a>b)return 0;
                 if(target){

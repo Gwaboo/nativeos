@@ -42,10 +42,8 @@ static int nc_char(NcParser *p,unsigned i){
 static int nc_alpha(int c){return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||c=='_';}
 static int nc_digit(int c){return c>='0'&&c<='9';}
 static int nc_is(NcParser *p,const char *word){
-    if(p->token!=NC_NAME)return 0;
-    unsigned i=0;
-    while(i<p->name.len&&word[i]&&word[i]==p->source[p->name.pos+i])i++;
-    return i==p->name.len&&!word[i];
+    return p->token==NC_NAME&&p->name.len==__builtin_strlen(word)&&
+           !__builtin_memcmp(p->source+p->name.pos,word,p->name.len);
 }
 static void nc_next(NcParser *p){
     p->token=0;
@@ -116,10 +114,8 @@ static int nc_emit(NcParser *p,unsigned op,int32_t arg,unsigned line){
 static int nc_local(NcParser *p){
     for(unsigned i=0;i<p->locals;i++){
         NcName v=p->var[i];
-        if(v.len!=p->name.len)continue;
-        unsigned j=0;
-        while(j<v.len&&p->source[v.pos+j]==p->source[p->name.pos+j])j++;
-        if(j==v.len)return (int)i;
+        if(v.len==p->name.len&&!__builtin_memcmp(p->source+v.pos,p->source+p->name.pos,v.len))
+            return (int)i;
     }
     return -1;
 }
@@ -132,13 +128,10 @@ static unsigned nc_precedence(unsigned op){
 static int nc_expr(NcParser *p,unsigned min,unsigned depth){
     if(depth>=NC_DEPTH)return nc_error(p,"Expression too deep");
     unsigned tok=p->token,line=p->line;
-    if(tok==NC_VALUE){
-        if(!nc_emit(p,NC_VALUE,p->value,line))return 0;
-        nc_next(p);
-    }else if(tok==NC_NAME){
-        int i=nc_local(p);
-        if(i<0)return nc_error(p,"Unknown variable");
-        if(!nc_emit(p,NC_GET,i,line))return 0;
+    if(tok==NC_VALUE||tok==NC_NAME){
+        int32_t arg=tok==NC_NAME?nc_local(p):p->value;
+        if(tok==NC_NAME&&arg<0)return nc_error(p,"Unknown variable");
+        if(!nc_emit(p,tok==NC_NAME?NC_GET:NC_VALUE,arg,line))return 0;
         nc_next(p);
     }else if(nc_take(p,'(')){
         if(!nc_expr(p,1,depth+1)||!nc_need(p,')'))return 0;
@@ -163,25 +156,21 @@ static int nc_assignment(NcParser *p,int declaration){
     int slot=nc_local(p);
     NcName name=p->name;
     nc_next(p);
-    if(declaration){
-        if(slot>=0||p->locals==NC_VARS)return nc_error(p,"Duplicate or too many locals");
+    if(declaration&&(slot>=0||p->locals==NC_VARS))return nc_error(p,"Duplicate or too many locals");
+    if(!declaration&&slot<0)return nc_error(p,"Unknown variable");
+    unsigned op=p->token;
+    if(declaration||op=='='){
         if(!nc_need(p,'=')||!nc_expr(p,1,0))return 0;
-        slot=(int)p->locals;p->var[p->locals++]=name;
+        if(declaration){slot=(int)p->locals;p->var[p->locals++]=name;}
     }else{
-        if(slot<0)return nc_error(p,"Unknown variable");
-        unsigned op=p->token;
         nc_next(p);
-        if(op=='='){
+        if(!nc_emit(p,NC_GET,slot,line))return 0;
+        if(op==NC_INC||op==NC_DEC){
+            if(!nc_emit(p,NC_VALUE,1,line))return 0;
+        }else if(op==NC_ADD||op==NC_SUB||op==NC_MUL){
             if(!nc_expr(p,1,0))return 0;
-        }else{
-            if(!nc_emit(p,NC_GET,slot,line))return 0;
-            if(op==NC_INC||op==NC_DEC){
-                if(!nc_emit(p,NC_VALUE,1,line))return 0;
-            }else if(op==NC_ADD||op==NC_SUB||op==NC_MUL){
-                if(!nc_expr(p,1,0))return 0;
-            }else return nc_error(p,"Expected assignment");
-            if(!nc_emit(p,op==NC_MUL?'*':op==NC_SUB||op==NC_DEC?'-':'+',0,line))return 0;
-        }
+        }else return nc_error(p,"Expected assignment");
+        if(!nc_emit(p,op==NC_MUL?'*':op==NC_SUB||op==NC_DEC?'-':'+',0,line))return 0;
     }
     return nc_emit(p,NC_SET,slot,line);
 }

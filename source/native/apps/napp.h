@@ -19,10 +19,6 @@ typedef struct {
 typedef struct { uint32_t r[NAPP_REGS]; } NappState;
 typedef struct { int alarm;uint32_t ms; } NappResult;
 
-static int napp_is(const char *a,const char *b){
-    while(*a&&*a==*b){a++;b++;}
-    return *a==*b;
-}
 static char *napp_word(char **rest){
     char *s=*rest,*word=s;
     while(*s&&*s!=' ')s++;
@@ -65,7 +61,7 @@ static int napp_instruction(NappOp *ins,const char *name,char *args){
     static const char *const names[]={"set","add","sub","mul","mod","copy","seconds","ifzero",
                                       "after","cancel","stop"};
     unsigned op=0;
-    while(op<=NA_STOP&&!napp_is(name,names[op]))op++;
+    while(op<=NA_STOP&&__builtin_strcmp(name,names[op]))op++;
     if(op>NA_STOP)return 0;
     ins->op=op;
     if(op==NA_CANCEL||op==NA_STOP)return !*args;
@@ -107,27 +103,27 @@ static unsigned napp_parse(NappProgram *p,const uint8_t *src,unsigned bytes){
         while(*args==' ')args++;
         if(!*args||*args=='#')continue;
         if(!magic){
-            if(!napp_is(args,"NAPP 1"))return line;
+            if(__builtin_strcmp(args,"NAPP 1"))return line;
             magic=1;continue;
         }
         char *cmd=napp_word(&args);
-        if(napp_is(cmd,"on")){
+        if(!__builtin_strcmp(cmd,"on")){
             unsigned e=0;
-            while(e<NA_EVENTS&&!napp_is(args,events[e]))e++;
+            while(e<NA_EVENTS&&__builtin_strcmp(args,events[e]))e++;
             if(e==NA_EVENTS||(seen&(1u<<e))||(b&&!b->count))return line;
             seen|=1u<<e;b=p->block+e;b->first=used;
         }else if(b){
             if(used==NAPP_OPS||b->count==NAPP_BUDGET||!napp_instruction(p->code+used,cmd,args))return line;
             if(p->code[used].op==NA_AFTER)uses_timer=1;
             used++;b->count++;
-        }else if(napp_is(cmd,"title")){
+        }else if(!__builtin_strcmp(cmd,"title")){
             if(!napp_label(p->title,sizeof p->title,args,0))return line;
-        }else if(napp_is(cmd,"line")){
+        }else if(!__builtin_strcmp(cmd,"line")){
             uint32_t row;
             if(!napp_number(napp_word(&args),&row)||!row||row>NAPP_ROWS||
                !napp_label(p->line[row-1],sizeof p->line[0],args,1))return line;
             has_text=1;
-        }else if(napp_is(cmd,"bar")){
+        }else if(!__builtin_strcmp(cmd,"bar")){
             if(p->maximum||!napp_register(napp_word(&args),&p->bar)||
                !napp_number(args,&p->maximum)||!p->maximum)return line;
         }else return line;

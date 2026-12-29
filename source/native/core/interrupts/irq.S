@@ -76,17 +76,7 @@ other_vector:
     push %rdx
     push %rcx
 .Lack:
-    xorl %eax,%eax
-    cmpl $0,irq_x2(%rip)
-    je .Lmmio
-    movl $0x80b,%ecx
-    xorl %edx,%edx
-    wrmsr
-    jmp .Ldone
-.Lmmio:
-    movl $0xfee000b0,%ecx
-    movl %eax,(%rcx)
-.Ldone:
+    apic_eoi irq_x2
     pop %rcx
     pop %rdx
     pop %rax

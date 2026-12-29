@@ -24,9 +24,13 @@ typedef struct {
 } Panel;
 static int panel_valid;
 static unsigned paint_charts;
-static char *number(char *p,unsigned n){
+static char *number(char *p,uint64_t n){
     if(n>=10)p=number(p,n/10);
     *p++='0'+n%10;*p=0;return p;
+}
+static char *signed_number(char *p,int value){
+    if(value<0)*p++='-';
+    return number(p,value<0?0u-(unsigned)value:(unsigned)value);
 }
 static char *append_text(char *p,const char *s){
     while(*s)*p++=*s++;

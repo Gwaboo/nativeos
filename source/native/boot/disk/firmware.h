@@ -15,6 +15,7 @@ static int drive_open(EFI_HANDLE handle,SetupDrive *d){
     InstallTarget t={.device=handle,.media=b->Media->MediaId};
     EFI_DEVICE_PATH *end=setup_controller(DevicePathFromHandle(handle),&t);
     if(!end||!IsDevicePathEnd(end))return 0;
+    if(!d)return 1; // Filtering needs only the controller path, no IDENTIFY command.
     d->raw=b;d->blocks=b->Media->LastBlock+1;d->identity=t;
     setup_disk_name(&t,setup_buffer,d->model,d->serial);
     return 1;

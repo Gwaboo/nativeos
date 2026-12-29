@@ -23,11 +23,7 @@ pub(super) async fn release() {
     }
 }
 fn check(r: u32) -> Res<()> {
-    if r == 0 {
-        Ok(())
-    } else {
-        Err(r)
-    }
+    (r == 0).then_some(()).ok_or(r)
 }
 fn component(b: &[u8]) -> bool {
     !b.is_empty()
@@ -76,11 +72,13 @@ impl Path {
         check(unsafe { offload(|| ws_remote_open(self.ptr(), flags, &mut h)) }.await)?;
         Ok(h)
     }
-    async fn stat(&self) -> Res<[u32; 3]> {
-        let mut a = [0; 3];
-        check(unsafe { offload(|| ws_remote_stat(self.ptr(), 0, a.as_mut_ptr())) }.await)?;
-        Ok(a)
-    }
+}
+
+async fn stat(path: Option<&Path>, handle: u32) -> Res<[u32; 3]> {
+    let mut attrs = [0; 3];
+    let ptr = path.map_or(core::ptr::null(), Path::ptr);
+    check(unsafe { offload(|| ws_remote_stat(ptr, handle, attrs.as_mut_ptr())) }.await)?;
+    Ok(attrs)
 }
 // Share one budget across each command, including filtered directory entries.
 // Hand the executor a turn after 32 KiB or at most eight small operations.
@@ -104,13 +102,7 @@ impl Batch<'_> {
     }
     async fn yield_turn(&mut self) {
         self.bytes = 0;
-        poll_fn(|_| {
-            if self.runnable.replace(!self.runnable.get()) {
-                Poll::Ready(())
-            } else {
-                Poll::Pending
-            }
-        }).await;
+        yield_turn(self.runnable).await;
     }
 }
 async fn next(h: u32, name: &mut [u8; 256], batch: &mut Batch<'_>) -> Res<(usize, [u32; 3])> {
@@ -277,11 +269,7 @@ impl<'a> Packet<'a> {
     }
     fn handle(&mut self) -> Res<u32> {
         let h = u32::from_be_bytes(self.string()?.try_into().map_err(|_| 5u32)?);
-        if h == 0 {
-            Err(4)
-        } else {
-            Ok(h)
-        }
+        (h != 0).then_some(h).ok_or(4)
     }
     fn attrs(&mut self) -> Res<()> {
         let f = self.u32()?;
@@ -296,11 +284,7 @@ impl<'a> Packet<'a> {
         self.end()
     }
     fn end(&self) -> Res<()> {
-        if self.0.is_empty() {
-            Ok(())
-        } else {
-            Err(5)
-        }
+        self.0.is_empty().then_some(()).ok_or(5)
     }
 }
 // Responses contain one bounded name or up to 32 KiB of file data.
@@ -385,19 +369,11 @@ async fn process(op: u8, id: u32, mut p: Packet<'_>, o: &mut Out, batch: &mut Ba
             save(h, pos, b, batch).await?;
             return Err(0);
         }
-        7 | 17 => {
-            let path = p.path()?;
+        7 | 8 | 17 => {
+            let (path, handle) = if op == 8 { (None, p.handle()?) } else { (Some(p.path()?), 0) };
             p.end()?;
             o.start(105, id);
-            o.attrs(path.stat().await?)
-        }
-        8 => {
-            let h = p.handle()?;
-            p.end()?;
-            let mut a = [0; 3];
-            check(unsafe { offload(|| ws_remote_stat(core::ptr::null(), h, a.as_mut_ptr())) }.await)?;
-            o.start(105, id);
-            o.attrs(a)
+            o.attrs(stat(path.as_ref(), handle).await?)
         }
         12 => {
             let h = p.handle()?;
@@ -425,7 +401,7 @@ async fn process(op: u8, id: u32, mut p: Packet<'_>, o: &mut Out, batch: &mut Ba
         16 => {
             let path = p.path()?;
             p.end()?;
-            o.name(id, path.virtual_name(), path.stat().await?)
+            o.name(id, path.virtual_name(), stat(Some(&path), 0).await?)
         }
         _ => return Err(8),
     }

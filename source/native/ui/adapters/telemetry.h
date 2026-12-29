@@ -9,19 +9,20 @@ static int desktop_charts(void);
 static void refresh_devices(void);
 static uint64_t chart_time,wait_ticks,busy_prev[4];
 static unsigned refresh_status;
+static uint64_t sample_worker(unsigned i){
+    Worker w;
+    if(!worker_snapshot(i,&w)){panel.job[i]=4;return 0;}
+    uint64_t work=w.busy-busy_prev[i];
+    busy_prev[i]=w.busy;
+    panel.job[i]=w.active;
+    return work;
+}
 static void sample_load(NativeTimer *timer,uint64_t late){
     uint64_t now=timer->due+late,elapsed=now-chart_time;
     timer_set(now,now+ticks_ms(200),timer);
     chart_time=now;
     for(unsigned i=0;i<4;i++){
-        uint64_t work=elapsed>wait_ticks?elapsed-wait_ticks:0;
-        if(i){
-            Worker w;
-            if(worker_snapshot(i,&w)){
-                work=w.busy-busy_prev[i];busy_prev[i]=w.busy;
-                panel.job[i]=(uint8_t)w.active;
-            }else{panel.job[i]=4;work=0;}
-        }
+        uint64_t work=i?sample_worker(i):(elapsed>wait_ticks?elapsed-wait_ticks:0);
         loads[i]=work>=elapsed?100:(unsigned)((work*100+elapsed/2)/elapsed);
         uint8_t *line=panel.trace[i];
         for(unsigned j=1;j<HISTORY;j++)line[j-1]=line[j];
@@ -62,11 +63,7 @@ static void sample_status(NativeTimer *timer,uint64_t late){
 static void ui_begin(void){
     static NativeTimer chart={.fire=sample_load},stats={.fire=sample_status};
     chart_time=ticks();wait_ticks=0;
-    for(unsigned i=1;i<4;i++){
-        Worker w;
-        if(worker_snapshot(i,&w)){busy_prev[i]=w.busy;panel.job[i]=w.active;}
-        else panel.job[i]=4;
-    }
+    for(unsigned i=1;i<4;i++)sample_worker(i);
     panel.ram[HISTORY-1]=ram_in_use();panel.ram_free=available;
     timer_set(chart_time,chart_time+ticks_ms(200),&chart);
     timer_set(chart_time,chart_time+hz,&stats);

@@ -9,7 +9,7 @@ Live sessions use RAM, so copy out anything you want to keep before rebooting.
 ## Manage TinyCC offline
 
 Default builds install [TinyCC](../dev/tiny/README.md) automatically in a
-fresh workspace. Select **Store → TinyCC** and press **Enter** to open
+fresh workspace. Select **Store â†’ TinyCC** and press **Enter** to open
 Notepad. **Delete** removes the workspace package. **I** reinstalls it
 from the compressed copy in the EFI image, even without a catalogue or
 network connection. Removal persists on installed systems.
@@ -46,7 +46,7 @@ store remove alc255
 
 ## Install a matching audio driver
 
-Select an Intel HDA controller in **Settings → Devices**. A candidate has
+Select an Intel HDA controller in **Settings â†’ Devices**. A candidate has
 a **Store** button and the **S** shortcut. Either opens the filter row without
 probing the codec or starting a stream. Press **I** once to install the filter
 and the required ALC255 profile. Open **Sound** to identify the codec. If the
@@ -96,7 +96,7 @@ Publication to Pages and GitHub Releases is a separate release step.
 
 ## Trust and compatibility
 
-Native 21.8 ships generation 4 with Elapsed v2, Counter v1, ALC255 v1 and
+The bundled generation 4 catalogue includes Elapsed v2, Counter v1, ALC255 v1 and
 HDA Filter v1. The 21.1 generation 3 catalogue remains available in
 `docs/catalog/native-21.1.cat`. Its signed receipts and compact catalogue are
 accepted from 21.2 onward, subject to the usual version and generation checks.
@@ -186,7 +186,7 @@ if ($LASTEXITCODE) { throw 'Verification failed' }
 To select a new preview program, add `--filter PATH --filter-version 2`.
 For later releases advance the generation even for validity renewals. Keep
 published versions immutable and increment the corresponding version on
-every payload change. Choose 1–365 days of validity. Keep the example and
+every payload change. Choose 1â€“365 days of validity. Keep the example and
 expected result test in sync if changing Counter. Update `packages/seed/native.cat`
 and `../../docs/catalog/native.cat` with identical verified bytes. Run the
 checks below and test the image before releasing the file as `native.cat`.

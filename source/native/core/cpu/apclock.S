@@ -10,17 +10,7 @@
     push %rax
     push %rcx
     push %rdx
-    xorl %eax,%eax
-    cmpl $0,.Lpage+AP_X2APIC(%rip)
-    je .Lack_mmio
-    movl $0x80b,%ecx
-    xorl %edx,%edx
-    wrmsr
-    jmp .Lpop
-.Lack_mmio:
-    movl $0xfee000b0,%ecx
-    movl %eax,(%rcx)
-.Lpop:
+    apic_eoi .Lpage+AP_X2APIC
     pop %rdx
     pop %rcx
     pop %rax

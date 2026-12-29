@@ -8,12 +8,16 @@ static int setup_flag(CHAR16 *name){
     EFI_STATUS s=RT->GetVariable(name,&boot_global,NULL,&n,&v);
     return s==EFI_SUCCESS&&n==1&&v<=1?v:-1;
 }
-static int setup_loadable(EFI_LOADED_IMAGE *src,UINT8 *app,UINTN bytes){
-    EFI_DEVICE_PATH *path=FileDevicePath(src->DeviceHandle,BOOT_FILE);
-    if(!path)return 0;
-    EFI_HANDLE h=NULL;
-    EFI_STATUS r=BS->LoadImage(FALSE,setup_image,path,app,bytes,&h);
+static EFI_STATUS setup_load(EFI_HANDLE device,CHAR16 *name,UINT8 *app,UINTN bytes,EFI_HANDLE *child){
+    EFI_DEVICE_PATH *path=FileDevicePath(device,name);
+    if(!path)return EFI_OUT_OF_RESOURCES;
+    EFI_STATUS status=BS->LoadImage(FALSE,setup_image,path,app,bytes,child);
     FreePool(path);
+    return status;
+}
+static int setup_loadable(EFI_LOADED_IMAGE *src,UINT8 *app,UINTN bytes){
+    EFI_HANDLE h=NULL;
+    EFI_STATUS r=setup_load(src->DeviceHandle,BOOT_FILE,app,bytes,&h);
     if(h)BS->UnloadImage(h);
     if(EFI_ERROR(r)||!h){
         setup_note(L"   Firmware refused the EFI image (%r). No changes made.\r\n",r);
@@ -129,9 +133,7 @@ static EFI_HANDLE setup_windows(void){
         EFI_GUID esp=EFI_PART_TYPE_EFI_SYSTEM_PART_GUID;
         VOID *marker=NULL;
         InstallTarget t={0};
-        EFI_DEVICE_PATH *hd=setup_controller(DevicePathFromHandle(list[i]),&t);
-        if(!hd||hd->Type!=MEDIA_DEVICE_PATH||hd->SubType!=MEDIA_HARDDRIVE_DP||
-           DevicePathNodeLength(hd)!=42||!IsDevicePathEnd(NextDevicePathNode(hd))||
+        if(!storage_partition(setup_controller(DevicePathFromHandle(list[i]),&t),NULL)||
            BS->HandleProtocol(list[i],&esp,&marker)!=EFI_SUCCESS)continue;
         EFI_FILE_HANDLE root=LibOpenRoot(list[i]),f=NULL;
         if(!root)continue;
@@ -146,11 +148,8 @@ static EFI_HANDLE setup_windows(void){
     return found;
 }
 static EFI_STATUS setup_start_windows(EFI_HANDLE volume){
-    EFI_DEVICE_PATH *path=FileDevicePath(volume,WINDOWS_FILE);
-    if(!path)return EFI_OUT_OF_RESOURCES;
     EFI_HANDLE child=NULL;
-    EFI_STATUS s=BS->LoadImage(FALSE,setup_image,path,NULL,0,&child);
-    FreePool(path);
+    EFI_STATUS s=setup_load(volume,WINDOWS_FILE,NULL,0,&child);
     if(!EFI_ERROR(s)&&child)return BS->StartImage(child,NULL,NULL);
     if(child)BS->UnloadImage(child);
     return s;

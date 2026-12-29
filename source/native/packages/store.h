@@ -243,13 +243,21 @@ static int store_accepts(const StoreManifest *to){
 }
 // 0 means absent, negative means a read or shape error. Check the open
 // file's length, so a rename between path lookup and open cannot hide a tail.
-static int store_read(const char *path,void *data,unsigned cap){
+// A verification pass compares every byte through one page, even for TinyCC.
+static int store_file(const char *path,void *data,unsigned cap,const uint8_t *expected){
     unsigned h,n=0,a[3];
     int rc=ws_open(path,1,&h);
     if(rc)return rc==2?0:-1;
-    int ok=!ws_stat(NULL,h,a)&&!a[2]&&a[0]&&a[0]<=cap&&
-           !ws_io(h,0,0,data,a[0],&n)&&n==a[0];
-    return ws_close(h)||!ok?-1:(int)n;
+    int ok=!ws_stat(NULL,h,a)&&!a[2]&&a[0]&&a[0]<=cap;
+    for(unsigned off=0;ok&&off<a[0];off+=n){
+        unsigned size=a[0]-off;
+        if(expected&&size>4096)size=4096;
+        ok=!ws_io(h,0,off,data,size,&n)&&n==size&&(!expected||eq(data,expected+off,size));
+    }
+    return ws_close(h)||!ok?-1:(int)a[0];
+}
+static int store_read(const char *path,void *data,unsigned cap){
+    return store_file(path,data,cap,NULL);
 }
 static int store_folder(const char *path){
     unsigned a[3];
@@ -259,8 +267,9 @@ static int store_folder(const char *path){
 // Publish a new sibling only after close and byte-for-byte read-back. A
 // previous power cut may have stranded a staging file. Skip existing names
 // without truncating them. Only inactive receipt/cache slots are replaced.
-// The caller supplies a separate read-back buffer of at least size bytes.
-static int store_publish(const char *path,const void *src,unsigned size,int replace,uint8_t *check){
+static int store_write(const char *path,const void *src,unsigned size,int replace){
+    if(!size||size>INT32_MAX)return 0;
+    uint8_t check[4096];
     char tmp[112];
     unsigned h,n=0,a[3];
     for(unsigned k=0;;k++){
@@ -270,14 +279,10 @@ static int store_publish(const char *path,const void *src,unsigned size,int repl
     }
     if(ws_open(tmp,2|8|32,&h))return 0;
     int rc=ws_io(h,1,0,(uint8_t *)src,size,&n);
-    int ok=!ws_close(h)&&!rc&&n==size&&store_read(tmp,check,size)==(int)size&&
-           eq(src,check,size)&&(!replace||!ws_change(13,path,NULL))&&!ws_change(18,tmp,path);
+    int ok=!ws_close(h)&&!rc&&n==size&&store_file(tmp,check,size,src)==(int)size&&
+           (!replace||!ws_change(13,path,NULL))&&!ws_change(18,tmp,path);
     if(!ok)ws_change(13,tmp,NULL);
     return ok;
-}
-static int store_write(const char *path,const void *src,unsigned size,int replace){
-    uint8_t check[STORE_LIMIT];
-    return size&&size<=sizeof check&&store_publish(path,src,size,replace,check);
 }
 #ifdef NATIVE_TINYCC
 #include "compiler.h"
@@ -381,15 +386,19 @@ static void store_init(void){
     if(tiny_restore())store_status=catalog_status;
 #endif
 }
-// File and HTTPS callers enter the same validation and commit path. Copy
-// borrowed data before hashing, which may yield to unrelated device work.
-static inline int store_download(const uint8_t *bytes,unsigned size){
-    if(!bytes||size<=336||size>STORE_LIMIT)
-        return store_message("Incomplete or oversized catalogue.",0);
+// File and HTTPS callers share a private candidate across yielding validation.
+// Never hold the workspace lock while reading a removable drive.
+static int store_receive(const uint8_t *bytes,unsigned size,int local){
     if(store_busy||!ws_idle())return store_message("Workspace busy. Try again.",0);
     StoreBundle candidate={0},check;
-    cp((uint8_t *)&candidate,bytes,size);
     store_busy=1;
+    if(local){
+        unsigned a[3];
+        const char *path=ws_stat("/usb/native.cat",0,a)?"/workspace/native.cat":"/usb/native.cat";
+        int n=store_read(path,&candidate,sizeof candidate);
+        if(n<=0){store_busy=0;return store_message("Cannot read native.cat on USB or Workspace.",0);}
+        size=(unsigned)n;
+    }else cp((uint8_t *)&candidate,bytes,size);
     int valid=store_bundle_ok(&candidate,size);
     store_busy=0;
     if(!valid)return store_message("Invalid catalogue, signature or application.",0);
@@ -417,17 +426,10 @@ static inline int store_download(const uint8_t *bytes,unsigned size){
     return ok?store_message("Imported and verified native.cat.",1):
               store_message("Cannot save catalogue. Previous version retained.",0);
 }
-static int store_import(void){
-    uint8_t data[STORE_LIMIT];
-    unsigned a[3];
-    store_busy=1;
-    // USB media may be read only. Never hold the workspace lock while
-    // waiting for a removable drive, nor silently ignore an invalid file.
-    const char *path=ws_stat("/usb/native.cat",0,a)?"/workspace/native.cat":"/usb/native.cat";
-    int n=store_read(path,data,sizeof data);
-    store_busy=0;
-    if(n<=0)return store_message("Cannot read native.cat on USB or Workspace.",0);
-    return store_download(data,n);
+static inline int store_download(const uint8_t *bytes,unsigned size){
+    if(!bytes||size<=336||size>STORE_LIMIT)
+        return store_message("Incomplete or oversized catalogue.",0);
+    return store_receive(bytes,size,0);
 }
 static int store_commit(unsigned i,int remove){
     StoreSelection *s=store_active+i;
@@ -527,7 +529,7 @@ static int store_action(unsigned index,unsigned op){
     uint64_t total=0,available=0;
     if(op!=2&&volume_space(0,&total,&available)&&available<STORE_LIMIT+sizeof(StoreReceipt))
         return store_message("Not enough free space in Workspace.",0);
-    if(op==3)return store_import();
+    if(op==3)return store_receive(NULL,0,1);
     store_busy=1;
     ws_save_begin();
     int ok;

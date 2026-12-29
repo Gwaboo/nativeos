@@ -32,7 +32,7 @@ static int file_rows(void){
 }
 static void file_message(const char *s){copy_text(browser.status,sizeof browser.status,s);}
 static void file_list(void){
-    unsigned h,a[3];
+    unsigned h;
     browser.mode=FILE_LIST;browser.count=browser.more=browser.offset=browser.sel=0;
     desk.last_row=-1;
     if(!ws_idle()){file_message("Storage busy. Refresh when the transfer finishes.");return;}
@@ -50,20 +50,18 @@ static void file_list(void){
     }
     if(ws_open(browser.path,64,&h)){file_message("Folder unavailable. Go up or refresh.");return;}
     int r=0;
-    char name[257];
+    Item skipped;
     int first=browser.page*FILE_PAGE;
     int start=first&&FILE_CURSOR(h,browser.page,0)?first:0;
     for(int i=start;i<=first+FILE_PAGE;i++){
         // Save before the lookahead read so the next page keeps its first item.
         if(i!=start&&i%FILE_PAGE==0)(void)FILE_CURSOR(h,i/FILE_PAGE,1);
-        name[256]=0;
-        r=ws_next(h,name,a);
+        Item *it=i>=first&&browser.count<FILE_PAGE?browser.items+browser.count:&skipped;
+        r=next_item(h,it);
         if(r)break;
         if(i<first)continue;
         if(browser.count==FILE_PAGE){browser.more=1;break;}
-        Item *it=browser.items+browser.count++;
-        copy_text(it->name,sizeof it->name,name);
-        it->size=((uint64_t)a[2]<<32)|a[0];it->dir=(a[1]&0170000)==0040000;
+        browser.count++;
     }
     if(ws_close(h)||r>1){browser.count=0;file_message("Read interrupted. Refresh the folder.");return;}
     char *p=number(browser.status,browser.count);

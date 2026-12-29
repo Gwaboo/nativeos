@@ -1,16 +1,26 @@
 // The only supervisor code in the temporary address space. No C calls,
 // indirect branches or memory references through app-controlled registers.
 // The private TSS supplies RSP0 at the end of the transition page.
+#include "frame.h"
+// Frame lists run from low to high addresses. Emit pushes in reverse and
+// pops in order so each save and restore shares one register definition.
+.macro nx_regs op, reg, tail:vararg
+    .ifc \op,popq
+        popq %\reg
+    .endif
+    .ifnb \tail
+        nx_regs \op,\tail
+    .endif
+    .ifc \op,pushq
+        pushq %\reg
+    .endif
+.endm
+#define NX_HOST_REGS r15,r14,r13,r12,rbp,rbx
 .text
 .p2align 4
 .globl nx_enter,nx_vectors,nx_end
 nx_enter:
-    pushq %rbx
-    pushq %rbp
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    nx_regs pushq,NX_HOST_REGS
     movq %rsp,0(%rdi)
     movq %cr3,%rax
     movq %rax,8(%rdi)
@@ -40,21 +50,7 @@ nx_enter:
     movw %ax,%gs
     leaq 3928(%rdi),%rsp
     movq %rsi,%cr3
-    popq %r15
-    popq %r14
-    popq %r13
-    popq %r12
-    popq %r11
-    popq %r10
-    popq %r9
-    popq %r8
-    popq %rbp
-    popq %rdi
-    popq %rsi
-    popq %rdx
-    popq %rcx
-    popq %rbx
-    popq %rax
+    nx_regs popq,NX_FRAME_REGS
     addq $8,%rsp
     iretq
 
@@ -72,21 +68,7 @@ nx_vectors:
     .set nx_index,nx_index+1
 .endr
 .Lnx_exit:
-    pushq %rax
-    pushq %rbx
-    pushq %rcx
-    pushq %rdx
-    pushq %rsi
-    pushq %rdi
-    pushq %rbp
-    pushq %r8
-    pushq %r9
-    pushq %r10
-    pushq %r11
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
+    nx_regs pushq,NX_FRAME_REGS
     pushq $2
     popfq
     movq %rsp,%rdi
@@ -117,14 +99,10 @@ nx_vectors:
     movw 38(%rdi),%es
     movw 40(%rdi),%fs
     movw 42(%rdi),%gs
-    popq %r15
-    popq %r14
-    popq %r13
-    popq %r12
-    popq %rbp
-    popq %rbx
+    nx_regs popq,NX_HOST_REGS
     ret
 nx_end:
+.purgem nx_regs
 
 // Copied to the app's RX return page. These ABI 1.0 leaf functions
 // record requests in the app's own mailbox. The host checks the complete

@@ -4,7 +4,7 @@
 // selection issues writes. A plan is single-use after the first write.
 #ifndef NATIVE_DISK_PLAN_H
 #define NATIVE_DISK_PLAN_H
-#include "../../filesystem/volume.h"
+#include "gpt.h"
 
 typedef struct {
     void *ctx;
@@ -53,22 +53,8 @@ static inline void dp_put32(uint8_t *b,uint32_t n){
 static inline void dp_put64(uint8_t *b,uint64_t n){
     dp_put32(b,(uint32_t)n);dp_put32(b+4,(uint32_t)(n>>32));
 }
-static int dp_zero(const uint8_t *b,unsigned bytes){
-    while(bytes>=8){
-        uint64_t word;
-        __builtin_memcpy(&word,b,8);
-        if(word)return 0;
-        b+=8;bytes-=8;
-    }
-    while(bytes--)if(*b++)return 0;
-    return 1;
-}
 static uint32_t dp_crc(const void *p,unsigned n){return ~crc_feed(~0u,p,n);}
 static uint32_t dp_seal(const DiskPlan *p){return dp_crc(p,offsetof(DiskPlan,seal));}
-static uint32_t dp_header_crc(const uint8_t *h){
-    const uint8_t zeros[4]={0};
-    return ~crc_feed(crc_feed(crc_feed(~0u,h,16),zeros,4),h+20,72);
-}
 static int dp_read(const DiskIO *io,uint64_t lba,unsigned n,uint8_t *b){
     return n&&n<=DP_BATCH&&lba<io->blocks&&n<=io->blocks-lba&&io->read(io->ctx,lba,n,b);
 }
@@ -93,12 +79,7 @@ static int dp_check_headers(const DiskMap *m,uint64_t blocks){
     uint32_t crc=dp_crc(m->entries,sizeof m->entries);
     for(unsigned copy=0;copy<2;copy++){
         const uint8_t *h=m->header[copy];
-        if(!same_bytes(h,(const uint8_t *)"EFI PART",8)||u32le(h+8)!=0x10000||
-           u32le(h+12)!=92||u32le(h+16)!=dp_header_crc(h)||u32le(h+20)||
-           u64le(h+24)!=(copy?blocks-1:1)||u64le(h+32)!=(copy?1:blocks-1)||
-           u64le(h+40)<34||u64le(h+48)>=blocks-33||u64le(h+40)>u64le(h+48)||
-           dp_zero(h+56,16)||u64le(h+72)!=(copy?blocks-33:2)||
-           u32le(h+80)!=DP_ENTRIES||u32le(h+84)!=128||u32le(h+88)!=crc||
+        if(!dp_header_valid(h,blocks,copy)||u32le(h+20)||u32le(h+88)!=crc||
            !dp_zero(h+92,420))return 0;
     }
     return same_bytes(m->header[0]+40,m->header[1]+40,32);

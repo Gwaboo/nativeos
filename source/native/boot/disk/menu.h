@@ -9,7 +9,7 @@ static int choose_drive(SetupDrive *d){
     UINTN n=0;EFI_HANDLE *list=NULL;
     if(EFI_ERROR(BS->LocateHandleBuffer(ByProtocol,&BlockIoProtocol,NULL,&n,&list)))return 0;
     UINTN count=0;
-    for(UINTN i=0;i<n;i++)if(drive_open(list[i],d))list[count++]=list[i];
+    for(UINTN i=0;i<n;i++)if(drive_open(list[i],NULL))list[count++]=list[i];
     int result=0;
     for(UINTN page=0;;){
         setup_title(L"Install   /   Choose a drive");

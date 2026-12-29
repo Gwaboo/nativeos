@@ -44,12 +44,8 @@ impl Client {
         query: &'a mut [Option<dns::DnsQuery>],
         buf: &'a mut [u8],
     ) -> Self {
-        let (rx, tx) = buf.split_at_mut(16384);
-        let mut tcp = tcp::Socket::new(tcp::SocketBuffer::new(rx), tcp::SocketBuffer::new(tx));
-        tcp.set_nagle_enabled(false);
-        tcp.set_ack_delay(None);
         Self {
-            tcp: set.add(tcp),
+            tcp: set.add(tcp_socket(buf)),
             dns: set.add(dns::Socket::new(&[], query)),
             phase: Phase::Idle,
             end: Instant::from_millis(0),
@@ -196,12 +192,7 @@ impl Client {
 
 #[inline(never)]
 pub(super) fn run(ip: u32, mut rng: ChaCha20Rng) {
-    let mut config = Config::new(HardwareAddress::Ip);
-    config.random_seed = rng.next_u64();
-    let mut iface = Interface::new(config, &mut Link(None), now());
-    iface.update_ip_addrs(|ips| {
-        let _ = ips.push(IpCidr::new(Ipv4Address::from(ip.to_be_bytes()).into(), 32));
-    });
+    let mut iface = interface(Ipv4Address::from(ip.to_be_bytes()), 32, &mut rng);
     let mut storage = [const { SocketStorage::EMPTY }; 2];
     let mut sockets = SocketSet::new(&mut storage[..]);
     let mut query = [None];

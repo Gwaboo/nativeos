@@ -2,11 +2,7 @@
 
 The pinned [NTFS-3G source](https://deb.debian.org/debian/pool/main/n/ntfs-3g/ntfs-3g_2026.12.17.orig.tar.gz) is the upstream tarball mirrored by Debian. The SHA-256 in build.sh matches the [source package manifest](https://deb.debian.org/debian/pool/main/n/ntfs-3g/ntfs-3g_2026.12.17-1.dsc). See COPYING, COPYING.LIB and the individual source headers for attribution and terms. Preserve the full source and license notices when sharing builds. Review the applicable GPL terms before distributing a linked image.
 
-The x86-64 Linux build uses the checked-in configuration generated with
-
-```sh
-./configure --disable-ntfs-3g --disable-ntfsprogs --disable-shared --enable-static --disable-crypto --disable-ldconfig --disable-plugins
-```
+The [x86-64 configuration](config.h) contains the feature checks used by the selected NTFS-3G translation units and Native adapter. The build targets Linux GCC headers with Native providing the runtime. When updating the source tarball, recheck these macros with GCC `-E -dU` and run the read/write and removal tests on disposable NTFS images.
 
 The build extracts into a temporary directory, removes the unused locale conversion fallback in unistr.c and selects library functions with the linker. The adapter includes volume.c to reuse the log consistency check before allowing writes. It never opens a Unix device, starts FUSE, runs repair or replays a log. Native supplies the only block transport and uses the same 512-byte bounded USB volume for both filesystem engines.
 

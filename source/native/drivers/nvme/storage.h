@@ -63,7 +63,7 @@ typedef struct {UINT16 tail, head, phase, cid;} Cursor;
 // ESP client) reserves the entire set. Waiting writers preserve FIFO.
 enum { NV_BSP_READERS=3, NV_EXCLUSIVE=(1u<<(2+NV_PAIR_WORKERS))-1 };
 typedef struct NvWait {
-    struct NvWait *next;
+    struct NvWait *next,*prev;
     unsigned shared,mask,core;
     UINT32 id;
 } NvWait;
@@ -82,6 +82,7 @@ static struct {
     QueuePages *extra;
 } nv_admin;
 
+#include "boot/disk/path.h"
 // Match the PCI controller immediately preceding the boot namespace. Do not
 // probe unrelated controllers or guess an NSID when the path is ambiguous.
 static void storage_prepare(EFI_LOADED_IMAGE *image){
@@ -93,27 +94,16 @@ static void storage_prepare(EFI_LOADED_IMAGE *image){
     if(!node||EFI_ERROR(BS->LocateDevicePath(&PciIoProtocol,&node,&ctl))||
        EFI_ERROR(BS->HandleProtocol(ctl,&PciIoProtocol,(VOID**)&io))||!io)return;
     nv.stage=2;
-    if(node->Type!=MESSAGING_DEVICE_PATH)return;
 #ifdef NATIVE_PORTABLE
-    if(node->SubType==0x12&&DevicePathNodeLength(node)==10){
+    if(node->Type==MESSAGING_DEVICE_PATH&&node->SubType==0x12&&DevicePathNodeLength(node)==10){
         if(!ahci_direct((const UINT8 *)node))return;
         ahci.index=u16le((const UINT8 *)node+4);
         ahci.selected=1;
     }else
 #endif
-    {
-        if(node->SubType!=0x17||DevicePathNodeLength(node)!=16)return;
-        nv.ns=u32le((UINT8 *)node+4);
-        if(!nv.ns||nv.ns==0xffffffff)return;
-    }
-    node=NextDevicePathNode(node);
-    if(node->Type!=MEDIA_DEVICE_PATH||
-       node->SubType!=MEDIA_HARDDRIVE_DP||DevicePathNodeLength(node)!=42)return;
-    const UINT8 *hd=(const UINT8 *)node;
-    if(hd[40]!=2||hd[41]!=2||!IsDevicePathEnd(NextDevicePathNode(node)))return;
+    if(!storage_namespace(node,&nv.ns))return;
     BootDisk *d=&nv.vol.disk;
-    d->part=u32le(hd+4);d->first=u64le(hd+8);d->count=u64le(hd+16);
-    cp(d->guid,hd+24,16);
+    if(!storage_partition(NextDevicePathNode(node),d))return;
     EFI_BLOCK_IO *block=NULL;
     if(EFI_ERROR(BS->HandleProtocol(image->DeviceHandle,&BlockIoProtocol,(VOID**)&block))||
        !block||!block->Media||!block->Media->LogicalPartition||!block->Media->MediaPresent||
@@ -196,16 +186,6 @@ static inline UINT8 *nv_data(NvGroup *g){
 static int nv_queue_idle(void){
     return !nv.reserved&&!nv.first&&!channel_busy(&nv_io.lease)&&!channel_busy(&nv_peer.lease);
 }
-static inline void nv_rw(UINT32 *sq,UINT64 lba,unsigned sectors,int write){
-    sq[0]=write?1:2;
-    sq[1]=nv.ns;sq[10]=(UINT32)lba;sq[11]=lba>>32;
-    sq[12]=(sectors-1)|(write?(1u<<30):0); // force unit access for writes
-}
-static inline void nv_slot(Cursor *c,UINT32 *sq,UINTN buf){
-    sq[0]|=(UINT32)(++c->cid)<<16;
-    sq[6]=(UINT32)buf;sq[7]=buf>>32;
-    c->tail=(c->tail+1)%QDEPTH;
-}
 static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
     if(!storage_nvme())return 0; // includes raw NVMe diagnostic callers
     if(channel_busy(&g->lease)||(g==&nv_peer&&op!=LAB_READ))return 0;
@@ -215,9 +195,9 @@ static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,
     Cursor *c=&nv.cursor[q];
     QueuePages *page=&nv.dma->q[q];
     UINT32 *sq=page->sq[c->tail];
-    zero((UINT8 *)sq,64);
     UINTN buf=(UINTN)nv_data(g);
     if(!q){
+        zero((UINT8 *)sq,64);
         nv_admin.status=nv_admin.result=0;
         nv_admin.optional=op==SET_QUEUES||((op==CREATE_CQ||op==CREATE_SQ)&&lba);
         if(nv_admin.optional&&reg_get(0x1c)!=1){nv.err=0x10001;return 0;}
@@ -255,28 +235,25 @@ static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,
         // group waits. Skip its live CID interval, even across zero.
         NvGroup *other=nv_other(g);
         if(other->pending&&(UINT16)(other->cid-c->cid-1)<2*NV_READ_PAGES-1)c->cid=other->cid;
-        // The full range has passed validation. Publish one SQ tail only
-        // after all PRP1 pointers and command IDs are in their final slots.
-        while(n>8){
-            nv_rw(sq,lba,8,0);
-            nv_slot(c,sq,buf);
-            sq=page->sq[c->tail];zero((UINT8 *)sq,64);
-            lba+=8;buf+=4096;n-=8;pending=(pending<<1)|1;
-        }
-        nv_rw(sq,lba,n,op==LAB_WRITE);
         break;
     case ESP_READ: case ESP_WRITE:
         if(!esp_enabled||nv.stage!=20||!n||n>8||
            lba>=nv.vol.disk.count||n>nv.vol.disk.count-lba)return 0;
         lba+=nv.vol.disk.first;
-        nv_rw(sq,lba,n,op==ESP_WRITE);
         break;
     case READ_SECTOR:
         if(lba>=nv.vol.disk.blocks)return 0;
-        sq[0]=2;sq[1]=nv.ns;sq[10]=(UINT32)lba;sq[11]=lba>>32;break;
+        n=1;break;
     default:return 0;
     }
-    if(src)cp((UINT8 *)buf,src,n*512);
+    if(q){
+        pending=nv_payload(page->sq,&c->tail,&c->cid,nv.ns,buf,lba,n,src!=NULL);
+        if(src)cp((UINT8 *)buf,src,n*512);
+    }else{
+        sq[0]|=(UINT32)(++c->cid)<<16;
+        sq[6]=(UINT32)buf;sq[7]=buf>>32;
+        c->tail=(c->tail+1)%QDEPTH;
+    }
     UINT64 now=ticks();
     UINT32 id=channel_begin(&g->lease,channel_deadline(now,2*hz));
     g->q=q;g->pending=pending;
@@ -285,7 +262,6 @@ static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,
         g->watchdog=now+ticks_ms(10);
         g->seen=nv_irqs;g->waits=idle_waits;
     }
-    nv_slot(c,sq,buf);
     g->cid=c->cid;
     unsigned db=0x1000+2*q*nv.stride;
     dma_publish32((volatile UINT32 *)(UINTN)(nv.mmio+db),c->tail);
@@ -295,10 +271,6 @@ static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,
 static UINT32 nv_begin(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
     if(!nv_queue_idle()||io_busy(&nv))return 0;
     return nv_begin_group(&nv_io,op,lba,n,src);
-}
-static inline unsigned nv_match(NvGroup *g,UINT16 cid){
-    UINT16 back=(UINT16)(g->cid-cid);
-    return back<NV_READ_PAGES?g->pending&(1u<<back):0;
 }
 // Both clients can collect CQEs. Settle the peer's bits, but only its
 // original caller may release the lease or use the associated data.
@@ -320,8 +292,8 @@ static int nv_collect(NvGroup *g,Engine *e){
         dma_acquire();
         UINT32 info=cq[3];
         NvGroup *to=g;
-        unsigned bit=nv_match(g,(UINT16)info);
-        if(!bit){to=peer;bit=nv_match(peer,(UINT16)info);}
+        unsigned bit=nv_match(g->pending,g->cid,(UINT16)info);
+        if(!bit){to=peer;bit=nv_match(peer->pending,peer->cid,(UINT16)info);}
         UINT32 queue=cq[2];
         if((queue>>16)!=q||(UINT16)queue>=QDEPTH||to->q!=q||!bit){
             nv.err=0x10001;rc=IO_FAILED;break;
@@ -462,22 +434,16 @@ static int nv_reserve(NvWait *w){
     if(rc)return rc==IO_DONE;
     // Queue only the caller's own live record. A rejected or expired
     // reservation never posts a descriptor, copies data or retries a write.
+    w->prev=nv.last;
     if(nv.last)nv.last->next=w;
     else nv.first=w;
     nv.last=w;
     rc=io_probe(nv_admit,w,w,ticks()+8*hz,INT64_MAX);
-    if(nv.first==w){
-        nv.first=w->next;
-        if(!nv.first)nv.last=NULL;
-        else io_again=1;
-    }else{
-        // Independent readers can be admitted before a blocked predecessor.
-        NvWait *prev=nv.first;
-        while(prev->next!=w)prev=prev->next;
-        prev->next=w->next;
-        if(nv.last==w)nv.last=prev;
-        if(w->next)io_again=1;
-    }
+    // Independent readers can leave out of order. Unlink in constant time.
+    if(nv.first==w)nv.first=w->next;
+    else w->prev->next=w->next;
+    if(nv.last==w)nv.last=w->prev;
+    else{w->next->prev=w->prev;io_again=1;}
     return rc==IO_DONE;
 }
 static int nv_client_step(void *ctx,Engine *e){

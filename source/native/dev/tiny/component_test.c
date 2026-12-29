@@ -16,7 +16,10 @@ static void ws_save_end(void){assert(held&&!opened);held=0;}
 static int volume_space(unsigned i,uint64_t *total,uint64_t *available){
     assert(!i);*total=1<<20;*available=full?sizeof disk-1:*total;return 1;
 }
-static uint64_t pages_get(unsigned n,int flags){assert(!flags);return (uintptr_t)malloc(n*4096);}
+static uint64_t pages_get(unsigned n,int flags){
+    assert(!flags&&n==(TINY_PACKAGE_BYTES+4095)/4096);
+    return (uintptr_t)malloc(n*4096);
+}
 static void pages_put(uint64_t addr){free((void *)(uintptr_t)addr);}
 // Check both the pinned digest selection and the exact bytes passed to it.
 static int firmware_sha256(const uint8_t *data,uintptr_t n,const uint8_t *pin){
@@ -31,8 +34,8 @@ static int store_folder(const char *path){
     if(strcmp(path,STORE_DIR))folder=1;
     return 1;
 }
-static int store_publish(const char *path,const void *src,unsigned n,int replace,uint8_t *check){
-    assert(held&&folder&&replace==!!size&&n==sizeof disk&&check!=src&&*path);
+static int store_write(const char *path,const void *src,unsigned n,int replace){
+    assert(held&&folder&&replace==!!size&&n==sizeof disk&&*path);
     if(fail_stage)return 0;
     memcpy(disk,src,n);size=n;return 1;
 }

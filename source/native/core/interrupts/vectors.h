@@ -16,4 +16,20 @@
 #define VECTOR_NV 0xe2
 #define VECTOR_ETHER 0xe1
 #define VECTOR_SPURIOUS 0xff
+#ifdef __ASSEMBLER__
+// Caller saves RAX, RCX and RDX. Each core uses its own mode flag.
+.macro apic_eoi mode
+    xorl %eax,%eax
+    cmpl $0,\mode(%rip)
+    je 1f
+    movl $0x80b,%ecx
+    xorl %edx,%edx
+    wrmsr
+    jmp 2f
+1:
+    movl $0xfee000b0,%ecx
+    movl %eax,(%rcx)
+2:
+.endm
+#endif
 #endif

@@ -44,9 +44,7 @@ static void terminal_nx64(const char *path){
     if(rc==NX64_OPENED)terminal_line("Started x86-64 window.");
     else if(rc==NX64_RETURNED){
         if(*nx_output)terminal_line(nx_output);
-        char *out=append_text(line,"x86-64 returned ");
-        if(value<0)*out++='-';
-        number(out,value<0?0u-(unsigned)value:(unsigned)value);
+        signed_number(append_text(line,"x86-64 returned "),value);
         terminal_line(line);
     }else terminal_line(nx_reason?nx_reason:"x86-64 unavailable.");
 }

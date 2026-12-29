@@ -26,21 +26,9 @@ static int reader_submit(NvReader *r,Engine *turn){
     if(!left||left>NV_PAIR_READS*8||r->relative>=r->sectors||
        left>r->sectors-r->relative||!r->hw.qid||!r->rate||r->fault)return IO_FAILED;
     if(!channel_begin(&r->lease,channel_deadline(turn->now,2*r->rate)))return IO_FAILED;
-    uint64_t block=r->first+r->relative;
-    uint32_t (*ring)[16]=(void *)(uintptr_t)r->hw.dma;
     r->error=0;
-    for(unsigned i=0;left;i++){
-        unsigned n=left>8?8:left;
-        uint32_t *sq=ring[r->tail];
-        uint64_t data=r->hw.dma+8192+4096*i;
-        for(unsigned j=0;j<16;j++)sq[j]=0;
-        sq[0]=2|((uint32_t)++r->cid<<16);
-        sq[1]=r->hw.ns;sq[6]=(uint32_t)data;sq[7]=data>>32;
-        sq[10]=(uint32_t)block;sq[11]=block>>32;sq[12]=n-1;
-        r->tail=(r->tail+1)%NV_PAIR_DEPTH;
-        r->pending=(r->pending<<1)|1;
-        left-=n;block+=n;
-    }
+    r->pending=nv_payload((void *)(uintptr_t)r->hw.dma,&r->tail,&r->cid,r->hw.ns,
+                          r->hw.dma+8192,r->first+r->relative,left,0);
     dma_publish32(r->hw.submit,r->tail);
     turn->delay=r->rate/100;
     return IO_PENDING;
@@ -61,12 +49,11 @@ static int reader_step(void *ctx,unsigned events,Engine *turn){
         if(((info>>16)&1)!=r->phase)break;
         dma_acquire();
         uint32_t queue=cq[r->head][2];
-        unsigned back=(uint16_t)(r->cid-(uint16_t)info);
-        if((queue>>16)!=r->hw.qid||(uint16_t)queue>=NV_PAIR_DEPTH||
-           back>=NV_PAIR_READS||!(r->pending&(1u<<back)))
+        unsigned bit=nv_match(r->pending,r->cid,(uint16_t)info);
+        if((queue>>16)!=r->hw.qid||(uint16_t)queue>=NV_PAIR_DEPTH||!bit)
             return reader_fail(r,IO_FAILED);
         if(info>>17)r->error=1;
-        r->pending&=~(1u<<back);
+        r->pending&=~bit;
         if(++r->head==NV_PAIR_DEPTH){r->head=0;r->phase^=1;}
     }
     if(head!=r->head)*r->hw.complete=r->head;

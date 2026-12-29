@@ -8,9 +8,12 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     platform_prepare(sys);
     EFI_LOADED_IMAGE *loaded=NULL;
     if(EFI_ERROR(BS->HandleProtocol(image,&LoadedImageProtocol,(VOID**)&loaded)))loaded=NULL;
+    EFI_LOADED_IMAGE *installed=loaded;
 #ifdef NATIVE_PORTABLE
     EFI_STATUS choice=portable_select(image,loaded);
     if(choice!=EFI_SUCCESS)return choice;
+    // Live must not provision SSH or take ownership of an installed disk.
+    if(portable_live())installed=NULL;
 #endif
     if(!screen_open(640,360))return EFI_UNSUPPORTED;
     gpu_firmware();
@@ -22,20 +25,12 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     canvas_init((UINT32 *)(UINTN)frames);
     unsigned wall_pages=desktop_wallpaper(loaded);
     boot_clock_mark(&calibration,0);
-#ifdef NATIVE_PORTABLE
-    provisioned=!portable_live()&&read_keys(loaded);
-#else
-    provisioned=read_keys(loaded);
-#endif
+    provisioned=read_keys(installed);
     EFI_PHYSICAL_ADDRESS stack=0;
     UINTN net_pages=provisioned?2048:128;
     if(!EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,net_pages,&stack)))
         stack_top=(void *)(UINTN)(stack+net_pages*4096);
-#ifdef NATIVE_PORTABLE
-    if(!portable_live())storage_prepare(loaded);
-#else
-    storage_prepare(loaded);
-#endif
+    if(installed)storage_prepare(installed);
     visit_pci(pci_firmware);
     boot_clock_mark(&calibration,1);
     if(!hz)return EFI_DEVICE_ERROR;

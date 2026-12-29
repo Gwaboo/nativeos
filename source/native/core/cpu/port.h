@@ -15,12 +15,14 @@ typedef struct {
 // cannot be picked up by a racing interrupt or by another queue's wake.
 static inline int owner_post(QueueOwner *p,OwnerReply *reply,uint64_t end){
     volatile uint32_t *page=p->page;
-    if(!page||owner_busy(p))return 0;
+    if(!page||(!reply&&!p->late_irq)||owner_busy(p))return 0;
     int kick=page[AP_HINT/4]==UINT32_MAX;
     if(kick&&!speed_icr_idle())return 0;
-    uint32_t ticket=owner_word(&p->request)+1;
-    *reply=(OwnerReply){p,end,ticket};
-    owner_publish(&p->request,ticket);
+    if(reply){
+        uint32_t ticket=owner_word(&p->request)+1;
+        *reply=(OwnerReply){p,end,ticket};
+        owner_publish(&p->request,ticket);
+    }else owner_publish(&p->review,1);
     worker_publish(page,AP_QUEUE_REQ,page[AP_QUEUE_REQ/4]+1,kick);
     return 1;
 }
@@ -28,13 +30,7 @@ static inline int owner_post(QueueOwner *p,OwnerReply *reply,uint64_t end){
 // Request one owner-side check, without posting another hardware command
 // or replacing the original ticket and result.
 static inline int owner_recheck(QueueOwner *p){
-    volatile uint32_t *page=p->page;
-    if(!page||!p->late_irq||owner_busy(p))return 0;
-    int kick=page[AP_HINT/4]==UINT32_MAX;
-    if(kick&&!speed_icr_idle())return 0;
-    owner_publish(&p->review,1);
-    worker_publish(page,AP_QUEUE_REQ,page[AP_QUEUE_REQ/4]+1,kick);
-    return 1;
+    return owner_post(p,NULL,0);
 }
 static inline int owner_replied(const OwnerReply *r){
     return owner_word(&r->owner->done)==r->ticket;

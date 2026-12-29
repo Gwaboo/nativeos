@@ -41,15 +41,14 @@ static int tiny_change(int remove){
     uint64_t total,free_bytes;
     if(volume_space(0,&total,&free_bytes)&&free_bytes<TINY_PACKAGE_BYTES)
         return store_message("Not enough space for TinyCC.",0);
-    // Staging and read-back share a temporary allocation. Neither guest
-    // occupies the page pool between compilations.
-    uint64_t base=pages_get((2*TINY_PACKAGE_BYTES+4095)/4096,0);
+    // Store compares staged bytes in chunks. Only the unpacked pair needs pages.
+    uint64_t base=pages_get((TINY_PACKAGE_BYTES+4095)/4096,0);
     if(!base)return store_message("No memory to install TinyCC.",0);
     uint8_t *data=(uint8_t *)(uintptr_t)base;
     int ok=tiny_unpack(data,TINY_PACKAGE_BYTES,tiny_seed,sizeof tiny_seed)&&
         firmware_sha256(data,TINY_PACKAGE_BYTES,tiny_digest)&&
         store_folder(STORE_DIR)&&store_folder(TINY_DIR)&&
-        store_publish(TINY_FILE,data,TINY_PACKAGE_BYTES,!rc,data+TINY_PACKAGE_BYTES);
+        store_write(TINY_FILE,data,TINY_PACKAGE_BYTES,!rc);
     pages_put(base);
     if(!ok)return store_message("TinyCC installation failed. Retry from Store.",0);
     tiny_installed=1;

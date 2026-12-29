@@ -1,3 +1,4 @@
+#include "path.h"
 // Share the same controller and namespace rules across install and update.
 static EFI_DEVICE_PATH *setup_controller(EFI_DEVICE_PATH *path,InstallTarget *t){
     EFI_HANDLE ctl=NULL;
@@ -8,9 +9,7 @@ static EFI_DEVICE_PATH *setup_controller(EFI_DEVICE_PATH *path,InstallTarget *t)
        EFI_ERROR(pci->GetLocation(pci,&seg,&t->bus,&t->slot,&t->function))||seg||
        EFI_ERROR(pci->Pci.Read(pci,EfiPciIoWidthUint32,0,3,id))||
        path->Type!=MESSAGING_DEVICE_PATH)return NULL;
-    if((id[2]>>8)==0x010802&&path->SubType==0x17&&DevicePathNodeLength(path)==16){
-        t->profile.ns=u32le((UINT8*)path+4);
-        if(!t->profile.ns||t->profile.ns==UINT32_MAX)return NULL;
+    if((id[2]>>8)==0x010802&&storage_namespace(path,&t->profile.ns)){
         t->unit=t->profile.ns;
     }else if((id[2]>>8)==0x010601&&path->SubType==0x12&&DevicePathNodeLength(path)==10&&
              ahci_direct((const UINT8*)path)){
@@ -51,10 +50,10 @@ static int setup_nv_id(const InstallTarget *t,UINT8 *data){
     EFI_GUID protocol={0x52c78312,0x8edc,0x4233,{0x98,0xf2,0x1a,0x1a,0xa5,0xe3,0x88,0xa5}};
     EFI_DEVICE_PATH *node=DevicePathFromHandle(t->device);
     EFI_HANDLE ctl=NULL;
+    UINT32 ns;
     SetupNvPass *pass=NULL;
     if(!node||EFI_ERROR(BS->LocateDevicePath(&protocol,&node,&ctl))||
-       node->Type!=MESSAGING_DEVICE_PATH||node->SubType!=0x17||DevicePathNodeLength(node)!=16||
-       u32le((UINT8 *)node+4)!=t->profile.ns||
+       !storage_namespace(node,&ns)||ns!=t->profile.ns||
        EFI_ERROR(BS->HandleProtocol(ctl,&protocol,(VOID **)&pass))||!pass||!pass->submit||
        !pass->mode||pass->mode[1]>4096||(pass->mode[1]&&(UINTN)data%pass->mode[1]))return 0;
     // Opcode 06h, CDW10 valid, controller NSID zero, CDW10=1.
