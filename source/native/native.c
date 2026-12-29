@@ -55,11 +55,11 @@ static void run(void){
     wifi_probe();
     audio_probe();
     ui_first_frame();
+    io_start();
     storage_start();
     turbo_state=start_turbo(platform_power_allowed(nv.stage,nv.id));
     cpu_monitor_start();
     // Early handoff and calibration precede the first verified timer wake.
-    io_step=engine_progress;
 #ifdef NATIVE_VM_TEST
     speed_init(1);
     if(!naps)stop("VM AP timer wake");

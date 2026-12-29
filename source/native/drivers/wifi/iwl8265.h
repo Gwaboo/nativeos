@@ -25,7 +25,7 @@ static struct {
     unsigned offset,cal_count,cal_bytes,cal_types,cal_done;
     UINT8 *cal;
     unsigned cal_used,record[64],runtime,runtime_alive,runtime_ok,ack,init_events,init_bytes;
-    const UINT8 *response;
+    const UINT8 *response,*deferred;
     UINT64 permitted,scan_end,next,seen;
     unsigned stamp,quota_v2,dynamic_quota;
     unsigned want_scan,scanning,profile,scan_status,scan_channels,scan_frames,rx_channel;
@@ -47,7 +47,8 @@ static void wifi_probe(void){
     }
 }
 static int iwl_wait(unsigned reg,unsigned mask,unsigned value,unsigned ms){
-    return register_wait(wifi.regs+reg,4,mask,value,ticks_ms(ms),ticks_us(20));
+    RegisterCheck r={wifi.regs+reg,mask,value,4,0};
+    return register_match(&r,&wifi,ticks_ms(ms),ticks_us(20));
 }
 static void wifi_quiesce(void){
     if(!wifi.owned)return;
@@ -66,9 +67,9 @@ static void wifi_quiesce(void){
             if(c!=65535)pci_write16(d->key,d->msi+2,c&~1u);
             wifi.irq=0;
         }
-        if(IW(0x20)!=~0u){IW(0x20)|=128;waitms(6);}
+        if(IW(0x20)!=~0u){IW(0x20)|=128;io_delay(ticks_ms(6));}
     }
-    wifi.owned=wifi.scanning=0;wifi.response=NULL;
+    wifi.owned=wifi.scanning=0;wifi.response=wifi.deferred=NULL;
     // Never recycle pages after an unconfirmed DMA stop.
     if(idle&&wifi.dma){pages_put((UINTN)wifi.dma);wifi.dma=NULL;}
 }
@@ -99,7 +100,7 @@ static int iwl_claim(void){
     return 1;
 }
 static void iwl_settle(void){
-    settle_for(ticks_us(2));
+    io_delay(ticks_us(2));
 }
 static int iwl_radio_on(void){
     wifi.control=IW(0x24);
@@ -120,7 +121,7 @@ static __attribute__((cold)) int iwl_ready(unsigned phy){
     if(!iwl_claim()){wifi.status="Ownership unavailable";return 0;}
     // Reset invalidates the original ownership handshake. The 8265
     // requires 5-6 ms before requesting ownership and starting its clocks.
-    IW(0x20)|=128;waitms(6);
+    IW(0x20)|=128;io_delay(ticks_ms(6));
     if(!iwl_claim()){wifi.status="Post-reset ownership failed";return 0;}
     wifi.owned=1;
     IW(0x100)|=0x800000;IW(0x240)|=0xffff0000;IW(0)|=0x80000;
@@ -175,7 +176,7 @@ static int iwl_chunk(unsigned address,const UINT8 *src,unsigned n){
     IW(0x19c8)=address;
     IW(0x1948)=(UINTN)(wifi.dma+4096);IW(0x194c)=n;
     IW(0x1e28)=0x101003;IW(0x1e20)=0x80100000;
-    if(engine_finish(iwl_dma_done,NULL,NULL,ticks()+ticks_ms(50),ticks_ms(2))!=IO_DONE)return 0;
+    if(io_probe(iwl_dma_done,NULL,&wifi,ticks()+ticks_ms(50),ticks_ms(2))!=IO_DONE)return 0;
     IW(8)=0x08000000;IW(16)=3;
     (void)IW(8); // flush acknowledgements before reusing the stage
     wifi.loaded+=n;return 1;
@@ -237,7 +238,7 @@ static __attribute__((cold)) int iwl_boot(const IwlBundle *fw){
     if(!iwl_radio_on())return 0;
     // Hold the MAC request until we finish reading INIT notifications.
     const UINT8 *p=NULL;
-    int rc=engine_finish(iwl_alive,&p,NULL,ticks()+2*hz,ticks_ms(5));
+    int rc=io_probe(iwl_alive,&p,&wifi,ticks()+2*hz,ticks_ms(5));
     if(rc==IO_DONE){
         unsigned len=iwl_le(p)&0x3fff;
         if(wifi.runtime){

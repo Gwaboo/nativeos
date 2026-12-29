@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'if [ -n "${srv:-}" ]; then kill "$srv" 2>/dev/null || true; fi; rm -rf -- "$tmp"' EXIT
 bash ../../filesystem/ntfs/build.sh "$tmp/nt.o"
-gcc -Wall -O2 tun.c "$tmp/nt.o" ../../filesystem/workspace.c ../../filesystem/fatfs/ff.c "${CARGO_TARGET_DIR:-../../build/cargo}/release/liblabconsole.a" -o "$tmp/server"
+gcc -Wall -O2 tun.c ../../boot/stack.S "$tmp/nt.o" ../../filesystem/workspace.c ../../filesystem/fatfs/ff.c "${CARGO_TARGET_DIR:-../../build/cargo}/release/liblabconsole.a" -o "$tmp/server"
 cd "$tmp"
 for key in host good other; do ssh-keygen -q -t ed25519 -f "$key" -N ''; done
 python3 - <<'PY'
@@ -93,3 +93,4 @@ grep 'Live limits | 100/100 samples' limits
 grep 'External PROCHOT limit 0 ' limits
 grep 'PL1 17 | PL2 0' limits
 grep 'Live reasons OR 0x0400 | sticky log 0x0001' limits
+echo 'PASS alternate-stack TCP progress during SSH telemetry waits'

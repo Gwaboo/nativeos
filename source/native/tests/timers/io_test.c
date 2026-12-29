@@ -1,4 +1,4 @@
-// Simulate two independent controllers without any real MMIO or clocks.
+// Simulate two independent controllers without real MMIO or timed sleeps.
 #include <assert.h>
 #include <stdio.h>
 #include "native.c"
@@ -8,6 +8,71 @@ static void step(void *ctx){
     unsigned *called=ctx;
     (*called)++;
     engine_progress(NULL,0); // reentry cannot steal either completion
+}
+// Advance directly to the deadline. No hardware interrupt or delay required.
+static unsigned parks;
+static int at_deadline(IoRequest *r){
+    assert(r->step==probe_step);
+    ProbeWait *w=r->ctx;
+    Engine e={w->end,r->cap};
+    ++parks;
+    if(w->probe==register_probe&&r->owner){
+        RegisterCheck *reg=w->ctx;
+        assert(r->owner==reg->ptr);
+        *(volatile UINT32 *)reg->ptr=0x80001234u;
+    }
+    return r->step(r->ctx,&e);
+}
+static int second_probe(void *ctx){
+    return ++*(unsigned *)ctx==2;
+}
+static void probe_paths(void){
+    volatile UINT32 word=6;
+    volatile UINT8 byte=0xff;
+    io_park=at_deadline;
+    assert(io_register(&word,4,3,2,100,10));
+    assert(io_register(&byte,1,0xff,0xff,100,10));
+    word=~0u;
+    assert(!io_register(&word,4,3,3,100,10)&&!parks);
+    word=0;
+    assert(!io_register(&word,4,3,2,100,10)&&parks==1);
+    unsigned calls=0;
+    assert(io_probe(second_probe,&calls,NULL,100,10)==IO_DONE&&calls==2&&parks==2);
+    RegisterCheck phy={&word,1u<<31,1u<<31,4,0};
+    assert(register_match(&phy,(void *)&word,100,10)&&phy.value==0x80001234u&&parks==3);
+    io_park=NULL;
+    puts("PASS ready and absent registers skip parking, boundary completion wins");
+}
+static void usb_backlog(XHost *hc){
+    // A matching event leaves 33 coalesced descriptors and no further IRQ.
+    unsigned first=hc->head;
+    for(unsigned i=first;i<first+34;i++)hc->events[i][3]=(32u<<10)|hc->cycle;
+    hc->events[first][0]=0x4560;
+    hc->events[first][2]=(1u<<24)|7;
+    unsigned left=0;
+    XCompletion c={hc,0x4560,32,NULL,&left};
+    hc->due=usb_more=0;
+    assert(xdrain(&c)==IO_DONE&&left==7&&hc->head==first+1&&usb_more&&hc->due==1);
+    c.target=0;
+    hc->due=usb_more=0;
+    assert(xdrain(&c)==IO_PENDING&&hc->head==first+33&&usb_more&&hc->due==1);
+    hc->due=usb_more=0;
+    assert(xdrain(&c)==IO_PENDING&&hc->head==first+34&&!usb_more&&!hc->due);
+    puts("PASS xHCI target and batch limit preserve pending events without a second IRQ");
+}
+static void usb_timeout(XHost *hc){
+    XSlot hub={.host=hc,.ready=1,.port=2,.route=1,.pending=123};
+    XSlot child={.host=hc,.ready=1,.port=2,.route=0x21,.probe_due=42};
+    XSlot peer={.host=hc,.ready=1,.port=2,.route=3};
+    XSlot *slots[]={&hub,&child,&peer};
+    hc->slots_used=slots;hc->used=3;
+    parks=0;io_park=at_deadline;
+    assert(!xtransfer(&hub,0x1230,NULL,100)&&parks==1);
+    assert(hub.retiring&&!hub.ready&&!hub.pending&&hc->due==1);
+    assert(child.retiring&&!child.ready&&!child.probe_due);
+    assert(!peer.retiring&&peer.ready);
+    io_park=NULL;hc->slots_used=NULL;hc->used=0;
+    puts("PASS xHCI timed-out transfer retires only the affected branch");
 }
 static void completions(void){
     // A shared engine pass may observe a finished DMA alongside a pending one.
@@ -89,6 +154,7 @@ static void worker_wake(void){
     puts("PASS early device wake preserves worker probe, verified IPI removes probes");
 }
 int main(void){
+    probe_paths();
     completions();
     dma_lifetime();
     worker_wake();
@@ -101,7 +167,7 @@ int main(void){
         hosts[i].intr=(UINT8*)regs[i];
         rings[i][0][3]=(32u<<10)|1;
     }
-    xhosts=hosts;xhost_count=2;bar=1;
+    xhosts=hosts;xhost_count=2;bar=1;usb_polling=1;
     lab_transport(step,&called);
     engine_progress(hosts,0);
     assert(called==1&&!hosts[0].head&&hosts[1].head==1);
@@ -117,6 +183,8 @@ int main(void){
     assert(engine_poll(&e,xdrain,&request,20)==IO_PENDING&&e.delay==3);
     rings[0][1][0]=0x1230;rings[0][1][2]=1<<24;rings[0][1][3]=(33u<<10)|1;
     assert(engine_poll(&e,xdrain,&request,20)==IO_DONE&&hosts[0].head==2);
+    usb_backlog(hosts);
+    usb_timeout(hosts);
     nv_lifetime();
     puts("PASS I/O progress, owner exclusion, reentry, borrowed RX and cancelled sessions");
 }

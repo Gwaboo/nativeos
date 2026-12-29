@@ -28,7 +28,7 @@ static int usb_transfer(unsigned drive,UINT32 sector,unsigned count,UINT8 *dst,i
        (UINT64)sector+count>s->capacity/512)return 0;
     while(count){
         unsigned n=count>8?8:count;
-        UINT64 start=ticks();
+        UINT64 start=wr?ticks():0;
         int rc=bot_request(s,wr?0x2a:0x28,sector,n*512,dst);
         if(rc!=1){
             s->failed_phase=s->phase;

@@ -83,9 +83,52 @@ static void vm_async_read(void){
     if(nv_io.lease.state!=DMA_FREE||u16le(nv.dma->data+510)!=0xaa55)
         stop("VM NVMe async data");
 }
+// Exercise the release stack switch while a live caller owns a buffer.
+static unsigned vm_gate,vm_transport_steps;
+static void vm_release(NativeTimer *self,uint64_t late){
+    (void)self;
+    if(!pending_io||!interrupts_enabled()||late>hz/2)stop("VM timer during IO");
+    vm_gate++;
+}
+static void vm_pump(void *ctx){
+    if(!pending_io||ctx!=((ProbeWait *)pending_io->ctx)->ctx)stop("VM transport owner");
+    vm_transport_steps++;
+}
+static int vm_probe(void *ctx){
+    volatile UINT64 mark=0;
+    UINT64 *cookie=ctx;
+    if(*cookie!=0xfedcba9876543210ULL)stop("VM IO stack changed");
+    if(pending_io&&((UINTN)&mark<(UINTN)io_guard||
+       (UINTN)&mark>=(UINTN)io_guard+IO_STACK_PAGES*4096))stop("VM IO stack");
+    return vm_gate?IO_DONE:IO_PENDING;
+}
+static void vm_suspend_check(void){
+    UINT64 calls=suspended_io,cookie=0xfedcba9876543210ULL;
+    NativeTimer release={.fire=vm_release};
+    vm_gate=1;
+    if(io_probe(vm_probe,&cookie,NULL,0,1)!=IO_DONE||suspended_io!=calls)
+        stop("VM inline IO");
+    vm_gate=0;
+    UINTN saved=bar;
+    bar=1;ring->r[rd].flags=OWN;
+    lab_transport(vm_pump,&cookie);
+    timer_after_ms(5,&release);
+    int rc=io_probe(vm_probe,&cookie,&nv,ticks()+hz,hz);
+    lab_transport(NULL,NULL);bar=saved;
+    if(rc!=IO_DONE||!vm_transport_steps||vm_gate!=1||pending_io||suspended_io!=calls+1||
+       cookie!=0xfedcba9876543210ULL||timer_cancel(&release))stop("VM IO continuation");
+    vm_gate=0;
+    if(io_probe(vm_probe,&cookie,NULL,ticks()+ticks_ms(2),hz)!=IO_TIMEOUT||
+       pending_io||suspended_io!=calls+2)stop("VM IO timeout");
+}
+static int vm_captured(void *ctx){
+    (void)ctx;
+    return hd.captures?IO_DONE:IO_PENDING;
+}
 static void vm_check(void){
     vm_irq_check();
     vm_timer_check();
+    vm_suspend_check();
     unsigned features=SIMD_SSE2;
     if(cpu_leaf(1,0).c&(1u<<28)){
         features|=SIMD_AVX;
@@ -119,9 +162,9 @@ static void vm_check(void){
     if(sound.playing)stop("VM output mute");
     sound_action(SOUND_MUTE,1,0);
     if(!sound.listening)stop("VM input DMA start");
-    audio_end=ticks()+hz;
-    while(!hd.captures&&ticks()<audio_end){audio_service();engine_wait(audio_end,0);}
-    if(!hd.captures)stop("VM input DMA timeout");
+    // A parked block client must not starve the independent HDA ring.
+    if(io_probe(vm_captured,NULL,&nv,ticks()+hz,hz)!=IO_DONE)
+        stop("VM input DMA during IO");
     sound_action(SOUND_CLOSE,1,0);
     if(sound.listening||!sound.channels[1].muted)stop("VM mic mute");
     UINT64 free_before=available;
@@ -476,12 +519,12 @@ static void vm_check(void){
     CHECKJOB(worker_irqs>replies);
     CHECKJOB(vm_core(1,2,result)==-1);
     CHECKJOB(speed_all(15));
-    waitms(30);
+    io_delay(ticks_ms(30));
     for(unsigned k=1;k<=2;k++){
         CHECKJOB(vm_core(k,0,result)==1&&result[4]>1024);
         CHECKJOB(vm_core(k,4,result)==1&&result[2]==0);
     }
-    waitms(1100);
+    io_delay(ticks_ms(1100));
     CHECKJOB(vm_core(3,0,result)==1&&!result[2]&&result[5]>=hz);
     CHECKJOB(speed_pages[2][AP_TIMER_COUNT/4]>=2);
     if(turbo_state!=TURBO_SKIPPED)stop("Unexpected VM Turbo change");

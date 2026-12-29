@@ -93,7 +93,7 @@ static int nv_ready(void *ctx){
     return (status&1)==ready;
 }
 static int wait_ready(UINT32 ready){
-    return engine_finish(nv_ready,&ready,NULL,ticks()+5*hz,ticks_us(100))==IO_DONE;
+    return io_probe(nv_ready,&ready,NULL,ticks()+5*hz,ticks_us(100))==IO_DONE;
 }
 typedef struct {
     volatile UINT32 *entry;
@@ -215,7 +215,7 @@ static int submit_nv(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
     UINT32 id=nv_begin(op,lba,n,src);
     if(!id)return 0;
     UINT64 before=naps;
-    int rc=engine_join(nv_step,&id,NULL,hz);
+    int rc=io_await(nv_step,&id,&nv,hz);
     if(nv_io.q&&nv_irq_mode)nv_sleeps+=naps-before;
     return rc==IO_DONE;
 }

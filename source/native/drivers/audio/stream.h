@@ -4,6 +4,7 @@ enum { HA_PAGES=14, HA_OUT=4096, HA_SILENCE=9*4096, HA_IN=10*4096 };
 static unsigned ha_sd(unsigned in){return 128+32*hd.stream[in];}
 static int ha_stop(unsigned in){
     unsigned off=ha_sd(in);
+    hd.stopping&=~(1u<<in);
     HA32(0x20)&=~(1u<<hd.stream[in]);
     HA8(off)=0;
     if(!ha_wait(off,2,0)){hd.fault=1;return 0;}
@@ -52,23 +53,26 @@ static int ha_start(unsigned in){
     return 1;
 }
 static int ha_live(unsigned in){return sound_active(in)&&!sound_usb(in);}
-static void ha_service(void){
-    if(!ha_live(0)&&!ha_live(1))return;
-    UINT64 now=ticks();
+static inline int ha_active(void){
+    return hd.started&&(ha_live(0)||ha_live(1));
+}
+// Capture and acknowledge without issuing codec commands. A completed
+// stream stops DMA immediately. The control owner retires the route.
+static void ha_progress(UINT64 now){
     if(audio_irqs==hd.seen&&now<hd.next)return;
     hd.seen=audio_irqs;hd.next=now+ticks_ms(20);
     for(unsigned in=0;in<2;in++){
-        if(!ha_live(in))continue;
+        if(!ha_live(in)||(hd.stopping&(1u<<in)))continue;
         unsigned off=ha_sd(in),status=HA8(off+3)&0x1c,pos=HA32(off+4);
         if(status)HA8(off+3)=status;
         if(status&0x18){
-            ha_stop(in);sound.status="Audio DMA error";
+            HA8(off)=0;hd.stopping|=1u<<in;sound.status="Audio DMA error";
             if(in)sound.channels[1].muted=1;
         }else if(!in){
             if((status&4)||pos>=32768||now>=hd.end){
                 if((status&4)||pos>=32768)hd.complete++;
                 else sound.status="Output timeout";
-                ha_stop(0);
+                HA8(off)=0;hd.stopping|=1;
             }
         }else if(status&4){
             // Inspect the completed half only. Nothing is sent or saved.
@@ -78,8 +82,13 @@ static void ha_service(void){
         }
     }
 }
+static void ha_service(void){
+    if(!ha_active())return;
+    ha_progress(ticks());
+    if(hd.stopping&1)ha_stop(0);
+    if(hd.stopping&2)ha_stop(1);
+}
 static UINT64 ha_delay(UINT64 now,UINT64 delay){
-    if(!ha_live(0)&&!ha_live(1))return delay;
     if(audio_irqs!=hd.seen||now>=hd.next)return 0;
     return hd.next-now<delay?hd.next-now:delay;
 }

@@ -2,9 +2,17 @@
 static void engine_dispatch(void){
     timer_dispatch(ticks());
     audio_service();wifi_service();usb_service();
+    if(refresh_status){
+        refresh_status=paint_charts=0;
+        ui_update();
+    }else if(paint_charts){
+        paint_charts=0;
+        desk.dirty=1;
+    }
     desktop_tick();
 }
 static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
+    if(refresh_status||paint_charts)return 0;
     if(timers.woke){timers.woke=0;return 0;}
     Engine e={now,timer_delay(now,hz)};
     engine_due(&e,until);
@@ -46,22 +54,28 @@ void lab_irqs(uint64_t *v){
     v[15]=timers.fired;v[16]=timers.last_late;v[17]=timers.worst_late;v[18]=worker_irqs;
 }
 
-// The caller retains its DMA buffers and filesystem state. Only the
-// transport and independent event rings run here. Never start another
-// request or detach a slot recursively while it is in use.
+// No service below starts a second control transaction. The suspended
+// caller retains the filesystem, any open host transfer and its live stack.
+static int transport_ready(void){
+    return transport_step&&!rx_held&&!session_ended&&bar;
+}
 static unsigned io_dispatching;
-static void engine_progress(void *owner,UINT64 deadline){
+static void engine_progress(void *owner,unsigned backlog){
     if(io_dispatching)return;
     io_dispatching=1;
-    int network=transport_step&&!rx_held&&!session_ended&&bar;
-    if(network)transport_step(transport_arg);
-    usb_progress(owner);
-    if(deadline){
-        UINT64 now=ticks();
-        if(tick_before(now,deadline))engine_idle(now,deadline-now,network&&!session_ended);
+    if(transport_ready())transport_step(transport_arg);
+    // An IRQ is shared by all controllers. Sleeping hardware needs no ring
+    // walk on unrelated network, timer or storage interrupts.
+    static UINT64 seen;
+    UINT64 irq=usb_irqs;
+    if(xhost_count&&(irq!=seen||backlog||usb_polling)){
+        seen=irq;
+        usb_progress(owner);
     }
     io_dispatching=0;
 }
+
+#include "reactor.h"
 
 // Benchmarks do not hold any storage or device locks. Service the
 // desktop too, outside timed work. Limit redraw checks to once per ms.
@@ -70,6 +84,6 @@ static void benchmark_turn(void){
     UINT64 now=ticks();
     if(next&&tick_before(now,next))return;
     next=now+ticks_ms(1);
-    engine_progress(NULL,0);
+    engine_progress(NULL,usb_more);
     engine_dispatch();
 }

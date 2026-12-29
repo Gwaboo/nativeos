@@ -1,4 +1,4 @@
-// EP0 requests have one producer for both synchronous controls and
+// EP0 requests have one producer for both parked controls and
 // asynchronous keyboard LEDs. The caller owns the data until completion.
 static UINT64 xcontrol_post(XSlot *s,unsigned req,unsigned val,unsigned index,UINT8 *data,unsigned len){
     UINT64 setup=req|((UINT64)val<<16)|((UINT64)index<<32)|((UINT64)len<<48);
@@ -11,8 +11,9 @@ static UINT64 xcontrol_post(XSlot *s,unsigned req,unsigned val,unsigned index,UI
     return status;
 }
 static int xctrl(XSlot *s,unsigned req,unsigned val,unsigned index,unsigned len){
+    if(s->retiring)return 0;
     UINT64 status=xcontrol_post(s,req,val,index,s->data,len);
-    return xevent(s->host,status,32,NULL,NULL)==1;
+    return xtransfer(s,status,NULL,ticks_ms(500))==1&&!s->retiring;
 }
 enum { X_ISO_OUT=1,X_BULK_OUT=2,X_CONTROL=4,X_ISO_IN=5,X_BULK_IN=6,X_INTERRUPT_IN=7 };
 // The slot context tracks the highest enabled endpoint. EP0 (DCI 1)

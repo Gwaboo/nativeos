@@ -42,7 +42,7 @@ static void power_action(int off){
     if(nv.stage==20){
         note("Closing NVMe");
         reg_set(0x14,reg_get(0x14)|(1u<<14));
-        (void)register_wait((void *)(UINTN)(nv.mmio+0x1c),4,12,8,5*hz,ticks_ms(1));
+        (void)io_register((void *)(UINTN)(nv.mmio+0x1c),4,12,8,5*hz,ticks_ms(1));
     }
     if(off){
         note("Powering off");
@@ -53,7 +53,7 @@ static void power_action(int off){
         note("Restarting   /   ACPI reset");
         __asm__ volatile("outb %0,%w1"::"a"(reset_value),"d"(0xb2):"memory");
     }
-    waitms(500);
+    io_delay(ticks_ms(500));
     note("Reset failed. Power cycle.");
     lab_enabled=0;
     ws_disable();

@@ -1,5 +1,5 @@
 // Controller registers, DMA rings and command completion. The event
-// consumer forwards port and transfer events even during synchronous I/O.
+// consumer forwards port and transfer events even with a parked caller.
 static void xchange(XHost *,unsigned);
 static void xinput_event(XHost *,UINT64,unsigned,unsigned,unsigned);
 static void xwr(volatile UINT8 *p,unsigned off,UINT32 val){*(volatile UINT32 *)(p+off)=val;}
@@ -7,7 +7,7 @@ static void xaddr(volatile UINT8 *p,unsigned off,UINT64 val){
     xwr(p,off,val);xwr(p,off+4,val>>32);
 }
 static int xwait(volatile UINT8 *p,unsigned off,UINT32 mask,UINT32 want){
-    return register_wait(p+off,4,mask,want,hz,ticks_us(100));
+    return io_register(p+off,4,mask,want,hz,ticks_us(100));
 }
 static void *xpage(unsigned n){
     UINT8 *p=(void *)(UINTN)pages_get(n,1);
@@ -48,7 +48,7 @@ typedef struct {
 static int xdrain(void *ctx){
     XCompletion *c=ctx;
     XHost *hc=c->hc;
-    for(unsigned scanned=0;scanned<256;scanned++){
+    for(unsigned scanned=0;scanned<32;scanned++){
         volatile UINT32 *p=hc->events[hc->head];
         if((p[3]&1)!=hc->cycle)return IO_PENDING;
         fence();
@@ -65,17 +65,28 @@ static int xdrain(void *ctx){
         if(c->target&&ptr==c->target&&kind==c->type){
             if(c->slot)*c->slot=id;
             if(c->residual)*c->residual=status&0xffffff;
+            if((hc->events[hc->head][3]&1)==hc->cycle){hc->due=1;usb_more=1;}
             hc->code=result;return result?(int)result:IO_FAILED;
         }
         if(kind==32)xinput_event(hc,ptr,id,result,status&0xffffff);
     }
+    // Interrupt moderation can coalesce more than one batch. A ready
+    // descriptor must force another turn without waiting for a new IRQ.
+    if((hc->events[hc->head][3]&1)==hc->cycle){hc->due=1;usb_more=1;}
     return IO_PENDING;
 }
 static unsigned xevent_limit(XHost *hc,UINT64 target,unsigned type,unsigned *slot,unsigned *residual,UINT64 limit){
     XCompletion c={hc,target,type,slot,residual};
     if(!target){xdrain(&c);return 0;}
-    int rc=engine_finish(xdrain,&c,hc,ticks()+limit,hc->mode?ticks_ms(1):ticks_us(20));
+    int rc=io_probe(xdrain,&c,hc,ticks()+limit,hc->mode?ticks_ms(1):ticks_us(20));
     return rc>0?(unsigned)rc:0;
+}
+// A timed-out endpoint may still own its data page. Detach the branch
+// before anyone can post another transfer to the same DMA storage.
+static unsigned xtransfer(XSlot *s,UINT64 target,unsigned *left,UINT64 limit){
+    unsigned code=xevent_limit(s->host,target,32,NULL,left,limit);
+    if(!code)retire_branch(s->host,s->port,s->route);
+    return code;
 }
 static unsigned xevent(XHost *hc,UINT64 target,unsigned type,unsigned *slot,unsigned *residual){
     return xevent_limit(hc,target,type,slot,residual,ticks_ms(500));
@@ -123,7 +134,7 @@ static int xstart(XHost *hc,Device *d){
     if(!xwait(hc->op,4,2048,0))return 0;
     xwr(hc->op,0,0);
     if(!xwait(hc->op,4,1,1))return 0;
-    xwr(hc->op,0,2);waitms(1);
+    xwr(hc->op,0,2);io_delay(ticks_ms(1));
     if(!xwait(hc->op,0,2,0)||!xwait(hc->op,4,2048,0)||!(mm32(hc->op,8)&1))return 0;
     hc->state=4;
     // The DCBAA, event ring segment table and scratchpad pointer array

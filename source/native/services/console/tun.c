@@ -12,11 +12,13 @@
 #include <sys/random.h>
 #include <poll.h>
 #include <assert.h>
-static int fd;
+#include "../../core/continuation.h"
+static int fd,console_active;
+static unsigned servicing,probes;
 extern int ws_mount(void);
 extern void console_run(uint32_t ip, const unsigned char *keys,const unsigned char *seed);
 uint64_t lab_time(void){struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts);return ts.tv_sec*1000ULL+ts.tv_nsec/1000000;}
-void lab_wait(uint64_t us){(void)us;}
+void lab_wait(uint64_t us){(void)us;assert(!servicing);}
 static void (*progress_step)(void *);
 static void *progress_arg;
 void lab_transport(void (*step)(void *),void *arg){
@@ -53,9 +55,31 @@ typedef size_t UINTN;
 static uint8_t hop[6]={2,0,0,1,2,0};
 static UINT8 rx[1536],tx[1536];
 static int borrowed;
+// Exercise the real cooperative switch with the Rust future still pinned
+// on the foreground stack. A borrowed transport turn must never idle.
+static _Alignas(16) uint64_t service_mem[IO_STACK_PAGES*4096/sizeof(uint64_t)];
+static uint64_t *saved;
+static void transport_loop(void){
+ for(;;){
+  progress_step(progress_arg);
+  io_switch(&saved);
+ }
+}
+static void test_progress(void){
+ assert(progress_step&&!servicing&&!borrowed);
+ servicing=1;probes=0;
+ io_switch(&saved);
+ assert(probes==1&&!borrowed&&service_mem[0]==IO_GUARD);
+ servicing=0;
+}
 int lab_read(const unsigned char **buf){
  assert(!borrowed);
- struct pollfd p={.fd=fd,.events=POLLIN}; if(poll(&p,1,1)<=0)return 0;
+ struct pollfd p={.fd=fd,.events=POLLIN};
+ if(servicing){
+  assert((uintptr_t)&p-(uintptr_t)service_mem<sizeof(service_mem));
+  probes++;
+ }
+ if(poll(&p,1,servicing?0:1)<=0)return 0;
  int n=read(fd,rx+14,1500);
  if(n<40||rx[23]!=6)return 0;
  if((rx[47]&0x17)==2&&!established_path.port)hop[5]++;
@@ -83,6 +107,7 @@ void lab_display(uint32_t id){if(id>=2)fprintf(stderr,"display %u\n",id);}
 void lab_fault(void){abort();}
 int main(void){
  unsigned char keys[64],seed[32];
+ saved=io_frame(service_mem,transport_loop);
  assert(read(0,keys,64)==64 && getrandom(seed,32,0)==32);
  fd=open("/dev/net/tun",O_RDWR);
  struct ifreq ifr={.ifr_name="labtun",.ifr_flags=IFF_TUN|IFF_NO_PI};
@@ -90,6 +115,7 @@ int main(void){
  if(getenv("LAB_TEST_WORKSPACE"))assert(ws_mount());
  extern int ws_usb_mount(unsigned);
  if(getenv("LAB_TEST_USB"))for(unsigned i=0;i<7;i++)assert(ws_usb_mount(i));
+ console_active=1;
  console_run(0xc0000202,keys,seed);
  return 1;
 }
@@ -101,6 +127,7 @@ static int test_blocks(const char *env,int wr,uint32_t rel,unsigned count,uint8_
  off_t size=lseek(d,0,SEEK_END),off=(off_t)rel*512;
  size_t len=(size_t)count*512;
  int ok=count && off<=size && len<=(uint64_t)(size-off);
+ if(ok&&console_active)test_progress(); // Initial mounts precede console_run.
  if(ok)ok=(wr?pwrite(d,buf,len,off):pread(d,buf,len,off))==(ssize_t)len;
  if(ok&&wr)ok=fsync(d)==0;
  close(d);return ok;
@@ -181,7 +208,8 @@ int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *name){
 }
 
 int lab_sample(unsigned mode,uint64_t *v,int first){
- if(first){assert(progress_step);progress_step(progress_arg);return -1;}
+ assert(mode==2||mode==3);
+ if(first){test_progress();return -1;}
  if(!lab_telemetry(mode,v,NULL))return 0;
  v[12]=mode==3?10000:100000;
  return mode==3?100:997;

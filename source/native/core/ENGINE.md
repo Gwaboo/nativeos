@@ -1,8 +1,8 @@
 # Native execution engine
 
-This is the design for post-boot execution. The migration table below separates the
-rules implemented in this tree from the work still required in drivers. Early boot,
-firmware runtime services and final power transitions have separate constraints.
+Native runs one cooperative event loop per online core. Core 0 shares a single
+wait path across drivers. Each worker receives work only from explicit commands.
+The table below lists what can run during a device wait and what remains serialized.
 
 ## Ownership
 
@@ -74,11 +74,11 @@ from per-core timer interrupts. Lateness counters currently cover core 0.
    input is the local TSC sample and the current maximum delay. Check readiness
    once. Return `IO_PENDING` after shortening the delay to any earlier timeout
    or retry. Return `IO_DONE`, `IO_TIMEOUT` or `IO_FAILED` for a final result.
-3. In a resumable client, persist the ticket and yield after each pending
-   result. Fold its delay into the next sleep decision, including any earlier
-   device wake. Keep the original deadline. Consume or copy the completed data
-   before another owner can submit. A compatibility caller can temporarily use
-   `engine_join` to preserve a synchronous interface.
+3. For a driver with a ticket, call `io_await` after submission. For a simple
+   ready flag use `io_probe` with an absolute deadline. `io_register` performs
+   one volatile read before calculating any timeout. `io_delay` represents an
+   unconditional settling interval. Keep each context live through completion.
+   A pending call suspends its caller until the engine returns a final result.
 4. Use the same step for normal completion, missed-interrupt recovery and
    timeout. Never reissue an operation to check progress. Keep driver probes
    free of recursive calls to the desktop, transport client or filesystem.
@@ -132,28 +132,39 @@ tick. Compare median, p99, maximum, skipped periods, underruns and timeouts agai
 the same workload. Keep instrumentation outside the release IRQ path. A host
 benchmark with simulated registers cannot establish a physical interrupt bound.
 
-## Migration and acceptance
+## How a pending call resumes
 
-| Area | In this implementation | Remaining work |
+A ready request returns directly. A pending request leaves a small record on
+the caller's stack. Core 0 switches to one 32 KiB stack reserved at startup.
+The switch saves six SysV callee-saved registers and the stack pointer. The
+foreground stack, DMA buffers and pinned console future stay in place. All code
+on this path uses the same floating-point control mode. Interrupt handlers do
+not switch tasks. A stack marker is checked before the caller resumes.
+
+Each turn samples the TSC, probes the active request once and dispatches due
+timers even if the request just completed. If work remains, the engine services
+independent events and combines the next retry, device watchdogs and timer
+queue head into a one-shot wake. A pending IRQ or batch of ready USB events
+keeps the core runnable. Only the active owner consumes its completion ring.
+Callbacks must never start a second wait. The dispatcher rejects nested parking.
+
+| Area | During a wait | Limit |
 | --- | --- | --- |
-| Timers | Single queue implementation on all four CPUs, eight callbacks per turn, worker benchmark expiry and cancellation | Measure physical wake and dispatch latency under contention |
-| Worker events | Explicit targets, monitored commands, reply interrupts and bounded recovery | Test physical MONITOR/MWAIT and x2APIC delivery on the Dell |
-| NVMe | Split submit and one-step completion, one exclusive page, IRQ watchdog, quarantine on unverified retirement | Convert production filesystem clients to resume asynchronously. A failed controller currently stays offline until reboot |
-| USB | DMA rings, interrupt wakeups, incremental attach and probe logic | Persist control and storage transaction state across turns, drain before slot reuse |
-| Wi-Fi and audio | Device-specific service routines and deadline hints | Split firmware, command, codec and reset waits. Validate stream refill margins |
-| Ethernet | Interrupt-driven receive when MSI is active | Convert remaining reset and register waits. Preserve fallback checks on hardware without interrupts |
-| Desktop, SSH and files | Timed observations and worker requests can yield | Carry file cursors and operation results through UI, SFTP and volume adapters. Bound redraw and filesystem work |
+| Timer queues | Up to eight due callbacks per turn on each CPU | Measure wake and dispatch latency on the physical Dell |
+| Workers | Explicit core selection, local alarms and reply interrupts | A missing reply still needs a bounded timeout |
+| NVMe | One submitted command holds the shared data page | An unverified retirement quarantines the page until reboot |
+| USB | Drain up to 32 events per host and preserve remaining work. The active host also routes unrelated events | A timed-out transfer retires its branch. Only confirmed Disable Slot releases its pages |
+| HD Audio | Capture DMA and stop completed streams during storage, xHCI and radio requests | Route changes return to foreground control |
+| Wi-Fi | Collect beacons and acknowledgements during storage and xHCI requests | Keep a pending station transition on its RX page until control resumes |
+| Ethernet | The console can lend TCP processing when no receive buffer is borrowed | Hardware without MSI uses timed readiness checks |
+| Desktop and files | Collect input and chart samples. Coalesce redraw and volume requests | File APIs, desktop actions and the SSH command executor remain serialized |
 
-The VM submits an NVMe sector read, runs independent work and then steps the
-completion. Production block callers still use the synchronous join adapter.
-During a join only independent USB rings and transport can progress. The
-foreground may miss deadlines while that caller holds its state.
-
-Keep synchronous adapters only while their caller owns stack-based state. Migrate
-one vertical path at a time from submission to client completion. Keep the old
-buffer pinned until all layers can yield. Test success, timeout, late completion,
-disconnect, saturation, immediate rearm and lost wake before removing each adapter.
-Do not call the full dispatcher recursively to simulate asynchronous I/O.
+The filesystem and desktop can still delay one another. A parked operation lets
+independent events run, but a second file command waits for the first. CPU-only
+work between waits runs cooperatively. Early storage startup and APIC delivery
+checks precede reliable interrupt sleep. They use polling, as do workers without
+MONITOR/MWAIT. Entropy acquisition uses bounded RDSEED retries. This design
+does not promise zero blocking or a hard upper bound on interrupt latency.
 
 ## Code map and checks
 
@@ -164,6 +175,7 @@ Paths are relative to `source/native`.
 | Deadline order, fair batches, wrap and cancellation | `core/timers/queue.h`, `core/timers/timer.h` | `tests/timers/timer_test.c`, `tests/timers/alarm_test.c` |
 | Worker-local scheduling and publication | `core/cpu/worker.c`, `core/cpu/speed.S`, `core/cpu/apclock.S` | `tests/cpu/worker_test.c` |
 | Deadline fold, completion and quarantine | `core/engine.h`, `core/io.h`, `core/dma.h`, `drivers/nvme/storage.h` | `tests/timers/io_test.c` |
+| Call suspension and stack lifetime | `core/continuation.h`, `core/reactor.h`, `boot/stack.S` | `tests/vm/boot.h`, `services/console/check-dual.sh` |
 | IRQ delivery and independent device progress | `core/interrupts/irq.S`, `core/dispatch.h` | `tests/vm/boot.h`, `services/console/check.sh` |
 
 On x86-64 the queue is 48 bytes, each timer 24 bytes and a DMA lease 16 bytes.

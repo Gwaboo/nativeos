@@ -9,6 +9,7 @@ static void desktop_start(void);
 static int desktop_charts(void);
 static void usb_panel(void);
 static uint64_t chart_time,wait_ticks,busy_prev[4];
+static unsigned paint_charts,refresh_status;
 static void sample_load(NativeTimer *timer,uint64_t late){
     uint64_t now=timer->due+late,elapsed=now-chart_time;
     timer_set(now,now+ticks_ms(200),timer);
@@ -31,7 +32,7 @@ static void sample_load(NativeTimer *timer,uint64_t late){
     panel.ram[HISTORY-1]=ram_in_use();panel.ram_free=available;
     if(panel.points<HISTORY)panel.points++;
     wait_ticks=0;
-    if(desktop_charts())desktop_draw();
+    if(desktop_charts())paint_charts=1;
 }
 static void ui_update(void){
     cpu_monitor_sample(&panel.mhz,&panel.temperature);
@@ -57,7 +58,8 @@ static void ui_network(NetPhase phase,unsigned mbps){
 }
 static void sample_status(NativeTimer *timer,uint64_t late){
     (void)late;
-    ui_update();
+    // Volume statistics can start I/O. Never call the filesystem here.
+    refresh_status=1;
     timer_after_seconds(1,timer);
 }
 static void ui_begin(void){

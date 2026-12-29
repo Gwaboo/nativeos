@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'if [ -n "${srv:-}" ]; then kill "$srv" 2>/dev/null || true; fi; rm -rf -- "$tmp"' EXIT
 bash ../../filesystem/ntfs/build.sh "$tmp/nt.o"
-gcc -Wall -O2 tun.c "$tmp/nt.o" ../../filesystem/workspace.c ../../filesystem/fatfs/ff.c "${CARGO_TARGET_DIR:-../../build/cargo}/release/liblabconsole.a" -o "$tmp/server"
+gcc -Wall -O2 tun.c ../../boot/stack.S "$tmp/nt.o" ../../filesystem/workspace.c ../../filesystem/fatfs/ff.c "${CARGO_TARGET_DIR:-../../build/cargo}/release/liblabconsole.a" -o "$tmp/server"
 cd "$tmp"
 for key in host good other; do ssh-keygen -q -t ed25519 -f "$key" -N ''; done
 python3 - <<'PY'
@@ -209,3 +209,4 @@ client -i good lab@192.0.2.2 'boot clear-next' |grep 'BootNext unset'
 fsck.fat -n data.img
 fsck.fat -n esp.img
 echo "PASS dual-volume SFTP round trips, SSH writes and boot commands"
+echo 'PASS alternate-stack TCP progress during SSH and SFTP block waits'

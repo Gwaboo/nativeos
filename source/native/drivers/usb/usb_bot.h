@@ -16,7 +16,7 @@ static int xbulk(XSlot *s,int in,UINT8 *a,unsigned len){
     XRing *q=in?&s->rx:&s->tx;
     UINT64 p=xpush(q,(UINTN)a,len,(1<<10)|32|4);
     xkick(s,in?s->in:s->out);
-    unsigned left=0,code=xevent_limit(s->host,p,32,NULL,&left,10*hz); // Flash erase and cache flush can take seconds.
+    unsigned left=0,code=xtransfer(s,p,&left,10*hz); // Flash erase and cache flush can take seconds.
     if((code==1||code==13)&&left<=len)return (int)(len-left);
     s->diag=code;
     if(code==6&&bulk_resume(s,in))return -2;

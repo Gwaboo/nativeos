@@ -51,7 +51,8 @@ static void audio_service(void){
     }
 }
 static UINT64 audio_delay(UINT64 now,UINT64 delay){
-    delay=ha_delay(now,delay);
+    if(hd.stopping)return 0;
+    if(ha_active())delay=ha_delay(now,delay);
     for(unsigned in=0;in<2;in++){
         XSlot *s=sound_usb(in);
         if(!s||!sound_active(in)||s->retiring)continue;

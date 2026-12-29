@@ -23,8 +23,8 @@ static int ha_init(void){
         if(HA8(128+32*i)&2){sound.status="Stream busy";return 0;}
     HA32(0x20)=0;
     HA32(8)&=~1u;if(!ha_wait(8,1,0))goto failed;
-    waitms(1);HA32(8)|=1;if(!ha_wait(8,1,1))goto failed;
-    waitms(2);
+    io_delay(ticks_ms(1));HA32(8)|=1;if(!ha_wait(8,1,1))goto failed;
+    io_delay(ticks_ms(2));
     UINT32 mask=HA16(14)&0x7fff;
     if(!mask){sound.status="No codec found";return 0;}
     hd.codec=(void *)(UINTN)pages_get((sizeof(HDCodec)+4095)/4096,0);

@@ -53,6 +53,8 @@ static XHost *xhost_for(const Device *d){
     for(unsigned i=0;i<xhost_count;i++)if(xhosts[i].dev==d)return xhosts+i;
     return NULL;
 }
+static void retire_branch(XHost *,unsigned,unsigned);
+static unsigned usb_more,usb_polling;
 #include "controller.h"
 #include "endpoints.h"
 static unsigned xfree_index(XHost *hc){
@@ -380,6 +382,7 @@ static void xservice(XHost *hc){
 // A shared wake vector only increments usb_irqs. Each host observes that
 // sequence independently and consumes only its own event ring on core 0.
 static UINT64 usb_delay(UINT64 now,UINT64 delay){
+    if(usb_more)return 0;
     for(unsigned i=0;i<xhost_count&&delay;i++)delay=xdelay(xhosts+i,now,delay);
     return delay;
 }
@@ -392,6 +395,7 @@ static void usb_progress(void *owner){
     }
 }
 static void usb_service(void){
+    usb_more=0;
     for(unsigned i=0;i<xhost_count;i++)xservice(xhosts+i);
 }
 static __attribute__((cold)) void usb_online(void){
@@ -422,6 +426,7 @@ static __attribute__((cold)) void usb_online(void){
             if(st&1)hc->root[i].due=settled;
         }
         hc->state=X_RUNNING;
+        usb_polling|=!hc->mode;
         hc->due=settled;
     }
     usb_service();

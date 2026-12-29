@@ -67,10 +67,12 @@ static int clock_sleep(UINT64 start,UINT64 delay){
     UINT64 now=ticks();
     if(now-start>=delay)goto out;
     UINT64 when=start+delay;
-    // A synchronous I/O owner can borrow the timer for a shorter wake.
-    // Expired callbacks wait for the next safe foreground dispatch.
-    if(timers.head&&tick_before(now,timers.head->due)&&tick_before(timers.head->due,when))
+    // Share the alarm with a parked device owner. Never sleep over an
+    // earlier callback, even if it fell due while preparing to halt.
+    if(timers.head&&tick_before(timers.head->due,when)){
         when=timers.head->due;
+        if(!tick_before(now,when))goto out;
+    }
     // Recheck after programming, with interrupts still masked.
     if(!clock_armed(when))when=clock_until(now,when);
     if(tick_before(ordered_time(),when)){
@@ -114,7 +116,7 @@ static void clock_setup(void){
         apic_write(0x3e0,3); // divide by 16
         UINT64 start=ordered_time();
         apic_write(0x380,0xffffffff);
-        waitms(10);
+        io_delay(ticks_ms(10));
         UINT64 n=0xffffffffu-apic_read(0x390);
         UINT64 dt=ordered_time()-start;
         apic_write(0x380,0);

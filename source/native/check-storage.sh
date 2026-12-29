@@ -147,6 +147,7 @@ print("PASS 10 ns request skips sleep, cancellation and preserved deadline after
 print("PASS timers on 4 CPUs, busy-core IRQ, timer preemption of Ethernet ISR and sleep race")
 print("PASS worker reply interrupts, concurrent AP jobs, speed change, stops and timed completion")
 print("PASS asynchronous NVMe read, exclusive submission and data after dispatch")
+print("PASS direct completion, suspended stack, timer and transport during IO, timeout and resumption")
 print("PASS post-EBS NVMe GPT FAT32 Native CRC32 %08x"%n[14])
 PY
 

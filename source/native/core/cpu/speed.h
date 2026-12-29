@@ -47,7 +47,7 @@ static void speed_prepare(void){
 }
 static int speed_icr_idle(void){
     if(wide_apic)return 1;
-    return register_wait(local_apic+0x300/4,4,4096,0,ticks_ms(10),ticks_us(20));
+    return io_register(local_apic+0x300/4,4,4096,0,ticks_ms(10),ticks_us(20));
 }
 static int speed_ipi(UINT32 dest,UINT32 vector){
     if(dest>=255||dest==(cpu_leaf(1,0).b>>24)||!speed_icr_idle())return 0;
@@ -66,12 +66,12 @@ static int speed_send(volatile UINT32 *p,UINT32 word){
     __asm__ volatile("mfence":::"memory");
     if(start){
         if(!speed_ipi(id,0xc500))return 0;
-        waitms(10);
+        io_delay(ticks_ms(10));
         if(!speed_ipi(id,0x4600|((UINTN)p>>12)))return 0;
-        waitms(1);
+        io_delay(ticks_ms(1));
         if(p[0x300/4]!=word&&!speed_ipi(id,0x4600|((UINTN)p>>12)))return 0;
     }
-    if(!register_wait(p+0x300/4,4,~0u,word,ticks_ms(100),ticks_us(20)))return 0;
+    if(!io_register(p+0x300/4,4,~0u,word,ticks_ms(100),ticks_us(20)))return 0;
     return p[0x308/4]==id&&p[0x304/4]==(word&255);
 }
 static int speed_all(unsigned ratio){

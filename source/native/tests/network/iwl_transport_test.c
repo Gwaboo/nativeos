@@ -121,6 +121,13 @@ int main(void){
     assert(iwl_alive(&alive)==IO_PENDING&&!alive);
     dma[1024]=1;reply[0]=8;reply[4]=1;reply[5]=0;reply[8]=0xfe;reply[9]=0xca;
     assert(iwl_alive(&alive)==IO_DONE&&alive==reply);
+    wifi.events=wifi.offset=0;
+    reply[0]=12;reply[4]=15;
+    assert(!iwl_next(ticks()-1)&&wifi.offset==0);
+    assert(!wifi_take(0)&&wifi.deferred==reply&&wifi.offset==64);
+    assert(!wifi_take(0)&&wifi.deferred==reply&&wifi.offset==64);
+    assert(wifi_take(1)==reply&&!wifi.deferred&&wifi.offset==64);
+    puts("PASS 8265 command deadline and deferred scan notification ownership");
     csr[2]=0x22000000;
     assert(iwl_alive(&alive)==IO_FAILED&&iwl_dma_done(NULL)==IO_FAILED);
     puts("PASS 8265 pending, completed and failed firmware events");

@@ -17,13 +17,13 @@ static struct {
     HDCodec *codec;
     UINT8 *dma;
     UINT64 deadline,end,seen,next;
-    unsigned irq,fault,stream[2],started,complete,captures;
+    unsigned irq,fault,stream[2],started,complete,captures,stopping;
 } hd;
 #define HA8(off) (*(volatile UINT8 *)(hd.regs+(off)))
 #define HA16(off) (*(volatile UINT16 *)(hd.regs+(off)))
 #define HA32(off) (*(volatile UINT32 *)(hd.regs+(off)))
 static int ha_wait(unsigned off,unsigned mask,unsigned want){
-    return register_wait(hd.regs+off,1,mask,want,ticks_ms(10),ticks_us(10));
+    return io_register(hd.regs+off,1,mask,want,ticks_ms(10),ticks_us(10));
 }
 static UINT32 ha_cmd(unsigned node,unsigned payload){
     if(hd.fault)return 0;
@@ -99,7 +99,7 @@ static int ha_discover(unsigned mask){
         for(unsigned i=0;i<(groups&255)&&g+i<HD_NODES;i++)
             if((ha_param(g+i,5)&255)==1){c->group=g+i;break;}
         if(!c->group)continue;
-        ha_cmd(c->group,0x70500);waitms(1);
+        ha_cmd(c->group,0x70500);io_delay(ticks_ms(1));
         unsigned list=ha_param(c->group,4),first=list>>16&127,end=first+(list&255);
         if(!first||end>HD_NODES)continue;
         for(unsigned n=first;n<end&&!hd.fault;n++){

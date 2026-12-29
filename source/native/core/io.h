@@ -1,23 +1,49 @@
-// Bridge for callers that must retain a DMA buffer or register transaction.
-// The engine does one readiness check per pass. Other owners may progress.
-// Keep a single compiled bridge across the driver probes, even at -O3.
+// One suspended owner for the non-reentrant filesystem and control APIs.
+// The scheduler borrows this record only until it switches back. The first
+// probe can complete inline without saving registers or changing stacks.
 typedef int (*IoStep)(void *,Engine *);
-static __attribute__((noipa)) int engine_join(IoStep step,void *ctx,void *owner,UINT64 cap){
-    for(;;){
-        Engine e={ticks(),cap};
-        int rc=step(ctx,&e);
-        if(rc)return rc;
-        io_yield(owner,e.now+e.delay);
-    }
+typedef struct {
+    IoStep step;
+    void *ctx,*owner;
+    UINT64 cap;
+    int result;
+} IoRequest;
+static int (*io_park)(IoRequest *);
+static inline int io_resume(IoRequest *r,Engine *e){
+    return r->step(r->ctx,e);
+}
+static int io_await(IoStep step,void *ctx,void *owner,UINT64 cap){
+    Engine e={ticks(),cap};
+    int rc=step(ctx,&e);
+    if(rc)return rc;
+    IoRequest request={step,ctx,owner,cap,IO_PENDING};
+    return io_park?io_park(&request):IO_FAILED;
 }
 typedef struct {Probe probe;void *ctx;UINT64 end;} ProbeWait;
 static int probe_step(void *ctx,Engine *e){
     ProbeWait *w=ctx;
     return engine_poll(e,w->probe,w->ctx,w->end);
 }
-static __attribute__((noipa)) int engine_finish(Probe probe,void *ctx,void *owner,UINT64 end,UINT64 step){
+static int park_probe(Probe probe,void *ctx,void *owner,UINT64 end,UINT64 interval){
     ProbeWait w={probe,ctx,end};
-    return engine_join(probe_step,&w,owner,step);
+    IoRequest request={probe_step,&w,owner,interval,IO_PENDING};
+    return io_park?io_park(&request):IO_FAILED;
+}
+static inline int io_probe(Probe probe,void *ctx,void *owner,UINT64 end,UINT64 interval){
+    int rc=probe(ctx);
+    return rc?rc:park_probe(probe,ctx,owner,end,interval);
+}
+static int delay_step(void *ctx,Engine *e){
+    UINT64 left=*(UINT64 *)ctx-e->now;
+    if((INT64)left<=0)return IO_DONE;
+    if(left<e->delay)e->delay=left;
+    return IO_PENDING;
+}
+static void io_delay(UINT64 delta){
+    if(!delta)return;
+    UINT64 due=ticks()+delta;
+    IoRequest request={delay_step,&due,NULL,delta,IO_PENDING};
+    if(io_park)io_park(&request);
 }
 typedef struct {
     volatile void *ptr;
@@ -29,8 +55,19 @@ static int register_probe(void *ctx){
     if(r->bytes==4&&r->value==~0u)return IO_FAILED;
     return (r->value&r->mask)==r->want;
 }
-static __attribute__((noipa)) int register_wait(volatile void *ptr,unsigned bytes,UINT32 mask,UINT32 want,
-                         UINT64 timeout,UINT64 step){
+static inline int register_match(RegisterCheck *r,void *owner,UINT64 timeout,UINT64 step){
+    // A ready register pays one MMIO read and no clock read.
+    int rc=register_probe(r);
+    if(rc)return rc==IO_DONE;
+    // Keep the address-taken record on the pending branch. This lets GCC
+    // eliminate the stack frame and record stores on the ready path.
+    RegisterCheck pending=*r;
+    rc=park_probe(register_probe,&pending,owner,ticks()+timeout,step);
+    r->value=pending.value;
+    return rc==IO_DONE;
+}
+static __attribute__((noipa)) int io_register(volatile void *ptr,unsigned bytes,UINT32 mask,UINT32 want,
+                                              UINT64 timeout,UINT64 step){
     RegisterCheck r={ptr,mask,want,bytes,0};
-    return engine_finish(register_probe,&r,NULL,ticks()+timeout,step)==IO_DONE;
+    return register_match(&r,NULL,timeout,step);
 }

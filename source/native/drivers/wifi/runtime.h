@@ -1,5 +1,5 @@
 // Once the runtime image is resident the 128 KiB service stage is free.
-// Use a fresh page for each synchronous command, never a live descriptor.
+// A parked command keeps its page until its matching reply arrives.
 static int iwl_runtime_cmd(unsigned code,const void *data,unsigned bytes){
     unsigned idx=wifi.commands,wide=code>255,h=wide?8:4,n=h+bytes;
     if(idx>=255||bytes>4096-h||!iwl_radio_on())return 0;

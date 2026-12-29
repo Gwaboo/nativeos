@@ -51,8 +51,10 @@ static int iwl_receive(void *ctx){
 }
 static const UINT8 *iwl_next(UINT64 until){
     const UINT8 *packet=NULL;
-    if(until)engine_finish(iwl_receive,&packet,NULL,until,ticks_ms(5));
-    else iwl_receive(&packet);
+    if(!until)iwl_receive(&packet);
+    // An unrelated notification must not extend a command indefinitely.
+    else if(!tick_before(until,ticks()))
+        io_probe(iwl_receive,&packet,&wifi,until,ticks_ms(5));
     return packet;
 }
 static int iwl_post(unsigned code,const UINT8 *payload,unsigned n){

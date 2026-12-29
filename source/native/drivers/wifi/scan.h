@@ -101,15 +101,31 @@ static void iwl_beacon(const UINT8 *p,unsigned n){
 }
 static UINT64 wifi_delay(UINT64 now,UINT64 delay){
     if(!wifi.scanning)return delay;
-    if(wifi.seen!=wifi_irqs||now>=wifi.next)return 0;
+    if(wifi.deferred||wifi.seen!=wifi_irqs||!tick_before(now,wifi.next))return 0;
     return wifi.next-now<delay?wifi.next-now:delay;
 }
-static void wifi_service(void){
-    if(!wifi.scanning||wifi_delay(ticks(),1))return;
-    wifi.seen=wifi_irqs;wifi.next=ticks()+ticks_ms(20);
-    const UINT8 *p;
-    for(unsigned budget=128;budget&&(p=iwl_next(0));budget--){
+// A service turn may collect beacons and TX acknowledgements while a file
+// is pending. A station transition can start a command. Preserve its RX
+// page until the foreground has consumed it, before asking for another.
+static inline const UINT8 *wifi_take(int control){
+    const UINT8 *p=wifi.deferred?wifi.deferred:iwl_next(0);
+    if(!p)return NULL;
+    if(!control&&(sta.phase>=STA_AUTH?wifi.last==0xc1:(wifi.last&255)==15)){
+        wifi.deferred=p;
+        return NULL;
+    }
+    wifi.deferred=NULL;
+    return p;
+}
+static void wifi_drain(UINT64 now,int control){
+    if(!wifi.scanning||wifi_delay(now,1))return;
+    wifi.seen=wifi_irqs;wifi.next=now+ticks_ms(20);
+    unsigned budget=32;
+    while(budget){
+        const UINT8 *p=wifi_take(control);
+        if(!p)break;
         unsigned n=wifi.pkt_len-4;
+        budget--;
         if(wifi.last==0xc0&&n>=24){wifi.rx_channel=u16le(p+30);wifi.stamp=iwl_le(p+12);}
         if(sta.phase>=STA_AUTH){
             if(wifi.last==0x1c&&n>=40&&wifi.seq==((STA_TXQ<<8)|(sta.done&255))&&sta.done!=sta.sent){
@@ -129,6 +145,8 @@ static void wifi_service(void){
             sta_stop(wifi.scan_status==1?"Scan complete":"Scan stopped");return;
         }
     }
+    if(!budget)wifi.next=now;
+    if(!control)return;
     if(wifi.csr&0x22000000)sta_stop("Radio / device error");
     else if(!iwl_radio_on())sta_stop("Radio unavailable");
     else if(sta.phase>=STA_AUTH){
@@ -138,4 +156,7 @@ static void wifi_service(void){
         else sta_stop(sta.phase==STA_AUTH?"Authentication timeout":
                       sta.phase==STA_ASSOC?"Association timeout":"WPA2 timeout");
     }else if(ticks()>=wifi.scan_end)sta_stop("Scan timed out");
+}
+static void wifi_service(void){
+    if(wifi.scanning)wifi_drain(ticks(),1);
 }

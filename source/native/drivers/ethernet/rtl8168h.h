@@ -2,26 +2,26 @@
 // Reference: Realtek r8168 8.057.00, rtl8168_exit_oob,
 // rtl8168_nic_reset, rtl8168_hw_config and rtl8168_set_rx_q_num.
 static void delay100(void){
-    settle_for(ticks_us(100));
+    io_delay(ticks_us(100));
 }
 static void soft_reset(void){
     R16(0x3c)=0; R16(0x3e)=0xffff;
     R32(0x44)&=~0x3fu;
     R8(0xf2)|=8;
-    waitms(2);
-    (void)register_wait(&R32(0x40),4,0x800,0x800,ticks_ms(1),ticks_us(100));
-    (void)register_wait(&R8(0xd3),1,0x30,0x30,ticks_ms(1),ticks_us(100));
-    waitms(2);
+    io_delay(ticks_ms(2));
+    (void)io_register(&R32(0x40),4,0x800,0x800,ticks_ms(1),ticks_us(100));
+    (void)io_register(&R8(0xd3),1,0x30,0x30,ticks_ms(1),ticks_us(100));
+    io_delay(ticks_ms(2));
     R8(0x37)=0x10;
     delay100();
-    (void)register_wait(&R8(0x37),1,0x10,0,ticks_us(9900),ticks_us(100));
+    (void)io_register(&R8(0x37),1,0x10,0,ticks_us(9900),ticks_us(100));
     if(R8(0x37)&0x1c)stop("RTL8168 reset timeout");
     R32(0x44)=7u<<8;
     R16(0x3c)=0;R16(0x3e)=0xffff;
 }
 static int fifo_ready(void){
     delay100();
-    return register_wait(&R8(0xd3),1,2,2,ticks_us(4100),ticks_us(100));
+    return io_register(&R8(0xd3),1,2,2,ticks_us(4100),ticks_us(100));
 }
 static void shared_fifo(void){
     soft_reset();
