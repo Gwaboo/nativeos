@@ -95,16 +95,10 @@ static int drive_ids(UINT8 id[32]){
 // Both the signed release checks and firmware image load run before saving.
 // The only pointer handed to FatFs is scoped to the new partition.
 static const char *drive_save(EFI_LOADED_IMAGE *src,SetupDrive *d,DiskPlan *p,const DiskIO *io){
-    const UINTN size=1920*1080*4;
-    UINTN len=0,wall_len=0;
-    UINT8 *app=AllocatePool(SYSTEM_MAX),*wall=AllocatePool(size);
-    BaseSystem base;
+    InstallMedia media={0};
     NativeProfile m;
     const char *err="Invalid install media or unavailable memory. No writes.";
-    if(!app||!wall||!store_seed_ok(seed_data,seed_size)||
-       !read_local(src,BOOT_FILE,app,SYSTEM_MAX,&len)||!system_base(src,app,len,&base)||
-       !setup_loadable(src,app,len))goto done;
-    if(!read_local(src,PLATFORM_WALLPAPER,wall,size,&wall_len)||wall_len!=size)wall_len=0;
+    if(!store_seed_ok(seed_data,seed_size)||!install_load(src,&media))goto done;
     if(!drive_same(d)){err="Drive changed. No writes.";goto done;}
     BootDisk disk={.bytes=512,.part=p->part,.blocks=d->blocks,.first=p->first,
                    .count=p->count,.read_one=setup_sector};
@@ -124,10 +118,10 @@ static const char *drive_save(EFI_LOADED_IMAGE *src,SetupDrive *d,DiskPlan *p,co
     InstallSink sink={d,drive_partition_io,drive_sync,(UINT32)m.count,m.first<=UINT32_MAX?(UINT32)m.first:0,m.serial};
     const InstallFile files[]={
         {"0:/EFI/NativeOS/Volume.bin",&m,sizeof m},
-        {"0:/EFI/NativeOS/Base.bin",&base,sizeof base},
-        {"0:/EFI/NativeOS/Alpine.bgrx",wall,(unsigned)wall_len},
+        {"0:/EFI/NativeOS/Base.bin",&media.base,sizeof media.base},
+        {"0:/EFI/NativeOS/Alpine.bgrx",media.wall,media.wall?INSTALL_WALL_BYTES:0},
         {"0:/workspace/native.cat",seed_data,seed_size},
-        {"0:/EFI/BOOT/BOOTX64.EFI",app,(unsigned)len},
+        {"0:/EFI/BOOT/BOOTX64.EFI",media.app,media.base.bytes},
         {0}
     };
     err=install_fat(&sink,files,p->scratch);
@@ -148,7 +142,6 @@ static const char *drive_save(EFI_LOADED_IMAGE *src,SetupDrive *d,DiskPlan *p,co
         setup_complete(&m);
     }
 done:
-    if(app)FreePool(app);
-    if(wall)FreePool(wall);
+    install_free(&media);
     return err;
 }

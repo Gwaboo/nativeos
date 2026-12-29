@@ -115,6 +115,16 @@ static void shared_controller(void){
 int main(void){
     identify();
     fixture(OK);
+    UINT32 info[16];
+    assert(lab_storage(info)==STORAGE_AHCI&&info[0]==20&&!storage_nvme());
+    assert(!strcmp(storage_name(),"SATA (AHCI)"));
+    ahci.selected=0;
+    assert(lab_storage(info)==STORAGE_NVME&&storage_nvme());
+    live_mode=1;
+    assert(lab_storage(info)==STORAGE_LIVE&&!storage_nvme());
+    assert(!nv_begin(READ_SECTOR,0,1,NULL));
+    live_mode=0;ahci.selected=1;
+    puts("PASS boot storage identity distinguishes AHCI, portable NVMe and live RAM");
     shared_controller();
     static uint8_t data[sizeof(nv.dma->data)+512];
     memset(data,0x5c,sizeof data);

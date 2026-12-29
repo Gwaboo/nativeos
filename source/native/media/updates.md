@@ -32,7 +32,7 @@ If firmware signing is unnecessary, use this build step instead.
 ```sh
 cd source/native
 out=build/portable
-NATIVE_PORTABLE=1 BUILD_DIR="$out" bash build.sh
+BUILD_DIR="$out" bash build.sh --efi-only
 ```
 
 Now prepare the Ed25519 release record from the **final EFI bytes**.

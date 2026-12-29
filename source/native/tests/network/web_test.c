@@ -46,6 +46,12 @@ static void route_test(void){
     wired.route.mask=0xff00ffff;assert(!web_network());
 }
 static void headers_test(void){
+    for(unsigned size=STORE_LIMIT;size<=STORE_LIMIT+1;size++){
+        WebBody b={0};
+        char line[64];
+        int len=snprintf(line,sizeof line,"HTTP/1.1 200 OK\r\nContent-Length: %u\r\n\r\n",size);
+        assert(web_bytes(&b,(const uint8_t *)line,len)==(size==STORE_LIMIT?0:-1));
+    }
     static const char h[]="HTTP/1.1 200 OK\r\nOther: abc\r\ncOntent-LenGth: 336\r\n\r\n";
     unsigned n=sizeof h-1+336;
     uint8_t raw[600]={0};

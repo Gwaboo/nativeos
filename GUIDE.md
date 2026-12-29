@@ -12,7 +12,7 @@ Use x86-64 Linux or WSL with Python 3.10 or later, Python cryptography, xorriso,
 
 ```sh
 cd source/native
-bash media/pack.sh
+bash build.sh
 bash packages/check.sh
 python3 media/check.py build/portable/NativeOS.iso --screens build/proof
 python3 media/check-install.py build/portable/NativeOS.iso --screens build/installer
@@ -56,13 +56,18 @@ Press Enter for **Try NativeOS**. The VM has a read-only CD and no writable driv
 
 ### Automated VM tests
 
-Install QEMU for x86-64, OVMF, Python 3, mtools and dosfstools. From the repository root, run the production image with a temporary disk and emulated USB keyboard.
+Install QEMU for x86-64, OVMF, Python 3, gdisk, mtools and dosfstools. From the repository root, run the production image with a temporary disk and emulated USB keyboard.
 
 ```sh
-bash source/native/check-power.sh
+cd source/native
+python3 media/check.py build/portable/NativeOS.iso --power-only
 ```
 
-This automated check opens Start, cancels one power request, then shuts down the guest. For the broader storage and device suite, add G++, gdisk, exfatprogs and ntfs-3g. The menu encoder generates the animation used by the test image.
+This uses the same Live ISO test as the full suite. It opens Start, cancels one power request and confirms shutdown with the other Windows key.
+
+## Dell debug profile
+
+The original Dell installation is a separate hardware test target. From the repository root, `bash source/native/build.sh --dell-debug` writes `source/native/build/dell-debug/native.efi`. The ISO never needs this file. The older instrumented VM uses a synthetic Dell layout and builds its own copy in a temporary directory. To run it, add G++, exfatprogs and ntfs-3g.
 
 ```sh
 bash source/menu/make.sh
@@ -74,7 +79,7 @@ The [VM harness](source/native/check-storage.sh) uses disposable disks and an in
 
 The [SSH](source/native/services/console/check.sh) and [SFTP](source/native/services/console/check-dual.sh) tests use temporary keys in an isolated network namespace. They require TUN, iproute2, OpenSSH and Python 3.
 
-## Reference machine
+### Reference machine
 
 The following details describe the existing OptiPlex setup. The [NVMe profile](source/native/platform/optiplex.h) and [partition checks](source/native/filesystem/labdisk.h) bind disk access to that layout. The Windows launchers in [client](client) assume the original network address and key paths.
 

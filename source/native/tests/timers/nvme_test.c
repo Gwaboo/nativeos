@@ -151,6 +151,8 @@ static void reader_fairness(void){
 }
 int main(void){
     fixture();
+    UINT32 info[16];
+    assert(lab_storage(info)==STORAGE_REFERENCE&&info[0]==20&&info[3]==7&&storage_nvme());
     UINT32 id=nv_begin(LAB_READ,0,1,NULL);
     post(0,nv_io.cid);post(1,nv_io.cid+1);
     Engine turn={ticks(),hz};

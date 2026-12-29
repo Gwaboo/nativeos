@@ -69,9 +69,11 @@ done
 printf 'help\nnet\nidentify\nclear\nexit\n' | client -i good lab@192.0.2.2 > out
 cat out
 grep -q 'Goodbye' out
+grep -q 'NativeOS .*type help' out
+! grep -Eq 'OptiPlex|Dell' out || exit 1
 if client -i good lab@192.0.2.2 invalid; then exit 1; else test "$?" = 127;fi
 for i in {1..5};do client -i good lab@192.0.2.2 net | grep -q 'RTL8168H';done
-client -i good lab@192.0.2.2 fs | grep "LABDATA.*offline"
+client -i good lab@192.0.2.2 fs | grep -F 'NVMe | /workspace | offline'
 if client -i good lab@192.0.2.2 write test demo;then exit 1;fi
 # Updates return only the verified variable. A separate live query still
 # enumerates the entries. This server uses in-memory EFI fixtures.

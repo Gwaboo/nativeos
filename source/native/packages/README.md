@@ -96,7 +96,7 @@ Publication to Pages and GitHub Releases is a separate release step.
 
 ## Trust and compatibility
 
-Native 21.7 ships generation 4 with Elapsed v2, Counter v1, ALC255 v1 and
+Native 21.8 ships generation 4 with Elapsed v2, Counter v1, ALC255 v1 and
 HDA Filter v1. The 21.1 generation 3 catalogue remains available in
 `docs/catalog/native-21.1.cat`. Its signed receipts and compact catalogue are
 accepted from 21.2 onward, subject to the usual version and generation checks.

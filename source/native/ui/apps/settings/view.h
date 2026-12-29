@@ -80,10 +80,12 @@ static int draw_settings(Bounds b){
         prop(x,y,end,"Processor",PLATFORM_PROCESSOR);
         append_text(number(v,panel.mhz)," MHz");
         prop(x,y+40,end,"Active clock",panel.mhz?v:"--");
-        append_text(number(v,desk.last_target)," MHz");
-        prop(x,y+80,end,"Shared request",desk.last_target?v:"Unavailable");
+        if(UI_FREQ_CONTROL){
+            append_text(number(v,desk.last_target)," MHz");
+            prop(x,y+80,end,"Shared request",desk.last_target?v:"Unavailable");
+        }
         append_text(number(v,panel.temperature)," \260C");
-        prop(x,y+120,end,"Temperature",panel.temperature?v:"--");
+        prop(x,y+(UI_FREQ_CONTROL?120:80),end,"Temperature",panel.temperature?v:"--");
         break;
     case SEC_USB:
         if(desk.key_test){
@@ -127,7 +129,8 @@ static int draw_settings(Bounds b){
     }
     static const char *const foot[]={"Enter  Open Monitor",NULL,
         "Link and address update automatically","Enter  Open Files",
-        "Left / Right  Adjust target     M  Max     Enter  Monitor","F11  Toggle keyboard test"};
+        UI_FREQ_CONTROL?"Left / Right  Adjust target     M  Max     Enter  Monitor":"Enter  Open Monitor",
+        "F11  Toggle keyboard test"};
 #ifdef NATIVE_OUTPUT
     if(settings_warning){statusbar(b,settings_warning);return 1;}
 #endif

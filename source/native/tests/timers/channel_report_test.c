@@ -34,14 +34,15 @@ static int vtd_owned(const Device *d,uintptr_t base){
 #include "services/reports/modules.h"
 
 static char buffer[1024];
-static void snapshot(void){
+static void snapshot(const char *storage){
     Report r={(unsigned char *)buffer,0,sizeof buffer};
-    channel_report(&r);
+    channel_report(&r,storage);
     assert(r.n<sizeof buffer);
     buffer[r.n]=0;
 }
 int main(void){
-    snapshot();
+    snapshot("SATA (AHCI)");
+    assert(strstr(buffer,"  SATA (AHCI)  0 / 0\r\n")&&!strstr(buffer,"NVMe"));
     assert(strstr(buffer,"  Loadable  0 / 0\r\n"));
     assert(strstr(buffer,"Drivers 0 | DMA bindings 0 | isolated 0 | quarantined 0\r\n"));
     assert(strstr(buffer,"VT-d | unavailable\r\n"));
@@ -57,14 +58,15 @@ int main(void){
     assert(ticket&&channel_begin(&b.channel,200)&&channel_cancel(&b.channel,b.channel.generation));
     b.quarantined=1;
     grants=1;last.grant=0x4000;
-    snapshot();
+    snapshot("NVMe");
+    assert(strstr(buffer,"  NVMe  0 / 0\r\n"));
     assert(strstr(buffer,"  Ethernet  1 / 0\r\n")&&strstr(buffer,"  USB ISO  1 / 0\r\n"));
     assert(strstr(buffer,"  Loadable  1 / 1\r\n"));
     assert(strstr(buffer,"Drivers 3 | DMA bindings 2 | isolated 1 | quarantined 1\r\n"));
     assert(strstr(buffer,"VT-d | enabled\r\n"));
     assert(channel_retire(&a.channel,ticket)&&channel_draining(&b.channel));
     last.grant=0x3000;
-    snapshot();
+    snapshot("NVMe");
     assert(strstr(buffer,"  Loadable  0 / 1\r\n"));
     assert(strstr(buffer,"Drivers 3 | DMA bindings 2 | isolated 2 | quarantined 1\r\n"));
     // A short client buffer must receive a prefix without touching its tail.
@@ -72,7 +74,7 @@ int main(void){
     for(unsigned i=0;i<=strlen(buffer);i++){
         Report r={dst,0,i};
         dst[i]=0xaa;
-        channel_report(&r);
+        channel_report(&r,"NVMe");
         assert(r.n==i&&!memcmp(dst,buffer,i)&&dst[i]==0xaa);
     }
     puts("PASS DMA report, sparse driver bindings, drain, quarantine, VT-d grants and short buffers");

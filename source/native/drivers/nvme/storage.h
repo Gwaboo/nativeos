@@ -23,6 +23,23 @@ static void nvme_events(void);
 static int lab_enabled;
 static int esp_enabled;
 
+// Stage 20 means the boot volume passed validation on either controller.
+// This profile is also the return value of lab_storage for the console.
+enum { STORAGE_REFERENCE, STORAGE_NVME, STORAGE_AHCI, STORAGE_LIVE };
+static inline unsigned storage_profile(void){
+#ifdef NATIVE_PORTABLE
+    return live_mode?STORAGE_LIVE:ahci.selected?STORAGE_AHCI:STORAGE_NVME;
+#else
+    return STORAGE_REFERENCE;
+#endif
+}
+static inline int storage_nvme(void){
+    return storage_profile()==STORAGE_REFERENCE||storage_profile()==STORAGE_NVME;
+}
+static inline const char *storage_name(void){
+    return storage_nvme()?"NVMe":storage_profile()==STORAGE_AHCI?"SATA (AHCI)":"Live RAM";
+}
+
 enum { QDEPTH=NV_PAIR_DEPTH, NV_READ_PAGES=NV_PAIR_READS, NV_READ_SECTORS=8*NV_READ_PAGES,
        NV_GROUP_BYTES=NV_READ_PAGES*4096 };
 _Static_assert(2*NV_READ_PAGES<QDEPTH,"Leave a submission queue slot empty");
@@ -190,9 +207,7 @@ static inline void nv_slot(Cursor *c,UINT32 *sq,UINTN buf){
     c->tail=(c->tail+1)%QDEPTH;
 }
 static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
-#ifdef NATIVE_PORTABLE
-    if(ahci.selected||live_mode)return 0; // includes raw NVMe diagnostic callers
-#endif
+    if(!storage_nvme())return 0; // includes raw NVMe diagnostic callers
     if(channel_busy(&g->lease)||(g==&nv_peer&&op!=LAB_READ))return 0;
     if((op==LAB_WRITE||op==ESP_WRITE)!=!!src)return 0;
     if(nv.err||(nv.stage!=20&&ticks()-nv.started>=8*hz))return 0;
@@ -232,7 +247,6 @@ static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,
     case LAB_READ: case LAB_WRITE:
         if(!lab_enabled||nv.stage!=20||n>(op==LAB_READ?NV_READ_SECTORS:8)||!lab_range(lba,n))return 0;
 #ifdef NATIVE_PORTABLE
-        if(live_mode)return 0;
         lba+=binding.first;
 #else
         lba+=LAB_FIRST;
@@ -634,12 +648,13 @@ static __attribute__((cold)) void storage_start(void){
 #endif
 }
 // Only fixed non-sensitive fields cross into the SSH console.
-void lab_storage(UINT32 *s){
+unsigned lab_storage(UINT32 *s){
     const BootDisk *d=&nv.vol.disk;
     s[0]=nv.stage;s[1]=nv.err;s[2]=nv.id;s[3]=nv.ns;s[4]=d->bytes;
     s[5]=(UINT32)d->blocks;s[6]=d->blocks>>32;s[7]=nv.read_count;
     s[8]=d->part;s[9]=(UINT32)d->count;s[10]=nv.vol.spc;
     for(unsigned i=0;i<3;i++)s[11+i]=nv.vol.bytes[i];
     s[14]=nv.vol.native_crc;s[15]=nv.pci;
+    return storage_profile();
 }
 #endif

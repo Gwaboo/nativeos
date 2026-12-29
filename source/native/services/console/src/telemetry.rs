@@ -64,10 +64,15 @@ async fn timed(mode: u32, values: &mut [u64; 13]) -> i32 {
 pub async fn frequency(request: u32, out: &mut Reply) -> fmt::Result {
     if request == u32::MAX {
         out.status = 2;
-        return out.write_str("Use freq, freq max or freq 800..3100 in 100 MHz steps.\r\n");
+        return out.write_str("Use freq to read the clock. Target settings require a supported profile.\r\n");
     }
     let mut state = [0u32; 4];
     if unsafe { lab_frequency(request, state.as_mut_ptr()) } == 0 {
+        if request == 0 {
+            let mut stats = [0u32; 16];
+            unsafe { lab_stats(stats.as_mut_ptr()) };
+            return writeln!(out, "Active clock {} | target unavailable\r", mhz(stats[11] as u64));
+        }
         out.status = 1;
         return out.write_str("Frequency control unavailable or readback failed.\r\n");
     }

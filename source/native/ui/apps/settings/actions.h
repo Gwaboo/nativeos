@@ -1,7 +1,7 @@
 enum { OPEN_MONITOR, WALL_ALPINE, WALL_SOLID, TOGGLE_CLOCK, SCREEN_SAVER, OPEN_FILES,
-       CPU_DOWN, CPU_UP, CPU_MAX, CPU_MONITOR, OPEN_DEVICES, SETTING_ACTIONS };
+       OPEN_DEVICES, CPU_MONITOR, CPU_DOWN, CPU_UP, CPU_MAX };
 typedef struct {unsigned char section;Button bounds;const char *label;} SettingAction;
-static const SettingAction settings_actions[SETTING_ACTIONS]={
+static const SettingAction settings_actions[]={
     [OPEN_MONITOR]={SEC_SYSTEM, {0,230,146},"Open Monitor"},
     [OPEN_DEVICES]={SEC_SYSTEM, {156,230,175},"Device Manager"},
     [WALL_ALPINE] ={SEC_DISPLAY,{0,0,80},"Alpine"},
@@ -9,11 +9,14 @@ static const SettingAction settings_actions[SETTING_ACTIONS]={
     [TOGGLE_CLOCK]={SEC_DISPLAY,{171,0,114},"Hide clock"},
     [SCREEN_SAVER]={SEC_DISPLAY,{294,0,218},"Screen saver (B)   "},
     [OPEN_FILES]  ={SEC_STORAGE,{0,180,128},"Computer"},
+    [CPU_MONITOR] ={SEC_CPU,{UI_FREQ_CONTROL?355:0,UI_FREQ_CONTROL?150:110,120},"Monitor"},
+#ifndef NATIVE_PORTABLE
     [CPU_DOWN]    ={SEC_CPU,{0,150,116},"-" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
     [CPU_UP]      ={SEC_CPU,{125,150,116},"+" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
     [CPU_MAX]     ={SEC_CPU,{250,150,96},"Max"},
-    [CPU_MONITOR] ={SEC_CPU,{355,150,120},"Monitor"}
+#endif
 };
+enum { SETTING_ACTIONS=sizeof settings_actions/sizeof settings_actions[0] };
 static Bounds settings_body(Bounds b){
     return (Bounds){b.x+SIDE+26,b.y+CONTENT_Y+88,b.w-SIDE-44,b.h-CONTENT_Y-118};
 }
@@ -61,7 +64,7 @@ static void settings_action(int action){
     }
     case OPEN_FILES:nav_open(GO_COMPUTER);break;
     case CPU_DOWN:case CPU_UP:case CPU_MAX:
-        if(desk.last_target){
+        if(UI_FREQ_CONTROL&&desk.last_target){
             int step=action==CPU_UP?PLATFORM_FREQ_STEP:-PLATFORM_FREQ_STEP;
             int target=clamp_value(desk.last_target+step,PLATFORM_FREQ_MIN,PLATFORM_FREQ_MAX);
             ui_frequency(action==CPU_MAX?PLATFORM_FREQ_MAX:target);
@@ -135,7 +138,7 @@ static void settings_key(int key,int mods){
     else if(key==HID_ENTER||key==HID_KP_ENTER){
         if(desk.section==SEC_SYSTEM||desk.section==SEC_CPU)settings_action(OPEN_MONITOR);
         if(desk.section==SEC_STORAGE)settings_action(OPEN_FILES);
-    }else if(desk.section==SEC_CPU){
+    }else if(UI_FREQ_CONTROL&&desk.section==SEC_CPU){
         if(key==HID_LEFT)settings_action(CPU_DOWN);
         if(key==HID_RIGHT)settings_action(CPU_UP);
         if(key==HID_M)settings_action(CPU_MAX);

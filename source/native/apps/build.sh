@@ -13,12 +13,17 @@ for v in 1 2; do
     [[ $(stat -c %s "$obj") -le 4096 && -z $(nm -u "$obj") ]]
     readelf -rW "$obj" | grep -q 'There are no relocations'
 done
-python3 - "$out" <<'PY'
+python3 -B - "$out" <<'PY'
 import pathlib, sys
+from packages.catalog import pinned_elapsed
 root = pathlib.Path(sys.argv[1])
 with (root / "elapsed_pins.h").open("w") as out:
     for version in (1, 2):
         data = (root / f"elapsed{version}.o").read_bytes()
+        # A different toolchain can produce a different valid local object.
+        if version == 2 and data == pinned_elapsed():
+            print("#define elapsed_v2 elapsed_release_v2", file=out)
+            continue
         print(f"static const unsigned char elapsed_v{version}[]={{", file=out)
         for i in range(0, len(data), 20):
             print(",".join(str(b) for b in data[i:i+20])+",", file=out)

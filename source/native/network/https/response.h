@@ -1,9 +1,10 @@
 // One bounded response. No redirects, encodings or host supplied paths.
 #pragma once
 #include "client.h"
+#include "../../packages/source.h"
 #include <string.h>
 enum { HEADER_LIMIT=4096 };
-typedef struct { unsigned size,offset,length; uint8_t raw[HEADER_LIMIT+HTTPS_MAX]; } WebBody;
+typedef struct { unsigned size,offset,length; uint8_t raw[HEADER_LIMIT+STORE_LIMIT]; } WebBody;
 static int ascii_name(const uint8_t *p,unsigned n,const char *name){
     for(unsigned i=0;i<n;i++){
         unsigned c=p[i];
@@ -36,7 +37,7 @@ static int web_headers(WebBody *b){
                 while(sep<i){
                     if(p[sep]<'0'||p[sep]>'9')return 0;
                     b->length=b->length*10+p[sep++]-'0';
-                    if(b->length>HTTPS_MAX)return 0;
+                    if(b->length>STORE_LIMIT)return 0;
                 }
                 if(b->length<257)return 0;
             }

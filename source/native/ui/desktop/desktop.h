@@ -2,6 +2,9 @@
 #include "platform/profile.h"
 #ifdef NATIVE_PORTABLE
 extern int portable_live(void);
+enum { UI_FREQ_CONTROL=0 };
+#else
+enum { UI_FREQ_CONTROL=1 };
 #endif
 // Favor size when composing the UI. Pixel processing and hardware drivers
 // are outside this scope and retain the build's speed optimizations.

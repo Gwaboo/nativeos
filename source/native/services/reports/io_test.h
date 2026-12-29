@@ -31,7 +31,7 @@ static int paired_join(void *ctx,Engine *e){
 // Return zero between pairs, a signed report length on completion or error.
 static int io_test_report(Report *r){
     if(!io_test.alarm.fire){
-        if(!clock_ready||nv.stage!=20||!nv_queue_idle()||!usb_disk[0]){
+        if(!clock_ready||!storage_nvme()||nv.stage!=20||!nv_queue_idle()||!usb_disk[0]){
             SAY("Requires timer, idle NVMe and mounted /usb.\r\n");return -(int)r->n;
         }
         if(!usb_blocks(0,0,1,io_test.ref)){

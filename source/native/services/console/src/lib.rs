@@ -80,7 +80,7 @@ unsafe extern "C" {
     fn lab_release();
     fn lab_tx() -> *mut u8;
     fn lab_send(n: usize);
-    fn lab_storage(dst: *mut u32);
+    fn lab_storage(dst: *mut u32) -> u32;
     fn lab_stats(dst: *mut u32);
     fn lab_display(event: u32);
     fn lab_poweroff();
@@ -398,8 +398,20 @@ impl fmt::Write for Reply {
     }
 }
 fn storage_reply(out: &mut Reply, cmd: Command) -> fmt::Result {
+    // Boot profile from drivers/nvme/storage.h. Both disk types use stage 20.
+    const REFERENCE: u32 = 0;
+    const AHCI: u32 = 2;
+    const LIVE: u32 = 3;
     let mut a = [0u32; 16];
-    unsafe { lab_storage(a.as_mut_ptr()) };
+    let profile = unsafe { lab_storage(a.as_mut_ptr()) };
+    let phase = a[0] as usize;
+    if cmd == Command::Nvme {
+        match profile {
+            AHCI => return out.write_str("Boot storage uses SATA (AHCI). See sata.\r\n"),
+            LIVE => return out.write_str("Live workspace runs in RAM.\r\n"),
+            _ => (),
+        }
+    }
     if cmd == Command::Fs {
         for (i, label) in ["Workspace", "EFI"].iter().enumerate() {
             let (mut total, mut free) = (0u64, 0u64);
@@ -407,21 +419,17 @@ fn storage_reply(out: &mut Reply, cmd: Command) -> fmt::Result {
                 writeln!(out, "{label} | {free} bytes free / {total} bytes usable\r")?;
             }
         }
-        writeln!(
-            out,
-            "GPT #4 | LABDATA 20 GiB | /workspace = L:\\workspace | {}\r",
-            if files::ready() {
-                "read/write"
-            } else {
-                "offline"
-            }
-        )?;
+        let access = if files::ready() { "read/write" } else { "offline" };
+        if profile == LIVE {
+            return writeln!(out, "Live RAM | /workspace | {access}\r");
+        }
+        let disk = if profile == AHCI { "SATA (AHCI)" } else { "NVMe" };
+        writeln!(out, "{disk} | /workspace | {access}\r")?;
     }
-    let phase = a[0] as usize;
     let names = [
         "not probed",
         "PCI path",
-        "NVMe namespace or HD path",
+        "storage device path",
         "PCI class or BAR",
         "DMA allocation",
         "boot device identity",
@@ -445,7 +453,11 @@ fn storage_reply(out: &mut Reply, cmd: Command) -> fmt::Result {
         writeln!(
             out,
             "Boot check stopped at {} (stage {}, code {:x})\r",
-            names.get(phase).unwrap_or(&"unknown"),
+            if profile == AHCI && (7..=13).contains(&phase) {
+                "SATA initialization"
+            } else {
+                names.get(phase).copied().unwrap_or("unknown")
+            },
             phase,
             a[1]
         )?;
@@ -473,12 +485,14 @@ fn storage_reply(out: &mut Reply, cmd: Command) -> fmt::Result {
             )?;
         }
     } else if phase == 20 {
+        let mib = (a[9] as u64 * a[4] as u64) >> 20;
+        if profile != REFERENCE {
+            return writeln!(out, "GPT #{} | FAT32 {mib} MiB\r", a[8]);
+        }
         write!(
             out,
-            "GPT #{} | FAT32 {} MiB | {} B clusters | read-only boot check\r\n",
-            a[8],
-            (a[9] as u64 * a[4] as u64) >> 20,
-            a[4] * a[10]
+            "GPT #{} | FAT32 {mib} MiB | {} B clusters | read-only boot check\r\n",
+            a[8], a[4] * a[10]
         )?;
         write!(
             out,
@@ -571,7 +585,7 @@ fn stats_reply(cmd: Command, out: &mut Reply) -> fmt::Result {
     unsafe { lab_stats(s.as_mut_ptr()) };
     let ip = Ipv4Address::from(s[0].to_be_bytes());
     if cmd == Command::Status {
-        write!(out,"OptiPlex 3050 | Native {} | UEFI boot services exited\r\nConsole on boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\nDesktop | core 0 active clock {}\r\n",native_version!(),s[1],unsafe{lab_time()}/1000,s[2],s[3],ip,telemetry::mhz(s[11] as u64))
+        write!(out,"NativeOS {} | UEFI boot services exited\r\nConsole on boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\nDesktop | core 0 active clock {}\r\n",native_version!(),s[1],unsafe{lab_time()}/1000,s[2],s[3],ip,telemetry::mhz(s[11] as u64))
     } else {
         write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\nDMA {} | RX/TX swaps {} | lines flushed {} | TX busy {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10],if s[12]!=0{"coherent"}else{"explicit sync"},s[13],s[14],s[15])
     }
@@ -597,14 +611,14 @@ async fn answer(cmd: Command, runnable: &core::cell::Cell<bool>) -> Reply {
   Command::Freq(mhz)=>telemetry::frequency(mhz,&mut out).await,
   Command::Cpu|Command::Temp|Command::Limits|Command::Jitter|Command::IrqLatency=>telemetry::answer(cmd,&mut out).await,
   Command::Status|Command::Net=>stats_reply(cmd,&mut out),
-  Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
+  Command::Identify=>{display(2);out.write_str("Identification banner on the local display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
-  Command::Help=>out.write_str("store    list | refresh | install/update/remove NAME   See store list for names\r\ngpu      Connected monitors and hardware scanout\r\ndesktop  Display state or display, files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\ndriver check    Test bundled read-only PCI drivers\r\nio test  One second of paired read-only NVMe and USB checks\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Boot clock plus elapsed time\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\nirq latency    Timer IRQ to foreground while awake, 100 ms\r\njitter   100 ms live timer lateness and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\ndma      NVMe queues | dma reads N (both), desktop N or remote N (0..3)\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
+  Command::Help=>out.write_str("store    list | refresh | install/update/remove NAME   See store list for names\r\ngpu      Connected monitors and hardware scanout\r\ndesktop  Display state or display, files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\ndriver check    Test bundled read-only PCI drivers\r\nio test  One second of paired read-only NVMe and USB checks\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Boot clock plus elapsed time\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Active clock and target where supported\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\nirq latency    Timer IRQ to foreground while awake, 100 ms\r\njitter   100 ms live timer lateness and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\ndma      NVMe queues | dma reads N (both), desktop N or remote N (0..3)\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart the computer\r\npoweroff Shut down\r\nidentify Show a banner on the local display\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
   Command::Boot(b,n)=>unsafe { offload(|| boot::answer(&b[..n],&mut out)) }.await,
   Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out,runnable).await{out.status=1;}Ok(())},
   Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},
   Command::PowerOff=>out.write_str("Powering off.\r\n"),
-  Command::Reboot=>out.write_str("Restarting Dell.\r\n"),
+  Command::Reboot=>out.write_str("Restarting NativeOS.\r\n"),
   Command::Unknown=>out.write_str("Unknown command. Type help.\r\n"),
   Command::Exit=>out.write_str("Goodbye.\r\n")
  };
@@ -663,7 +677,7 @@ async fn serve<'a, 'b>(
                 channel.write_all_stdout(READ_ONLY).await?;
             }
             channel
-                .write_all_stdout(concat!("OptiPlex Lab ", native_version!(), " | type help\r\nlab> ").as_bytes())
+                .write_all_stdout(concat!("NativeOS ", native_version!(), " | type help\r\nlab> ").as_bytes())
                 .await?;
             let mut input = [0u8; 512];
             let mut used = 0;

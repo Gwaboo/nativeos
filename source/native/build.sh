@@ -1,20 +1,26 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
+# The product is the Live/Install ISO. Only explicit EFI targets stop at
+# the linker. Keep debug objects away from the portable release directory.
+profile=()
+case "$#:${1:-}" in
+  0:) exec bash media/pack.sh ;;
+  1:--efi-only) D=${BUILD_DIR:-build/portable}; profile=(-DNATIVE_PORTABLE=1) ;;
+  1:--dell-debug) D=${BUILD_DIR:-build/dell-debug} ;;
+  *) echo "Usage: bash build.sh [--efi-only | --dell-debug]" >&2; exit 2 ;;
+esac
 P=${EFI_PREFIX:-/usr}
 I="$P/include/efi"
 L="$P/lib"
-D="${BUILD_DIR:-build}"
 mkdir -p "$D"
 bash version.sh "$D"
 bash apps/build.sh "$D"
-profile=()
 if [[ ${NATIVE_TINYCC:-1} == 1 ]]; then
     bash dev/tiny/build.sh "$D"
     profile+=(-DNATIVE_TINYCC=1)
 fi
 bash network/https/build.sh "$D"
-if [[ ${NATIVE_PORTABLE:-0} == 1 ]]; then profile+=(-DNATIVE_PORTABLE=1); fi
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/build/cargo}"
 export RUSTFLAGS="-Cno-redzone=y -Crelocation-model=pic -Cforce-frame-pointers=y"
 cargo build --manifest-path services/console/Cargo.toml --locked --release

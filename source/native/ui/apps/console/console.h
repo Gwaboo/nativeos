@@ -92,7 +92,8 @@ static void terminal_run(void){
     if(!*s)return;
     if(same_text(s,"clear"))term.written=0;
     else if(same_text(s,"help")){
-        terminal_line("status   net   cpu   temp   freq [MHz|max]   mem   fs   ls [path]");
+        terminal_line(UI_FREQ_CONTROL?"status   net   cpu   temp   freq [MHz|max]   mem   fs   ls [path]":
+                                     "status   net   cpu   temp   freq   mem   fs   ls [path]");
         terminal_line("board    usb   gpu   audio   wifi   pci   rtc    sensors    sata   watchdog");
         terminal_line("dma    All channels | dma reads N (both), desktop N or remote N (0..3)");
         terminal_line("files    computer    notepad    monitor    settings    clear    exit");
@@ -145,6 +146,7 @@ static void terminal_run(void){
         }
     }else if(same_text(s,"cpu")||same_text(s,"temp")||same_text(s,"freq")||begins(s,"freq ")){
         if(begins(s,"freq ")){
+            if(!UI_FREQ_CONTROL){terminal_line("Frequency is read-only on this build.");return;}
             unsigned mhz=0;const char *t=s+5;
             if(same_text(t,"max"))mhz=PLATFORM_FREQ_MAX;
             else if(str_count(t)<=4)while(*t>='0'&&*t<='9')mhz=mhz*10+(*t++-'0');
@@ -152,11 +154,14 @@ static void terminal_run(void){
                 terminal_line("Use freq " PROFILE_TEXT(PLATFORM_FREQ_MIN) ".." PROFILE_TEXT(PLATFORM_FREQ_MAX) " in " PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz steps. Hardware may limit requests.");return;
             }
         }
-        else if(!ui_frequency(0))desk.last_target=0;
-        p=number(append_text(v,"Core 0   "),panel.mhz);
-        p=number(append_text(p," MHz   /   "),panel.temperature);
-        p=number(append_text(p," C   /   Target "),desk.last_target);
-        append_text(p," MHz");terminal_line(v);
+        else if(UI_FREQ_CONTROL&&!ui_frequency(0))desk.last_target=0;
+        p=append_text(v,"Core 0   ");
+        p=panel.mhz?append_text(number(p,panel.mhz)," MHz"):append_text(p,"--");
+        p=append_text(p,"   /   ");
+        p=panel.temperature?append_text(number(p,panel.temperature)," C"):append_text(p,"--");
+        if(UI_FREQ_CONTROL&&desk.last_target)
+            append_text(number(append_text(p,"   /   Target "),desk.last_target)," MHz");
+        terminal_line(v);
     }else{
         if(begins(s,"dma ")){
             static const char *const names[]={"reads ","desktop ","remote "};

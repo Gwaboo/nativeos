@@ -31,7 +31,7 @@ case "${NATIVE_VM_IOMMU:-1}" in
   0) sed -i '1i#define NATIVE_VM_NO_IOMMU 1' "$d/native.c";;
   *) echo "NATIVE_VM_IOMMU must be 0 or 1"; exit 1;;
 esac
-bash "$d/build.sh" 2>"$d/buildlog" || { tail -14 "$d/buildlog";exit 1; }
+BUILD_DIR="$d/build" bash "$d/build.sh" --dell-debug 2>"$d/buildlog" || { tail -14 "$d/buildlog";exit 1; }
 truncate -s 32M "$d/second.img"
 mkfs.fat -F16 "$d/second.img" >/dev/null
 printf 'NVMEOK\0' >"$d/expected"
@@ -66,7 +66,7 @@ mmd -i "$hd" ::EFI ::EFI/BOOT ::EFI/OptiPlexLab
 mcopy -i "$hd" "$d/build/native.efi" ::EFI/BOOT/BOOTX64.EFI
 mcopy -i "$hd" source/menu/build/{Motion.bin,menu.efi} ::EFI/OptiPlexLab/
 if test -f "$s/build/Alpine.bgrx"; then mcopy -i "$hd" "$s/build/Alpine.bgrx" ::EFI/OptiPlexLab/; fi
-mcopy -i "$hd" "$s/build/native.efi" ::EFI/OptiPlexLab/Native.efi
+mcopy -i "$hd" "$d/build/native.efi" ::EFI/OptiPlexLab/Native.efi
 dd if="$hd" of="$d/hd.img" bs=1M seek=1 conv=notrunc,sparse status=none
 gcc -Wall -Wextra -Werror -O2 -g -fsanitize=address,undefined -no-pie -I"$s" "$s/tests/vm/volume_test.c" -o "$d/voltest"
 "$d/voltest" "$d/hd.img" 512
@@ -153,7 +153,7 @@ fi
 python3 - <<'PY'
 from pathlib import Path
 import zlib,os
-b=Path("source/native/build/native.efi").read_bytes()
+b=(Path(os.environ["LAB_TEST_DIR"])/"build/native.efi").read_bytes()
 n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>;:&[]=(_){#$|/,").partition("!")[0].split()[:16]]
 print(n)
 assert len(n)==16 and n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)

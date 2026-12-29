@@ -13,6 +13,7 @@ import time
 parser = argparse.ArgumentParser()
 parser.add_argument("image", type=pathlib.Path)
 parser.add_argument("--screens", type=pathlib.Path)
+parser.add_argument("--power-only", action="store_true", help="Check Live power controls and exit")
 args = parser.parse_args()
 iso = args.image.resolve(strict=True)
 assert iso.is_file() and iso.suffix.lower() == ".iso"
@@ -193,10 +194,18 @@ def check(root):
         g.screen("chooser")
         g.key("ret")
         g.desktop()
-        g.app_cycle()
+        # Enter defaults to Cancel. The other Windows key must still open
+        # Start for the confirmed guest shutdown.
+        g.key("meta_l","end","ret","ret")
+        time.sleep(.6)
+        assert g.q.poll() is None, "Default power choice shut down the VM"
+        if not args.power_only:
+            g.app_cycle()
         g.shutdown()
     assert digest(disk)==before
-    print("PASS live CD, desktop, keyboard, shutdown and unchanged internal disk",flush=True)
+    print("PASS Live CD, both Windows keys, default cancel, shutdown and unchanged internal disk",flush=True)
+    if args.power_only:
+        return
     with Guest(root,disk,"usb") as g:
         g.expect("Live starts in")
         g.key("i")

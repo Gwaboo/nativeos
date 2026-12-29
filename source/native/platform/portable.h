@@ -2,19 +2,20 @@
 // A Live build never obtains a namespace or falls back to the Dell profile.
 #ifndef NATIVE_PORTABLE_H
 #define NATIVE_PORTABLE_H
+#include "../packages/source.h"
 typedef struct {
     uint8_t magic[8],guid[16];
     uint64_t first,count;
     uint32_t part,serial,ns,crc; // ns=0 for direct SATA, otherwise NVMe NSID
 } NativeProfile;
 _Static_assert(sizeof(NativeProfile)==56,"on-disk volume binding");
-enum { LIVE_SECTORS=65536, SEED_MAX=8192 };
+enum { LIVE_SECTORS=65536 };
 static NativeProfile binding;
 static uint8_t *live_ram;
 static unsigned live_mode;
 int portable_live(void){return live_mode;}
 static unsigned seed_size;
-static uint8_t seed_data[SEED_MAX];
+static uint8_t seed_data[STORE_LIMIT];
 unsigned portable_seed(const uint8_t **out){*out=seed_data;return seed_size;}
 static int profile_valid(const NativeProfile *m){
     static const uint8_t blank[16];

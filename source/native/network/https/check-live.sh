@@ -2,7 +2,7 @@
 # Opt-in. The only endpoint is the public NativeOS catalogue.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-d=${BUILD_DIR:-build}
+d=${BUILD_DIR:-build/portable}
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 gcc -O2 -I. -Wno-deprecated-declarations tests/network/web_live.c boot/stack.S \

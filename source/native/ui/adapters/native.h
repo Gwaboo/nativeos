@@ -84,7 +84,7 @@ static void ui_metrics(void){
         number(p,minutes%60);
     }else copy_text(desk.time,sizeof desk.time,"--:--");
     desk.rx=frames;desk.tx=sent;desk.acks=acks;
-    if(shown(APP_SETTINGS)&&desk.section==SEC_CPU)ui_frequency(0);
+    if(UI_FREQ_CONTROL&&shown(APP_SETTINGS)&&desk.section==SEC_CPU)ui_frequency(0);
 }
 // Load the prepared image before handoff. At 1080p the file goes straight
 // to its final allocation. Other modes resample once and free the source.

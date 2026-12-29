@@ -332,11 +332,12 @@ void lab_send(size_t len){
  assert(write(fd,tx+14,len)==(ssize_t)len);
 }
 void lab_stats(uint32_t *s){s[0]=0xc0000202;s[2]=1920;s[3]=1080;s[4]=1000;s[11]=3100;}
-void lab_storage(uint32_t *s){
+unsigned lab_storage(uint32_t *s){
  // Fixture results only. The VM exercises actual NVMe and FAT code.
  s[0]=20;s[2]=0x503015b7;s[3]=1;s[4]=512;s[5]=1953525168;s[7]=830;
  s[8]=1;s[9]=532480;s[10]=1;s[11]=526646;s[12]=268928;s[13]=40157796;
  s[14]=0xdd76d266;s[15]=0x80010000;
+ return 0; // Reference profile.
 }
 void lab_display(uint32_t id){if(id>=2)fprintf(stderr,"display %u\n",id);}
 void lab_fault(void){abort();}

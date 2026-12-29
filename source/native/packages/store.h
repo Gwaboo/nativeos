@@ -23,7 +23,7 @@ extern int native_manifest_v3_valid(const uint8_t *,const uint8_t *);
 extern int firmware_sha256(const uint8_t *,uintptr_t,const uint8_t *);
 
 #define STORE_DIR "/workspace/.native-apps"
-enum { STORE_OBJECT=4096, STORE_SOURCE=2048, STORE_LIMIT=6656 };
+enum { STORE_OBJECT=4096, STORE_SOURCE=2048 };
 typedef struct {
     uint8_t id[16];
     uint32_t version,kind,arch,abi_min,abi_max,services,dependencies,bytes;

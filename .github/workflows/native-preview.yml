@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           bash check.sh
           bash packages/check.sh
-          bash media/pack.sh
+          bash build.sh
           python3 media/check.py build/portable/NativeOS.iso
           python3 media/check-install.py build/portable/NativeOS.iso
           python3 -B media/partition/check.py

@@ -51,6 +51,7 @@ static int nv_review_workers(UINT64 attempt){
 static int lab_dma(unsigned op,uint64_t *v){
     for(unsigned j=0;j<16;j++)v[j]=0;
     v[0]=nv_read_core[0];v[16]=nv_read_core[1];v[17]=nv_read_core[2];
+    if(!storage_nvme())return !op;
     if(nv.stage==20&&lab_enabled){
         v[1]=1;v[4]=1;v[8]=nv_irqs;v[12]=nv_bsp_reads;
         if(nv.err)v[2]=1;

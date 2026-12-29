@@ -4,9 +4,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=${BUILD_DIR:-build/portable}
-if [[ ${1:-} != --pack-only ]]; then
-    NATIVE_PORTABLE=1 BUILD_DIR="$out" bash build.sh
-fi
+case "$#:${1:-}" in
+    0:) BUILD_DIR="$out" bash build.sh --efi-only ;;
+    1:--pack-only) ;;
+    *) echo "Usage: bash media/pack.sh [--pack-only]" >&2; exit 2 ;;
+esac
 test -f "$out/native.efi"
 test -s packages/seed/native.cat
 python3 -B packages/catalog.py verify packages/seed/native.cat

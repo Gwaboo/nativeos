@@ -11,10 +11,10 @@ typedef struct {
     const char *isolation;
 } ModuleCounts;
 static ModuleCounts module_counts(ChannelCount *channels);
-static void channel_report(Report *r){
+static void channel_report(Report *r,const char *storage){
     enum { NV,ETH,HOST,ISO,HDA,RADIO,FLIP,LOCAL,COUNT };
-    static const char *const labels[]={
-        "NVMe","Ethernet","USB xHCI","USB ISO","HD Audio","Wi-Fi","Scanout","Loadable"
+    const char *const labels[]={
+        storage,"Ethernet","USB xHCI","USB ISO","HD Audio","Wi-Fi","Scanout","Loadable"
     };
     ChannelCount n[COUNT]={0};
     count_channel(n+NV,&nv_io.lease);

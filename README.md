@@ -46,7 +46,7 @@ On x86-64 Linux or WSL, install GNU-EFI, GCC, binutils, Clang with RV64 support,
 
 ```sh
 bash source/native/check.sh
-bash source/native/media/pack.sh
+bash source/native/build.sh
 ```
 
-The portable build produces `source/native/build/portable/NativeOS.iso` without changing boot settings. The separate command `bash source/native/build.sh` builds the [Dell reference profile](source/native/platform/optiplex.h). See the [setup guide](GUIDE.md) for virtual machine tests, the Windows boot menu, SSH and recovery.
+The portable build produces `source/native/build/portable/NativeOS.iso` without changing boot settings. Boot this ISO to run Live or install to NVMe or SATA. See the [setup guide](GUIDE.md) for virtual machine tests, updates and recovery.

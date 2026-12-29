@@ -6,7 +6,6 @@
 #include <efi.h>
 #include <efilib.h>
 
-enum {STORE_LIMIT=6656}; // packages/store.h, without the filesystem or signing dependencies
 #include "boot/catalogue.h"
 
 enum Mode {

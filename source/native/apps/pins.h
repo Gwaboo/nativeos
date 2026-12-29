@@ -1,7 +1,7 @@
 #ifndef NATIVE_ELAPSED_PINS_H
 #define NATIVE_ELAPSED_PINS_H
-#include "elapsed_pins.h"
 #include "../packages/seed/elapsed_pin.h"
+#include "elapsed_pins.h"
 static const unsigned char *elapsed_payload(unsigned version,unsigned *length){
     if(version==1){*length=sizeof elapsed_v1;return elapsed_v1;}
     if(version==2){*length=sizeof elapsed_v2;return elapsed_v2;}

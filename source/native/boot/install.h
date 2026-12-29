@@ -116,20 +116,26 @@ static void setup_title(CHAR16 *heading);
 #include "choice.h"
 #include "update.h"
 
+enum { INSTALL_WALL_BYTES=1920*1080*4 };
+typedef struct {BaseSystem base;UINT8 *app,*wall;} InstallMedia;
+static int install_load(EFI_LOADED_IMAGE *src,InstallMedia *m){
+    UINTN n;
+    return read_bounded(src,BOOT_FILE,&m->app,512,SYSTEM_MAX,&n)==1&&
+           system_base(src,m->app,n,&m->base)&&setup_loadable(src,m->app,n)&&
+           read_bounded(src,PLATFORM_WALLPAPER,&m->wall,INSTALL_WALL_BYTES,INSTALL_WALL_BYTES,&n)>=0;
+}
+static void install_free(InstallMedia *m){
+    if(m->app)FreePool(m->app);
+    if(m->wall)FreePool(m->wall);
+}
 static int install_copy(EFI_LOADED_IMAGE *src,InstallTarget *selected){
-    UINTN app_n=0,wall_n=0;
-    const UINTN app_max=SYSTEM_MAX,wall_max=1920*1080*4;
-    BaseSystem base;
-    UINT8 *app=AllocatePool(app_max),*wall=AllocatePool(wall_max);
+    InstallMedia media={0};
     EFI_FILE_HANDLE root=NULL;
     int ok=0;
     InstallTarget fresh={0};
-    if(!app||!wall||!read_local(src,BOOT_FILE,app,app_max,&app_n)||
-       !system_base(src,app,app_n,&base)||!setup_loadable(src,app,app_n)||
-       !install_target(selected->device,&fresh)||
+    if(!install_load(src,&media)||!install_target(selected->device,&fresh)||
        fresh.media!=selected->media||!eq((UINT8*)&fresh.profile,(UINT8*)&selected->profile,
           sizeof(fresh.profile)))goto finish;
-    int wallpaper=read_local(src,PLATFORM_WALLPAPER,wall,wall_max,&wall_n)&&wall_n==wall_max;
     root=LibOpenRoot(fresh.device);
     // Publish the bootable file last. No raw sector writes, partition edits,
     // BootOrder changes, replacement of pre-existing files or copied keys.
@@ -137,14 +143,13 @@ static int install_copy(EFI_LOADED_IMAGE *src,InstallTarget *selected){
        write_new(root,L"\\EFI",NULL,0)&&write_new(root,L"\\EFI\\NativeOS",NULL,0)&&
        write_new(root,L"\\EFI\\BOOT",NULL,0)&&
        write_new(root,PROFILE_FILE,&fresh.profile,sizeof(fresh.profile))&&
-       write_new(root,SYSTEM_BASE,&base,sizeof(base))&&
-       (!wallpaper||write_new(root,PLATFORM_WALLPAPER,wall,wall_n))&&
+       write_new(root,SYSTEM_BASE,&media.base,sizeof media.base)&&
+       (!media.wall||write_new(root,PLATFORM_WALLPAPER,media.wall,INSTALL_WALL_BYTES))&&
        (!seed_size||write_new(root,L"\\workspace\\native.cat",seed_data,seed_size))&&
-       write_new(root,BOOT_FILE,app,app_n);
+       write_new(root,BOOT_FILE,media.app,media.base.bytes);
 finish:
     if(root)root->Close(root);
-    if(app)FreePool(app);
-    if(wall)FreePool(wall);
+    install_free(&media);
     return ok;
 }
 static CHAR16 setup_read(void){
@@ -236,7 +241,7 @@ static EFI_STATUS portable_select(EFI_HANDLE image,EFI_LOADED_IMAGE *src){
         return EFI_SUCCESS;
     }
     if(n!=sizeof flag||!eq(flag,(const UINT8*)"NATIVE21",8))return EFI_LOAD_ERROR;
-    if(read_local(src,MEDIA_CATALOG,seed_data,SEED_MAX,&n))seed_size=(unsigned)n;
+    seed_size=read_local(src,MEDIA_CATALOG,seed_data,sizeof seed_data,&n)?(unsigned)n:0;
     live_mode=1;
     unsigned timeout=8;
     for(;;){

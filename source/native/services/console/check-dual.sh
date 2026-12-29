@@ -92,7 +92,7 @@ ip link set labtun up
 client(){
  timeout 10 ssh -F /dev/null -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=hosts -p 2222 "$@"
 }
-client -i good lab@192.0.2.2 status | grep 'OptiPlex'
+client -i good lab@192.0.2.2 status | grep 'NativeOS .*UEFI boot services exited'
 # Throttle the primary so an independent SSH status call must complete
 # in the middle of a real download. Gate on file progress, not a fixed delay.
 mkfifo commands
@@ -109,7 +109,7 @@ for i in {1..250};do
  sleep .02
 done
 test -s during.bin
-client -i good lab@192.0.2.2 status | grep 'OptiPlex'
+client -i good lab@192.0.2.2 status | grep 'NativeOS .*UEFI boot services exited'
 test "$(stat -c%s during.bin)" -lt "$(stat -c%s traffic.bin)"
 client -i good lab@192.0.2.2 net | grep 'RTL8168H'
 if client -i other lab@192.0.2.2 status 2>denied;then exit 1;fi
@@ -119,7 +119,7 @@ grep -q 'Primary console busy' busy
 if printf 'ls /\nbye\n' | transfer >second.log 2>&1;then exit 1;fi
 printf 'reboot\nstatus\nexit\n' | client -i good lab@192.0.2.2 >observer
 grep -q 'Read only' observer
-grep -q 'OptiPlex' observer
+grep -q 'NativeOS .*UEFI boot services exited' observer
 printf 'get /workspace/tests/held.txt after.txt\nrm /workspace/tests/held.txt\nrm /workspace/tests/traffic.bin\nbye\n' >&9
 wait "$primary"
 exec 9>&-
