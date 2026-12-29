@@ -88,6 +88,80 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
     case 36:if(!latency_report(r))return -(int)r->n;break;
     case 37:if(!copy_report(r))return -(int)r->n;break;
     case 38:simd_report(r);break;
+    case 44:case 45:case 46:case 50:
+        if(code!=44)wifi_load(code==50?2:code==46);
+        SAY(wifi.status);ENDL();
+        if(wifi.dev){
+            SAY("Intel 8265 | HW ");HEX(wifi.rev,8);SAY(" RF ");HEX(wifi.rf,8);
+            SAY(wifi.blocked?" | RF blocked":"");ENDL();
+            SAY("Firmware ");SAY(wifi.verified?"API 36 verified":"not verified");
+            SAY(" | DMA bytes ");DEC(wifi.loaded);SAY(" | IRQs ");DEC(wifi_irqs);ENDL();
+            SAY("RX buffers ");DEC(wifi.events+wifi.init_events);SAY(" | last ");HEX(wifi.last,4);
+            SAY(" | interrupt status ");HEX(wifi.csr,8);ENDL();
+            if(wifi.alive){
+                SAY("INIT ALIVE | SCD ");HEX(wifi.scd,8);
+                SAY(" | NVM replies ");DEC(wifi.replies);SAY("/");DEC(wifi.commands>3?3:wifi.commands);
+                SAY(" | status ");HEX(wifi.nvm_status,4);ENDL();
+                if(wifi.replies<3&&wifi.replies!=wifi.commands){
+                    SAY("Response sequence ");HEX(wifi.seq,4);SAY(" | section ");DEC(wifi.section);
+                    SAY(" | bytes ");DEC(wifi.bytes);SAY(" | packet length ");DEC(wifi.pkt_len);ENDL();
+                }
+                if(wifi.replies==3){
+                    SAY("Calibration ");SAY(wifi.cal_done?"complete":"pending");SAY(" | records ");DEC(wifi.cal_count);
+                    SAY(" | bytes ");DEC(wifi.cal_bytes);SAY(" | types ");HEX(wifi.cal_types,2);ENDL();
+                    SAY("NVM ");HEX(wifi.nvm,8);SAY(" | TX/RX antenna masks ");
+                    HEX(wifi.txant,1);SAY("/");HEX(wifi.rxant,1);
+                    SAY(" | 2.4/5 GHz channel flags ");DEC(wifi.channels[0]);SAY("/");DEC(wifi.channels[1]);ENDL();
+                }
+            }
+            if(wifi.runtime){
+                SAY("Runtime ");SAY(wifi.runtime_alive?"ALIVE":"no reply");SAY(" | DMA bytes ");DEC(wifi.loaded-wifi.init_bytes);
+                SAY(" | command replies ");DEC(wifi.ack);SAY("/");DEC(wifi.commands);ENDL();
+            }
+            if(wifi.attempted&&(!wifi.alive||(wifi.runtime&&!wifi.runtime_alive))){
+                SAY("Adapter CPU status ");HEX(wifi.cpu1,8);SAY(" ");HEX(wifi.cpu2,8);
+                SAY(" | control ");HEX(wifi.control,8);
+                SAY(" | RX ");HEX(wifi.readptr,8);SAY("/");HEX(wifi.writeptr,8);ENDL();
+            }
+            if(wifi.want_scan){
+                SAY("Profile ");DEC(wifi.profile);SAY(" | channels ");DEC(wifi.scan_channels);
+                SAY(" | frames ");DEC(wifi.scan_frames);SAY(" | networks ");DEC(wlan.count);
+                SAY(" | status ");DEC(wifi.scan_status);ENDL();
+            }
+            if(wifi.dma&&!wifi.owned){SAY("DMA stop unconfirmed. Pages reserved until reboot.");ENDL();}
+            SAY("Wireless link offline. Ethernet unchanged.");ENDL();
+        }
+        break;
+    case 49:
+        if(!ha_init()){SAY(sound.status);ENDL();break;}
+        SAY("HDA subsystem ");HEX(pci_read(hd.dev->key,0x2c),8);ENDL();
+        for(unsigned i=1;i<HD_NODES;i++){
+            HDNode *w=hd.codec->node+i;
+            if(!w->caps)continue;
+            HEX(i,2);SAY(" ");HEX(w->caps,8);
+            if(ha_type(i)==4){SAY(" pin ");HEX(w->pin,8);SAY(" config ");HEX(w->config,8);}
+            for(unsigned j=0;j<w->count;j++){SAY(" ");HEX(w->link[j],2);}
+            ENDL();
+        }
+        break;
+    case 48:desktop_report(r,10);break;
+    case 51:desktop_report(r,11);break;
+    case 43:case 47:
+        sound_action(code==47?SOUND_PREVIEW:SOUND_OPEN,0,0);
+        SAY(sound.status);ENDL();
+        if(hd.started){
+            SAY("Codec ");HEX(hd.codec->id,8);SAY(" | IRQs ");DEC(audio_irqs);
+            SAY(" | previews ");DEC(hd.complete);SAY(" | input buffers ");DEC(hd.captures);ENDL();
+            for(unsigned i=0;i<2;i++){
+                SoundChannel *c=sound.channels+i;
+                SAY(i?"Input ":"Output ");SAY(c->count?c->label[c->selected]:"unavailable");
+                SAY(" | ");DEC(c->level);SAY(c->muted?"% muted":"%");ENDL();
+                for(unsigned j=0;j<c->count;j++){
+                    SAY(j==c->selected?"  * ":"    ");DEC(j+1);SAY(" ");SAY(c->label[j]);ENDL();
+                }
+            }
+        }
+        break;
     case 39:case 40:case 41:case 42:desktop_report(r,code-33);break;
     case 1:case 2:pci_report(r,code==2);break;
     case 3:case 4:

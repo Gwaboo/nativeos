@@ -1,0 +1,144 @@
+// 8265 DQA command queue 0, FIFO 7. One command in flight.
+// Commands and lengths are selected by the local driver only.
+static int iwl_scheduler(unsigned reported){
+    unsigned base=iwl_peripheral(0xa02c00);
+    wifi.scd=base;
+    if(!base||base!=reported||(base&3)||base>0xfff000)return 0;
+    // Clear scheduler context, transmit status and translation table.
+    IW(0x410)=base+0x600;
+    for(unsigned i=0x600;i<0x81c;i+=4)IW(0x418)=0;
+    iwl_write_peripheral(0xa02c08,(UINTN)(wifi.dma+IWL_BC*4096)>>10);
+    iwl_write_peripheral(0xa02e54,0);
+    iwl_write_peripheral(0xa02d0c,1u<<19);
+    iwl_write_peripheral(0xa02e48,iwl_peripheral(0xa02e48)&~1u);
+    IW(0x460)=0;
+    iwl_write_peripheral(0xa02c68,0);
+    IW(0x410)=base+0x604;
+    IW(0x418)=0x00400040; // window and frame limit = 64
+    iwl_write_peripheral(0xa02d0c,0x017f001f);
+    iwl_write_peripheral(0xa02e54,1);
+    iwl_write_peripheral(0xa02c10,0xff);
+    for(unsigned i=0;i<8;i++)IW(0x1d00+32*i)=0x80000008;
+    IW(0x1e98)|=2;
+    return 1;
+}
+// INIT has no ring wrap. Buffers remain owned until shutdown. Packets
+// in one receive page are independently aligned to 64 bytes.
+static const UINT8 *iwl_next(UINT64 until){
+    volatile UINT16 *closed=(void *)(wifi.dma+1024);
+    do{
+        unsigned bits=IW(8);wifi.csr|=bits;
+        if(bits&0x22000000)return NULL;
+        if(bits){IW(8)=bits;if(bits&0x80000008)IW(16)=0x40030000;}
+        unsigned count=*closed&4095;
+        fence();
+        if(count>IWL_RX_PAGES-8||count<wifi.events)return NULL;
+        while(wifi.events<count){
+            unsigned off=wifi.offset;
+            const UINT8 *p=wifi.dma+IWL_RX*4096+4096*wifi.events+off;
+            unsigned word=iwl_le(p);
+            if(!word||word==0x55550000){wifi.events++;wifi.offset=0;continue;}
+            unsigned len=word&0x3fff;
+            if(len<4||len>4092-off)return NULL;
+            wifi.offset+=((len+4+63)&~63u);
+            if(wifi.offset==4096){wifi.events++;wifi.offset=0;}
+            wifi.last=u16le(p+4);wifi.seq=u16le(p+6);wifi.pkt_len=len;
+            return p;
+        }
+        if(!until)break;
+        clock_arm(hz/200);clock_wait(1);clock_arm(0);
+    }while(ticks()<until);
+    return NULL;
+}
+static int iwl_post(unsigned code,const UINT8 *payload,unsigned n){
+    if(wifi.commands>=5||n>12)return 0;
+    unsigned index=wifi.commands++;
+    UINT8 *cmd=wifi.dma+2048+64*index;
+    UINT8 *tfd=wifi.dma+4096*IWL_TX+128*index;
+    zero(cmd,64);zero(tfd,128);
+    cmd[0]=code;cmd[2]=index;cp(cmd+4,payload,n);
+    tfd[3]=1;
+    *(UINT32 *)(tfd+4)=(UINTN)cmd;
+    *(UINT16 *)(tfd+8)=(4+n)<<4;
+    fence();IW(0x460)=index+1;
+    return 1;
+}
+static const UINT8 *iwl_nvm(unsigned section,unsigned size){
+    if(wifi.commands>=3||size>256||!size)return NULL;
+    // Read offset zero from the NVM cache. The final chunk can be short.
+    UINT8 request[8]={0,0,section,0,0,0,0,8};
+    if(!iwl_post(0x88,request,sizeof request))return NULL;
+    UINT64 until=ticks()+hz/4;
+    const UINT8 *p;
+    while((p=iwl_next(until))){
+        if(p[4]!=0x88||wifi.seq!=wifi.commands-1)continue;
+        if(wifi.pkt_len<12||(p[5]&0x40))return NULL;
+        // API 36 returned 0x5a01 for SW section 1. The low byte holds
+        // the section ID on this part.
+        wifi.nvm_status=u16le(p+14);wifi.section=p[12];wifi.bytes=u16le(p+10);
+        if(wifi.nvm_status||u16le(p+8)||wifi.bytes<size||wifi.bytes>2048||
+           wifi.pkt_len<12+wifi.bytes||wifi.section!=section)return NULL;
+        wifi.replies++;
+        return p+16;
+    }
+    return NULL;
+}
+static void iwl_inventory(unsigned reported){
+    if(!iwl_scheduler(reported)){wifi.status="INIT / scheduler mismatch";return;}
+    const UINT8 *sw=iwl_nvm(1,4);
+    if(!sw){wifi.status="INIT / NVM unavailable";return;}
+    wifi.nvm=iwl_le(sw);
+    const UINT8 *phy=iwl_nvm(12,8);
+    if(!phy){wifi.status="INIT / no antenna data";return;}
+    wifi.txant=phy[3]&15;wifi.rxant=phy[3]>>4;
+    const UINT8 *reg=iwl_nvm(3,51*2);
+    if(!reg){wifi.status="INIT / no channel data";return;}
+    for(unsigned i=0;i<51;i++)if(u16le(reg+2*i)&1){
+        wifi.channels[i>=14]++;wifi.permitted|=1ULL<<i;
+    }
+    wifi.status="Radio initialized / offline";
+}
+
+// Collect only calibration records for the current boot. The allocator
+// retains all receive pages until the card has acknowledged DMA shutdown.
+static int iwl_phy_record(const UINT8 *p,unsigned n){
+    if(n<4||wifi.cal_count>=64)return 0;
+    unsigned kind=u16le(p),size=u16le(p+2);
+    if(!size||size>n-4||!(kind==1||kind==2||kind==4||kind==5))return 0;
+    if(kind>=4&&size<2)return 0;
+    if(!wifi.cal||size>4084||size+4>65536-wifi.cal_used)return 0;
+    wifi.record[wifi.cal_count]=wifi.cal_used;
+    cp(wifi.cal+wifi.cal_used,p,size+4);wifi.cal_used+=size+4;
+    wifi.cal_types|=1u<<kind;wifi.cal_count++;wifi.cal_bytes+=size;
+    return 1;
+}
+static void iwl_calibrate(const IwlBundle *fw){
+    UINT32 tx=wifi.txant&(fw->phy>>16)&15,rx=wifi.rxant&(fw->phy>>20)&15;
+    if(!tx||!rx||!fw->calib[1]||!iwl_radio_on())return;
+    wifi.status="Antenna setup failed";
+    if(!iwl_post(0x98,(const UINT8 *)&tx,4))return;
+    UINT64 until=ticks()+hz/4;
+    const UINT8 *p;
+    while((p=iwl_next(until))){
+        if(p[4]==0x98&&wifi.seq==wifi.commands-1)break;
+    }
+    if(!p||(p[5]&0x40)||!iwl_radio_on())return;
+    UINT32 params[3]={(fw->phy&~0xff0000u)|(tx<<16)|(rx<<20),
+                      iwl_le(fw->calib[1]),iwl_le(fw->calib[1]+4)};
+    wifi.status="Calibration incomplete";
+    if(!iwl_post(0x6a,(const UINT8 *)params,sizeof params))return;
+    until=ticks()+hz*2;
+    while((p=iwl_next(until))){
+        if(!iwl_radio_on())return;
+        if(wifi.last==0x6b&&!iwl_phy_record(p+8,wifi.pkt_len-4)){
+            wifi.status="Invalid calibration data";return;
+        }
+        if(wifi.last==4){
+            wifi.cal_done=1;
+            wifi.status=wifi.cal_types==0x36?"Calibrated / offline":"Partial calibration";
+            return;
+        }
+    }
+}
+
+#include "runtime.h"

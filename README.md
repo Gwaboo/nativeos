@@ -27,9 +27,23 @@ The controller posts a port status event on connection changes. MSI or MSI-X wak
 - NTFS 3.x writes require a clean volume and a successful hibernation and log check. There is no automatic repair. The [NTFS adapter](source/native/filesystem/ntfs) uses an 8 MiB heap for each mounted NTFS disk. The console exposes ordinary files and folders using ASCII paths. It excludes metadata, encrypted files, reparse points and named streams. System, compressed and read-only files are protected from changes.
 
 
-`sensors` shows a short package energy sample and supported temperature readings. The board's fan remains under firmware control. `watchdog` only inspects state. It never arms or reloads the timer. `sata` reads controller status without submitting disk commands. The graphics path uses the existing framebuffer. Native has no audio, Wi-Fi, Bluetooth or general GPIO driver. `poweroff` requests shutdown using UEFI runtime services. The Dell shutdown path has not been exercised.
+`sensors` shows a short package energy sample and supported temperature readings. The board's fan remains under firmware control. `watchdog` only inspects state. It never arms or reloads the timer. `sata` reads controller status without submitting disk commands. The graphics path uses the existing framebuffer. Native has no Bluetooth or general GPIO driver. `poweroff` requests shutdown using UEFI runtime services. The Dell shutdown path has not been exercised.
 
 Implementation references include [UEFI runtime services](https://uefi.org/specs/UEFI/2.9_A/08_Services_Runtime_Services.html), [PCI resource information](https://uefi.org/specs/UEFI/2.10/14_Protocols_PCI_Bus_Support.html), [xHCI structures](https://codebrowser.dev/linux/linux/drivers/usb/host/xhci.h.html), [PCH thermal registers](https://codebrowser.dev/linux/linux/drivers/thermal/intel/intel_pch_thermal.c.html) and [Intel TCO registers](https://codebrowser.dev/linux/linux/drivers/watchdog/iTCO_wdt.c.html).
+
+### Sound and Wi-Fi
+
+Open **Settings → Sound** to cycle through detected analog outputs and inputs. Release the output slider to play one short ping at the selected volume. Each channel has its own mute button. Press **O** or **I** to select a channel, **Enter** to cycle ports, **M** to toggle mute and **Left** or **Right** to change the level. **Space** previews the output. The input starts muted. Unmuting starts a local peak meter. Leaving Sound stops capture and mutes the input. Audio samples are neither stored on disk nor sent over Ethernet.
+
+The console commands `audio` and `audio test` report the active codec, available ports, completed previews and interrupts. The second also requests a preview. Use `desktop sound` over SSH to open the controls on the Dell.
+
+The two Dell inputs share one jack. Use **Headset mic** with a CTIA headset or **Mic jack** with a microphone-only plug. The detected routes describe the hardware wiring and do not indicate that a plug is present.
+
+**Settings → Network** shows Wi-Fi controller status. `wifi` reports Intel 8265 hardware and interrupt counters. `wifi verify` reads the Intel API 36 image from `/workspace/firmware/iwlwifi-8265-36.ucode`. `wifi init` runs once per boot. It loads the initialization firmware, reads three sections from the NVM cache, calibrates the radio and tests the runtime image before shutting down adapter DMA. The Dell returned INIT ALIVE over the receive ring after 676,972 bytes of service DMA. Its three replies reported NVM version 0x101b, antenna masks 3/3 and 13 and 33 valid channel flags in the 2.4 and 5 GHz bands respectively. The counts describe hardware capabilities. The physical 8265 returned 17 calibration records, INIT_COMPLETE and runtime ALIVE, then acknowledged all 20 runtime setup commands. The initialization test does not request an over-the-air scan or change Ethernet.
+
+Open **Settings → Wi-Fi** and click **Scan** or press **Enter**. The radio listens for beacons on the channels shared by the NVM and current regulatory profiles. Select a row with the mouse, arrow keys or Page Up and Page Down. Use the wheel or scrollbar for longer lists. Selection highlights a result only. Association, password entry and Wi-Fi data transport are unavailable. Ethernet still carries SSH and SFTP. The list holds up to 32 distinct printable ASCII names with a channel and privacy flag. Hidden names and unsupported characters are omitted.
+
+Over SSH, `desktop wifi` opens the list on the Dell, `wifi scan` requests a fresh scan and `wifi` shows the state and counts. Names stay on the local screen. A scan automatically releases the adapter when it completes. The first two live scans returned 12 and 11 networks across 38 channels.
 
 ## Connect from the X570
 
@@ -116,7 +130,7 @@ Native opens on the desktop. At 1080p Files opens at 558 × 378 pixels. The titl
 | F2 | Files at Home |
 | F3 | Local console. Type `help` for commands |
 | F4 | Monitor with one live graph per core |
-| F5 | Settings. Tab and Shift+Tab move between System, Display, Network, Storage, Processor, USB, Device Manager and About |
+| F5 | Settings. Tab and Shift+Tab move between System, Display, Network, Storage, Processor, USB, Sound, Wi-Fi, Device Manager and About |
 | F6 | Jump to Settings → System. Enter opens Monitor |
 | F7 | Notepad |
 | F8 | Computer and mounted drives |

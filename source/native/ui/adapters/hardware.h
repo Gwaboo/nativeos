@@ -18,6 +18,12 @@ static PciInfo hw_pci(unsigned i){
     }else if(hc){
         p.driver="Native xHCI";p.irq=hc->mode;p.ports=hc->ports;
         p.status=hc->state==10?DEVICE_RUNNING:DEVICE_STOPPED;
+    }else if(wifi.dev==d){
+        p.driver="Intel 8265";p.irq=wifi.irq;
+        p.status=wifi.regs?DEVICE_NO_LINK:DEVICE_FAILED;
+    }else if(hd.dev==d){
+        p.driver="Intel HD Audio";p.irq=hd.irq;
+        p.status=hd.fault?DEVICE_FAILED:hd.started?DEVICE_READY:DEVICE_DETECTED;
     }
     return p;
 }

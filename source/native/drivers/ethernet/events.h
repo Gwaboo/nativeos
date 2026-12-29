@@ -36,6 +36,8 @@ static void ether_events(void){
 }
 // Called with IF clear after servicing the socket. Arm, then recheck RX.
 // An event between the last check and HLT stays pending until STI.
+static UINT64 wifi_delay(UINT64 now,UINT64 delay);
+static UINT64 audio_delay(UINT64 now,UINT64 delay);
 static UINT64 usb_delay(UINT64 now,UINT64 delay);
 // Before DMA starts, only the local timer and USB can wake us.
 // Once started, link changes and RX use the same wake path as SSH.
@@ -43,6 +45,8 @@ static void network_wait(UINT64 until,int enabled){
     UINT64 start=ticks();
     Deadlines tasks={chart_time+hz/5,paint+hz,until,0};
     UINT64 delay=usb_delay(start,next_wait(start,tasks,hz/5));
+    delay=audio_delay(start,delay);
+    delay=wifi_delay(start,delay);
     if(!delay)return;
     if(!clock_ready||(enabled&&!msi_live)){
         if(delay>hz/10000)delay=hz/10000;

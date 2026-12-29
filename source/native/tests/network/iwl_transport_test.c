@@ -1,0 +1,106 @@
+// MMIO fixture for the 8265 startup protocol. No real PCI accesses.
+#include <stdint.h>
+#include <stdio.h>
+#include <assert.h>
+#include <string.h>
+#include "native.c"
+int main(void){
+    static UINT32 csr[2048];
+    static UINT8 dma[4096*IWL_DMA_PAGES] __attribute__((aligned(4096)));
+    static UINT8 bytes[IWL_TRANSFER];
+    hz=1000000000;
+    wifi.regs=(void *)csr;
+    wifi.dma=dma;
+    csr[0]=~0u;
+    assert(!iwl_claim());
+    csr[0]=0x80000;
+    for(int i=0;i<2;i++){
+        csr[0]&=~0x400000u;
+        csr[0x88/4]=0;
+        assert(iwl_claim()&&csr[0]==0x480000&&csr[0x88/4]==32);
+    }
+    csr[0x24/4]=0;
+    assert(!iwl_radio_on()&&wifi.blocked);
+    csr[0x24/4]=1u<<27;
+    assert(iwl_radio_on()&&!wifi.blocked);
+    csr[0x24/4]=~0u;
+    assert(!iwl_radio_on());
+    iwl_queues(0x1000000);
+    assert(csr[0x197c/4]==(0x1000000+IWL_KW*4096)/16);
+    for(unsigned i=0;i<31;i++){
+        unsigned off=i<16?0x19d0+i*4:i<20?0x1bf0+4*(i-16):0x1b20+4*(i-20);
+        assert(csr[off/4]==(0x1000000+IWL_TX*4096+i*32768)/256);
+    }
+    bytes[0]=12;bytes[IWL_TRANSFER-1]=37;
+    csr[8/4]=1u<<27;
+    assert(iwl_transfer(0,bytes,IWL_TRANSFER));
+    assert(!memcmp(bytes,dma+4096,IWL_TRANSFER));
+    assert(csr[0x194c/4]==IWL_TRANSFER&&wifi.loaded==IWL_TRANSFER);
+    csr[0x450/4]=16;
+    assert(iwl_transfer(0x40000,bytes,1024));
+    assert(csr[0x44c/4]==16&&csr[0x19c8/4]==0x40000);
+    csr[8/4]=1u<<29;
+    assert(!iwl_transfer(0x40000,bytes,1024)&&csr[0x44c/4]==16);
+    assert(wifi.loaded==IWL_TRANSFER+1024);
+    // Script one short NVM reply. Header, opcode, target and lengths
+    // must match the read-only request. No NVM write path exists.
+    csr[8/4]=0;
+    csr[0x450/4]=0x806000;
+    assert(!iwl_scheduler(0x807000));
+    assert(iwl_scheduler(0x806000));
+    UINT8 *reply=dma+4096*IWL_RX;
+    reply[0]=76;reply[4]=0x88;reply[10]=64;reply[12]=1;reply[13]=0x5a;reply[16]=42;
+    dma[1024]=1;
+    assert(iwl_nvm(1,4)==reply+16&&wifi.replies==1&&wifi.bytes==64&&wifi.section==1);
+    const UINT8 expected[]={0x88,0,0,0,0,0,1,0,0,0,0,8};
+    assert(!memcmp(dma+2048,expected,sizeof expected));
+    assert(dma[IWL_TX*4096+3]==1&&dma[IWL_TX*4096+8]==192);
+    memcpy(reply+4096,reply,20);
+    reply[4096+6]=1;reply[4096+14]=1;
+    dma[1024]=2;
+    assert(!iwl_nvm(1,4)&&wifi.replies==1&&wifi.nvm_status==1);
+    memcpy(reply+8192,reply,20);
+    reply[8192+6]=2;reply[8192]=12;
+    dma[1024]=3;
+    assert(!iwl_nvm(1,4)&&wifi.replies==1);
+    assert(!iwl_nvm(1,4)&&wifi.commands==3);
+    static UINT8 calibration[65536];wifi.cal=calibration;
+    UINT8 record[]={1,0,2,0,3,4};
+    assert(!iwl_phy_record(record,5)&&iwl_phy_record(record,6));
+    record[0]=3;assert(!iwl_phy_record(record,6));
+    assert(iwl_post(0x98,record,4));
+    assert(iwl_post(0x6a,expected,12)&&dma[IWL_TX*4096+4*128+9]==1);
+    assert(!iwl_post(0x6a,expected,12));
+    wifi.events=0;wifi.offset=0;
+    reply[0]=4;reply[4]=0x6b;
+    reply[64]=4;reply[68]=4;
+    assert(iwl_next(ticks()+hz)==reply&&iwl_next(ticks()+hz)==reply+64);
+    static UINT8 payload[40*4096],css[16];
+    IwlBundle fw={.css={0,16,css},.pages={0,sizeof payload,payload},.paged=sizeof payload};
+    payload[sizeof payload-1]=17;
+    csr[0x24/4]=1u<<27;
+    wifi.commands=wifi.offset=wifi.events=0;
+    reply[0]=4;reply[4]=0x4f;reply[5]=1;reply[6]=0;
+    assert(iwl_paging(&fw)&&wifi.ack==1);
+    UINT8 *cmd=dma+4096;
+    assert(cmd[0]==0x4f&&cmd[1]==1&&cmd[4]==144);
+    assert(iwl_le(cmd+8)==0x308&&iwl_le(cmd+16)==5);
+    assert(iwl_le(cmd+40)==iwl_le(cmd+20)+33);
+    assert(dma[4096*IWL_DMA_PAGES-1]==17);
+    assert(dma[4096*IWL_TX+3]==2);
+    fw.paged++;assert(!iwl_paging(&fw));
+    UINT8 b[96]={0};
+    b[0]=42;b[4]=0x80;b[41]=4;memcpy(b+42,"Test",4);b[46]=3;
+    for(unsigned n=0;n<50;n++)iwl_beacon(b,n);
+    assert(!wlan.count);
+    iwl_beacon(b,50);iwl_beacon(b,50);
+    assert(wlan.count==1&&!strcmp(wlan.list[0].name,"Test"));
+    b[41]=33;iwl_beacon(b,50);b[41]=4;b[42]=27;iwl_beacon(b,50);
+    assert(wlan.count==1);
+    assert(iwl_channel(0)==1&&iwl_channel(14)==36&&iwl_channel(50)==181);
+    puts("PASS passive channel map, beacon bounds, duplicate and control-byte filtering");
+    puts("PASS runtime paging layout, wide header, split DMA and oversize rejection");
+    puts("PASS PHY record bounds, command lengths and packed receive notifications");
+    puts("PASS read-only 8265 command descriptors, rejection, truncation and queue limit");
+    puts("PASS simulated 8265 reclaim, radio switch, queue mapping, firmware staging and bank restoration");
+}

@@ -12,10 +12,10 @@ typedef struct { int x,y,w,h; } Bounds;
 typedef struct { Bounds b,restore; int visible,minimized,full; } Window;
 typedef struct { int key,mods,x,y,buttons,wheel; } UiInput;
 enum { MENU_NONE, MENU_START, MENU_DESK, MENU_FILE, MENU_WINDOW, MENU_FOLDER, MENU_DRIVE, MENU_EMPTY, MENU_BAR };
-enum { DRAG_NONE,DRAG_MOVE,DRAG_SIZE,DRAG_SCROLL };
+enum { DRAG_NONE,DRAG_MOVE,DRAG_SIZE,DRAG_SCROLL,DRAG_LEVEL };
 #include "../apps/catalog.h"
 enum { WIN_MINIMIZE,WIN_MAXIMIZE,WIN_CLOSE };
-static const char *const sections[SECTIONS]={"System","Display","Network","Storage","Processor","USB","Device Manager","About"};
+static const char *const sections[SECTIONS]={"System","Display","Network","Storage","Processor","USB","Sound","Wi-Fi","Device Manager","About"};
 static struct {
     Window windows[APPS];
     int order[APPS],tab,menu,menu_x,menu_y,item,drag,owner,grab_x,grab_y,buttons;
@@ -71,6 +71,7 @@ static void nav_open(int to);
 static void desktop_draw(void);
 static void desktop_start(void);
 static unsigned long long ui_ms(void);
+static const char *ui_wifi_status(void);
 static void ui_metrics(void);
 static int ui_keys(char *out);
 static int ui_diagnostic(unsigned code,unsigned char *buf,unsigned cap);

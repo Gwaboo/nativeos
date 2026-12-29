@@ -13,11 +13,23 @@ static void ui_locks(unsigned n){leds=n;}
 #include "drivers/usb/keyboard.h"
 #include "ui/desktop/desktop.h"
 #include "hardware_fixture.h"
+static int previews;
+static void sound_action(unsigned action,unsigned input,unsigned value){
+    SoundChannel *c=&sound.channels[input];
+    if(action==SOUND_PREVIEW&&!c->muted&&c->level)previews++;
+    if(action==SOUND_VOLUME)c->level=value;
+    if(action==SOUND_MUTE)c->muted=!c->muted;
+    if(action==SOUND_SELECT&&c->count)c->selected=(c->selected+1)%c->count;
+    if(action==SOUND_CLOSE)sound.channels[1].muted=1;
+}
 static int power_calls,power_off;
 static const char *ui_power(int off){power_calls++;power_off=off;return NULL;}
 static unsigned long long ui_ms(void){return tick;}
 static int ui_diagnostic(unsigned code,unsigned char *b,unsigned cap){return snprintf((char*)b,cap,"Device report %u",code);}
 static int ui_frequency(unsigned n){desk.last_target=n;return 1;}
+static int scan_requests;
+static void wifi_load(int start){if(start==2)scan_requests++;}
+static const char *ui_wifi_status(void){return "No supported radio";}
 static void ui_metrics(void){desk.last_target=3100;copy_text(desk.time,10,"14:36");}
 static int ui_keys(char *out){(void)out;return 0;}
 static int ui_media(void){return media;}

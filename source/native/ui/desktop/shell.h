@@ -57,5 +57,7 @@ static void desktop_tick(void){
         desk.dirty=1;desk.events++;
     }
     apps_after_input();
+    if(sound.listening&&(foreground()!=APP_SETTINGS||desk.section!=SEC_SOUND))
+        sound_action(SOUND_CLOSE,1,0);
     if(desk.dirty)desktop_draw();
 }
