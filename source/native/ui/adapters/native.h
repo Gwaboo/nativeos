@@ -43,7 +43,7 @@ static int ui_keys(char *out){
 }
 static int ui_media(void){
     unsigned revision=0;
-    for(unsigned i=0;i<xhost_count;i++)revision+=xhosts[i].attached+xhosts[i].removed+xhosts[i].changes;
+    for(unsigned i=0;i<xhost_count;i++)revision+=xhosts[i].attached+xhosts[i].probed+xhosts[i].removed+xhosts[i].changes;
     return revision;
 }
 static int ui_frequency(unsigned target){

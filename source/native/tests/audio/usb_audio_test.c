@@ -58,6 +58,12 @@ static void capture(void){
     assert(sound_add(1,"USB test",&s,0));
     sound.listening=1;sound.channels[1].muted=0;
     for(unsigned i=0;i<ISO_DEPTH;i++)ua_fill(a,i);
+    UINT64 next=a->pipe.trb[0];
+    ua_event(&s,next,15,0);
+    assert(a->xruns==1&&!a->finished&&!a->error&&!a->packets&&a->pipe.queued==ISO_DEPTH);
+    assert(a->pipe.trb[0]==next&&db[1]==7);
+    ua_event(&s,next,14,0);
+    assert(a->xruns==1&&a->pipe.trb[0]==next);
     for(unsigned i=0;i<1024;i++){
         unsigned k=i%ISO_DEPTH;
         ((int16_t*)(dma+k*ISO_STRIDE))[1]=-32768;

@@ -38,7 +38,7 @@ struct XHost {
     Device *dev;
     volatile UINT8 *cap,*op,*db,*intr;
     unsigned ports,slots,stride,head,cycle,state,used,code;
-    unsigned mode,changes,attached,removed,quarantined,last_port,last_connected;
+    unsigned mode,changes,attached,removed,quarantined,last_port,last_connected,probed;
     UINT64 seen,due;
     RootPort *root;
     XRing command;
@@ -137,7 +137,7 @@ static void ui_locks(unsigned locks){
 }
 #include "audio.h"
 static void xinput_event(XHost *hc,UINT64 ptr,unsigned slot,unsigned result,unsigned left){
-    if(!ptr||!slot)return;
+    if(!slot||(!ptr&&result!=14&&result!=15))return;
     for(unsigned i=0;i<hc->used;i++){
         XSlot *s=hc->slots_used[i];
         if(!s||s->slot!=slot||s->retiring)continue;
@@ -235,6 +235,7 @@ static __attribute__((cold)) void xprobe(XSlot *s){
     int ok=s->cls==USB_STORAGE?xcapacity(s):xdescribe(s);
     if(s->retiring||s->probe_due)return;
     s->ready=ok;
+    s->host->probed++;
     if(ok)xmount(s);
     else if(!s->diag&&s->host->code!=1)s->diag=s->host->code;
 }

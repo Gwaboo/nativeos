@@ -50,6 +50,7 @@ static void usb_host_report(Report *r,Device *d){
                     if(!a->fmt.alt)continue;
                     SAY(in?" | input ":" | output ");DEC(a->fmt.channels);
                     SAY(" ch packets ");DEC(a->packets);
+                    if(a->xruns){SAY(in?" overruns ":" underruns ");DEC(a->xruns);}
                     if(a->error){SAY(" error ");DEC(a->error);}
                 }
             }

@@ -3,7 +3,7 @@ typedef struct {
     IsoPipe pipe;
     AudioFormat fmt;
     UINT64 deadline;
-    unsigned active,frames,packets,finished,error,peak,samples;
+    unsigned active,frames,packets,finished,error,peak,samples,xruns;
 } UsbPcm;
 struct UsbAudio {
     UsbPcm stream[2];
@@ -58,6 +58,16 @@ static void ua_fill(UsbPcm *a,unsigned i){
     }
 }
 static void ua_event(XSlot *s,UINT64 ptr,unsigned result,unsigned left){
+    // An empty isochronous ring has no completed TD. By the time its
+    // event is drained the pointer can already refer to a refilled slice.
+    if(result==14||result==15){
+        UsbPcm *a=s->audio->stream+(result==15);
+        if(a->active&&!a->finished){
+            a->xruns++;
+            if(a->pipe.queued)xkick(s,a->fmt.ep);
+        }
+        return;
+    }
     for(unsigned in=0;in<2;in++){
         UsbPcm *a=s->audio->stream+in;
         if(!a->active||a->finished)continue;
