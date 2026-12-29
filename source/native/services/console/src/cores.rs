@@ -1,6 +1,6 @@
 use super::*;
 unsafe extern "C" {
-    fn lab_core(id: u32, op: u32, data: *mut u64) -> i32;
+    fn lab_core(id: u32, op: u32, data: *mut u64, ticket: *mut u64) -> i32;
 }
 pub fn parse(s: &str) -> Command {
     let mut parts = s.split_ascii_whitespace();
@@ -22,7 +22,7 @@ pub fn parse(s: &str) -> Command {
     };
     Command::Core(id, action)
 }
-pub fn answer(id: u8, op: u8, out: &mut Reply) -> fmt::Result {
+pub async fn answer(id: u8, op: u8, out: &mut Reply) -> fmt::Result {
     if id == 255 {
         out.status = 2;
         return out.write_str(
@@ -35,12 +35,21 @@ pub fn answer(id: u8, op: u8, out: &mut Reply) -> fmt::Result {
     }
     if id == 4 {
         for k in 0..4 {
-            answer(k, 0, out)?;
+            one(k, 0, out).await?;
         }
         return Ok(());
     }
+    one(id, op, out).await
+}
+
+async fn one(id: u8, op: u8, out: &mut Reply) -> fmt::Result {
     let mut v = [0u64; 9];
-    match unsafe { lab_core(id as u32, op as u32, v.as_mut_ptr()) } {
+    let mut ticket = [0u64; 2];
+    let rc = core::future::poll_fn(|_| {
+        let n = unsafe { lab_core(id as u32, op as u32, v.as_mut_ptr(), ticket.as_mut_ptr()) };
+        if n == 2 { core::task::Poll::Pending } else { core::task::Poll::Ready(n) }
+    }).await;
+    match rc {
         1 => (),
         code => {
             out.status = 1;

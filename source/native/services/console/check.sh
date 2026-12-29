@@ -78,11 +78,14 @@ client -i good lab@192.0.2.2 temp >thermal
 grep 'Boot core 43 C | 57 C to TjMax' thermal
 grep 'Package unavailable' thermal
 client -i good lab@192.0.2.2 jitter >gaps
+grep 'live timer samples' gaps
+grep 'Deadline lateness' gaps
 grep 'median 20 ns | p99 >=410 ns' gaps
 grep 'Max 10000 ns (25000 TSC ticks)' gaps
 grep 'SMIs during sample 2' gaps
 echo 'PASS telemetry over SSH'
 client -i good lab@192.0.2.2 limits >limits
+grep 'Live limits | 100/100 samples' limits
 grep 'External PROCHOT limit 0 ' limits
 grep 'PL1 17 | PL2 0' limits
 grep 'Live reasons OR 0x0400 | sticky log 0x0001' limits

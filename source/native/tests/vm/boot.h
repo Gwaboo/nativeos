@@ -1,4 +1,14 @@
 // Instrumented VM build only. Never run these writes against real disks.
+static int vm_core(unsigned k,unsigned op,uint64_t *v){
+    uint64_t ticket[2]={0};
+    int rc;
+    while((rc=lab_core(k,op,v,ticket))==2){
+        service_local();
+        network_wait(command_due,0);
+    }
+    command_due=0;
+    return rc;
+}
 static void vm_check(void){
     unsigned features=SIMD_SSE2;
     if(cpu_leaf(1,0).c&(1u<<28)){
@@ -60,6 +70,17 @@ static void vm_check(void){
     ring->r[rd].flags=0;
     network_wait(ticks()+hz,1);
     if(naps!=initial_naps+1)stop("VM pending RX slept");
+    uint64_t sample[13]={0};
+    uint8_t model[48]={0};
+    if(!lab_telemetry(0,sample,model)||!sample[6]||
+       lab_telemetry(1,sample,model)||lab_sample(2,sample,1)!=-1)
+        stop("VM telemetry failed");
+    unsigned yields=0;
+    while(lab_sample(2,sample,0)<0){
+        yields++;service_local();network_wait(command_due,0);
+    }
+    if(!yields||!sample[2]||sample[5]<sample[3]||sample[2]+sample[11]!=1000||command_due)
+        stop("VM live timer sampling");
     UINT64 offline_end=ticks()+hz/2;
     while(ticks()<offline_end){service_local();network_wait(offline_end,0);}
     if(panel.points<points+2||panel.ip||panel.ssh||panel.phase!=NET_LINK)stop("Offline desktop");
@@ -350,6 +371,15 @@ static void vm_check(void){
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)('A'+speed_ready+2*!!speed_pages[2]+4*speed_confirmed(31))));
         stop("CPU shared request failed");
     }
+    UINT32 target_state[4]={3100};
+    UINT64 until_ack=0;
+    if(!speed_post(31))stop("VM frequency post");
+    int ack;
+    while((ack=lab_speed_ack(target_state,&until_ack))==2){
+        service_local();network_wait(command_due,0);
+    }
+    command_due=0;
+    if(ack!=1||target_state[2]!=4)stop("VM frequency completion");
     uint64_t result[9]={0};
     #define CHECKJOB(cond) do{if(!(cond)){ \
         const char *hx="0123456789abcdef"; \
@@ -368,25 +398,19 @@ static void vm_check(void){
     else apic_write(0x300,(1u<<18)|VECTOR_ETHER);
     clock_arm(hz/100);clock_wait(1);clock_arm(0);
     CHECKJOB(ether_irqs>0);
-    CHECKJOB(!lab_core(0,1,result)&&!lab_core(4,0,result));
+    CHECKJOB(!vm_core(0,1,result)&&!vm_core(4,0,result));
     for(unsigned k=1;k<=3;k++)
-        CHECKJOB(lab_core(k,k,result)==1&&result[2]==k&&result[4]>0);
-    CHECKJOB(lab_core(1,2,result)==-1&&speed_all(15));
+        CHECKJOB(vm_core(k,k,result)==1&&result[2]==k&&result[4]>0);
+    CHECKJOB(vm_core(1,2,result)==-1&&speed_all(15));
     waitms(30);
     for(unsigned k=1;k<=2;k++){
-        CHECKJOB(lab_core(k,0,result)==1&&result[4]>1024);
-        CHECKJOB(lab_core(k,4,result)==1&&result[2]==0);
+        CHECKJOB(vm_core(k,0,result)==1&&result[4]>1024);
+        CHECKJOB(vm_core(k,4,result)==1&&result[2]==0);
     }
     waitms(1100);
-    CHECKJOB(lab_core(3,0,result)==1&&!result[2]&&result[5]>=hz);
+    CHECKJOB(vm_core(3,0,result)==1&&!result[2]&&result[5]>=hz);
     CHECKJOB(speed_pages[2][0x220/4]>=2);
     if(turbo_state!=TURBO_SKIPPED)stop("Unexpected VM Turbo change");
-    uint64_t sample[12]={0};
-    uint8_t model[48]={0};
-    if(!lab_telemetry(0,sample,model)||!sample[6]||
-       lab_telemetry(1,sample,model)||
-       !lab_telemetry(2,sample,model)||!sample[2]||sample[5]<sample[3])
-        stop("VM telemetry failed");
     const char *ht="0123456789abcdef";
     UINT32 info[16]={0};lab_storage(info);
     for(int j=0;j<16;j++){

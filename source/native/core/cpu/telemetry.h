@@ -74,28 +74,70 @@ static void cpu_report(uint64_t *v,uint8_t *brand,CpuId vendor,CpuId cpu,
     v[7]=ext>=0x80000007 && (cpu_leaf(0x80000007,0).d&(1u<<8));
     if(supported&&(power.c&1))v[8]=monitor_mhz;
 }
-static void jitter_report(uint64_t *v,int supported){
-    Gaps g={0};
-    uint64_t per_us=(hz+999999)/1000000;
-    uint64_t window=hz/10;
-    // Warm the code and histogram before the timed interval.
-    for(unsigned i=0;i<1024;i++)(void)ordered_time();
-    uint32_t smi=supported?(uint32_t)cpu_counter(0x34):0;
-    uint64_t start=ordered_time(),last=start;
-    do{
-        uint64_t now=ordered_time();
-        add_gap(&g,now-last,per_us);
-        last=now;
-    }while(last-start<window);
-    if(supported){
-        v[9]=1;
-        v[10]=(uint32_t)(cpu_counter(0x34)-smi);
-    }
-    v[0]=hz;v[1]=last-start;v[2]=g.count;
-    v[3]=percentile(&g,50);v[4]=percentile(&g,99);
-    v[5]=g.worst;v[6]=g.us1;v[7]=g.us10;v[8]=g.us100;
+// Only one SSH command is active. The next request resets this state even
+// if a disconnect dropped the previous future. No client pointers survive.
+#include "../timers/sample.h"
+static uint64_t command_due;
+static struct {
+    SampleWindow window;
+    Gaps late;
+    uint32_t smi;
+    int supported;
+} timed_sample;
+static int sample_pending(void){
+    command_due=timed_sample.window.next;
+    return -1;
 }
-// Callers zero-initialize v[12] and brand[48]. Mode 0=CPU, 1=DTS, 2=gaps, 3=limits.
+// A negative result yields to the TCP executor. Zero means unavailable.
+// The caller retains and zero-initializes all thirteen result words.
+int lab_sample(unsigned mode,uint64_t *v,int first){
+    if(first){
+        CpuId vendor=cpu_leaf(0,0),cpu=cpu_leaf(1,0);
+        if((mode!=2&&mode!=3)||!(cpu.d&16)||hz<1000000||hz>20000000000ULL)return 0;
+        timed_sample.supported=dell_skylake(vendor,cpu);
+        if(mode==3&&(!timed_sample.supported||vendor.a<6||!(cpu_leaf(6,0).a&1)))return 0;
+        if(mode==2){
+            timed_sample.late=(Gaps){0};
+            if(timed_sample.supported)timed_sample.smi=cpu_counter(0x34);
+        }
+        timed_sample.window=sample_window(ordered_time(),hz,mode==2?1000:100);
+        return sample_pending();
+    }
+    SampleWindow *w=&timed_sample.window;
+    uint64_t now=ordered_time(),late;
+    if(!w->left)return 0;
+    if(!sample_take(w,now,&late))return sample_pending();
+    if(mode==2)add_gap(&timed_sample.late,late,(hz+999999)/1000000);
+    else{
+        uint32_t reasons=cpu_counter(0x64f),status=cpu_counter(0x19c);
+        v[0]+=reasons&1;
+        v[1]+=(status>>2)&1;
+        v[2]+=(reasons>>1)&1;
+        v[3]+=(reasons>>10)&1;
+        v[4]+=(reasons>>11)&1;
+        v[5]+=(reasons>>6)&1;
+        v[6]+=(reasons>>7)&1;
+        v[7]|=reasons&0xffff;
+        v[8]=reasons>>16;v[9]=status&0xffff;
+    }
+    if(w->left)return sample_pending();
+    command_due=0;
+    v[12]=(now-w->start)*1000000/hz;
+    if(mode==2){
+        Gaps *g=&timed_sample.late;
+        v[0]=hz;v[1]=now-w->start;v[2]=g->count;
+        v[3]=percentile(g,50);v[4]=percentile(g,99);
+        v[5]=g->worst;v[6]=g->us1;v[7]=g->us10;v[8]=g->us100;
+        v[9]=timed_sample.supported;
+        if(timed_sample.supported)v[10]=(uint32_t)(cpu_counter(0x34)-timed_sample.smi);
+        v[11]=1000-w->count;
+    }else{
+        v[10]=monitor_mhz;
+        v[11]=(cpu_counter(0xce)>>8)&255;
+    }
+    return w->count;
+}
+// Mode 0=CPU, 1=DTS. Timed samples use lab_sample above.
 int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *brand){
     CpuId vendor=cpu_leaf(0,0),cpu=cpu_leaf(1,0),power={0};
     if(vendor.a>=6)power=cpu_leaf(6,0);
@@ -107,36 +149,6 @@ int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *brand){
         v[1]=(uint32_t)cpu_counter(0x19c);
         if(power.a&(1u<<6))v[2]=(uint32_t)cpu_counter(0x1b1);
         if(!v[0]||v[0]>127)return 0;
-    }else if(mode==2 && (cpu.d&16) && hz>=1000000 && hz<=20000000000ULL){
-        jitter_report(v,supported);
-    }else if(mode==3){
-        if(!supported||!(power.a&1))return 0;
-        // Skylake-S: live reason bits in the low word, sticky log above.
-        // Observe a short busy interval without writing or clearing any MSR.
-        uint64_t start=ordered_time();
-        uint64_t aperf=(power.c&1)?cpu_counter(0xe8):0;
-        for(unsigned i=0;i<100;i++){
-            uint32_t reasons=(uint32_t)cpu_counter(0x64f);
-            uint32_t status=(uint32_t)cpu_counter(0x19c);
-            v[0]+=reasons&1;
-            v[1]+=(status>>2)&1;
-            v[2]+=(reasons>>1)&1;
-            v[3]+=(reasons>>10)&1;
-            v[4]+=(reasons>>11)&1;
-            v[5]+=(reasons>>6)&1;
-            v[6]+=(reasons>>7)&1;
-            v[7]|=reasons&0xffff;
-            v[8]=reasons>>16;
-            v[9]=status&0xffff;
-            while(ordered_time()-start<(i+1)*hz/10000)__asm__ volatile("pause");
-        }
-        if(power.c&1){
-            uint64_t cycles=cpu_counter(0xe8)-aperf;
-            uint64_t elapsed=ordered_time()-start;
-            if(elapsed && cycles<1000000000)
-                v[10]=(cycles*((hz+500)/1000)/elapsed+500)/1000;
-        }
-        v[11]=(cpu_counter(0xce)>>8)&255;
     }else return 0;
     return 1;
 }

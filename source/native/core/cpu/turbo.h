@@ -26,8 +26,8 @@ static uint32_t request_peak(CpuId cpu,uint64_t misc){
 static uint32_t speed_caps;
 int lab_frequency(uint32_t mhz,uint32_t *state);
 #ifdef LAB_SPEED_TEST
-static int speed_all(unsigned ratio){return ratio>=8&&ratio<=31;}
-static unsigned speed_confirmed(unsigned ratio){return speed_all(ratio)?4:0;}
+static int speed_post(unsigned ratio){return ratio>=8&&ratio<=31;}
+static unsigned speed_confirmed(unsigned ratio){return speed_post(ratio)?4:0;}
 #else
 #include "speed.h"
 #endif
@@ -48,10 +48,9 @@ int lab_frequency(uint32_t mhz,uint32_t *state){
             if(ratio<min)ratio=min;
             uint64_t old=cpu_counter(0x774);
             uint64_t next=(old&~UINT64_C(0x40000ffffff))|(ratio*0x10101u);
-            if(!speed_all(ratio))return 0;
+            if(!speed_post(ratio))return 0;
             if(old!=next)write_speed_request(next);
             if(cpu_counter(0x774)!=next)return 0;
-            waitms(5);
         }
         state[0]=((cpu_counter(0x774)>>8)&255)*100;
         state[1]=(uint32_t)bins;
@@ -61,13 +60,12 @@ int lab_frequency(uint32_t mhz,uint32_t *state){
     uint64_t prior=cpu_counter(0x199);
     if(mhz){
         // At the Dell's 8x non-turbo ceiling request no boost on each CPU.
-        if(!speed_all(mhz/100))return 0;
+        if(!speed_post(mhz/100))return 0;
         uint64_t desired=(prior&~UINT64_C(0x10000ff00))|((mhz/100)<<8);
         if(mhz==800)desired|=UINT64_C(1)<<32;
         if(desired!=prior){
             write_perf_request(desired);
             if(cpu_counter(0x199)!=desired)return 0;
-            waitms(5);
         }
     }
     state[0]=((cpu_counter(0x199)>>8)&255)*100;

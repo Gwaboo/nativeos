@@ -138,7 +138,12 @@ int lab_boot_write(unsigned kind,const uint8_t *b,unsigned n){
  return 1;
 }
 // Deterministic fixtures for the SSH formatter. No privileged reads in userspace.
-int lab_core(unsigned id,unsigned op,uint64_t *v){
+int lab_speed_ack(uint32_t *state,uint64_t *until){
+ if(!(*until)++){return 2;}
+ state[2]=4;return 1;
+}
+int lab_core(unsigned id,unsigned op,uint64_t *v,uint64_t *ticket){
+    if(op&&!ticket[1]++){return 2;}
     static unsigned jobs[4];
     if(id>3||op>4||(!id&&op))return 0;
     if(op&&op<4&&jobs[id])return -1;
@@ -150,7 +155,7 @@ int lab_core(unsigned id,unsigned op,uint64_t *v){
 int lab_frequency(uint32_t mhz,uint32_t *state){
   static unsigned target=3100;
   if(mhz)target=mhz;
-  state[0]=target;state[1]=0x1c1d1e1f;state[2]=4;return 1;
+  state[0]=target;state[1]=0x1c1d1e1f;state[2]=mhz?1:4;return 1;
 }
 int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *name){
  if(mode==0){
@@ -165,4 +170,11 @@ int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *name){
   v[3]=50;v[4]=1024;v[5]=25000;v[6]=3;v[7]=1;v[9]=1;v[10]=2;
  }else return 0;
  return 1;
+}
+
+int lab_sample(unsigned mode,uint64_t *v,int first){
+ if(first)return -1;
+ if(!lab_telemetry(mode,v,NULL))return 0;
+ v[12]=mode==3?10000:100000;
+ return mode==3?100:1000;
 }

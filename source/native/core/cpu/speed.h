@@ -90,6 +90,19 @@ static int speed_all(unsigned ratio){
     for(unsigned i=0;i<3;i++)if(!speed_send(speed_pages[i],word))ok=0;
     return ok;
 }
+// AP startup needs INIT/SIPI. A running worker only needs one store
+// to its monitored line. Publish to every worker before checking replies.
+static int speed_post(unsigned ratio){
+    if(!speed_ready||ratio<8||ratio>31)return 0;
+    for(unsigned i=0;i<3;i++){
+        volatile UINT32 *p=speed_pages[i];
+        if(!p[0x300/4]||p[0x308/4]!=p[0x200/4])return 0;
+    }
+    UINT32 word=(++speed_sequence<<8)|ratio;
+    for(unsigned i=0;i<3;i++)speed_pages[i][0x280/4]=word;
+    fence();
+    return 1;
+}
 static unsigned speed_confirmed(unsigned ratio){
     unsigned count=1;
     if(speed_ready)for(unsigned i=0;i<3;i++){

@@ -77,6 +77,10 @@ void lab_wait(uint64_t tcp_us){
         UINT64 tcp=ticks()+tcp_us*hz/1000000;
         if(tcp<deadline)deadline=tcp;
     }
+    // A pending SSH operation supplies a one-shot hint on each poll.
+    // Consuming it here avoids a stale deadline after session cancellation.
+    if(command_due&&command_due<deadline)deadline=command_due;
+    command_due=0;
     network_wait(deadline,1);
 }
 void lab_irqs(uint64_t *v){

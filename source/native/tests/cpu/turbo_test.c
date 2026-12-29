@@ -29,7 +29,6 @@ static uint64_t cpu_counter(unsigned n){
     assert(n==0x1a0);return value;
 }
 static void write_turbo_setting(uint64_t desired){writes++;if(!blocked)value=desired;}
-static void waitms(unsigned ms){assert(ms==5);}
 #define LAB_SPEED_TEST
 #include "core/cpu/turbo.h"
 int main(void){

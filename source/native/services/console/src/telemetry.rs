@@ -1,6 +1,8 @@
 use super::*;
 
 unsafe extern "C" {
+    fn lab_speed_ack(state: *mut u32, until: *mut u64) -> i32;
+    fn lab_sample(mode: u32, values: *mut u64, first: i32) -> i32;
     fn lab_frequency(request: u32, state: *mut u32) -> i32;
     fn lab_telemetry(mode: u32, values: *mut u64, brand: *mut u8) -> i32;
 }
@@ -40,7 +42,17 @@ fn ns(ticks: u64, hz: u64) -> u64 {
         + ((ticks % rounded) * (1_000_000_000 / scale) + rounded / 2) / rounded
 }
 
-pub fn frequency(request: u32, out: &mut Reply) -> fmt::Result {
+// The sole executor polls again after servicing network and device events.
+async fn timed(mode: u32, values: &mut [u64; 13]) -> i32 {
+    let mut first = true;
+    core::future::poll_fn(|_| {
+        let n = unsafe { lab_sample(mode, values.as_mut_ptr(), first as i32) };
+        first = false;
+        if n < 0 { core::task::Poll::Pending } else { core::task::Poll::Ready(n) }
+    }).await
+}
+
+pub async fn frequency(request: u32, out: &mut Reply) -> fmt::Result {
     if request == u32::MAX {
         out.status = 2;
         return out.write_str("Use freq, freq max or freq 800..3100 in 100 MHz steps.\r\n");
@@ -50,19 +62,21 @@ pub fn frequency(request: u32, out: &mut Reply) -> fmt::Result {
         out.status = 1;
         return out.write_str("Frequency control unavailable or readback failed.\r\n");
     }
+    if request != 0 && state[2] != 4 {
+        let mut until = 0u64;
+        let rc = core::future::poll_fn(|_| {
+            let n = unsafe { lab_speed_ack(state.as_mut_ptr(), &mut until) };
+            if n == 2 { core::task::Poll::Pending } else { core::task::Poll::Ready(n) }
+        }).await;
+        if rc != 1 {
+            out.status = 1;
+            return writeln!(out, "Target {} MHz | only {}/4 cores confirmed\r", state[0], state[2]);
+        }
+    }
     let mut v = [0u64; 12];
     let mut brand = [0u8; 48];
-    if unsafe { lab_telemetry(3, v.as_mut_ptr(), brand.as_mut_ptr()) } == 0 {
-        out.status = 1;
-        return writeln!(out, "Target {} MHz | measurement unavailable\r", state[0]);
-    }
-    writeln!(
-        out,
-        "Target {} MHz | measured {} over 10 ms | multi-core Turbo limit {}\r",
-        state[0],
-        mhz(v[10]),
-        if v[7] & 4096 != 0 { "active" } else { "clear" }
-    )?;
+    unsafe { lab_telemetry(0, v.as_mut_ptr(), brand.as_mut_ptr()) };
+    writeln!(out, "Target {} MHz | latest desktop sample {}\r", state[0], mhz(v[8]))?;
     writeln!(out, "Shared target confirmed on {}/4 cores\r", state[2])?;
     if state[3] != 0 {
         let [high, _, efficient, low] = state[3].to_le_bytes();
@@ -80,16 +94,21 @@ pub fn frequency(request: u32, out: &mut Reply) -> fmt::Result {
     )
 }
 
-pub fn answer(cmd: Command, out: &mut Reply) -> fmt::Result {
+pub async fn answer(cmd: Command, out: &mut Reply) -> fmt::Result {
     let mode = match cmd {
         Command::Cpu => 0,
         Command::Temp => 1,
         Command::Limits => 3,
         _ => 2,
     };
-    let mut values = [0u64; 12];
+    let mut values = [0u64; 13];
     let mut brand = [0u8; 48];
-    if unsafe { lab_telemetry(mode, values.as_mut_ptr(), brand.as_mut_ptr()) } == 0 {
+    let samples = if mode >= 2 {
+        timed(mode, &mut values).await
+    } else {
+        unsafe { lab_telemetry(mode, values.as_mut_ptr(), brand.as_mut_ptr()) }
+    };
+    if samples == 0 {
         out.status = 1;
         return out.write_str("Measurement unavailable on this CPU.\r\n");
     }
@@ -163,8 +182,8 @@ pub fn answer(cmd: Command, out: &mut Reply) -> fmt::Result {
         Command::Limits => {
             writeln!(
                 out,
-                "Active samples out of 100 over 10 ms | APERF/time ~{} | non-turbo ratio {}x\r",
-                mhz(v[10]),
+                "Live limits | {samples}/100 samples over {} us | desktop active average {} | non-turbo ratio {}x\r",
+                v[12], mhz(v[10]),
                 v[11]
             )?;
             writeln!(out,"External PROCHOT limit {} | external PROCHOT/FORCEPR input {} | CPU thermal limit {}\r",v[0],v[1],v[2])?;
@@ -188,15 +207,15 @@ pub fn answer(cmd: Command, out: &mut Reply) -> fmt::Result {
             let us = ns(v[1], v[0]) / 1000;
             writeln!(
                 out,
-                "Boot core | {} intervals in {}.{:03} ms | network polling paused during sample\r",
+                "Boot core | {} live timer samples in {}.{:03} ms | {} missed periods\r",
                 v[2],
                 us / 1000,
-                us % 1000
+                us % 1000, v[11]
             )?;
             let mark = |n: u64| if n >= 1024 { ">=" } else { "" };
             writeln!(
                 out,
-                "Loop gaps incl. timer cost | median {}{} ns | p99 {}{} ns\r",
+                "Deadline lateness at 100 us cadence | median {}{} ns | p99 {}{} ns\r",
                 mark(v[3]),
                 ns(v[3], v[0]),
                 mark(v[4]),

@@ -471,7 +471,7 @@ fn interrupt_report(out: &mut Reply) -> fmt::Result {
     )
 }
 
-fn answer(cmd: Command) -> Reply {
+async fn answer(cmd: Command) -> Reply {
     let mut out = Reply {
         bytes: [0; 8192],
         status: 0,
@@ -495,9 +495,9 @@ fn answer(cmd: Command) -> Reply {
     Ok(())
   },
   Command::Irq=>interrupt_report(&mut out),
-  Command::Core(id,op)=>cores::answer(id,op,&mut out),
-  Command::Freq(mhz)=>telemetry::frequency(mhz,&mut out),
-  Command::Cpu|Command::Temp|Command::Limits|Command::Jitter=>telemetry::answer(cmd,&mut out),
+  Command::Core(id,op)=>cores::answer(id,op,&mut out).await,
+  Command::Freq(mhz)=>telemetry::frequency(mhz,&mut out).await,
+  Command::Cpu|Command::Temp|Command::Limits|Command::Jitter=>telemetry::answer(cmd,&mut out).await,
   Command::Status=>write!(out,"OptiPlex 3050 | Native {} | UEFI boot services exited\r\nConsole on boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\nDesktop | core 0 active clock {}\r\n",native_version!(),s[1],unsafe{lab_time()}/1000,s[2],s[3],ip,telemetry::mhz(s[11] as u64)),
   Command::Net=>write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\nDMA {} | RX/TX swaps {} | lines flushed {} | TX busy {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10],if s[12]!=0{"coherent"}else{"explicit sync"},s[13],s[14],s[15]),
   Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
@@ -535,7 +535,7 @@ async fn serve<'a, 'b>(
         }
         Request::Exec(cmd) => {
             if matches!(cmd,Command::Reboot|Command::PowerOff){reboot.set(Some(cmd));}
-            let reply = answer(cmd);
+            let reply = answer(cmd).await;
             channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
             channel
                 .exit(if cmd == Command::Unknown {
@@ -569,7 +569,7 @@ async fn serve<'a, 'b>(
                             } else {
                                 parse(core::str::from_utf8(&input[..used]).unwrap_or(""))
                             };
-                            let reply = answer(cmd);
+                            let reply = answer(cmd).await;
                             channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
                             if matches!(cmd,Command::Reboot|Command::PowerOff) {
                                 reboot.set(Some(cmd));
