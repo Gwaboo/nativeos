@@ -129,9 +129,11 @@ import wave,array
 with wave.open(str(Path(os.environ["LAB_TEST_DIR"])/"usb.wav"),"rb") as wav:
     assert wav.getframerate()==48000 and wav.getnchannels()==2 and wav.getsampwidth()==2
     samples=array.array("h",wav.readframes(wav.getnframes()))
-    assert len(samples)>=2*8192*2 and max(map(abs,samples))>50, "Missing USB audio output"
+    peak=max(map(abs,samples),default=0)
+    print("USB WAV frames",len(samples)//2,"peak",peak)
+    assert len(samples)>=2*8192*2 and peak>50, "Missing USB audio output"
     assert samples[::2]==samples[1::2], "USB stereo channels disagree"
-print("PASS USB audio playback, repeated preview, PCM in WAV sink, mute and unplug")
+print("PASS USB playback, repeated preview, WAV capture, mute, 64 ISO completions during a parked NVMe read and unplug")
 print("PASS HD Audio codec discovery, DMA, volume preview, output and microphone mute")
 print("PASS desktop offline, left/right Windows key, Win+D, Shift, Caps Lock, Left, End, numpad, HID F5 Settings, F2 Files, context menu and USB text preview")
 print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")
@@ -148,6 +150,7 @@ print("PASS timers on 4 CPUs, busy-core IRQ, timer preemption of Ethernet ISR an
 print("PASS worker reply interrupts, concurrent AP jobs, speed change, stops and timed completion")
 print("PASS asynchronous NVMe read, exclusive submission and data after dispatch")
 print("PASS direct completion, suspended stack, timer and transport during IO, timeout and resumption")
+print("PASS storage IRQ before worker startup, Start menu opens and closes via xHCI during held NVMe reads")
 print("PASS post-EBS NVMe GPT FAT32 Native CRC32 %08x"%n[14])
 PY
 

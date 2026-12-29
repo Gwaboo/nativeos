@@ -19,6 +19,37 @@ static int suspend_owner(IoRequest *r){
     return r->result;
 }
 
+static int io_service(Engine *e,void *owner,unsigned backlog){
+    engine_progress(e,owner,backlog);
+    // A known owner allows independent DMA progress. A radio command
+    // always retains its RX queue, including while waiting for ALIVE.
+    if(owner){
+        if(ha_active()){
+            ha_progress(e->now);
+            e->delay=ha_delay(e->now,e->delay);
+        }
+        if(wifi.scanning&&owner!=&wifi&&!wifi.deferred){
+            wifi_drain(e->now,0);
+            if(!wifi.deferred)e->delay=wifi_delay(e->now,e->delay);
+        }
+    }
+    if(repeat_due){
+        usb_repeats(e->now);
+        engine_due(e,repeat_due);
+    }
+    // Desktop work uses cached state and never enters a second device
+    // call. A full input batch keeps the engine runnable.
+    return desktop_progress()||usb_more;
+}
+// A long stream of immediately ready requests can bypass parking entirely.
+// Yield once per batch on the caller's stack, with no sleep or resubmission.
+static void io_turn(void *owner){
+    Engine e={ticks(),0};
+    unsigned backlog=usb_more;
+    if(backlog)usb_more=0;
+    timer_dispatch(e.now);
+    io_service(&e,owner,backlog);
+}
 static void io_loop(void) __attribute__((noreturn));
 static void io_loop(void){
     for(;;){
@@ -36,25 +67,7 @@ static void io_loop(void){
             io_switch(&alternate_sp);
             continue;
         }
-        if(!clock_ready&&!timers.head){
-            // Startup before the APIC delivery test cannot use HLT.
-            __asm__ volatile("pause");
-            continue;
-        }
-        engine_progress(r->owner,backlog);
-        // A known owner allows independent DMA progress. A radio command
-        // always retains its RX queue, including while waiting for ALIVE.
-        if(r->owner){
-            if(ha_active()){
-                ha_progress(e.now);
-                e.delay=ha_delay(e.now,e.delay);
-            }
-            if(wifi.scanning&&r->owner!=&wifi&&!wifi.deferred){
-                wifi_drain(e.now,0);
-                if(!wifi.deferred)e.delay=wifi_delay(e.now,e.delay);
-            }
-        }
-        if(fired||usb_more)continue;
+        if(io_service(&e,r->owner,backlog)||fired)continue;
         if(usb_polling&&e.delay>ticks_ms(1))e.delay=ticks_ms(1);
         e.delay=timer_delay(e.now,e.delay);
         engine_idle(e.now,e.delay,transport_ready());
@@ -65,4 +78,5 @@ static void io_start(void){
     if(!io_guard)stop("Event stack allocation failed");
     alternate_sp=io_frame(io_guard,io_loop);
     io_park=suspend_owner;
+    io_checkpoint=io_turn;
 }

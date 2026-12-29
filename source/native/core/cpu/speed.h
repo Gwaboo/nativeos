@@ -49,29 +49,32 @@ static int speed_icr_idle(void){
     if(wide_apic)return 1;
     return io_register(local_apic+0x300/4,4,4096,0,ticks_ms(10),ticks_us(20));
 }
-static int speed_ipi(UINT32 dest,UINT32 vector){
-    if(dest>=255||dest==(cpu_leaf(1,0).b>>24)||!speed_icr_idle())return 0;
+static void speed_deliver(UINT32 dest,UINT32 vector){
     if(wide_apic){
         __asm__ volatile("mfence;lfence;wrmsr"::"c"(0x830),"a"(vector),"d"(dest):"memory");
     }else{
-        local_apic[0x310/4]=dest<<24;
+        fence();
+        if(!(vector&(3u<<18)))local_apic[0x310/4]=dest<<24;
         local_apic[0x300/4]=vector;
     }
+}
+static int speed_ipi(UINT32 dest,UINT32 vector){
+    if(dest>=255||dest==(cpu_leaf(1,0).b>>24)||!speed_icr_idle())return 0;
+    speed_deliver(dest,vector);
     return speed_icr_idle();
 }
+#include "mailbox.h"
 static int speed_send(volatile UINT32 *p,UINT32 word){
     UINT32 id=p[0x200/4];
-    int start=!p[0x300/4];
-    p[0x280/4]=word;
-    __asm__ volatile("mfence":::"memory");
-    if(start){
+    if(!p[AP_ACK/4]){
+        p[AP_SPEED/4]=word;
         if(!speed_ipi(id,0xc500))return 0;
         io_delay(ticks_ms(10));
         if(!speed_ipi(id,0x4600|((UINTN)p>>12)))return 0;
         io_delay(ticks_ms(1));
         if(p[0x300/4]!=word&&!speed_ipi(id,0x4600|((UINTN)p>>12)))return 0;
-    }
-    if(!io_register(p+0x300/4,4,~0u,word,ticks_ms(100),ticks_us(20)))return 0;
+    }else if(!worker_post(p,AP_SPEED,word))return 0;
+    if(!io_register(p+AP_ACK/4,4,~0u,word,ticks_ms(100),ticks_us(100)))return 0;
     return p[0x308/4]==id&&p[0x304/4]==(word&255);
 }
 static int speed_all(unsigned ratio){
@@ -80,19 +83,6 @@ static int speed_all(unsigned ratio){
     int ok=1;
     for(unsigned i=0;i<3;i++)if(!speed_send(speed_pages[i],word))ok=0;
     return ok;
-}
-// AP startup needs INIT/SIPI. A running worker only needs one store
-// to its monitored line. Publish to every worker before checking replies.
-static int speed_post(unsigned ratio){
-    if(!speed_ready||ratio<8||ratio>31)return 0;
-    for(unsigned i=0;i<3;i++){
-        volatile UINT32 *p=speed_pages[i];
-        if(!p[0x300/4]||p[0x308/4]!=p[0x200/4])return 0;
-    }
-    UINT32 word=(++speed_sequence<<8)|ratio;
-    for(unsigned i=0;i<3;i++)speed_pages[i][0x280/4]=word;
-    fence();
-    return 1;
 }
 static unsigned speed_confirmed(unsigned ratio){
     unsigned count=1;
@@ -148,19 +138,26 @@ static int worker_mapping(void){
     }
     return 1;
 }
+// AP timers can fire while the next sibling is starting. Check once
+// collectively before handing any worker a timed job.
+static int workers_ticking(void *ctx){
+    (void)ctx;
+    for(unsigned k=0;k<3;k++)if(!speed_pages[k][AP_TIMER_COUNT/4])return IO_PENDING;
+    return IO_DONE;
+}
 static __attribute__((cold)) void speed_init(int test){
-    if(!speed_pages[2]||!(cpu_leaf(1,0).d&512))return;
+    if(!clock_ready||!speed_pages[2])return;
     if(!test && ((perf_result&255)!=PERF_REQUEST||!(perf_result>>24)||
        (turbo_state!=TURBO_ENABLED && turbo_state!=TURBO_ALREADY)))return;
-    UINT64 base=cpu_counter(0x1b);
-    if((base&0x900)!=0x900||(base&~0xfffULL)!=0xfee00000)return;
     if(!worker_mapping())return;
-    wide_apic=(base>>10)&1;
-    local_apic=(volatile UINT32 *)(UINTN)0xfee00000;
+    worker_clocks();
     for(unsigned i=0;i<3;i++)speed_pages[i][0x204/4]=!test;
     speed_ready=1;
-    clock_setup();
-    if(!speed_all(31)||test||!(cpu_leaf(6,0).a&128))return;
+    if(!speed_all(31)||io_probe(workers_ticking,NULL,NULL,ticks()+ticks_ms(100),ticks_ms(1))!=IO_DONE){
+        speed_ready=0;
+        return;
+    }
+    if(test||!(cpu_leaf(6,0).a&128))return;
     // HWP is package scoped and remains enabled until reset. Only access
     // HWP capabilities after enabling and verifying IA32_PM_ENABLE.
     __asm__ volatile("wrmsr"::"c"(0x770),"a"(1),"d"(0):"memory");

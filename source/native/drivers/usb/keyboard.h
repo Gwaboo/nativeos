@@ -13,7 +13,7 @@ static int repeatable(unsigned k){
            (k>=HID_KP_1&&k<=HID_ISO)||k==HID_KP_EQUAL;
 }
 static void keyboard_tick(BootKeyboard *kb,uint64_t now,uint64_t rate){
-    if(!kb->due||now<kb->due)return;
+    if(!kb->due||tick_before(now,kb->due))return;
     desktop_key(kb->repeat,kb->mods|KEY_REPEAT);
     kb->due=now+ticks_for(rate,1,30);
 }

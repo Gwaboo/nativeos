@@ -38,6 +38,7 @@
 #include "menu.h"
 #include "../input/keyboard.h"
 #include "../input/mouse.h"
+#include "../input/progress.h"
 #include "shell.h"
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options

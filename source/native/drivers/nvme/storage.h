@@ -10,6 +10,7 @@ extern int ws_mount(void);
 static unsigned nv_irq_mode,nv_timeouts;
 static UINT64 nv_sleeps;
 static void nv_prepare_irq(void);
+static void nvme_events(void);
 static int lab_enabled;
 static int esp_enabled;
 
@@ -217,6 +218,7 @@ static int submit_nv(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
     UINT64 before=naps;
     int rc=io_await(nv_step,&id,&nv,hz);
     if(nv_io.q&&nv_irq_mode)nv_sleeps+=naps-before;
+    io_batch(&nv,id);
     return rc==IO_DONE;
 }
 static int execute_nv(enum Operation op,UINT64 lba){return submit_nv(op,lba,1,NULL);}
@@ -271,7 +273,7 @@ static __attribute__((cold)) void storage_start(void){
     nv.stage=8;
     reg_set(0x14,0);
     if(!wait_ready(0))return;
-    nv_prepare_irq(); // masked until the local APIC is live
+    nv_prepare_irq(); // masked until the I/O queues are live
     nv.cursor[0].phase=nv.cursor[1].phase=1;
     reg_set(0x24,((QDEPTH-1)<<16)|(QDEPTH-1));
     queue_addr(0x28,(UINTN)nv.dma->q[0].sq);
@@ -295,6 +297,9 @@ static __attribute__((cold)) void storage_start(void){
     if(!execute_nv(CREATE_CQ,0))return;
     nv.stage=13;
     if(!execute_nv(CREATE_SQ,0))return;
+    // The partition walk issues thousands of reads on larger images.
+    // Unmask only after both rings and the interrupt table are ready.
+    nvme_events();
     d->read_one=storage_sector;
     unsigned check=check_volume(&nv.vol);
     nv.stage=check?13+check:20;

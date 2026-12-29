@@ -9,7 +9,12 @@ static void queue_input(UiInput e){
             !desk.queue[prior].key&&desk.queue[prior].buttons==p->buttons;
         if(stable&&!p->key&&!p->wheel&&p->buttons==e.buttons){*p=e;return;}
     }
-    if(next==desk.head){desk.drops++;desk.buttons=desk.drag=0;desk.head=desk.tail;}
+    // A transfer can hold a command at the FIFO head. Drop the excess
+    // report only. Never discard an older command or synthesize a click.
+    if(next==desk.head){
+        if(!e.key)desk.lost_pointer=1;
+        desk.drops++;return;
+    }
     desk.queue[desk.tail]=e;desk.tail=next;
 }
 static void desktop_key(unsigned key,unsigned mods){queue_input((UiInput){.key=key,.mods=mods});}

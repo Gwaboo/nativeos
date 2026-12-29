@@ -16,9 +16,15 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
         stack_top=(void *)(UINTN)(stack+2048*4096);
     storage_prepare(loaded);
     visit_pci(pci_firmware);
-    UINT64 t=ticks();if(EFI_ERROR(BS->Stall(50000)))return EFI_DEVICE_ERROR;
-    hz=(ticks()-t)*20;
-    if(hz<1000000||hz>TSC_MAX_HZ)return EFI_DEVICE_ERROR;
+    if(cpu_leaf(0,0).a>=0x15){
+        CpuId ratio=cpu_leaf(0x15,0);
+        hz=tsc_rate(ratio.a,ratio.b,ratio.c);
+    }
+    if(!hz){
+        UINT64 t=ticks();if(EFI_ERROR(BS->Stall(50000)))return EFI_DEVICE_ERROR;
+        hz=(ticks()-t)*20;
+        if(hz<1000000||hz>TSC_MAX_HZ)return EFI_DEVICE_ERROR;
+    }
     speed_prepare();
     EFI_PHYSICAL_ADDRESS base=0xffffffffULL;
     EFI_STATUS s=BS->AllocatePages(AllocateMaxAddress,EfiLoaderData,sizeof(Area)/4096,&base);

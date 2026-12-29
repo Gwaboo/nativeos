@@ -52,21 +52,23 @@ static void run(void){
     simd_setup(&boot_simd);
     copy_select(boot_simd.verified);
     network_epoch=ticks();
+    clock_begin();
     wifi_probe();
     audio_probe();
     ui_first_frame();
     io_start();
+    clock_prepare();
     storage_start();
     turbo_state=start_turbo(platform_power_allowed(nv.stage,nv.id));
     cpu_monitor_start();
-    // Early handoff and calibration precede the first verified timer wake.
 #ifdef NATIVE_VM_TEST
+    UINT64 before_ap=naps;
+    if(!clock_ready||!before_ap||!nv_irqs)stop("VM storage before alarm or MSI");
     speed_init(1);
-    if(!naps)stop("VM AP timer wake");
+    if(naps==before_ap)stop("VM AP timer wake");
 #else
     speed_init(0);
 #endif
-    nvme_events();
     places_start();
     ui_begin();
     bench_turn=benchmark_turn;

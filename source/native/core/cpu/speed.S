@@ -93,7 +93,7 @@ speed_start:
     xorl %r15d,%r15d
     movl $1,%eax
     cpuid
-    # R13D = MWAIT hint or -1 (poll without MONITOR).
+    # R13D = MWAIT hint or -1 (IPI + HLT without MONITOR).
     movl $-1,%r13d
     test $8,%ecx
     jz .Lapply
@@ -167,9 +167,7 @@ speed_start:
     test %eax,%eax
     jne .Lwork
     cmpl $-1,%r13d
-    jne .Lwait
-    pause
-    jmp .Lwork
+    je .Lhalt
 .Lwait:
     leaq 0x280(%rsi),%rax
     xorl %ecx,%ecx
@@ -184,6 +182,26 @@ speed_start:
     jne .Lwork
     movl %r13d,%eax
     mwait
+    jmp .Lwork
+.Lhalt:
+    # Mailbox stores precede the IPI. An earlier delivery is observed by
+    # the final checks, and a pending delivery wakes the STI/HLT pair.
+    cli
+    cmpl %ebp,0x280(%rsi)
+    jne .Lspeed_pending
+    movl 0x284(%rsi),%eax
+    cmpl 0x344(%rsi),%eax
+    jne .Lpending
+    cmpl AP_TIMER_COUNT(%rsi),%r14d
+    jne .Lpending
+    sti
+    hlt
+    jmp .Lwork
+.Lspeed_pending:
+    sti
+    jmp .Lapply
+.Lpending:
+    sti
     jmp .Lwork
 .Lstop:
     hlt

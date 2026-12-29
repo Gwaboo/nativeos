@@ -65,17 +65,8 @@
     # Start a short one-shot so the BSP can verify delivery on every AP.
     call .Lprobe_alarm
     sti
-    # Capture the first interrupt before MWAIT. Bound the probe by TSC.
-    rdtsc
-    movl %eax,%ebp
-.Lprobe:
-    pause
-    cmpl $0,AP_TIMER_COUNT(%rsi)
-    jne .Lclock_ret
-    rdtsc
-    subl %ebp,%eax
-    cmpl $35000000,%eax
-    jb .Lprobe
+    # The BSP checks delivery while siblings start. Work and idle can
+    # begin immediately. The probe is the only alarm until verification.
 .Lclock_ret:
     ret
 # Bootstrap probe only. The worker queue owns all later deadlines.

@@ -80,7 +80,30 @@ impl Path {
         Ok(a)
     }
 }
-fn next(h: u32, name: &mut [u8; 256]) -> Res<(usize, [u32; 3])> {
+// Share one budget across each command, including filtered directory entries.
+// Hand the executor a turn after 32 KiB or at most eight small operations.
+// Buffered work remains runnable until the next poll, so no idle wait is needed.
+struct Batch<'a> {
+    runnable: &'a core::cell::Cell<bool>,
+    bytes: usize,
+}
+impl Batch<'_> {
+    async fn charge(&mut self, bytes: usize) {
+        self.bytes += bytes.max(4096);
+        if self.bytes < 32768 {
+            return;
+        }
+        self.bytes = 0;
+        poll_fn(|_| {
+            if self.runnable.replace(!self.runnable.get()) {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        }).await;
+    }
+}
+async fn next(h: u32, name: &mut [u8; 256], batch: &mut Batch<'_>) -> Res<(usize, [u32; 3])> {
     let mut a = [0; 3];
     loop {
         check(unsafe { ws_next(h, name.as_mut_ptr(), a.as_mut_ptr()) })?;
@@ -88,6 +111,7 @@ fn next(h: u32, name: &mut [u8; 256]) -> Res<(usize, [u32; 3])> {
         if component(&name[..n]) {
             return Ok((n, a));
         }
+        batch.charge(0).await;
     }
 }
 fn read(h: u32, pos: u64, b: &mut [u8]) -> Res<usize> {
@@ -110,11 +134,11 @@ fn problem(r: u32) -> &'static str {
         _ => "File operation failed",
     }
 }
-pub fn cli(line: &[u8], o: &mut Reply) -> bool {
+pub async fn cli(line: &[u8], o: &mut Reply, runnable: &core::cell::Cell<bool>) -> bool {
     let _cleanup = Cleanup;
     let line = core::str::from_utf8(line).unwrap_or("");
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
-    let result = (|| -> Res<()> {
+    let result: Res<()> = async {
         if !ready() {
             return Err(4);
         }
@@ -122,8 +146,9 @@ pub fn cli(line: &[u8], o: &mut Reply) -> bool {
             "ls" => {
                 let h = Path::new(arg.as_bytes())?.open(64)?;
                 let mut name = [0; 256];
+                let mut batch = Batch { runnable, bytes: 0 };
                 loop {
-                    match next(h, &mut name) {
+                    match next(h, &mut name, &mut batch).await {
                         Ok((n, a)) => {
                             if o.len + 300 > o.bytes.len() {
                                 let _ = writeln!(o, "[more entries via SFTP]\r");
@@ -140,6 +165,7 @@ pub fn cli(line: &[u8], o: &mut Reply) -> bool {
                         Err(1) => break,
                         Err(r) => return Err(r),
                     }
+                    batch.charge(0).await;
                 }
             }
             "cat" => {
@@ -178,7 +204,7 @@ pub fn cli(line: &[u8], o: &mut Reply) -> bool {
             _ => return Err(8),
         }
         Ok(())
-    })();
+    }.await;
     if let Err(r) = result {
         let _ = writeln!(o, "{}\r", problem(r));
         false
@@ -271,7 +297,7 @@ impl Out {
         &self.0[..self.1]
     }
 }
-fn process(op: u8, id: u32, mut p: Packet, o: &mut Out) -> Res<()> {
+async fn process(op: u8, id: u32, mut p: Packet<'_>, o: &mut Out, batch: &mut Batch<'_>) -> Res<()> {
     if !ready() {
         return Err(4);
     }
@@ -334,7 +360,7 @@ fn process(op: u8, id: u32, mut p: Packet, o: &mut Out) -> Res<()> {
             let h = p.handle()?;
             p.end()?;
             let mut name = [0; 256];
-            let (n, a) = next(h, &mut name)?;
+            let (n, a) = next(h, &mut name, batch).await?;
             o.name(id, &name[..n], a);
         }
         13..=15 | 18 => {
@@ -362,11 +388,15 @@ fn process(op: u8, id: u32, mut p: Packet, o: &mut Out) -> Res<()> {
     }
     Ok(())
 }
-pub async fn run<T: Behavior>(mut ch: zssh::Channel<'_, '_, T>) -> Result<(), TransportError<T>> {
+pub async fn run<T: Behavior>(
+    mut ch: zssh::Channel<'_, '_, T>,
+    runnable: &core::cell::Cell<bool>,
+) -> Result<(), TransportError<T>> {
     let _cleanup = Cleanup;
     let mut b = [0; 131072];
     let mut o = Out([0; 32768 + 64], 0);
     let mut initialized = false;
+    let mut batch = Batch { runnable, bytes: 0 };
     loop {
         let mut header = [0; 4];
         let got = ch.read_exact_stdin(&mut header).await?;
@@ -384,12 +414,13 @@ pub async fn run<T: Behavior>(mut ch: zssh::Channel<'_, '_, T>) -> Result<(), Tr
             }
             initialized = true;
             o.start(2, 3);
-        } else if let Err(r) = process(b[0], id, Packet(&b[5..n]), &mut o) {
+        } else if let Err(r) = process(b[0], id, Packet(&b[5..n]), &mut o, &mut batch).await {
             o.start(101, id);
             o.word(r);
             o.string(problem(r).as_bytes());
             o.string(b"");
         }
         ch.write_all_stdout(o.finish()).await?;
+        batch.charge(n + o.1).await;
     }
 }

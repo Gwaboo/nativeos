@@ -18,15 +18,42 @@ static unsigned servicing,probes;
 extern int ws_mount(void);
 extern void console_run(uint32_t ip, const unsigned char *keys,const unsigned char *seed);
 uint64_t lab_time(void){struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts);return ts.tv_sec*1000ULL+ts.tv_nsec/1000000;}
-void lab_wait(uint64_t us){(void)us;assert(!servicing);}
-static void (*progress_step)(void *);
+// Force the first handshake packet through a borrowed service call. A
+// subsequent empty direct poll must not sleep before the next executor turn.
+enum { FORCE_BORROW, RX_FORWARDED, RX_VERIFIED };
+static unsigned rx_check;
+static void test_progress(void);
+void lab_wait(uint64_t us){
+ (void)us;
+ assert(!servicing&&rx_check!=RX_FORWARDED);
+ if(rx_check==FORCE_BORROW){
+  struct pollfd p={.fd=fd,.events=POLLIN};
+  poll(&p,1,1);
+ }
+}
+static uint64_t (*progress_step)(void *);
 static void *progress_arg;
-void lab_transport(void (*step)(void *),void *arg){
+void lab_transport(uint64_t (*step)(void *),void *arg){
  assert((step!=NULL)==(arg!=NULL));
  assert((step!=NULL)!=(progress_step!=NULL));
  progress_step=step;progress_arg=arg;
 }
-void lab_service(void){assert(progress_step);}
+static unsigned directory_reads;
+void lab_service(void){
+ assert(progress_step);directory_reads=0;
+ if(rx_check==FORCE_BORROW)test_progress();
+ else if(rx_check==RX_FORWARDED){
+  rx_check=RX_VERIFIED;
+  fprintf(stderr,"PASS borrowed TCP receive avoids sleeping over buffered work\n");
+ }
+}
+#ifdef CHECK_DIRECTORY_BATCH
+extern int __real_ws_next(unsigned,char *,unsigned *);
+int __wrap_ws_next(unsigned h,char *name,unsigned *attrs){
+ assert(++directory_reads<=8);
+ return __real_ws_next(h,name,attrs);
+}
+#endif
 // The isolated console fixture has only a TUN device and no Wi-Fi radio.
 int lab_wifi_select(const uint8_t *name,size_t n){(void)name;(void)n;return 0;}
 int lab_wifi_join(const uint8_t *name,size_t n,const uint8_t *pmk){
@@ -61,7 +88,8 @@ static _Alignas(16) uint64_t service_mem[IO_STACK_PAGES*4096/sizeof(uint64_t)];
 static uint64_t *saved;
 static void transport_loop(void){
  for(;;){
-  progress_step(progress_arg);
+  uint64_t delay=progress_step(progress_arg);
+  assert(delay<=1000000);
   io_switch(&saved);
  }
 }
@@ -74,6 +102,7 @@ static void test_progress(void){
 }
 int lab_read(const unsigned char **buf){
  assert(!borrowed);
+ if(!servicing&&rx_check!=RX_VERIFIED)return 0;
  struct pollfd p={.fd=fd,.events=POLLIN};
  if(servicing){
   assert((uintptr_t)&p-(uintptr_t)service_mem<sizeof(service_mem));
@@ -86,7 +115,10 @@ int lab_read(const unsigned char **buf){
  addr=0xc0000202;mac[0]=2;mac[5]=2;
  cp(rx,mac,6);cp(rx+6,hop,6);put16(rx+12,0x800);
  int size=tcp_input(rx,n+14);
- if(size){borrowed=1;*buf=rx+14;}
+ if(size){
+  borrowed=1;*buf=rx+14;
+  if(rx_check==FORCE_BORROW){assert(servicing);rx_check=RX_FORWARDED;}
+ }
  return size;
 }
 void lab_release(void){assert(borrowed);borrowed=0;}

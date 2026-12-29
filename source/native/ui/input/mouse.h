@@ -12,6 +12,8 @@ static void drag_event(int x,int y){
     }
 }
 
+enum { TASK_START_END=113, TASK_APPS_END=116+44*APPS };
+static int task_app(int x){return clamp_value((x-116)/44,0,APPS-1);}
 static void mouse_event(UiInput e){
     int x=e.x,y=e.y,edge=e.buttons&~desk.buttons;
     desk.buttons=e.buttons;
@@ -54,10 +56,10 @@ static void mouse_event(UiInput e){
     int right=edge&2;
     if(y>=task_y){
         if(x>=desktop_width-460)x-=desktop_width-1600;
-        else if(x>=116+44*APPS){if(right)popup(MENU_DESK,x,y,0);return;}
-        if(x<113)popup(MENU_START,7,task_y,0);
-        else if(x<116+44*APPS){
-            int id=clamp_value((x-116)/44,0,APPS-1);
+        else if(x>=TASK_APPS_END){if(right)popup(MENU_DESK,x,y,0);return;}
+        if(x<TASK_START_END)popup(MENU_START,7,task_y,0);
+        else if(x<TASK_APPS_END){
+            int id=task_app(x);
             if(right&&shown(id))popup(MENU_WINDOW,x,y,id);
             else if(id==foreground())win_action(id,WIN_MINIMIZE);
             else nav_open(id);

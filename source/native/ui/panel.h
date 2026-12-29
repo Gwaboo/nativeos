@@ -18,6 +18,7 @@ typedef struct {
     int pointer,mx,my,buttons;
 } Panel;
 static int panel_valid;
+static unsigned paint_charts;
 // Extra text rows for Notepad and file icons. Boot and recovery retain their smaller canvas.
 #define DISPLAY_OP_LIMIT 11264
 #include "../../display/raster.h"

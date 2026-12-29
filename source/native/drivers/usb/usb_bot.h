@@ -60,6 +60,8 @@ static int bot_request(XSlot *s,UINT8 op,UINT32 sector,unsigned len,UINT8 *out){
     if(got<0||((write||op==0x28||op==0x25)&&((unsigned)got!=len||u32le(csw+8))))return -1;
     if(got&&!write)cp(out,a,got);
     s->diag=s->phase=0;
+    // The CSW is consumed. Input and audio on this host can run too.
+    io_batch(s,tag);
     return 1;
 }
 static int bot_sense(XSlot *s){

@@ -51,7 +51,7 @@ unsafe extern "C" {
     fn lab_irqs(data: *mut u64);
     fn lab_listen();
     fn lab_service();
-    fn lab_transport(step: Option<unsafe extern "C" fn(*mut ())>, arg: *mut ());
+    fn lab_transport(step: Option<unsafe extern "C" fn(*mut ()) -> u64>, arg: *mut ());
     fn lab_read(dst: *mut *const u8) -> i32;
     fn lab_release();
     fn lab_tx() -> *mut u8;
@@ -486,7 +486,7 @@ fn interrupt_report(out: &mut Reply) -> fmt::Result {
     )
 }
 
-async fn answer(cmd: Command) -> Reply {
+async fn answer(cmd: Command, runnable: &core::cell::Cell<bool>) -> Reply {
     let mut out = Reply {
         bytes: [0; 8192],
         status: 0,
@@ -519,7 +519,7 @@ async fn answer(cmd: Command) -> Reply {
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
   Command::Help=>out.write_str("desktop  Display state or files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Hardware clock\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\njitter   100 ms live timer lateness and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
   Command::Boot(b,n)=>boot::answer(&b[..n],&mut out),
-  Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out){out.status=1;}Ok(())},
+  Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out,runnable).await{out.status=1;}Ok(())},
   Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},
   Command::PowerOff=>out.write_str("Powering off.\r\n"),
   Command::Reboot=>out.write_str("Restarting Dell.\r\n"),
@@ -531,6 +531,7 @@ async fn answer(cmd: Command) -> Reply {
 
 async fn serve<'a, 'b>(
     opened: &core::cell::Cell<bool>,
+    runnable: &core::cell::Cell<bool>,
     reboot: &core::cell::Cell<Option<Command>>,
     session: Session<'a, 'b>,
 ) -> Result<(), TransportError<Session<'a, 'b>>> {
@@ -540,7 +541,7 @@ async fn serve<'a, 'b>(
     opened.set(true);
     display(1);
     match channel.request() {
-        Request::Sftp => files::run(channel).await,
+        Request::Sftp => files::run(channel, runnable).await,
         Request::Exec(Command::WifiJoin) => {
             // Binary stdin only. Never put credentials in shell text or argv.
             let mut b = zeroize::Zeroizing::new([0u8;65]);
@@ -550,7 +551,7 @@ async fn serve<'a, 'b>(
         }
         Request::Exec(cmd) => {
             if matches!(cmd,Command::Reboot|Command::PowerOff){reboot.set(Some(cmd));}
-            let reply = answer(cmd).await;
+            let reply = answer(cmd, runnable).await;
             channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
             channel
                 .exit(if cmd == Command::Unknown {
@@ -584,7 +585,7 @@ async fn serve<'a, 'b>(
                             } else {
                                 parse(core::str::from_utf8(&input[..used]).unwrap_or(""))
                             };
-                            let reply = answer(cmd).await;
+                            let reply = answer(cmd, runnable).await;
                             channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
                             if matches!(cmd,Command::Reboot|Command::PowerOff) {
                                 reboot.set(Some(cmd));
@@ -612,9 +613,15 @@ async fn serve<'a, 'b>(
 
 // The sole executor and poll loop. Each call services a single accepted
 // connection. Recreate the socket after close to avoid a long TIME_WAIT.
-fn pump(iface: &mut Interface, set: &RefCell<SocketSet<'_>>) -> bool {
-    with_transport(iface, set, || unsafe { lab_service() });
-    transport(iface, set, true)
+fn pump(iface: &mut Interface, set: &RefCell<SocketSet<'_>>, idle: bool) -> bool {
+    // A borrowed poll may have consumed the only RX interrupt. Let SSH
+    // inspect the resulting bytes, send credit or handshake before idling.
+    let (_, mut received) = with_transport(iface, set, || unsafe { lab_service() });
+    let Some(delay) = transport(iface, set, &mut received) else { return false };
+    if idle && !received {
+        unsafe { lab_wait(delay) };
+    }
+    true
 }
 
 // The boot CPU borrows this callback for one synchronous call. It never
@@ -622,50 +629,52 @@ fn pump(iface: &mut Interface, set: &RefCell<SocketSet<'_>>) -> bool {
 struct Progress<'a, 'b> {
     iface: &'a mut Interface,
     set: &'a RefCell<SocketSet<'b>>,
+    received: bool,
 }
-unsafe extern "C" fn progress(arg: *mut ()) {
+const TCP_IDLE_US: u64 = 200_000;
+unsafe extern "C" fn progress(arg: *mut ()) -> u64 {
     let p = &mut *arg.cast::<Progress<'_, '_>>();
-    if p.set.try_borrow_mut().is_ok() {
-        transport(p.iface, p.set, false);
+    if p.set.try_borrow_mut().is_err() {
+        return TCP_IDLE_US;
     }
+    transport(p.iface, p.set, &mut p.received).unwrap_or(TCP_IDLE_US)
 }
-fn with_transport<R>(iface: &mut Interface, set: &RefCell<SocketSet<'_>>, work: impl FnOnce() -> R) -> R {
-    let mut p = Progress { iface, set };
+fn with_transport<R>(iface: &mut Interface, set: &RefCell<SocketSet<'_>>, work: impl FnOnce() -> R) -> (R, bool) {
+    let mut p = Progress { iface, set, received: false };
     unsafe { lab_transport(Some(progress), core::ptr::addr_of_mut!(p).cast()) };
     let result = work();
     unsafe { lab_transport(None, core::ptr::null_mut()) };
-    result
+    (result, p.received)
 }
 
-fn transport(iface: &mut Interface, set: &RefCell<SocketSet<'_>>, idle: bool) -> bool {
+// Run at most one RX turn. The caller owns sleeping and lease checks.
+fn transport(iface: &mut Interface, set: &RefCell<SocketSet<'_>>, received: &mut bool) -> Option<u64> {
     let mut pkt = core::ptr::null();
     let n = unsafe { lab_read(&mut pkt) };
     if n < 0 {
-        return false;
+        return None;
     }
     if n > 0 {
         // A positive result loans exactly one DMA slot. smoltcp can
         // inspect its IP bytes only inside poll, even if it skips receive.
         if n > 1500 || pkt.is_null() {
             unsafe { lab_release() };
-            return false;
+            return None;
         }
         {
             let bytes = unsafe { core::slice::from_raw_parts(pkt, n as usize) };
             iface.poll(now(), &mut Link(Some(bytes)), &mut set.borrow_mut());
         }
         unsafe { lab_release() };
-    } else {
-        iface.poll(now(), &mut Link(None), &mut set.borrow_mut());
-        if !idle { return true; }
-        let sockets = set.borrow();
-        let delay = iface
-            .poll_delay(now(), &sockets)
-            .map(|d| d.total_micros())
-            .unwrap_or(200_000);
-        unsafe { lab_wait(delay) };
+        *received = true;
+        return Some(0);
     }
-    true
+    let stamp = now();
+    let mut sockets = set.borrow_mut();
+    iface.poll(stamp, &mut Link(None), &mut sockets);
+    Some(iface.poll_delay(stamp, &sockets)
+        .map(|d| d.total_micros().min(1_000_000))
+        .unwrap_or(TCP_IDLE_US))
 }
 
 #[no_mangle]
@@ -707,7 +716,7 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
         let set = RefCell::new(sockets);
         let mut syn = None;
         loop {
-            if !pump(&mut iface, &set) {
+            if !pump(&mut iface, &set, true) {
                 return;
             }
             let mut s = set.borrow_mut();
@@ -745,13 +754,15 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
         };
         let opened = core::cell::Cell::new(false);
         let reboot = core::cell::Cell::new(None);
-        let mut fut = core::pin::pin!(serve(&opened, &reboot, session));
+        let runnable = core::cell::Cell::new(false);
+        let mut fut = core::pin::pin!(serve(&opened, &runnable, &reboot, session));
         let started = now();
         loop {
-            if with_transport(&mut iface, &set, || fut.as_mut().poll(&mut ctx)).is_ready() {
+            let (result, received) = with_transport(&mut iface, &set, || fut.as_mut().poll(&mut ctx));
+            if result.is_ready() {
                 break;
             }
-            if !pump(&mut iface, &set) {
+            if !pump(&mut iface, &set, !received && !runnable.get()) {
                 return;
             }
             if !set.borrow().get::<tcp::Socket>(h).is_open()
@@ -763,7 +774,7 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
         set.borrow_mut().get_mut::<tcp::Socket>(h).close();
         let end = now() + Duration::from_secs(2);
         while now() < end {
-            if !pump(&mut iface, &set) {
+            if !pump(&mut iface, &set, true) {
                 return;
             }
             let state = set.borrow().get::<tcp::Socket>(h).state();

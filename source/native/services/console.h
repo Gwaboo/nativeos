@@ -2,22 +2,26 @@ static unsigned acks,icmp_out;
 static UINT64 lease_start;
 static int session_ended;
 #include "drivers/ethernet/events.h"
-static int new_seed(UINT64 seed[4]){
-    UINT32 a=0,b,c=0,d;
-    __asm__ volatile("cpuid":"+a"(a),"=b"(b),"+c"(c),"=d"(d));
-    if(a<7)return 0;
-    a=7;c=0;
-    __asm__ volatile("cpuid":"+a"(a),"=b"(b),"+c"(c),"=d"(d));
-    if(!(b&(1u<<18)))return 0;
-    for(int i=0;i<4;i++){
-        UINT8 ok=0;
-        for(int j=0;j<10000&&!ok;j++){
-            __asm__ volatile("rdseed %0; setc %1":"=r"(seed[i]),"=qm"(ok)::"cc");
-            if(!ok)__asm__ volatile("pause");
-        }
-        if(!ok)return 0;
+// Retain every successful word. An empty entropy pool yields immediately.
+typedef struct {UINT64 *words;unsigned used;} SeedRequest;
+static int seed_step(void *ctx){
+    SeedRequest *r=ctx;
+    while(r->used<4){
+        UINT8 ok;
+        UINT64 word;
+        __asm__ volatile("rdseed %0; setc %1":"=r"(word),"=qm"(ok)::"cc");
+        if(!ok)return IO_PENDING;
+        r->words[r->used++]=word;
     }
-    return 1;
+    return IO_DONE;
+}
+static int new_seed(UINT64 seed[4]){
+    if(cpu_leaf(0,0).a<7||!(cpu_leaf(7,0).b&(1u<<18)))return 0;
+    SeedRequest r={seed,0};
+    if(seed_step(&r)==IO_DONE)return 1;
+    if(park_probe(seed_step,&r,NULL,ticks()+ticks_ms(10),ticks_us(20))==IO_DONE)return 1;
+    for(unsigned i=0;i<4;i++)((volatile UINT64 *)seed)[i]=0;
+    return 0;
 }
 void lab_stats(UINT32 *s){
     UINT32 a=1,b,c,d;
@@ -39,11 +43,13 @@ void lab_fault(void){stop("Console stopped. Power cycle for Windows.");}
 static void engine_dispatch(void);
 void lab_wait(uint64_t tcp_us);
 // Only the current executor frame can register a transport callback.
-typedef void (*TransportStep)(void *);
+// Return the next TCP service delay in microseconds. Zero means runnable.
+typedef UINT64 (*TransportStep)(void *);
+static UINT64 transport_due,transport_irq;
 static TransportStep transport_step;
 static void *transport_arg;
 void lab_transport(TransportStep fn,void *arg){
-    transport_step=fn;transport_arg=arg;
+    transport_step=fn;transport_arg=arg;transport_due=0;
 }
 void lab_service(void){engine_dispatch();}
 int lab_read(const UINT8 **dst){
@@ -54,7 +60,7 @@ int lab_read(const UINT8 **dst){
         return -1;
     }
     // smoltcp needs a free reply slot paired with each incoming token.
-    if(dst&&(ring->t[wr].flags&OWN))return 0;
+    if(dst&&!tx_credit())return 0;
     UINT8 *packet;
     UINTN n=receive(&packet);
     if(!n)return 0;
@@ -71,6 +77,10 @@ int lab_read(const UINT8 **dst){
 void lab_release(void){release_rx();}
 UINT8 *lab_tx(void){
     UINT8 *buf=tx_buffer();
+    // Egress can fill the ring after the RX admission check. Arm TX on
+    // that first failed reservation and retry only if credit already returned.
+    if(!buf&&!tx_blocked&&tx_credit())buf=tx_buffer();
+    if(buf&&tx_blocked)tx_resume();
     return buf?buf+14:NULL;
 }
 void lab_send(UINTN n){
@@ -86,6 +96,7 @@ static void online_loop(void){
         on_stack(addr,console_keys,seed,stack_top);
         for(int i=0;i<4;i++)((volatile UINT64 *)seed)[i]=0;
     }
+    if(tx_blocked)tx_resume();
     if(!session_ended){
         panel.ssh=-1;desktop_draw();
         while(lab_read(NULL)>=0)lab_wait(200000);

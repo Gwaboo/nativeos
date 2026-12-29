@@ -184,8 +184,9 @@ static void file_step(int n){
         browser.offset=clamp_value(browser.offset+n,0,browser.lines>rows?browser.lines-rows:0);return;
     }
     if(!browser.count)return;
-    if(browser.sel+n>=browser.count&&browser.more){file_page(1);return;}
-    if(browser.sel+n<0&&browser.page){file_page(-1);browser.sel=browser.count?browser.count-1:0;}
+    // A zero step only re-clamps selection after resize. It must never page.
+    if(n>0&&browser.sel+n>=browser.count&&browser.more){file_page(1);return;}
+    if(n<0&&browser.sel+n<0&&browser.page){file_page(-1);browser.sel=browser.count?browser.count-1:0;}
     else browser.sel=clamp_value(browser.sel+n,0,browser.count-1);
     if(browser.sel<browser.offset)browser.offset=browser.sel;
     if(browser.sel>=browser.offset+rows)browser.offset=browser.sel-rows+1;

@@ -4,10 +4,12 @@
 #include "native.c"
 static XTrb rings[2][256];
 static UINT32 regs[2][8];
-static void step(void *ctx){
+static UINT64 step(void *ctx){
     unsigned *called=ctx;
     (*called)++;
-    engine_progress(NULL,0); // reentry cannot steal either completion
+    Engine e={0};
+    engine_progress(&e,NULL,0); // reentry cannot steal either completion
+    return 1000;
 }
 // Advance directly to the deadline. No hardware interrupt or delay required.
 static unsigned parks;
@@ -26,7 +28,19 @@ static int at_deadline(IoRequest *r){
 static int second_probe(void *ctx){
     return ++*(unsigned *)ctx==2;
 }
+static unsigned slices;
+static void count_slice(void *owner){
+    assert(owner==&nv);
+    slices++;
+}
 static void probe_paths(void){
+    io_checkpoint=count_slice;
+    for(unsigned i=1;i<=32;i++){
+        io_batch(&nv,i);
+        assert(slices==i/8);
+    }
+    io_checkpoint=NULL;
+    puts("PASS consecutive ready storage requests service one turn per eight tags");
     volatile UINT32 word=6;
     volatile UINT8 byte=0xff;
     io_park=at_deadline;
@@ -168,16 +182,36 @@ int main(void){
         rings[i][0][3]=(32u<<10)|1;
     }
     xhosts=hosts;xhost_count=2;bar=1;usb_polling=1;
+    static Area sim;
+    ring=&sim;ring->r[rd].flags=OWN;
+    Engine turn={500,9000};msi_live=1;
     lab_transport(step,&called);
-    engine_progress(hosts,0);
+    engine_progress(&turn,hosts,0);
     assert(called==1&&!hosts[0].head&&hosts[1].head==1);
     rx_held=1;
-    engine_progress(hosts+1,0);
+    engine_progress(&turn,hosts+1,0);
     assert(called==1&&hosts[0].head==1&&hosts[1].head==1);
     rx_held=0;session_ended=1;
-    engine_progress(NULL,0);assert(called==1);
+    engine_progress(&turn,NULL,0);assert(called==1);
     session_ended=0;lab_transport(NULL,NULL);
-    engine_progress(NULL,0);assert(called==1);
+    engine_progress(&turn,NULL,0);assert(called==1);
+    assert(turn.delay==1000);
+    lab_transport(step,&called);
+    turn=(Engine){600,9000};engine_progress(&turn,NULL,0);
+    assert(called==2&&turn.delay==1000);
+    turn=(Engine){610,9000};engine_progress(&turn,NULL,0);
+    assert(called==2&&turn.delay==990); // An unrelated wake cannot shift a TCP alarm.
+    turn=(Engine){1600,9000};engine_progress(&turn,NULL,0);
+    assert(called==3&&turn.delay==1000);
+    ether_irqs++;turn=(Engine){1620,9000};engine_progress(&turn,NULL,0);
+    assert(called==4&&turn.delay==1000);
+    ring->r[rd].flags=0;turn=(Engine){1630,9000};engine_progress(&turn,NULL,0);
+    assert(called==5);
+    msi_live=0;ether_irqs++;ring->r[rd].flags=OWN;
+    turn=(Engine){1640,9000};engine_progress(&turn,NULL,0);
+    assert(called==6&&turn.delay==100);
+    lab_transport(NULL,NULL);
+    puts("PASS parked TCP deadline, independent IRQ, queued descriptor and non-MSI recovery");
     XCompletion request={hosts,0x1230,33,NULL,NULL};
     Engine e={17,200};
     assert(engine_poll(&e,xdrain,&request,20)==IO_PENDING&&e.delay==3);

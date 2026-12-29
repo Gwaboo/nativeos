@@ -89,7 +89,29 @@ out:
     __asm__ volatile("sti":::"memory");
     return slept;
 }
-static void clock_setup(void){
+static int clock_delivered(void *ctx){
+    (void)ctx;
+    return clock_irqs!=0;
+}
+static UINT64 calibration_start;
+static void clock_proof(void){
+    apic_write(0x320,VECTOR_CLOCK|(tsc_mode?0x40000:0));
+    fence();
+    __asm__ volatile("lidt %0"::"m"(native_table):"memory");
+    UINT64 start=ordered_time();
+    clock_until(start,start+ticks_us(10));
+    __asm__ volatile("sti":::"memory");
+}
+// Core 0 must be able to sleep even if this board has no eligible APs or
+// frequency controls. Overlap the first alarm or calibration with display
+// and device discovery. IF stays clear until the Native IDT is installed.
+static void clock_begin(void){
+    CpuId cpu=cpu_leaf(1,0);
+    if((cpu.d&0x220)!=0x220)return; // MSR and local APIC
+    UINT64 base=cpu_counter(0x1b);
+    if((base&0x900)!=0x900||(base&~0xfffULL)!=0xfee00000)return;
+    wide_apic=(base>>10)&1;
+    local_apic=(volatile UINT32 *)(UINTN)0xfee00000;
     TablePtr old; UINT16 cs;
     __asm__ volatile("sidt %0;mov %%cs,%1":"=m"(old),"=r"(cs));
     if(!cs||!old.base||old.limit<511)return;
@@ -109,35 +131,41 @@ static void clock_setup(void){
     // sources above it are the local timer, NIC, NVMe, Wi-Fi, HD Audio and xHCI.
     apic_write(0x80,0xd0);
     apic_write(0xf0,(apic_read(0xf0)&~255u)|0x100|VECTOR_SPURIOUS);
-    tsc_mode=!!(cpu_leaf(1,0).c&(1u<<24));
+    tsc_mode=!!(cpu.c&(1u<<24));
     apic_write(0x320,0x10000|VECTOR_CLOCK);
     apic_write(0x380,0);
-    if(!tsc_mode){
-        apic_write(0x3e0,3); // divide by 16
-        UINT64 start=ordered_time();
-        apic_write(0x380,0xffffffff);
-        io_delay(ticks_ms(10));
-        UINT64 n=0xffffffffu-apic_read(0x390);
-        UINT64 dt=ordered_time()-start;
-        apic_write(0x380,0);
-        if(!dt||n<100||n>50000000)return;
-        lapic_hz=(UINT32)(n*hz/dt);
-        if(!lapic_hz||lapic_hz>1000000000u)return;
-    }
-    apic_write(0x320,VECTOR_CLOCK|(tsc_mode?0x40000:0));
-    fence();
-    // Prove delivery with a bounded spin before ever using HLT.
     firmware_table=old;
-    __asm__ volatile("lidt %0"::"m"(native_table):"memory");
-    UINT64 start=ordered_time();clock_until(start,start+ticks_ms(2));
-    __asm__ volatile("sti":::"memory");
-    while(!clock_irqs&&ticks()-start<ticks_ms(100))__asm__ volatile("pause");
+    if(tsc_mode)clock_proof();
+    else{
+        apic_write(0x3e0,3); // divide by 16
+        calibration_start=ordered_time();
+        apic_write(0x380,0xffffffff);
+    }
+}
+static void clock_prepare(void){
+    if(!native_table.base)return;
+    if(!tsc_mode){
+        UINT64 n=0xffffffffu-apic_read(0x390);
+        UINT64 dt=ordered_time()-calibration_start;
+        apic_write(0x380,0);
+        if(!dt||n<100||n>UINT64_MAX/TSC_MAX_HZ)return;
+        UINT64 rate=n*hz/dt;
+        if(!rate||rate>1000000000u)return;
+        lapic_hz=(UINT32)rate;
+        clock_proof();
+    }
+    // HLT is safe only after proof. On a deadline CPU the probe normally
+    // arrived during the first frame, so no extra clock read is needed.
+    if(!clock_irqs)io_probe(clock_delivered,NULL,NULL,ticks()+ticks_ms(100),hz);
     clock_disarm();
     if(!clock_irqs){
         __asm__ volatile("cli;lidt %0"::"m"(firmware_table):"memory");
         return;
     }
     clock_ready=1;
+}
+static void worker_clocks(void){
+    UINT32 bsp=cpu_leaf(1,0).b>>24;
     // APs enter the 64-bit code segment (selector 24) before LIDT.
     for(unsigned k=0;k<3;k++){
         volatile UINT32 *p=speed_pages[k];
@@ -146,7 +174,7 @@ static void clock_setup(void){
             set_gate(ap_vectors[k][j],24,base+(j==VECTOR_CLOCK?0x800:j==255?0x850:0x810));
         TablePtr idtr={sizeof(ap_vectors[k])-1,(UINTN)ap_vectors[k]};
         cp((UINT8 *)p+0x250,(UINT8 *)&idtr,sizeof(idtr));
-        p[0x210/4]=cpu_leaf(1,0).b>>24;
+        p[0x210/4]=bsp;
         p[0x218/4]=tsc_mode?2:1;
         p[0x21c/4]=lapic_hz;
     }

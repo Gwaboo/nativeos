@@ -28,6 +28,7 @@ static struct {
     const uint32_t *wall;
     UiInput queue[INPUT_QUEUE];
     unsigned head,tail;
+    unsigned char dispatching,borrowed,lost_pointer;
     unsigned long long last_click;
     int last_win,last_row;
 } desk;

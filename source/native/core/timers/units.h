@@ -4,6 +4,12 @@
 #define NATIVE_TIMER_UNITS_H
 #include <stdint.h>
 #define TSC_MAX_HZ UINT64_C(20000000000)
+// Intel SDM, CPUID.15H. Incomplete or implausible reports require calibration.
+static inline uint64_t tsc_rate(uint32_t denominator,uint32_t numerator,uint32_t crystal){
+    if(!denominator||!numerator||!crystal)return 0;
+    uint64_t rate=((uint64_t)crystal*numerator+denominator/2)/denominator;
+    return rate>=1000000&&rate<=TSC_MAX_HZ?rate:0;
+}
 static inline uint64_t ticks_for(uint64_t rate,uint64_t amount,uint32_t units){
     if(amount<=INT64_MAX/TSC_MAX_HZ)
         return (rate*amount+units-1)/units;

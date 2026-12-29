@@ -55,6 +55,26 @@ static XHost *xhost_for(const Device *d){
 }
 static void retire_branch(XHost *,unsigned,unsigned);
 static unsigned usb_more,usb_polling;
+// No live slot pointer crosses removal. A released key can leave one
+// harmless early alarm, but never a repeated key from a retired device.
+static UINT64 repeat_due;
+static inline void repeat_hint(UINT64 due){
+    if(due&&(!repeat_due||tick_before(due,repeat_due)))repeat_due=due;
+}
+static void usb_repeats(UINT64 now){
+    if(!repeat_due||tick_before(now,repeat_due))return;
+    repeat_due=0;
+    for(unsigned i=0;i<xhost_count;i++){
+        XHost *hc=xhosts+i;
+        if(hc->state!=X_RUNNING)continue;
+        for(unsigned j=0;j<hc->used;j++){
+            XSlot *s=hc->slots_used[j];
+            if(!s||s->retiring||!s->ready||!s->keyboard.due)continue;
+            keyboard_tick(&s->keyboard,now,hz);
+            repeat_hint(s->keyboard.due);
+        }
+    }
+}
 #include "controller.h"
 #include "endpoints.h"
 static unsigned xfree_index(XHost *hc){
@@ -164,7 +184,10 @@ static void xinput_event(XHost *hc,UINT64 ptr,unsigned slot,unsigned result,unsi
             hc->due=1;
             return; // Re-arm after class requests acknowledge all changes.
         }
-        if(got==8)s->keys+=keyboard_report(&s->keyboard,s->data+KEY_DATA,ticks(),hz);
+        if(got==8){
+            s->keys+=keyboard_report(&s->keyboard,s->data+KEY_DATA,ticks(),hz);
+            repeat_hint(s->keyboard.due);
+        }
         xinput_post(s);return;
     }
 }
@@ -324,11 +347,6 @@ static UINT64 xdelay(XHost *hc,UINT64 now,UINT64 delay){
     if(hc->state!=X_RUNNING)return delay;
     if(hc->seen!=usb_irqs)return 0;
     if(!hc->mode&&delay>ticks_ms(1))delay=ticks_ms(1);
-    for(unsigned i=0;i<hc->used;i++){
-        XSlot *s=hc->slots_used[i];
-        if(!s)continue;
-        if(s->ready&&!s->retiring)delay=remaining(now,delay,s->keyboard.due);
-    }
     return remaining(now,delay,hc->due);
 }
 static void xdue(XHost *hc,UINT64 deadline){
@@ -370,19 +388,11 @@ static void usb_events(XHost *hc){
     }
     if((hc->events[hc->head][3]&1)==hc->cycle)hc->due=1;
 }
-static void xservice(XHost *hc){
-    usb_events(hc);
-    if(hc->state!=X_RUNNING)return;
-    for(unsigned i=0;i<hc->used;i++){
-        XSlot *s=hc->slots_used[i];
-        if(!s)continue;
-        if(s->ready&&!s->retiring&&s->keyboard.due)keyboard_tick(&s->keyboard,ticks(),hz);
-    }
-}
 // A shared wake vector only increments usb_irqs. Each host observes that
 // sequence independently and consumes only its own event ring on core 0.
 static UINT64 usb_delay(UINT64 now,UINT64 delay){
     if(usb_more)return 0;
+    delay=remaining(now,delay,repeat_due);
     for(unsigned i=0;i<xhost_count&&delay;i++)delay=xdelay(xhosts+i,now,delay);
     return delay;
 }
@@ -396,7 +406,8 @@ static void usb_progress(void *owner){
 }
 static void usb_service(void){
     usb_more=0;
-    for(unsigned i=0;i<xhost_count;i++)xservice(xhosts+i);
+    for(unsigned i=0;i<xhost_count;i++)usb_events(xhosts+i);
+    if(repeat_due)usb_repeats(ticks());
 }
 static __attribute__((cold)) void usb_online(void){
     if(xhosts)return;

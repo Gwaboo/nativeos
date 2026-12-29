@@ -90,9 +90,10 @@ static void vm_release(NativeTimer *self,uint64_t late){
     if(!pending_io||!interrupts_enabled()||late>hz/2)stop("VM timer during IO");
     vm_gate++;
 }
-static void vm_pump(void *ctx){
+static UINT64 vm_pump(void *ctx){
     if(!pending_io||ctx!=((ProbeWait *)pending_io->ctx)->ctx)stop("VM transport owner");
     vm_transport_steps++;
+    return 1000;
 }
 static int vm_probe(void *ctx){
     volatile UINT64 mark=0;
@@ -120,6 +121,38 @@ static void vm_suspend_check(void){
     vm_gate=0;
     if(io_probe(vm_probe,&cookie,NULL,ticks()+ticks_ms(2),hz)!=IO_TIMEOUT||
        pending_io||suspended_io!=calls+2)stop("VM IO timeout");
+}
+// Hold a real NVMe ticket until a physical HID report has traversed the
+// emulated xHC, the input queue and the renderer on the service stack.
+// Deferring consumption emulates a slow completion without touching DMA.
+typedef struct { UINT32 id; int menu; UINT64 until; } VmDeskRead;
+static int vm_desktop_read(void *ctx,Engine *e){
+    VmDeskRead *r=ctx;
+    if(!dma_active(&nv_io.lease,r->id))stop("VM lost active read");
+    if(desk.menu!=r->menu){
+        if(!tick_before(e->now,r->until))stop("VM desktop stalled behind IO");
+        engine_due(e,r->until);
+        return IO_PENDING;
+    }
+    if(!pending_io||!panel_valid||desk.dirty||desk.borrowed||desk.errors)
+        stop("VM desktop failed to present during IO");
+    return nv_step(&r->id,e);
+}
+// Gate retirement on real isochronous completions. The third preview
+// must keep filling its DMA ring on the service stack before hot removal.
+typedef struct { UsbPcm *pcm; UINT32 id; UINT64 until; } VmAudioRead;
+static int vm_audio_read(void *ctx,Engine *e){
+    VmAudioRead *r=ctx;
+    UsbPcm *a=r->pcm;
+    if(!dma_active(&nv_io.lease,r->id)||!a->active||a->error||a->finished)
+        stop("VM lost stream during read");
+    if(a->packets<64){
+        if(!tick_before(e->now,r->until))stop("VM ISO stalled during IO");
+        engine_due(e,r->until);
+        return IO_PENDING;
+    }
+    if(!pending_io)stop("VM missing ISO suspension");
+    return nv_step(&r->id,e);
 }
 static int vm_captured(void *ctx){
     (void)ctx;
@@ -291,6 +324,9 @@ static void vm_check(void){
     }
     sound_action(SOUND_PREVIEW,0,0);
     if(!sound.playing)stop("VM ISO restart");
+    VmAudioRead read={pcm,nv_begin(READ_SECTOR,nv.vol.disk.first,1,NULL),ticks()+hz};
+    if(!read.id||io_await(vm_audio_read,&read,&nv,hz)!=IO_DONE||
+       u16le(nv.dma->data+510)!=0xaa55)stop("VM audio under storage load");
     unsigned ports=out->count;
     UINT64 audio_free=available;
     __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'|'));
@@ -350,11 +386,17 @@ static void vm_check(void){
         UINT8 marker=(UINT8[]){'[',']',';','=',':','&','(','_',')'}[phase];
         __asm__ volatile("outb %0,$0xe9"::"a"(marker));
         UINT64 end=ticks()+6*hz;
+        if(phase<2){
+            VmDeskRead r={nv_begin(READ_SECTOR,nv.vol.disk.first,1,NULL),phase?MENU_NONE:MENU_START,end};
+            UINT64 calls=suspended_io;
+            if(!r.id||io_await(vm_desktop_read,&r,&nv,hz)!=IO_DONE||
+               calls+1!=suspended_io||u16le(nv.dma->data+510)!=0xaa55)
+                stop("VM keyboard under storage load");
+            continue;
+        }
         for(;;){
             usb_service();desktop_tick();
-            if((phase==0&&desk.menu==MENU_START)||
-               (phase==1&&!desk.menu)||
-               (phase==2&&foreground()==APP_SETTINGS&&!desk.section&&!desktop_charts())||
+            if((phase==2&&foreground()==APP_SETTINGS&&!desk.section&&!desktop_charts())||
                (phase==3&&foreground()==-1&&!desk.menu)||
                (phase==4&&foreground()==APP_FILES&&browser.count&&!desk.menu)||
                (phase==5&&desk.menu&&desk.menu!=MENU_START)||

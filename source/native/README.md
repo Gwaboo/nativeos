@@ -79,7 +79,9 @@ A scheduled operation saves its state and returns. A later pass checks it when i
 
 The [I/O helpers](core/io.h) return immediately on a ready probe. A pending request switches to the [event loop](core/reactor.h) on one shared 32 KiB stack. The caller retains its buffers. Each pass checks the request and due timers. Independent USB rings, borrowed TCP transport and eligible audio and radio work can progress. A ready USB batch or pending interrupt prevents sleep. The [assembly switch](boot/stack.S) resumes the caller on completion or timeout.
 
-Only one caller can park. Keep timer callbacks free of file operations and device waits. UI actions, volume queries, filesystem calls and the SSH future remain serialized. The [VM test](tests/vm/boot.h) checks a live buffer across suspension, timer and audio activity, timeout and resumption. The isolated SSH and SFTP harnesses use the same stack switch for transport progress.
+Only one caller can park. Keep timer callbacks free of file operations and device waits. During a wait the [desktop](ui/input/progress.h) can process menus, local edits, window motion and charts from cached state. Actions that need a second file or device transaction stay queued in order. A run of ready NVMe or USB storage commands gives the dispatcher a turn every eight tags. File commands yield between packets or directory entries. The next TCP deadline, incoming packets and free TX descriptors can all wake the transport.
+
+The [VM test](tests/vm/boot.h) checks timer delivery before mounting storage, stack lifetime and timeout. It holds NVMe reads while USB audio streams and while a keyboard opens and closes Start. The isolated SSH and SFTP harnesses exercise the production stack switch with received data and batches of directory entries.
 
 Startup still synchronizes with hardware. Early storage and [clock setup](core/timers/clock.h) run before Native can rely on timer interrupts. Once the timer passes its delivery check, the boot processor can sleep between worker startup signals and acknowledgement checks.
 

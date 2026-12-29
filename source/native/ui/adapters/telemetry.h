@@ -9,7 +9,7 @@ static void desktop_start(void);
 static int desktop_charts(void);
 static void usb_panel(void);
 static uint64_t chart_time,wait_ticks,busy_prev[4];
-static unsigned paint_charts,refresh_status;
+static unsigned refresh_status;
 static void sample_load(NativeTimer *timer,uint64_t late){
     uint64_t now=timer->due+late,elapsed=now-chart_time;
     timer_set(now,now+ticks_ms(200),timer);

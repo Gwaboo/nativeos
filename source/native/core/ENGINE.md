@@ -2,7 +2,8 @@
 
 Native runs one cooperative event loop per online core. Core 0 shares a single
 wait path across drivers. Each worker receives work only from explicit commands.
-The table below lists what can run during a device wait and what remains serialized.
+Timers, networking, DMA, live charts and local editing can continue while a
+driver owns a request. Another request for the same resource waits its turn.
 
 ## Ownership
 
@@ -32,8 +33,10 @@ values between CPUs. Pass relative durations or a command with local timing rule
 4. Recheck runnable work. A ready continuation, pending IRQ, ready descriptor or
    expired deadline prevents sleep. Otherwise arm the earliest local deadline.
    The boot core checks again with maskable interrupts disabled before STI/HLT.
-   A worker checks the command, speed word and timer count on its monitored
-   line again before MWAIT. Without MONITOR it uses the existing PAUSE path.
+   Each worker rechecks the command, speed word and timer count before MWAIT.
+   Without MONITOR, it rechecks with interrupts disabled and uses STI/HLT.
+   The boot CPU sends a targeted IPI after publishing a command to a halted
+   worker. One group IPI wakes the workers for a shared speed change.
    An unrelated wake never moves a deadline.
 
 The fixed sequence avoids a general task scheduler. The local timer IRQ can
@@ -44,6 +47,17 @@ dispatcher. Eight calls leave room for all current boot-core timers plus
 concurrent completions. One slow callback can still delay other work.
 The first due tick remains the scheduling target under overload. Equal deadlines
 are FIFO. Periodic users skip missed periods or explicitly choose a new interval.
+
+## Startup and idle
+
+Native uses the [CPUID.15H clock ratio](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=497)
+when the CPU also reports a valid crystal frequency. Otherwise it measures
+the rate once using a 50 ms UEFI stall before handoff. After handoff the first
+local alarm or timer calibration overlaps device discovery and the first frame.
+Core 0 verifies interrupt delivery before storage startup, independently of
+worker availability. It enables NVMe notifications after queue creation,
+before reading the volumes. The APs start work while core 0 verifies delivery
+of their test alarms.
 
 ## Event delivery
 
@@ -156,15 +170,26 @@ Callbacks must never start a second wait. The dispatcher rejects nested parking.
 | USB | Drain up to 32 events per host and preserve remaining work. The active host also routes unrelated events | A timed-out transfer retires its branch. Only confirmed Disable Slot releases its pages |
 | HD Audio | Capture DMA and stop completed streams during storage, xHCI and radio requests | Route changes return to foreground control |
 | Wi-Fi | Collect beacons and acknowledgements during storage and xHCI requests | Keep a pending station transition on its RX page until control resumes |
-| Ethernet | The console can lend TCP processing when no receive buffer is borrowed | Hardware without MSI uses timed readiness checks |
-| Desktop and files | Collect input and chart samples. Coalesce redraw and volume requests | File APIs, desktop actions and the SSH command executor remain serialized |
+| Ethernet | Service the next TCP deadline and ready packets. Enable TX interrupts while waiting for a descriptor | A missing TX wake or NIC without MSI gets a 100 µs retry |
+| Desktop | Handle up to eight safe events in order and draw one frame from cached state | An action needing a device, file or command at the head of the queue defers later input |
+| Files | Yield at packet boundaries after 32 KiB or eight small operations, including skipped directory entries | A packet can exceed the byte threshold. Only one filesystem caller owns the stack |
 
-The filesystem and desktop can still delay one another. A parked operation lets
-independent events run, but a second file command waits for the first. CPU-only
-work between waits runs cooperatively. Early storage startup and APIC delivery
-checks precede reliable interrupt sleep. They use polling, as do workers without
-MONITOR/MWAIT. Entropy acquisition uses bounded RDSEED retries. This design
-does not promise zero blocking or a hard upper bound on interrupt latency.
+Continuous ready traffic also needs a service turn. Native reuses the NVMe
+generation and USB storage command tag to run independent work every eight
+operations, even when no request parks. A Wi-Fi command yields every 32
+received notifications. Keyboard repeat tracks the earliest active deadline.
+When the entropy source is busy, the console retains completed words and
+retries on a timer for up to 10 ms. Failure leaves the listener disabled.
+
+## Remaining limits
+
+A parked call keeps its stack and its device buffers. Another filesystem or
+control operation must wait for it to return. Operations that stay in CPU code
+between checkpoints run cooperatively. If the first interrupt has not arrived,
+core 0 checks for it for up to 100 ms. Without a verified alarm the engine
+continues servicing events and uses PAUSE instead of halting. Hardware
+recovery can require timed probes even with a reliable alarm. Neither callback
+latency nor time to completion has a hard real-time guarantee.
 
 ## Code map and checks
 
@@ -173,10 +198,12 @@ Paths are relative to `source/native`.
 | Contract | Implementation | Verification |
 | --- | --- | --- |
 | Deadline order, fair batches, wrap and cancellation | `core/timers/queue.h`, `core/timers/timer.h` | `tests/timers/timer_test.c`, `tests/timers/alarm_test.c` |
-| Worker-local scheduling and publication | `core/cpu/worker.c`, `core/cpu/speed.S`, `core/cpu/apclock.S` | `tests/cpu/worker_test.c` |
+| Worker-local scheduling and publication | `core/cpu/worker.c`, `core/cpu/speed.S`, `core/cpu/mailbox.h` | `tests/cpu/worker_test.c`, `tests/cpu/mailbox_test.c` |
 | Deadline fold, completion and quarantine | `core/engine.h`, `core/io.h`, `core/dma.h`, `drivers/nvme/storage.h` | `tests/timers/io_test.c` |
 | Call suspension and stack lifetime | `core/continuation.h`, `core/reactor.h`, `boot/stack.S` | `tests/vm/boot.h`, `services/console/check-dual.sh` |
 | IRQ delivery and independent device progress | `core/interrupts/irq.S`, `core/dispatch.h` | `tests/vm/boot.h`, `services/console/check.sh` |
+| Input during storage waits | `ui/input/progress.h`, `ui/desktop/shell.h` | `tests/ui/progress_test.c`, `tests/vm/boot.h` |
+| TCP wake and file batching | `drivers/ethernet/events.h`, `services/console/src/` | `tests/network/ring_test.c`, `services/console/check-dual.sh` |
 
 On x86-64 the queue is 48 bytes, each timer 24 bytes and a DMA lease 16 bytes.
 Worker queues, timer state and the FIR history fit in the existing 4 KiB startup

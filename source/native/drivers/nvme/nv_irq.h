@@ -8,7 +8,7 @@ static void nv_prepare_irq(void){
     if(nv_prepared!=2)reg_set(0x0c,~0u);
 }
 static void nvme_events(void){
-    if(nv.stage!=20||!clock_ready||!nv_prepared)return;
+    if(nv.stage!=13||!clock_ready||!nv_prepared)return;
     Device *d=pci_device(nv.pci);
     unmask_device_vector(d,nv_prepared);
     if(nv_prepared==1)reg_set(0x10,1);

@@ -24,8 +24,13 @@ static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
 // Only the final readiness check belongs here. The IRQ latch covers
 // delivery between a device check and the atomic STI/HLT pair.
 static void engine_idle(UINT64 start,UINT64 delay,int network){
-    if(network)delay=ether_delay(delay);
     if(!delay)return;
+    if(network){
+        delay=ether_delay(delay);
+        // A latched status bit may need acknowledgement even when the last
+        // RX descriptor has already returned to hardware.
+        if(!delay){transport_due=0;return;}
+    }
     if(!clock_ready){
         __asm__ volatile("pause");
         wait_ticks+=ticks()-start;empty_waits++;return;
@@ -39,7 +44,13 @@ static void engine_wait(UINT64 until,int network){
     UINT64 now=ticks();
     engine_idle(now,engine_delay(now,until,0),network);
 }
+static inline UINT64 tcp_retry(UINT64 us){
+    // A runnable socket with no TX credit cannot make progress by spinning.
+    if(tx_blocked&&(!us||us>100))return 100;
+    return us;
+}
 void lab_wait(uint64_t tcp_us){
+    tcp_us=tcp_retry(tcp_us);
     if(!tcp_us)return;
     UINT64 now=ticks(),tcp=now+ticks_us(tcp_us<1000000?tcp_us:1000000);
     UINT64 delay=engine_delay(now,tcp,lease_start+hz*(lease/2));
@@ -60,10 +71,24 @@ static int transport_ready(void){
     return transport_step&&!rx_held&&!session_ended&&bar;
 }
 static unsigned io_dispatching;
-static void engine_progress(void *owner,unsigned backlog){
+// A pending command can borrow TCP processing, never the SSH future.
+// Keep the first requested wake across unrelated device interrupts.
+static void transport_progress(Engine *e){
+    UINT64 irq=ether_irqs;
+    if(!transport_due||!tick_before(e->now,transport_due)||irq!=transport_irq||
+       (tx_blocked?!(ring->t[wr].flags&OWN):!(ring->r[rd].flags&OWN))){
+        transport_irq=irq;
+        UINT64 us=tcp_retry(transport_step(transport_arg));
+        if(!msi_live&&us>100)us=100;
+        UINT64 delay=ticks_us(us);
+        transport_due=e->now+delay;
+        if(delay<e->delay)e->delay=delay;
+    }else engine_due(e,transport_due);
+}
+static void engine_progress(Engine *e,void *owner,unsigned backlog){
     if(io_dispatching)return;
     io_dispatching=1;
-    if(transport_ready())transport_step(transport_arg);
+    if(transport_ready())transport_progress(e);
     // An IRQ is shared by all controllers. Sleeping hardware needs no ring
     // walk on unrelated network, timer or storage interrupts.
     static UINT64 seen;
@@ -84,6 +109,7 @@ static void benchmark_turn(void){
     UINT64 now=ticks();
     if(next&&tick_before(now,next))return;
     next=now+ticks_ms(1);
-    engine_progress(NULL,usb_more);
+    Engine e={now,0};
+    engine_progress(&e,NULL,usb_more);
     engine_dispatch();
 }

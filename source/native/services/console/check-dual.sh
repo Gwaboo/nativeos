@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'if [ -n "${srv:-}" ]; then kill "$srv" 2>/dev/null || true; fi; rm -rf -- "$tmp"' EXIT
 bash ../../filesystem/ntfs/build.sh "$tmp/nt.o"
-gcc -Wall -O2 tun.c ../../boot/stack.S "$tmp/nt.o" ../../filesystem/workspace.c ../../filesystem/fatfs/ff.c "${CARGO_TARGET_DIR:-../../build/cargo}/release/liblabconsole.a" -o "$tmp/server"
+gcc -Wall -O2 -DCHECK_DIRECTORY_BATCH -Wl,--wrap=ws_next tun.c ../../boot/stack.S "$tmp/nt.o" ../../filesystem/workspace.c ../../filesystem/fatfs/ff.c "${CARGO_TARGET_DIR:-../../build/cargo}/release/liblabconsole.a" -o "$tmp/server"
 cd "$tmp"
 for key in host good other; do ssh-keygen -q -t ed25519 -f "$key" -N ''; done
 python3 - <<'PY'
@@ -28,7 +28,12 @@ truncate -s 2G data.img
 truncate -s 260M esp.img
 mkfs.fat -F32 -s32 -n LABDATA data.img >/dev/null
 mkfs.fat -F32 -s1 esp.img >/dev/null
-mmd -i data.img ::workspace ::workspace/tests
+mmd -i data.img ::workspace ::workspace/tests ::workspace/batch
+# The first entries are valid FAT names outside Native's ASCII subset.
+mkdir entries
+for i in {01..24}; do touch "entries/!BAD$i.TXT"; done
+for i in {01..64}; do touch "entries/ITEM$i.TXT"; done
+LC_ALL=C mcopy -i data.img entries/* ::workspace/batch
 mmd -i esp.img ::EFI ::EFI/OptiPlexLab
 printf fixture > native.efi
 mcopy -i esp.img native.efi ::EFI/OptiPlexLab/Native.efi
@@ -114,6 +119,12 @@ for i in {1..5};do client -i good lab@192.0.2.2 net | grep -q 'RTL8168H';done
 
 client -i good lab@192.0.2.2 'ls /' | grep workspace
 client -i good lab@192.0.2.2 'ls /' | grep usb2
+client -i good lab@192.0.2.2 'ls /workspace/batch' >cli-list
+check_list(){
+ test "$(grep -ic 'ITEM[0-9][0-9]\.TXT' "$1")" = 64
+ if grep -qi '!BAD' "$1"; then exit 1; fi
+}
+check_list cli-list
 client -i good lab@192.0.2.2 'cat /usb/sample.txt' | grep removable-one
 client -i good lab@192.0.2.2 'cat /usb2/sample.txt' | grep removable-two
 client -i good lab@192.0.2.2 'write /usb/text.txt from-ssh'
@@ -133,6 +144,7 @@ cat >batch <<'BATCH'
 pwd
 ls /
 ls /workspace
+ls -1 /workspace/batch
 ls /efi/EFI
 get /usb/sample.txt first.txt
 get /usb2/sample.txt second.txt
@@ -174,7 +186,9 @@ rm /workspace/tests/sub/file.bin
 rmdir /workspace/tests/sub
 bye
 BATCH
-timeout 30 sftp -F /dev/null -b batch -i good -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=hosts -P 2222 lab@192.0.2.2
+timeout 30 sftp -F /dev/null -b batch -i good -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=hosts -P 2222 lab@192.0.2.2 | tee sftp-list
+check_list sftp-list
+echo 'PASS bounded SSH and SFTP directory listing, including skipped names'
 cmp one.txt first.txt
 cmp two.txt second.txt
 client -i good lab@192.0.2.2 'check /usb4' | grep '1 entries 0 unreferenced'

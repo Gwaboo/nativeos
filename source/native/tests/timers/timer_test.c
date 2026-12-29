@@ -28,6 +28,11 @@ static void change(NativeTimer *self,uint64_t late){
     self->fire=record;
 }
 static void conversion(void){
+    assert(tsc_rate(2,225,24000000)==2700000000ULL);
+    assert(tsc_rate(3,2,25000000)==16666667);
+    assert(!tsc_rate(1,100,0)&&!tsc_rate(0,1,24000000)&&!tsc_rate(1,0,24000000));
+    assert(!tsc_rate(1,UINT32_MAX,UINT32_MAX)&&!tsc_rate(10,1,1));
+    puts("PASS TSC clock ratio, rounding, missing crystal and invalid firmware rates");
     hz=792129400;
     assert(ticks_ns(0)==0&&ticks_ns(1)==1&&ticks_ns(10)==8);
     assert(ticks_us(1)==793&&ticks_ms(1)==792130&&ticks_seconds(1)==hz);

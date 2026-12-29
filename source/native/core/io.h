@@ -9,6 +9,11 @@ typedef struct {
     int result;
 } IoRequest;
 static int (*io_park)(IoRequest *);
+static void (*io_checkpoint)(void *owner);
+// Reuse hardware sequence numbers. No clock read or counter store per block.
+static inline void io_batch(void *owner,unsigned serial){
+    if(!(serial&7)&&io_checkpoint)io_checkpoint(owner);
+}
 static inline int io_resume(IoRequest *r,Engine *e){
     return r->step(r->ctx,e);
 }

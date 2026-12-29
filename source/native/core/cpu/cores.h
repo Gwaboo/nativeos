@@ -51,9 +51,8 @@ int lab_core(unsigned k,unsigned op,uint64_t *v,uint64_t *ticket){
             return -1;
         }
         UINT32 word=((*command+256)&~255u)|op;
+        if(!worker_post(p,JOB_REQUEST,word))return await_worker(ticks(),ticket,0);
         ticket[1]=word;
-        *command=word;
-        __asm__ volatile("mfence":::"memory");
     }
     if(op&&w.ack!=ticket[1])return await_worker(ticks(),ticket,1);
     if(*ticket)timer_cancel(&command_wake);
