@@ -19,7 +19,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/home.webp" as="image">
-  <link rel="stylesheet" href="style.css?v=22.3">
+  <link rel="stylesheet" href="style.css?v=22.4">
   <script src="app.js?v=22.2" defer></script>
 </head>
 <body id="overview">
@@ -45,6 +45,7 @@
       <nav id="nav" aria-label="Main">
         <a href="#overview" aria-current="location">Overview</a>
         <a href="#desktop">Desktop</a>
+        <a href="#why">Why Native</a>
         <a href="#source">Source code</a>
         <a href="#hardware">Hardware</a>
       </nav>
@@ -94,6 +95,22 @@
         </div>
       </div>
       <small>Native 20.22 desktop renders with sample data. <span>Function keys open these apps on the PC.</span></small>
+    </section>
+    <section id="why" class="wrap section why" aria-labelledby="why-title">
+      <div>
+        <p class="eyebrow">Bare metal</p>
+        <h2 id="why-title">Why choose Native?</h2>
+        <p class="distinction">No host kernel. <span>No general-purpose scheduler.</span></p>
+        <p><a href="https://docs.kernel.org/scheduler/sched-design-CFS.html">Linux</a>, <a href="https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/always-preemptible-and-always-interruptible">Windows</a> and <a href="https://docs.oracle.com/cd/E36784_01/html/E36868/gen-51573.html">Unix</a> use a kernel to share CPU time. In Native, core 0 runs the desktop. You assign each compute job to core 1, 2 or 3.</p>
+      </div>
+      <figure class="timing">
+        <h3>One million timer checks</h3>
+        <img src="assets/timing.svg" width="498" height="225" loading="lazy" alt="On the OptiPlex 3050, group medians ranged from 328 to 333 nanoseconds over ten runs with three workers active.">
+        <figcaption>
+          <div class="scale" aria-hidden="true">328 ns <span></span> 333 ns</div>
+          Each square shows the median timer response for 1,000 checks under load. Just 5 ns separates the darkest and lightest squares.
+        </figcaption>
+      </figure>
     </section>
     <section id="source" class="project" aria-labelledby="project-title">
       <div class="wrap section project-inner">

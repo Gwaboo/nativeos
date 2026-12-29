@@ -234,17 +234,29 @@ kbd { margin-left: auto; padding: .22em .54em; border: 1px solid var(--line); bo
 .demo p { font-size: 1.0625rem; margin-top: 24px; max-width: 42em; min-height: 3.1em; letter-spacing: -.018em }
 small { font-size: .82rem; color: var(--mid) }
 
-/* Source repository */
-.project { background: var(--paper); border-block: 1px solid var(--line) }
-.project-inner, .hardware { display: grid; grid-template-columns: 44% 48%; justify-content: space-between }
-.project-inner { align-items: center }
-.project p:not(.eyebrow), .hardware p:not(.eyebrow) {
+/* Two-column sections */
+.why, .project-inner, .hardware { display: grid; grid-template-columns: 44% 48%; justify-content: space-between }
+.why, .project-inner { align-items: center }
+.why p:last-child, .project p:not(.eyebrow), .hardware p:not(.eyebrow) {
   font-size: clamp(16px, 1.18vw, 18px);
   letter-spacing: -.014em;
   line-height: 1.65;
   color: var(--mid);
   margin-top: 24px;
 }
+.why { border-top: 1px solid var(--line) }
+.distinction { font-size: clamp(18px, 1.5vw, 23px); line-height: 1.4; font-weight: 540; letter-spacing: -.035em; margin-top: 26px }
+.distinction span { display: inline-block }
+.why a { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #b4b5b6 }
+.why a:hover { color: #bc380e; text-decoration-color: currentColor }
+.timing { margin: 0 }
+.timing img { width: 100%; margin: 20px 0 12px }
+.timing figcaption { font-size: .92rem; color: var(--mid); line-height: 1.55 }
+.scale { display: flex; align-items: center; gap: 12px; font: .8rem var(--mono); color: var(--ink); margin-bottom: 14px }
+.scale span { height: 5px; flex: 1; background: linear-gradient(90deg, #a04b30, #c25c34, #df6c39, #f58649, #ffac6e, #ffdaaa) }
+
+/* Source repository */
+.project { background: var(--paper); border-block: 1px solid var(--line) }
 .project p:not(.eyebrow) { max-width: 30em }
 .project .repo { margin-top: 30px; gap: 12px }
 .source, .button.repo { background: white; border: 1px solid var(--line); color: var(--ink) }
@@ -319,7 +331,7 @@ video { aspect-ratio: 1 }
   .brand { font-size: 1.4rem; gap: 7px }
   .brand img { width: 30px; height: 30px }
   .source { font-size: .85rem; padding: 8px 10px; gap: 6px }
-  nav { gap: 20px }
+  nav { gap: clamp(12px, 2vw, 19px) }
   nav a { font-size: .86rem }
   h1 { font-size: 5.92vw }
   .hero-inner { padding-block: 68px 74px }
@@ -347,7 +359,7 @@ video { aspect-ratio: 1 }
   nav a { display: block; margin: auto; padding: 13px 0; width: min(89%,560px); font-size: 1rem; border-bottom: 1px solid var(--line) }
   nav a[aria-current]::after { display: none }
   nav a[aria-current] { font-weight: 650 }
-  .hero-inner, .tour, .hardware, .project-inner { grid-template-columns: 100% }
+  .hero-inner, .tour, .why, .hardware, .project-inner { grid-template-columns: 100% }
   .hero-inner { gap: clamp(38px, 9vw, 56px); padding-block: 52px 58px }
   .intro { text-align: center }
   .eyebrow { font-size: .735rem; gap: 8px }
@@ -368,9 +380,9 @@ video { aspect-ratio: 1 }
   .snapshot span { width: 32px; height: 32px; right: 6px; top: 6px }
   .demo p { min-height: 0; margin-top: 15px }
   small { display: block; font-size: .8rem }
-  .project-inner, .hardware { gap: 40px }
-  .project p:not(.eyebrow), .hardware p:not(.eyebrow) { margin-top: 18px }
-  .hardware .specs p { font-size: .875rem }
+  .why, .project-inner, .hardware { gap: 40px }
+  .why p:last-child, .distinction, .project p:not(.eyebrow), .hardware p:not(.eyebrow) { margin-top: 18px }
+  .timing figcaption, .hardware .specs p { font-size: .875rem }
   .project .repo { margin-top: 24px }
   .hardware .button { margin-top: 24px }
   footer .bar { display: grid; grid-template-columns: auto auto; gap: 23px 12px }
