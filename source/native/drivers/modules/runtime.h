@@ -89,14 +89,17 @@ static Device *module_pick(const ModuleImage *image){
     }
     return choice;
 }
-static const char *module_attach(ModuleImage *candidate,unsigned slot){
+// Selection and attach run under the same lock. A missing device is a
+// skipped diagnostic. Only the interactive loader turns it into an error.
+static const char *module_attach(ModuleImage *candidate,unsigned slot,Module **bound){
+    *bound=NULL;
     Module *m=module_get(slot);
     if(slot&&(!m||m->draining||channel_busy(&m->channel)))
         return "Choose a ready driver slot.";
     if(m&&m->image.profile!=candidate->profile)return "Incompatible replacement.";
     if(modules.generation==UINT32_MAX)return "Driver generation exhausted.";
     Device *d=m?m->device:module_pick(candidate);
-    if(!d||(m&&!module_matches(candidate,d)))return "No free matching device.";
+    if(!d||(m&&!module_matches(candidate,d)))return NULL;
     candidate->generation=++modules.generation;
     if(!m){
         unsigned i=0;
@@ -105,17 +108,19 @@ static const char *module_attach(ModuleImage *candidate,unsigned slot){
         m=(Module *)(uintptr_t)pages_get(1,0);
         if(!m)return "No driver control page.";
         *m=(Module){.device=d,.index=i};
-        if(candidate->profile==ND_EDU&&!edu_bind(&m->port,d)){
-            if(m->port.dev)return module_retain(m,candidate);
-            pages_put((uintptr_t)m);
-            return edu_bind_error();
+        if(candidate->profile==ND_EDU){
+            const char *error=edu_bind(&m->port,d);
+            if(error){
+                if(m->port.dev)return module_retain(m,candidate);
+                pages_put((uintptr_t)m);
+                return error;
+            }
         }
     }
     // Preserve the old generation through all fallible work. Replacement
     // reuses its idle host port, never its page tables or user memory.
-    uint32_t input=0;
-    const char *error=module_input(candidate,m,&input)?
-        module_call(candidate,ND_ATTACH,d,input):"Device reading unavailable.";
+    uint32_t input;
+    const char *error=module_sample(candidate,m,ND_ATTACH,&input);
     if(!error&&power_pending)error="Power action pending.";
     if(!error&&!module_submit(m,candidate))error="Transfer refused.";
     if(error){
@@ -132,19 +137,22 @@ static const char *module_attach(ModuleImage *candidate,unsigned slot){
     m->image=*candidate;
     m->attached=1;
     if(!slot)module_publish(m);
+    else desk.dirty=1;
     *candidate=(ModuleImage){0};
-    desk.dirty=1;
-    return module_describe(m);
+    *bound=m;
+    return NULL;
 }
 static const char *module_load(unsigned slot,const uint8_t *code,unsigned length,unsigned entry){
     if(power_pending||modules.locked)return "Driver service busy.";
     modules.locked=1;
     ModuleImage candidate={0};
     const char *why=module_prepare(&candidate,code,length,entry);
-    if(!why)why=module_attach(&candidate,slot);
+    Module *bound=NULL;
+    if(!why)why=module_attach(&candidate,slot,&bound);
     nx_release(&candidate.space);
     modules.locked=0;
-    return why;
+    if(why)return why;
+    return bound?module_describe(bound):"No free matching device.";
 }
 static const char *module_run(unsigned slot){
     Module *m=module_get(slot);
@@ -153,8 +161,7 @@ static const char *module_run(unsigned slot){
         return "Driver is busy or draining.";
     modules.locked=1;
     uint32_t input;
-    const char *why=module_input(&m->image,m,&input)?
-        module_call(&m->image,ND_REQUEST,m->device,input):"Device reading unavailable.";
+    const char *why=module_sample(&m->image,m,ND_REQUEST,&input);
     if(!why&&!module_submit(m,&m->image))why="Transfer refused.";
     if(why)module_retire(m);
     else if(*m->image.status)terminal_line(m->image.status);

@@ -2,9 +2,9 @@
 // of firmware, RAM, the display or device registers in an app address space.
 #ifndef NATIVE_NX_ADDRESS
 #define NATIVE_NX_ADDRESS
-#include <stdint.h>
+#include "image.h"
 enum { NX_TEXT=0x400000,NX_FINISH=0x410000,NX_DATA=0x420000,NX_TOP=0x460000,
-       NX_MAX=65536,NX_TABLES=16,NX_W=2,NX_U=4 };
+       NX_TABLES=16,NX_W=2,NX_U=4 };
 #define NX_NOEXEC (UINT64_C(1)<<63)
 typedef struct {
     uint64_t (*tables)[512];

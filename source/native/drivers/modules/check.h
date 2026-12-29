@@ -25,24 +25,20 @@ static int module_check_one(Report *r,unsigned i,unsigned char *scratch){
     if(!error&&(image.profile!=module_readers[i].profile||image.match||
        image.filter.cls!=module_readers[i].cls||image.filter.mask!=module_readers[i].mask||
        image.filter.first||image.filter.last!=255))error="Unexpected driver selection.";
-    Device *d=error?NULL:module_pick(&image);
+    Module *m=NULL;
+    if(!error)error=module_attach(&image,0,&m);
+    Device *d=m?m->device:NULL;
     if(d){
         bdf(r,d);say(r,"  ");
-        const char *message=module_attach(&image,0);
-        Module *m=module_owner(d);
-        if(!m)error=message;
-        else{
-            uint32_t value;
-            if(!m->attached||m->quarantined||m->port.dev)error="Unexpected binding.";
-            else if(!module_input(&m->image,m,&value))error="Device reading unavailable.";
-            else error=module_call(&m->image,ND_REQUEST,d,value);
-            if(!error){
-                if(!m->image.status[0])error="Missing driver result.";
-                else if(m->image.profile==ND_PCH&&(value<100||value>400))error="Sensor unavailable.";
-                else say(r,m->image.status);
-            }
-            if(module_retire(m)!=1||module_owner(d))error="Driver release failed.";
+        uint32_t value;
+        if(!m->attached||m->quarantined||m->port.dev)error="Unexpected binding.";
+        else error=module_sample(&m->image,m,ND_REQUEST,&value);
+        if(!error){
+            if(!m->image.status[0])error="Missing driver result.";
+            else if(m->image.profile==ND_PCH&&(value<100||value>400))error="Sensor unavailable.";
+            else say(r,m->image.status);
         }
+        if(module_retire(m)!=1||module_owner(d))error="Driver release failed.";
     }
     nx_release(&image.space);
     modules.locked=0;

@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <string.h>
 #include <sys/mman.h>
-#define NATIVE_X64_WINDOWS 1
+#define NATIVE_X64_HOST 1
 #include "rv.h"
 #include "include/native.h"
 #include "include/driver.h"

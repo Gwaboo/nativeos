@@ -1,10 +1,14 @@
 // The monitor, desktop and console observe this binding. A match does
 // not map a BAR, issue a codec verb, allocate DMA or enable a stream.
 #include "drivers/registry.h"
-#include "design/hda_rules.h"
+static const NdPciRule hda_rules[]={
+    {0xa2f08086,0x04030000,0xffffff00},
+    {0x26688086,0x04030000,0xffffff00},
+    {0x293e8086,0x04030000,0xffffff00}
+};
 enum { ND_HDA };
 static NdAdapter pci_adapters[]={
-    [ND_HDA]={&hda_inventory,"Intel HD Audio",NULL}
+    [ND_HDA]={hda_rules,sizeof hda_rules/sizeof *hda_rules,"Intel HD Audio",NULL}
 };
 enum { ND_COUNT=sizeof pci_adapters/sizeof *pci_adapters };
 _Static_assert((unsigned)ND_COUNT<ND_AMBIGUOUS,"driver index width");

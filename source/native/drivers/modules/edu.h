@@ -3,11 +3,13 @@
 // a transfer size, DMA address, PCI register, interrupt or MMIO offset.
 #ifndef NATIVE_MODULE_EDU_H
 #define NATIVE_MODULE_EDU_H
+#include <stddef.h>
 #include <stdint.h>
 #include "core/dma.h"
 
 enum {
     EDU_BAR_BYTES=1<<20, EDU_RAM=0x40000,
+    EDU_MSI_OFF=0x00800005, EDU_MSI_ON=EDU_MSI_OFF|(1<<16),
     EDU_IRQ=0x100, EDU_RUN=1, EDU_READ=2, EDU_SIGNAL=4,
     EDU_IDLE=0, EDU_OUT=1, EDU_IN=2
 };
@@ -16,7 +18,7 @@ typedef struct {
     volatile uint8_t *regs;
     volatile uint32_t *page;
     uint32_t msi_lo,msi_hi;
-    uint16_t command,msi_ctrl,msi_data;
+    uint16_t command,msi_data;
     uint8_t phase,draining,releasing;
 } EduPort;
 
@@ -33,7 +35,7 @@ static int edu_present(Device *d){
 static int edu_live(EduPort *p){
     Device *d=p->dev;
     return edu_present(d)&&vtd_live(d,(uintptr_t)p->page)&&(pci_read(d->key,4)&6)==6&&
-        pci_read(d->key,d->msi)==0x00810005&&mm32(p->regs,0)==0x010000ed;
+        pci_read(d->key,d->msi)==EDU_MSI_ON&&mm32(p->regs,0)==0x010000ed;
 }
 static volatile uint64_t *edu_dma(EduPort *p){
     return (volatile uint64_t *)(p->regs+0x80);
@@ -43,9 +45,9 @@ static volatile uint64_t *edu_dma(EduPort *p){
 static int edu_restore(EduPort *p){
     Device *d=p->dev;
     unsigned key=d->key,m=d->msi;
-    pci_write16(key,m+2,p->msi_ctrl);
+    pci_write16(key,m+2,EDU_MSI_OFF>>16);
     pci_write16(key,4,(p->command|2)&~4u);
-    if((pci_read(key,m)>>16)!=p->msi_ctrl||(pci_read(key,4)&4))return 0;
+    if((pci_read(key,m)>>16)!=(EDU_MSI_OFF>>16)||(pci_read(key,4)&4))return 0;
     pci_write32(key,m+4,p->msi_lo);
     pci_write32(key,m+8,p->msi_hi);
     pci_write16(key,m+12,p->msi_data);
@@ -62,11 +64,9 @@ static int edu_release(EduPort *p){
     *p=(EduPort){0};
     return 1;
 }
-static const char *edu_error;
-static const char *edu_bind_error(void){return edu_error;}
-static int edu_bind(EduPort *p,Device *d){
-    edu_error="PCI device unavailable.";
-    if(p->dev||!edu_present(d)||pci_read(d->key,d->msi)!=0x00800005)return 0;
+static const char *edu_bind(EduPort *p,Device *d){
+    const char *error="PCI device unavailable.";
+    if(p->dev||!edu_present(d)||pci_read(d->key,d->msi)!=EDU_MSI_OFF)return error;
     unsigned key=d->key,m=d->msi;
     uint16_t cmd=pci_read(key,4);
     volatile uint8_t *r=device_mapping(d,0,EDU_BAR_BYTES,1);
@@ -78,17 +78,17 @@ static int edu_bind(EduPort *p,Device *d){
     pci_write16(key,4,cmd|2);
     if((pci_read(key,4)&6)!=2)goto reject;
     uintptr_t base=vtd_grant(d);
-    if(!base){edu_error="EDU needs a private VT-d mapping. See dma.";goto reject;}
+    if(!base){error="EDU needs a private VT-d mapping. See dma.";goto reject;}
     *p=(EduPort){.dev=d,.regs=r,.page=(volatile uint32_t *)(uintptr_t)base,
-        .command=cmd,.msi_ctrl=0x80,.msi_lo=pci_read(key,m+4),
+        .command=cmd,.msi_lo=pci_read(key,m+4),
         .msi_hi=pci_read(key,m+8),.msi_data=(uint16_t)pci_read(key,m+12)};
     pci_write16(key,4,cmd|6);
-    if(device_vector(d,VECTOR_MODULE)==1&&edu_live(p))return 1;
+    if(device_vector(d,VECTOR_MODULE)==1&&edu_live(p))return NULL;
     edu_release(p);
-    return 0;
+    return error;
 reject:
     if(edu_present(d)&&(uint16_t)pci_read(key,4)!=cmd)pci_write16(key,4,cmd);
-    return 0;
+    return error;
 }
 static int edu_invert(EduPort *p,uint32_t input,uint32_t *output){
     if(!output||p->draining||!edu_live(p))return 0;

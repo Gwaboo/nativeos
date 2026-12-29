@@ -11,7 +11,6 @@ enum { ELAPSED_SLOTS=2 };
 typedef struct {
     NativeTimer alarm;
     NativeInstance id;
-    NativeAppStep *step;
     uint64_t grants;
     unsigned event,opened,version,armed;
     _Alignas(16) unsigned char state[APP_STATE];
@@ -72,7 +71,6 @@ static void elapsed_open(unsigned i){
         return;
     }
     unsigned version=store_installed(0);
-    NativeAppStep *step=native_app_step;
     const NativeAppInfo *metadata=&native_app_info;
     AppImage image;
     if(version){
@@ -86,21 +84,13 @@ static void elapsed_open(unsigned i){
             copy_text(label->text,sizeof label->text,page?"Package rejected":"Code page unavailable");
             return;
         }
-#ifdef PANEL_TEST
-        step=(NativeAppStep *)(uintptr_t)page;
-#else
-        step=NULL;
-#endif
+        // app_load validated the installed metadata before copying code.
         metadata=&image.info;
-    }
-    if(!app_compatible(metadata)){
-#ifndef PANEL_TEST
-        if(version)nx_release(nx_windows+i);
-#endif
+    }else if(!app_compatible(metadata)){
         copy_text(label->text,sizeof label->text,"Unsupported ABI");
         return;
     }
-    *s=(ElapsedSlot){.alarm={.fire=elapsed_fire},.id=(++elapsed.generation[i]<<8)|(i+1),.step=step,
+    *s=(ElapsedSlot){.alarm={.fire=elapsed_fire},.id=(++elapsed.generation[i]<<8)|(i+1),
                      .grants=metadata->required,.version=version};
     label->version=version;
     elapsed.live++;
@@ -146,11 +136,8 @@ static void elapsed_dispatch(void){
     int rc=N_OK;
     if(event!=N_CLOSE||s->opened){
         elapsed.caller=s;
-#ifndef PANEL_TEST
         if(s->version)rc=nx_window_call(i,&api,s->id,s->state,&e);
-        else
-#endif
-            rc=s->step(&api,s->id,s->state,&e);
+        else rc=native_app_step(&api,s->id,s->state,&e);
         elapsed.caller=NULL;
         s->opened=1;
     }

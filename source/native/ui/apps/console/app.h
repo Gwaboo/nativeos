@@ -51,9 +51,18 @@ static void terminal_nx64(const char *path){
     }else terminal_line(nx_reason?nx_reason:"x86-64 unavailable.");
 }
 #endif
+// All Console examples respect the same unsaved document and prompt.
+static void terminal_example(const char *source,int is_c,const char *hint){
+    if(pad.dirty||pad.prompt){terminal_line("Save or close the current Notepad document first.");return;}
+    note_reset();
+    copy_text(pad.text,sizeof pad.text,source);
+    pad.source=is_c;pad.dirty=1;
+    nav_open(APP_NOTEPAD);
+    note_status(hint);
+}
 static void terminal_app_help(void){
     terminal_line("app example | edit | run /workspace/name.napp | status | stop");
-#if defined(NATIVE_TINYCC) && defined(NATIVE_X64_WINDOWS)
+#if defined(NATIVE_TINYCC) && defined(NATIVE_X64_HOST)
     terminal_line("app c    Open the C window example in Notepad");
 #endif
 #ifdef NATIVE_X64_HOST
@@ -73,23 +82,14 @@ static void terminal_app(const char *cmd){
         number(append_text(line,"Dropped keys    "),sandbox.dropped);terminal_line(line);
         return;
     }
-    int demo=0;
-#if defined(NATIVE_TINYCC) && defined(NATIVE_X64_WINDOWS)
-    demo=same_text(cmd,"c");
+#if defined(NATIVE_TINYCC) && defined(NATIVE_X64_HOST)
+    if(same_text(cmd,"c")){
+        terminal_example(tiny_window_demo,1,"C window sample    /    Run > Run x86-64");
+        return;
+    }
 #endif
-    if(demo||same_text(cmd,"edit")){
-        if(pad.dirty||pad.prompt){terminal_line("Save or close the current Notepad document first.");return;}
-        note_reset();
-#if defined(NATIVE_TINYCC) && defined(NATIVE_X64_WINDOWS)
-        if(demo){
-            copy_text(pad.text,sizeof pad.text,tiny_window_demo);
-            pad.source=pad.dirty=1;
-            nav_open(APP_NOTEPAD);note_status("C window sample    /    Run > Run x86-64");
-            return;
-        }
-#endif
-        copy_text(pad.text,sizeof pad.text,sandbox_example);pad.dirty=1;
-        nav_open(APP_NOTEPAD);note_status("Save a .napp or .txt copy. Launch with app run in Console.");
+    if(same_text(cmd,"edit")){
+        terminal_example(sandbox_example,0,"Save a .napp or .txt copy. Launch with app run in Console.");
         return;
     }
     const uint8_t *source=(const uint8_t *)sandbox_example;

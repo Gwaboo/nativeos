@@ -9,7 +9,7 @@ typedef struct {
 } ModuleImage;
 
 static NativeDriver *module_mail(ModuleImage *image){
-    return (NativeDriver *)(image->space.data+MODULE_MAIL);
+    return (NativeDriver *)(image->space.data+NX_MAIL_OFFSET);
 }
 static NativePci *module_pci_mail(ModuleImage *image){
     return (NativePci *)(module_mail(image)+1);

@@ -45,14 +45,23 @@ int main(void){
     const uint32_t classes[]={0x04030000,0x04030100,0x02000000};
     for(unsigned i=0;i<5;i++)for(unsigned c=0;c<3;c++)for(unsigned rev=0;rev<256;rev++){
         NdPciId k={ids[i],classes[c]|rev};
-        assert((nd_choose(pci_adapters,ND_COUNT,k)==ND_HDA+1)==(i<3&&!c));
+        device_count=1;
+        devices[0]=(Device){.id=k.id,.class_rev=k.class_rev};
+        hd.dev=NULL;
+        audio_probe();
+        assert((hd.dev!=NULL)==(i<3&&!c));
+        assert(!hd.started&&!hd.dma&&!hd.regs);
     }
     NdPciId id={ids[0],classes[0]|7};
     NdPciRule exact={id.id,id.class_rev,~0u};
-    NdPciDriver specific=hda_inventory;specific.rules=&exact;specific.rule_count=1;
-    NdAdapter list[]={pci_adapters[0],pci_adapters[0],{&specific,"Exact",NULL}};
+    NdAdapter list[]={pci_adapters[0],pci_adapters[0],{&exact,1,"Exact",NULL}};
     assert(nd_choose(list,2,id)==ND_AMBIGUOUS&&nd_choose(list,3,id)==3);
     list[0]=list[2];assert(nd_choose(list,2,id)==1&&nd_choose(list,3,id)==ND_AMBIGUOUS);
+    // A broad rule first in the same adapter cannot hide a later exact match.
+    NdPciRule both[]={hda_rules[0],exact};
+    list[0]=(NdAdapter){both,2,"Combined",NULL};
+    assert(nd_choose(list,2,id)==1&&nd_choose(list,3,id)==ND_AMBIGUOUS);
+    hd.dev=NULL;
     device_count=3;
     devices[0]=(Device){.key=0x80000800,.id=ids[4],.class_rev=classes[0]};
     devices[1]=(Device){.key=0x80001000,.id=ids[0],.class_rev=classes[0]};

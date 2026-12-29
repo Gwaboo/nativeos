@@ -1,6 +1,6 @@
 # Native applications and drivers
 
-Native runs [Elapsed](elapsed.c) through the [public C interface](native.h). The desktop provides windows, a text label and one-shot alarms. The [driver interface](driver.h) has a separate lifetime and permission model. The standalone host fixtures below exercise both contracts.
+Native runs [Elapsed](elapsed.c) through the [public C interface](native.h). The desktop provides windows, a text label and one-shot alarms. The [built-in PCI registry](../drivers/registry.h) selects hardware independently of the [loadable driver interface](../dev/tiny/include/driver.h).
 
 ## Integrating with the desktop
 
@@ -103,12 +103,12 @@ Keep file access out of the first header. The next extension should return an op
 
 ## Private driver interface
 
-`driver.h` is source-level C for drivers linked into Native. Its revision can evolve independently of the public app ABI. `hda_rules.h` describes three existing Intel devices. Its activation callback is deliberately absent. This makes the draft inventory-only.
+Built-in PCI adapters declare their device IDs and masked class and revision rules directly in the [registry](../drivers/registry.h). The [HD Audio adapter](../drivers/audio/inventory.h) recognises three Intel controllers without starting playback.
 
 1. **Discover** once per topology change. Read cached device identity for matching. The present PCI inventory covers segment 0 and up to 128 entries. Report truncation before claiming a complete scan.
 2. **Match** by bus-specific metadata. The PCI proof checks exact vendor/device plus masked class and revision. Keep display order separate from selection. Preserve current HDA first-match behaviour. For overlapping future rules, prefer an exact supported revision and reject unresolved ties. USB matches require an interface, alternate setting and connection generation. Never assume one driver per USB device.
 3. **Claim** the device generation once. Validate resources and platform policy before activation. Existing RTL8168H BAR, revision and XID checks remain mandatory. Its XID probe can change decode state, so it belongs outside pure matching.
-4. **Start** HDA only when requested. `ND_START` and `ND_QUIESCE` are requested once per transition. `ND_BUSY` means no request was accepted. `ND_PENDING` means the driver arranged an asynchronous completion tagged with the binding generation. A synchronous result completes immediately. Keep failed devices visible with a reason.
+4. **Start** HDA only on request. The audio driver owns activation and shutdown. Device Manager reads its current state and failure reason.
 5. **Run** with the existing owner for each controller ring. A driver instance may manage several rings. The application never owns one. Keep direct transfer paths. Submit new work from the outer dispatcher, outside `io_advance`. Add no idle drivers to the work list.
 6. **Quiesce** by refusing new requests, draining callbacks, stopping transfers and accounting for outstanding IRQs and DMA. A timeout alone cannot release pages. Keep unproven resources quarantined and the driver resident. Drivers stay linked during Phase 2. Boot-critical replacements activate on a later boot.
 
@@ -116,7 +116,7 @@ Device Manager reads a snapshot containing identity, candidate, binding generati
 
 ## Source integration map
 
-Paths start at `source/native`. These are the next integration points. The proposal changes none of them.
+Paths start at `source/native`.
 
 | Area | Existing seams |
 |---|---|
@@ -164,7 +164,7 @@ Notepad's [C subset](../dev/README.md) compiles the current document to bounded 
 
 ## Reproduce the proof
 
-Run `bash check.sh` from `source/native` on x86-64 Linux or WSL. The [app test](../tests/ui/elapsed_test.c) executes both objects from private read/execute mappings, changes each byte in turn, checks every truncation, and exercises two instances across a tick wrap, an interrupted paint, delayed delivery, update and removal. `bash design/check.sh --desktop` runs the original standalone proofs. Set `EFI_PREFIX` to the absolute GNU-EFI installation prefix when it differs from `/usr`.
+Run `bash check.sh` from `source/native` on x86-64 Linux or WSL. The [app test](../tests/ui/elapsed_test.c) executes both objects from private read/execute mappings, changes each byte in turn, checks every truncation, and exercises two instances across a tick wrap, an interrupted paint, delayed delivery, update and removal. `bash design/check.sh --desktop` runs the standalone checks and the [hardware inventory test](../tests/audio/hda_registry_test.c). Set `EFI_PREFIX` to the absolute GNU-EFI installation prefix when it differs from `/usr`.
 
 `bash check-storage.sh` runs the [VM checks](../tests/vm/boot.h) on disposable disks. It exercises a Store install from a signed workspace catalogue, a reload, audio playback, the installed callback after removal, and teardown. The VM image contains destructive test operations and belongs only on synthetic media.
 

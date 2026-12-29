@@ -64,6 +64,9 @@ static int module_matches(const ModuleImage *image,Device *d){
            (!image->match||image->match==d->id)&&((d->class_rev>>8)&f->mask)==f->cls&&
            rev>=f->first&&rev<=f->last&&module_profiles[image->profile].accept(d);
 }
-static int module_input(ModuleImage *image,Module *m,uint32_t *value){
-    return module_matches(image,m->device)&&module_profiles[image->profile].sample(image,m,value);
+// Recheck the live device before each observation, including replacements.
+static const char *module_sample(ModuleImage *image,Module *m,unsigned event,uint32_t *value){
+    if(!module_matches(image,m->device)||!module_profiles[image->profile].sample(image,m,value))
+        return "Device reading unavailable.";
+    return module_call(image,event,m->device,*value);
 }

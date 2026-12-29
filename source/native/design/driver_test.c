@@ -1,7 +1,6 @@
 // Host-only. Exercise driver ownership independently of the app ABI.
 #include <assert.h>
 #include <stdio.h>
-#include "hda_rules.h"
 #include "core/dma.h"
 typedef uint64_t UINT64;
 typedef int (*IoStep)(void *,Engine *);
@@ -17,13 +16,6 @@ static int retire(void *ctx,Engine *e){
     return IO_FAILED;
 }
 int main(void){
-    NdPciId id={0xa2f08086,0x0403000f};
-    assert(nd_matches(&hda_inventory,id) && !hda_inventory.control);
-    NdPciDriver invalid=hda_inventory;
-    invalid.revision++;assert(!nd_matches(&invalid,id));
-    id.class_rev=0x0200000f;assert(!nd_matches(&hda_inventory,id));
-    id=(NdPciId){0x12348086,0x04030000};assert(!nd_matches(&hda_inventory,id));
-
     IoWork wa,wb,duplicate;
     Channel a={0},b={0};
     assert(io_submit(&wa,retire,&a,&a));
@@ -48,5 +40,5 @@ int main(void){
     uint32_t fresh=channel_begin(&a.lease,600);
     assert(fresh && !channel_retire(&a.lease,a.ticket) && channel_active(&a.lease,fresh));
     assert(channel_retire(&a.lease,fresh) && !io_work && io_take(&wb)==IO_DONE);
-    puts("PASS inventory rules, independent owners, conflict, DMA detach, late completion");
+    puts("PASS independent owners, conflict, DMA detach, late completion");
 }

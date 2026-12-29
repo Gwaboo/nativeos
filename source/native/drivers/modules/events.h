@@ -3,8 +3,8 @@
 static inline int module_ready(void){
     return !modules.locked&&(modules.more||(modules.waiting&&modules.irq!=module_irqs));
 }
+// Called only after module_ready() has checked work and ownership.
 static void module_service(void){
-    if(modules.locked)return;
     if(!modules.more){
         modules.irq=module_irqs;
         for(unsigned w=0;w<MODULE_WORDS;w++)modules.ready[w]|=modules.pending[w];

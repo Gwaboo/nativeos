@@ -11,7 +11,7 @@ static void terminal_driver_help(void){
     terminal_line("driver list | run N | unload N    N is the slot shown by driver list");
     terminal_line("driver load /workspace/name.nx64");
     terminal_line("driver replace N /workspace/name.nx64");
-#if defined(NATIVE_TINYCC) && defined(NATIVE_X64_WINDOWS)
+#ifdef NATIVE_TINYCC
     terminal_line("driver example pci | edu | pch | sata    Open C source in Notepad");
 #endif
 }
@@ -28,7 +28,7 @@ static void terminal_driver(const char *cmd){
     if(same_text(cmd,"check")){terminal_report(68);return;}
     if(same_text(cmd,"list")){module_list();return;}
     if(begins(cmd,"load ")){terminal_driver_image(0,cmd+5);return;}
-#if defined(NATIVE_TINYCC) && defined(NATIVE_X64_WINDOWS)
+#ifdef NATIVE_TINYCC
     if(begins(cmd,"example ")){
         const char *name=cmd+8;
         const char *source=same_text(name,"pci")?tiny_driver_pci:
@@ -36,12 +36,7 @@ static void terminal_driver(const char *cmd){
                            same_text(name,"pch")?tiny_driver_pch:
                            same_text(name,"sata")?tiny_driver_sata:NULL;
         if(!source){terminal_line("Choose driver example pci, edu, pch or sata.");return;}
-        if(pad.dirty||pad.prompt){terminal_line("Save or close the current Notepad document first.");return;}
-        note_reset();
-        copy_text(pad.text,sizeof pad.text,source);
-        pad.source=pad.dirty=1;
-        nav_open(APP_NOTEPAD);
-        note_status("Run > Build .nx64...   /   Load in Console with driver load PATH");
+        terminal_example(source,1,"Run > Build .nx64...   /   Load in Console with driver load PATH");
         return;
     }
 #endif

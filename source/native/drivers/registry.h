@@ -3,9 +3,12 @@
 // to a generation, independent of list order in the Device Manager.
 #ifndef NATIVE_PCI_REGISTRY_H
 #define NATIVE_PCI_REGISTRY_H
-#include "design/driver.h"
+#include <stdint.h>
+typedef struct { uint32_t id,class_rev; } NdPciId;
+typedef struct { uint32_t id,class_rev,mask; } NdPciRule;
 typedef struct {
-    const NdPciDriver *driver;
+    const NdPciRule *rules;
+    unsigned rule_count;
     const char *name;
     Device *selected;     // This adapter supports one controller.
 } NdAdapter;
@@ -18,20 +21,19 @@ enum { ND_NONE=0, ND_AMBIGUOUS=255 };
 // An exact revision has priority. Never pick arbitrarily between equal
 // candidates. Only the registry may claim a device, never a paint query.
 static unsigned nd_choose(const NdAdapter *list,unsigned count,NdPciId id){
-    unsigned best=ND_NONE,exact=0;
+    unsigned best=ND_NONE,priority=0;
     for(unsigned j=0;j<count;j++){
-        const NdPciDriver *driver=list[j].driver;
-        if(!nd_matches(driver,id))continue;
-        unsigned full=0;
-        for(unsigned k=0;k<driver->rule_count;k++){
-            const NdPciRule *r=driver->rules+k;
-            if((r->mask&255)==255&&id.id==r->id&&!((id.class_rev^r->class_rev)&r->mask)){
-                full=1;break;
-            }
+        const NdAdapter *a=list+j;
+        unsigned match=0;
+        for(unsigned k=0;k<a->rule_count;k++){
+            const NdPciRule *r=a->rules+k;
+            if(id.id!=r->id||((id.class_rev^r->class_rev)&r->mask))continue;
+            if((r->mask&255)==255){match=2;break;}
+            match=1;
         }
-        if(best&&full<exact)continue;
-        best=best&&full==exact?ND_AMBIGUOUS:j+1;
-        exact=full;
+        if(!match||match<priority)continue;
+        best=match==priority?ND_AMBIGUOUS:j+1;
+        priority=match;
     }
     return best;
 }

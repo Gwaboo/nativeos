@@ -13,12 +13,9 @@ static unsigned pause_now;
 #define DISPLAY_WAKE() pause_now
 #define DISPLAY_DUE() 0
 #define NATIVE_X64_HOST 1
-#define NATIVE_DRIVER_HOST 1
-#ifdef NATIVE_TINYCC
-#define NATIVE_X64_WINDOWS 1
-#endif
+#include "apps/x64/image.h"
 static const char *nx_reason;
-static char nx_output[48];
+static char nx_output[NX_OUTPUT_SIZE];
 static uint64_t pages_get(unsigned,int);
 static int pages_put(uint64_t);
 static int native_x64_run(const unsigned char *,unsigned,unsigned,int *);
@@ -83,12 +80,10 @@ static const char *module_load(unsigned slot,const uint8_t *code,unsigned length
 static const char *module_run(unsigned slot){driver_slot=slot;driver_calls++;return "Requested";}
 static const char *module_unload(unsigned slot){driver_slot=slot;driver_calls++;return "Stopped";}
 static void module_list(void){driver_calls++;terminal_line("Slot list");}
-#ifdef NATIVE_TINYCC
 static void nx_local_close(void){abort();}
 static int nx_local_event(unsigned event,unsigned age,NappResult *result){
     (void)event;(void)age;(void)result;abort();
 }
-#endif
 static void check_drivers(void){
     unsigned initial=reads,apps=calls;
     const char *load="driver load /workspace/Local app.nx64";
@@ -120,6 +115,9 @@ static void check_drivers(void){
     note_reset();command("driver example sata");assert(!strcmp(pad.text,tiny_driver_sata));
     note_reset();command("driver example pci");assert(!strcmp(pad.text,tiny_driver_pci));
     note_reset();command("driver example pch");assert(!strcmp(pad.text,tiny_driver_pch));
+    command("app c");assert(!strcmp(pad.text,tiny_driver_pch));
+    note_reset();command("app c");assert(pad.dirty&&pad.source&&!strcmp(pad.text,tiny_window_demo));
+    command("driver example pci");assert(!strcmp(pad.text,tiny_window_demo));
     note_reset();
 #endif
     puts("PASS local driver snapshot, slot routing, replace, run, unload and workspace checks");
@@ -244,7 +242,7 @@ static void check_app(void){
     command("dma reads 2 extra");
     assert(!strcmp(term.lines[(term.written-1)%96],"Unknown command. Type help."));
 
-    command("app edit");assert(pad.dirty&&!strcmp(pad.text,sandbox_example));
+    command("app edit");assert(pad.dirty&&!pad.source&&!strcmp(pad.text,sandbox_example));
     strcpy(pad.text,"Keep this change");command("app edit");assert(!strcmp(pad.text,"Keep this change"));
     now=UINT64_MAX-hz+1;
     command("app example");

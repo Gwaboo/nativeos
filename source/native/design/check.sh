@@ -29,15 +29,16 @@ printf 'Object file, %s bytes\n' "$(stat -c %s "$obj")"
 if [[ ${1:-} == --parity || ${1:-} == --desktop || ${1:-} == --suite ]]; then
     inc=${EFI_PREFIX:-/usr}/include/efi
     (cd .. && bash version.sh "$out" && bash apps/build.sh "$out")
-    gcc -I.. -I"$out" -I"$inc" -I"$inc/x86_64" -DGNU_EFI_USE_MS_ABI \
-        -O2 -fshort-wchar -flto -ffunction-sections -fdata-sections -Wl,--gc-sections \
-        "${test_flags[@]}" parity_test.c -o "$out/parity"
-    "$out/parity"
+    ui_flags=(-I.. -I"$out" -I"$inc" -I"$inc/x86_64" -DGNU_EFI_USE_MS_ABI
+        -O2 -fshort-wchar -ffunction-sections -fdata-sections -Wl,--gc-sections)
+    # The full suite already exercises the production registry in tests/audio.
+    if [[ $1 != --suite ]]; then
+        gcc "${ui_flags[@]}" -flto "${test_flags[@]}" ../tests/audio/hda_registry_test.c -o "$out/parity"
+        "$out/parity"
+    fi
 fi
 if [[ ${1:-} == --desktop || ${1:-} == --suite ]]; then
     # The full host suite already runs the built-in window tests.
-    ui_flags=(-I.. -I"$out" -I"$inc" -I"$inc/x86_64" -DGNU_EFI_USE_MS_ABI
-        -O2 -fshort-wchar -ffunction-sections -fdata-sections -Wl,--gc-sections)
     if [[ $1 == --desktop ]]; then
         gcc "${ui_flags[@]}" "${test_flags[@]}" ../tests/ui/body_test.c -o "$out/body"
         "$out/body"

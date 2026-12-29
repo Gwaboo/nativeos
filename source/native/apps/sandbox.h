@@ -37,7 +37,7 @@ typedef struct {
 } SandboxView;
 static SandboxView sandbox_view;
 #ifdef NATIVE_TIMER_H
-#ifdef NATIVE_X64_WINDOWS
+#ifdef NATIVE_X64_HOST
 static void nx_local_close(void);
 static int nx_local_event(unsigned event,unsigned age,NappResult *result);
 #endif
@@ -62,7 +62,7 @@ static void sandbox_alarm(NativeTimer *t,uint64_t late){
 static int sandbox_close(void){
     if(sandbox.active){
         timer_cancel(&sandbox.alarm);
-#ifdef NATIVE_X64_WINDOWS
+#ifdef NATIVE_X64_HOST
         if(sandbox.native)nx_local_close();
 #endif
         __builtin_memset(&sandbox,0,sizeof sandbox);
@@ -102,7 +102,7 @@ static void sandbox_dispatch(void){
     NappResult result;
     uint32_t age=(uint32_t)((now-sandbox.started)/hz);
     int stop;
-#ifdef NATIVE_X64_WINDOWS
+#ifdef NATIVE_X64_HOST
     if(sandbox.native)stop=nx_local_event(event,age,&result);
     else
 #endif

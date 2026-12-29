@@ -5,22 +5,15 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "dev/tiny/include/driver.h"
-enum { MODULE_MAIL=0xfe00 };
+#include "apps/x64/image.h"
 _Static_assert(sizeof(unsigned)==4&&offsetof(NativeDriver,name)==72&&
-               sizeof(NativeDriver)==164&&sizeof(NativeDriver)+sizeof(NativePci)<=512-48,
+               sizeof(NativeDriver)==164&&sizeof(NativeDriver)+sizeof(NativePci)<=NX_MAIL_SIZE,
                "NRD1 mailbox layout");
-static int module_string(const char *s,unsigned cap){
-    for(unsigned i=0;i<cap;i++){
-        if(!s[i])return 1;
-        if(s[i]<32||s[i]>126)return 0;
-    }
-    return 0;
-}
 static int module_valid(const NativeDriver *r,unsigned event,unsigned profile,
                         uint32_t id,uint32_t cls,unsigned generation){
     if(r->magic!=ND_MAGIC||r->abi!=ND_ABI||r->event!=event||r->id!=id||
        r->class_rev!=cls||r->generation!=generation||!r->name[0]||
-       !module_string(r->name,sizeof r->name)||!module_string(r->status,sizeof r->status))return 0;
+       !nx_printable(r->name,sizeof r->name)||!nx_printable(r->status,sizeof r->status))return 0;
     if(!r->profile||r->profile>ND_PCI)return 0;
     if(event==ND_IDENTIFY)return !profile&&r->op==ND_IDLE;
     if(!generation||r->profile!=profile||event>ND_DETACH)return 0;

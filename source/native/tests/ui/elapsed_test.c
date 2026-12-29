@@ -38,6 +38,15 @@ static uint8_t *elapsed_page(unsigned slot){
     assert(!mprotect(p,APP_PAGE,PROT_READ|PROT_WRITE));
     return p;
 }
+// Only the host fixture calls the sealed test pages directly.
+static unsigned page_calls[2];
+static int nx_window_call(unsigned slot,const NativeServices *api,NativeInstance self,
+                          uint8_t *state,const NativeEvent *event){
+    assert(slot<2);
+    page_calls[slot]++;
+    NativeAppStep *step=(NativeAppStep *)(uintptr_t)(code+APP_PAGE*slot);
+    return step(api,self,state,event);
+}
 static unsigned irq;
 #define DISPLAY_WAKE() irq
 #define DISPLAY_DUE() 0
@@ -164,6 +173,7 @@ static void test_windows(void){
     assert(apps[APP_ELAPSED].body(b)&&!recording->failed&&!strcmp(elapsed.frame[0].text,"0 s"));
     live_frames=0;body_row=0;
     assert(!elapsed.live&&!elapsed.ready&&!elapsed.alarms&&!timers.head);
+    assert(!page_calls[0]&&!page_calls[1]);
 }
 static void test_install(void){
     launch(APP_STORE);store_snapshot();
@@ -174,14 +184,14 @@ static void test_install(void){
     store_key(HID_DELETE,0);assert(!installed[2]);
     store_key(HID_DOWN,0);store_key(HID_DOWN,0);store_key(HID_I,0);
     assert(installed[0]==1);store_snapshot();store_key(HID_ENTER,0);dispatch();
-    assert(elapsed.slot[0].step==(NativeAppStep *)(uintptr_t)code);
+    assert(page_calls[0]==1&&!page_calls[1]);
     assert(!strcmp(elapsed.label[0].text,"0 s"));
     available_versions[0]=2;
     nav_open(APP_STORE);store_snapshot();
     Bounds b=desk.windows[APP_STORE].b,r=store_button(b,0,1);
     store_click(b,r.x+1,r.y+1);
     assert(installed[0]==2);store_snapshot();store_key(HID_ENTER,0);dispatch();
-    assert(elapsed.slot[1].step==(NativeAppStep *)(uintptr_t)(code+APP_PAGE));
+    assert(page_calls[0]==1&&page_calls[1]==1);
     assert(!strcmp(elapsed.label[1].text,"0 sec"));
     nav_open(APP_STORE);store_snapshot();store_key(HID_DELETE,0);
     memset(source,0,sizeof source);
@@ -192,6 +202,7 @@ static void test_install(void){
     assert(!strcmp(elapsed.label[0].text,"1 s")&&!strcmp(elapsed.label[1].text,"1 sec"));
     assert(elapsed.slot[0].version==1&&elapsed.slot[1].version==2);
     elapsed_quiesce();
+    assert(page_calls[0]==3&&page_calls[1]==3); // Open, timer and close per version.
     assert(!elapsed.live&&!elapsed.ready&&!elapsed.alarms&&!timers.head);
     bad=1;installed[0]=2;launch(GO_ELAPSED);
     assert(!elapsed.live&&!elapsed.ready&&!strcmp(elapsed.label[0].text,"Package rejected"));

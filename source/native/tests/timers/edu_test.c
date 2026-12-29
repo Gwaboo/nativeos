@@ -85,15 +85,17 @@ int main(void){
     assert(edu_available(&dev)&&!edu_available(NULL));
     Device bad=dev;bad.length[0]--;assert(!edu_available(&bad));
     bad=dev;bad.class_rev++;assert(!edu_available(&bad));
-    assert(!edu_bind(&p,&dev));clean(&p);
+    assert(edu_bind(&p,&dev));clean(&p);
     mm[0]=0x010000ed;
-    unavailable=1;assert(!edu_bind(&p,&dev)&&strstr(edu_bind_error(),"VT-d"));clean(&p);unavailable=0;
+    unavailable=1;
+    const char *error=edu_bind(&p,&dev);
+    assert(error&&strstr(error,"VT-d"));clean(&p);unavailable=0;
     fail_vector=refuse_revoke=1;
-    assert(!edu_bind(&p,&dev)&&p.dev==&dev&&owned&&!(cfg[1]&4));
+    assert(edu_bind(&p,&dev)&&p.dev==&dev&&owned&&!(cfg[1]&4));
     assert(edu_unbind(&p)<0&&owned);
     refuse_revoke=0;assert(edu_unbind(&p)==1);clean(&p);
-    fail_vector=1;assert(!edu_bind(&p,&dev));clean(&p);fail_vector=0;
-    assert(edu_bind(&p,&dev)&&!edu_bind(&other,&dev));
+    fail_vector=1;assert(edu_bind(&p,&dev));clean(&p);fail_vector=0;
+    assert(!edu_bind(&p,&dev)&&edu_bind(&other,&dev));
     assert(edu_invert(&p,31,&v)&&v==~31u);
     assert(edu_submit(&p,42)&&!edu_submit(&p,99)&&!edu_complete(&p,&v));
     complete(&p);
@@ -102,7 +104,7 @@ int main(void){
     assert(edu_complete(&p,&v)==1&&v==42&&edu_unbind(&p)==1);clean(&p);
 
     cfg[1]|=4;
-    assert(edu_bind(&p,&dev)&&edu_submit(&p,77));
+    assert(!edu_bind(&p,&dev)&&edu_submit(&p,77));
     complete(&p);refuse_revoke=1;
     assert(edu_unbind(&p)<0&&owned&&!(cfg[1]&4)&&page[0]==77);
     refuse_revoke=0;
@@ -110,7 +112,7 @@ int main(void){
     // Cancel on both sides of the turnaround. Nothing can reuse the page
     // until the controller is idle and the latched completion is cleared.
     for(unsigned phase=EDU_OUT;phase<=EDU_IN;phase++){
-        assert(edu_bind(&p,&dev)&&edu_submit(&p,0xabcdef01));
+        assert(!edu_bind(&p,&dev)&&edu_submit(&p,0xabcdef01));
         if(phase==EDU_IN){complete(&p);assert(!edu_complete(&p,&v));}
         assert(!edu_unbind(&p)&&owned&&!edu_submit(&p,99)&&!edu_invert(&p,0,&v));
         assert(edu_complete(&p,&v)<0&&v==42);

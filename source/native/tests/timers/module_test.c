@@ -42,12 +42,12 @@ static int pages_put(uintptr_t p){assert(p&&controls);controls--;free((void *)p)
 typedef struct {Device *dev; unsigned busy,word,done,uncertain;} EduPort;
 static int edu_available(Device *d){return d->id==0x11e81234&&d->assigned;}
 static unsigned deny;
-static const char *edu_bind_error(void){return "No DMA isolation.";}
-static int edu_bind(EduPort *p,Device *d){
+static const char *edu_bind(EduPort *p,Device *d){
     assert(!p->dev&&edu_available(d));
-    if(deny==1)return 0;
-    if(deny==2){p->dev=d;p->uncertain=1;ports++;return 0;}
-    p->dev=d;ports++;return 1;
+    if(deny==1)return "No DMA isolation.";
+    p->dev=d;ports++;
+    if(deny==2){p->uncertain=1;return "Unconfirmed rollback.";}
+    return NULL;
 }
 static int edu_invert(EduPort *p,uint32_t n,uint32_t *v){assert(p->dev);*v=~n;return 1;}
 static int edu_submit(EduPort *p,uint32_t v){
@@ -84,7 +84,7 @@ static volatile UINT8 *mapped(Device *d,unsigned bar,unsigned size){
 static uint32_t mm32(volatile UINT8 *p,unsigned off){return *(volatile uint32_t *)(p+off);}
 
 // A two-byte fixture represents a guest's profile and behaviour.
-enum { NX_MAX=65536, NX_FULL=16, NX_TEXT=0x400000 };
+enum { NX_FULL=NX_MAX/4096, NX_TEXT=0x400000 };
 enum { GOOD, REJECT, BAD_OP, WRONG_PROFILE, BAD_COMPLETE, CRASH, RENAMED, SPECIFIC };
 typedef struct {uint8_t *tables,*code,*data;} NxSpace;
 typedef struct {uint64_t rip,rax;} NxFrame;
@@ -102,7 +102,7 @@ static NativePciInfo observed;
 static uint32_t exact;
 static const char *nx_dispatch_limit(NxSpace *s,NxFrame *f,unsigned limit){
     assert(f->rip==NX_TEXT&&limit==4);
-    NativeDriver *r=(NativeDriver *)(s->data+MODULE_MAIL);
+    NativeDriver *r=(NativeDriver *)(s->data+NX_MAIL_OFFSET);
     NativePci *pci=(NativePci *)(r+1);
     assert(!r->magic&&!r->op&&!r->name[0]&&!r->status[0]);
     unsigned mode=s->code[1];

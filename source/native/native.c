@@ -16,10 +16,9 @@ static void web_request(void);
 #define STORE_ONLINE_REFRESH() web_request()
 static int native_x64_run(const unsigned char *,unsigned,unsigned,int *);
 #define NATIVE_X64_HOST 1
-#define NATIVE_X64_WINDOWS 1
-#define NATIVE_DRIVER_HOST 1
+#include "apps/x64/image.h"
 static const char *nx_reason;
-static char nx_output[48];
+static char nx_output[NX_OUTPUT_SIZE];
 #include "ui/panel.h"
 
 static void stop(const char *why) __attribute__((noreturn));
