@@ -5,6 +5,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     EFI_LOADED_IMAGE *loaded=NULL;
     if(EFI_ERROR(BS->HandleProtocol(image,&LoadedImageProtocol,(VOID**)&loaded)))loaded=NULL;
     if(!screen_open(640,360))return EFI_UNSUPPORTED;
+    gpu_firmware();
     EFI_PHYSICAL_ADDRESS frames=0;
     if(EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,
         (canvas_bytes()+4095)/4096,&frames)))return EFI_OUT_OF_RESOURCES;
@@ -58,6 +59,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
         }
         pci_discover();
         display_cache_start();
+        gpu_start();
         Device *net=pci_network();
         if(net){nic_key=net->key;bar=(UINT32)pci_base(net,2);}
         run();

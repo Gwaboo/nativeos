@@ -82,7 +82,7 @@ static void display_path(char *out,const char *path){
     else copy_text(out,PATH_CAP,path);
 }
 static int desktop_rows(void){
-    return clamp_value(((task_y*3/4)-4)/82,1,32);
+    return clamp_value(((desktop_area().h*3/4)-4)/82,1,32);
 }
 static int desktop_entries(void){return APPS+folder.count;}
 static Bounds icon_bounds(int id){

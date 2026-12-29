@@ -290,6 +290,13 @@ static void vm_remote_write(void *data){
         stop("VM remote write");
 }
 static void vm_check(void){
+    if(gpu.kind!=GPU_BOCHS||!bochs_y||!surface->scratch||gpu.retired<2||
+       gpu.failures||outputs.count!=1||connected.count!=1||*bochs_y!=gpu.front*screen.height)
+        stop("VM GPU scanout");
+    unsigned before=gpu.retired,page=gpu.front;
+    desktop_draw();
+    if(gpu.retired!=before+1||gpu.front==page||*bochs_y!=gpu.front*screen.height)
+        stop("VM GPU page switch");
     vm_irq_check();
     vm_timer_check();
     vm_suspend_check();

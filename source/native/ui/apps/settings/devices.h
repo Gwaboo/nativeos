@@ -2,15 +2,22 @@
 #include "drivers/usb/route.h"
 enum { HW_ROOT=1,HW_CPU,HW_RAM,HW_DISPLAY,HW_NET,HW_STORAGE,HW_USB,HW_SOUND,HW_SYSTEM,
        HW_CORE=32,HW_DIMM=64,HW_PCI=128,HW_PORT=256 };
-_Static_assert(TREE_CAP>=HW_PCI_LIMIT+HW_USB_LIMIT+MODULE_LIMIT+4+HW_SYSTEM,"hardware tree");
+enum {HW_MONITORS=HW_SYSTEM+1};
+#define HW_MONITOR_KEY (1ULL<<62)
+_Static_assert(TREE_CAP>=HW_PCI_LIMIT+HW_USB_LIMIT+MODULE_LIMIT+4+HW_MONITORS+DISPLAY_MAX,"hardware tree");
 static const char *const device_groups[]={"","Computer","Processors","Memory","Display adapters",
     "Network adapters","Storage controllers","USB controllers","Audio","System devices"};
 static struct {
     Tree tree;
-    unsigned media,usb,counts[HW_SYSTEM+1],cached,overflow;
+    unsigned media,outputs,usb,counts[HW_SYSTEM+1],cached,overflow;
     uint64_t slot_key[HW_USB_LIMIT];
     uint16_t slot_index[HW_USB_LIMIT];
 } manager;
+static const UiMonitor *device_monitor(uint64_t key){
+    for(unsigned i=0;i<displays.count;i++)
+        if(displays.list[i].id==(unsigned)key)return displays.list+i;
+    return NULL;
+}
 static int hardware_group(unsigned cls){
     if((cls>>8)==0x0c03)return HW_USB;
     switch(cls>>16){
@@ -69,6 +76,7 @@ static void device_usb(Tree *t,unsigned controller){
 // Rebuild the index only on first use and topology changes. Port paths are
 // stable across xHCI slot reuse. Preserve open branches and selection.
 static void device_refresh(void){
+    display_sync();manager.outputs=displays.revision;
     Tree *t=&manager.tree;
     Tree old=*t;
     uint64_t selected=tree_value(&old);
@@ -95,12 +103,21 @@ static void device_refresh(void){
         }
         manager.counts[g]=t->count-start-1;
         if(!manager.counts[g]&&g!=HW_RAM)t->count--;
+        if(g==HW_DISPLAY&&displays.count){
+            tree_add(t,HW_MONITORS,1,1);
+            for(unsigned i=0;i<displays.count;i++)
+                tree_add(t,HW_MONITOR_KEY|displays.list[i].id,2,0);
+        }
     }
-    tree_restore(t,&old,device_area(desk.windows[APP_SETTINGS].b),selected>=HW_PORT?HW_USB:HW_ROOT);
+    uint64_t fallback=selected>=HW_MONITOR_KEY?(displays.count?HW_MONITORS:HW_DISPLAY):
+                      selected>=HW_PORT?HW_USB:HW_ROOT;
+    tree_restore(t,&old,device_area(desk.windows[APP_SETTINGS].b),fallback);
     desk.dirty=1;
 }
 static void device_sync(void){
-    if(desk.section==SEC_DEVICES&&(!manager.tree.count||manager.media!=(unsigned)ui_media()))device_refresh();
+    if(desk.section==SEC_DISPLAY)display_sync();
+    if(desk.section==SEC_DEVICES&&(!manager.tree.count||manager.media!=(unsigned)ui_media()||
+                                  manager.outputs!=ui_display_revision()))device_refresh();
 }
 static char *hw_hex(char *p,unsigned value,int digits){
     while(digits--)*p++="0123456789ABCDEF"[(value>>(digits*4))&15];
@@ -124,6 +141,12 @@ static unsigned device_label(uint64_t key,char *out,unsigned cap){
     char buf[80],*p=buf;
     unsigned color=FG;
     if(key==HW_ROOT)copy_text(p,sizeof buf,device_model());
+    else if(key==HW_MONITORS)append_text(p,"Monitors");
+    else if(key>=HW_MONITOR_KEY){
+        const UiMonitor *m=device_monitor(key);
+        append_text(p,m?m->name:"Disconnected");
+        color=m&&m->active?GREEN:DESK_DIM;
+    }
     else if(key<=HW_SYSTEM)append_text(p,device_groups[key]);
     else if(key<HW_DIMM)number(append_text(p,"Core "),key-HW_CORE);
     else if(key<HW_PCI){

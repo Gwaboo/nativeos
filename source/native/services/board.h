@@ -77,6 +77,7 @@ static void board_report(Report *r){
 }
 #include "platform/sensors.h"
 #include "reports/desktop.h"
+#include "reports/gpu.h"
 #include "reports/usb.h"
 #include "reports/latency.h"
 #include "reports/io_test.h"
@@ -95,6 +96,8 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
     case 37:if(!copy_report(r))return -(int)r->n;break;
     case 38:simd_report(r);break;
     case 52:return io_test_report(r);
+    case 53:gpu_report(r);break;
+    case 54:desktop_report(r,12);break;
     case 44:case 45:case 46:case 50:
         if(code!=44)wifi_load(code==50?WIFI_SCAN:code==46?WIFI_BOOT:WIFI_VERIFY);
         SAY(wifi.status);ENDL();

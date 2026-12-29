@@ -36,7 +36,17 @@ static inline int compose_slice(Strips *work,const uint32_t *base,
         if(b>screen.height)b=screen.height;
         if(l>=e||t>=b)continue;
         if(cursor&&cursor->row){t=cursor->row;cursor->row=0;}
-        for(unsigned y=t;y<b;y++){
+        for(unsigned row=t;row<b;row++){
+            unsigned y=row;
+#ifdef NATIVE_OUTPUT
+            // On a single live scanout, start a large update behind the
+            // scanline. Keep row (the resume cursor) in logical order.
+            unsigned top=r.y>0?(unsigned)r.y:0;
+            if(b-top>=128&&raster_origin>top&&raster_origin<(unsigned)b){
+                y+=raster_origin-top;
+                if(y>=(unsigned)b)y-=b-top;
+            }
+#endif
             unsigned x=l;
             if(cursor&&cursor->column){x=cursor->column;cursor->column=0;}
             while(x<e){
@@ -56,18 +66,28 @@ static inline int compose_slice(Strips *work,const uint32_t *base,
                     if(n>STRIP_WIDTH)n=STRIP_WIDTH;
                     uint64_t pos=(uint64_t)y*screen.width+x;
                     uint32_t *old=work->before;
+#ifdef NATIVE_OUTPUT
+                    if(base&&outputs.wall_w&&outputs.wall_h&&
+                       (outputs.count>1||screen.width!=outputs.wall_w||screen.height!=outputs.wall_h))
+                        output_background(base,x,y,n,work->after);
+                    else
+#endif
                     for(unsigned k=0;k<n;k++)work->after[k]=base?base[pos+k]:0;
                     if(previous){
                         for(unsigned k=0;k<n;k++)old[k]=work->after[k];
                         paint(previous,x,y,n,old);
                     }
                     paint(next,x,y,n,work->after);
+#ifdef NATIVE_OUTPUT
+                    if(outputs.count>1)output_span(x,y,work->after,previous?old:0,n);
+                    else
+#endif
                     display_span(x,y,work->after,previous?old:0,n);
                     x+=n;
                     changed=1;
                     if(cursor&&x<e&&(DISPLAY_WAKE()!=cursor->wake||DISPLAY_DUE())){
                         cursor->region=i;
-                        cursor->row=y;
+                        cursor->row=row;
                         cursor->column=x;
                         display_finish();
                         return 0;
@@ -77,7 +97,7 @@ static inline int compose_slice(Strips *work,const uint32_t *base,
             // Even entirely covered rows must let the dispatcher run.
             if(cursor&&(DISPLAY_WAKE()!=cursor->wake||DISPLAY_DUE())){
                 cursor->region=i;
-                cursor->row=y+1;
+                cursor->row=row+1;
                 if(changed)display_finish();
                 return 0;
             }

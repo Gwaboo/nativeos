@@ -23,6 +23,7 @@ static void mouse_event(UiInput e){
         if(!(e.buttons&1)||desk.section!=SEC_SOUND)desk.drag=0;
         return;
     }
+    if(desk.drag==DRAG_MONITOR){display_drag(x,y,!(e.buttons&1));return;}
     if(!(e.buttons&1))desk.drag=0;
     if(desk.drag){drag_event(x,y);return;}
     if(desk.menu){
@@ -54,19 +55,21 @@ static void mouse_event(UiInput e){
     }
     if(!(edge&3))return;
     int right=edge&2;
-    if(y>=task_y){
-        if(x>=desktop_width-460)x-=desktop_width-1600;
-        else if(x>=TASK_APPS_END){if(right)popup(MENU_DESK,x,y,0);return;}
+    Bounds primary=desktop_area();
+    if(on_bar(x,y,primary)){
+        x-=primary.x;
+        if(x>=primary.w-460)x-=primary.w-1600;
+        else if(x>=TASK_APPS_END){if(right)popup(MENU_DESK,x+primary.x,y,0);return;}
         if(x<TASK_START_END)popup(MENU_START,7,task_y,0);
         else if(x<TASK_APPS_END){
             int id=task_app(x);
-            if(right&&shown(id))popup(MENU_WINDOW,x,y,id);
+            if(right&&shown(id))popup(MENU_WINDOW,x+primary.x,y,id);
             else if(id==foreground())win_action(id,WIN_MINIMIZE);
             else nav_open(id);
         }else if(x>=1140&&x<1446)nav_open(GO_SETTINGS+SEC_NETWORK);
         else if(x>=1446&&x<1526)nav_open(GO_SETTINGS+SEC_CPU);
         else if(x>=1582)conceal();
-        else if(right)popup(MENU_DESK,x+desktop_width-1600,y,0);
+        else if(right)popup(MENU_DESK,x+primary.x+primary.w-1600,y,0);
         return;
     }
     for(int i=APPS-1;i>=0;i--){
@@ -89,6 +92,6 @@ static void mouse_event(UiInput e){
     }
     if(right)popup(MENU_DESK,x,y,0);
     else for(int i=0;i<desktop_entries();i++){
-        if(contains(icon_bounds(i),x*3/4,y*3/4)){desktop_open(i);return;}
+        if(contains(icon_bounds(i),(x-primary.x)*3/4,(y-primary.y)*3/4)){desktop_open(i);return;}
     }
 }

@@ -14,11 +14,11 @@ static inline void display_finish(void){_mm_sfence();}
 
 // A null previous span means the producer already knows this span is
 // dirty (animation deltas and initial frames). Compare live content here.
-static inline void display_span(unsigned x,unsigned y,const uint32_t *src,
+static inline void display_write(const Display *out,unsigned x,unsigned y,const uint32_t *src,
                                 const uint32_t *old,unsigned n){
-    if(y>=screen.height||x>=screen.width)return;
-    if(n>screen.width-x)n=screen.width-x;
-    uint32_t *dst=screen.pixels+(uint64_t)y*screen.pitch+x;
+    if(y>=out->height||x>=out->width)return;
+    if(n>out->width-x)n=out->width-x;
+    uint32_t *dst=out->pixels+(uint64_t)y*out->pitch+x;
     for(unsigned i=0;i<n;){
         if(n-i>=16&&!((uintptr_t)(dst+i)&63)){
             const __m128i *s=(const __m128i *)(src+i);
@@ -52,5 +52,9 @@ static inline void display_span(unsigned x,unsigned y,const uint32_t *src,
             i++;
         }
     }
+}
+static inline void display_span(unsigned x,unsigned y,const uint32_t *src,
+                                const uint32_t *old,unsigned n){
+    display_write(&screen,x,y,src,old,n);
 }
 #endif

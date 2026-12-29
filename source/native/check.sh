@@ -11,7 +11,7 @@ gcc -I. -O2 tests/network/samples.c -o build/sample
 build/sample > build/regression.pcap
 # Host tests follow the same subsystem layout as the source. The VM
 # harness and the capture generator have separate entry points.
-for src in tests/{audio,network,cpu,memory,timers,ui,usb}/*_test.c; do
+for src in tests/{audio,gpu,network,cpu,memory,timers,ui,usb}/*_test.c; do
   t=${src##*/}
   t=${t%.c}
   # Driver tests include native.c. Discard unreachable UI callback tables

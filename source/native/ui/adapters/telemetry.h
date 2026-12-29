@@ -59,6 +59,9 @@ static void sample_status(NativeTimer *timer,uint64_t late){
     // Publish refresh work to the desktop. Timer callbacks only set flags.
     uint64_t now=timer->due+late;
     refresh_status=1;
+#ifdef NATIVE_OUTPUT
+    gpu_detect_later();
+#endif
     timer_set(now,now+hz,timer);
 }
 static void ui_begin(void){

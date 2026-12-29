@@ -38,10 +38,8 @@ static int draw_settings(Bounds b){
         prop(x,y+200,end,"Uptime",v);
         break;
     case SEC_DISPLAY:
-        number(append_text(number(v,screen.width)," x "),screen.height);
-        prop(x,y,end,"Resolution",v);
-        prop(x,y+40,end,"Renderer","CPU   /   Changed pixels");
-        prop(x,y+80,end,"Wallpaper",!desk.wall?"Unavailable":desk.solid?"Solid":"Alpine");
+        draw_displays(body);
+        body=display_wall(body);
         break;
     case SEC_NETWORK:
         ui_ip(v);prop(x,y,end,"IPv4   /   DHCP",v);
@@ -117,9 +115,9 @@ static int draw_settings(Bounds b){
         int active=(i==WALL_ALPINE&&!desk.solid)||(i==WALL_SOLID&&desk.solid);
         paint_button(body,a->bounds,text,active);
     }
-    static const char *const foot[]={"Enter  Open Monitor","A  Alpine     S  Solid     C  Clock",
+    static const char *const foot[]={"Enter  Open Monitor",NULL,
         "Link and address update automatically","Enter  Open Files",
         "Left / Right  Adjust target     M  Max     Enter  Monitor","F11  Toggle keyboard test"};
-    statusbar(b,foot[desk.section]);
+    statusbar(b,desk.section==SEC_DISPLAY?display_help():foot[desk.section]);
     return 1;
 }

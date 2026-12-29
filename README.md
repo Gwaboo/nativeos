@@ -75,6 +75,8 @@ Boot **Bare Metal** and wait for **Port 2222** on the Dell. On the Windows works
 | `irq latency` | Measure timer handler to resumed foreground time during CPU halts, in TSC ticks and ns |
 | `io test` | Run one second of paired read-only checks on the boot NVMe and mounted `/usb`, with interrupt, ping and presentation counters |
 | `desktop` | Active window, wallpaper, input events and renderer status |
+| `gpu` | Connected monitors, desktop dimensions, scanout path, frame and flip counters |
+| `desktop display` | Open Display settings on the local desktop |
 | `net` | Link speed, DHCP, RX/TX counts, errors, ping replies, DMA mode, buffer swaps, cache lines flushed and TX busy checks |
 | `board` | Model, controllers, NVMe interrupts, sleeps and timeouts |
 | `pci` or `pci bars` | PCI functions, class, revision, interrupt capabilities or assigned resources |
@@ -178,11 +180,28 @@ Open **Settings â†’ Device Manager** or use the button on System. Select a 
 
 Native groups PCI functions by type and nests USB peripherals under their controller and hub. It reads boot inventory and driver records in memory. USB plug and removal events update the tree. PCI changes require a new boot. Detected devices may have no Native driver. In particular, the graphics adapter can be present while the CPU still draws the desktop. The memory group reports firmware-provided modules separately from the free pages in Native's pool.
 
+### Arrange displays
+
+Open **Settings / Display** or use **Display settings** on the desktop context menu. Select a numbered screen, drag it beside another and choose **Make primary**. The taskbar, desktop icons and open windows move to that screen. The map uses physical pixel dimensions. Scale adjusts text, windows and input together. The displayed mode is the active resolution. An EDID frequency, when available, is a monitor-advertised timing.
+
+| Key | Action |
+| --- | --- |
+| Left / Right | Select a connected monitor |
+| Shift + arrow | Dock the selected monitor to an adjacent edge |
+| M or Enter | Choose the main display |
+| R | Detect outputs |
+| + or - | Adjust desktop scale by 25 percentage points |
+| Esc during drag | Cancel the move |
+
+The driver saves the most recent layout, main display and scale to `/workspace/.native-display` when you change them. It restores those preferences when the connector IDs and dimensions match. An unavailable workspace leaves the change in effect for the session.
+
+On the supported Skylake desktop, the [display driver](source/native/drivers/gpu/README.md) samples live connector signals at the normal status refresh and checks a change again after 100 ms. Empty ports do not appear as monitors. Settings and Device Manager use the same snapshot. A mirror shares its source screen. A connected display with no usable active surface is listed as inactive. Extending the desktop requires independent active framebuffers from firmware. Native cannot yet train a new DisplayPort link, set a new physical resolution, or split a cloned output into independent desktops.
+
 ### Local power controls
 
 Press either Windows key or click Native and choose **Restart** or **Shut down**. Cancel is selected first. Use Tab or Right, then Enter to confirm, or click the action. Escape cancels. If Notepad has unsaved text, the dialog offers a return to Notepad. Save or discard the changes and try again. The local menu checks for open file handles and cancels on USB flush failure. These checks apply to the desktop prompt. Existing SSH commands retain their original behavior.
 
-The release includes `EFI/OptiPlexLab/Alpine.bgrx`. Put it beside Native.efi for the 1920 Ã— 1080 wallpaper. Each pixel takes four bytes in blue, green, red, unused order. If absent or invalid in length, Native starts with a solid background. Switching to Solid in Display keeps the image in memory for instant switching. Display preferences reset on reboot.
+The release includes `EFI/OptiPlexLab/Alpine.bgrx`. Put it beside Native.efi for the 1920 Ã— 1080 wallpaper. Each pixel takes four bytes in blue, green, red, unused order. If absent or invalid in length, Native starts with a solid background. Switching to Solid in Display keeps the image in memory for instant switching. Wallpaper and clock changes last for the current session.
 
 ## Live display and frequency
 

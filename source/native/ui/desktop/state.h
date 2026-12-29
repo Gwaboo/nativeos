@@ -9,10 +9,24 @@ static int desktop_width,desktop_height,task_y;
 static int grid_x(int x){return (int)(((uint64_t)(x+1)*1600-1)/desktop_view.w);}
 static int grid_y(int y){return (int)(((uint64_t)(y+1)*900-1)/desktop_view.h);}
 typedef struct { int x,y,w,h; } Bounds;
+static Damage desktop_primary(void){
+    Damage p;
+    if(!ui_primary_rect(&p))p=(Damage){0,0,screen.width,screen.height};
+    return p;
+}
+static Bounds desktop_area(void){
+    if(!desktop_view.w||!desktop_view.h)return (Bounds){0,0,desktop_width,task_y};
+    Damage p=desktop_primary();
+    int x=(int)((uint64_t)p.x*1600/desktop_view.w),y=(int)((uint64_t)p.y*900/desktop_view.h);
+    return (Bounds){x,y,grid_x(p.x+p.w-1)+1-x,grid_y(p.y+p.h-1)+1-y-BAR_H};
+}
+static int on_bar(int x,int y,Bounds a){
+    return x>=a.x&&x<a.x+a.w&&y>=a.y+a.h&&y<a.y+a.h+BAR_H;
+}
 typedef struct { Bounds b,restore; int visible,minimized,full; } Window;
 typedef struct { int key,mods,x,y,buttons,wheel; } UiInput;
 enum { MENU_NONE, MENU_START, MENU_DESK, MENU_FILE, MENU_WINDOW, MENU_FOLDER, MENU_DRIVE, MENU_EMPTY, MENU_BAR };
-enum { DRAG_NONE,DRAG_MOVE,DRAG_SIZE,DRAG_SCROLL,DRAG_LEVEL };
+enum { DRAG_NONE,DRAG_MOVE,DRAG_SIZE,DRAG_SCROLL,DRAG_LEVEL,DRAG_MONITOR };
 #include "../apps/catalog.h"
 enum { WIN_MINIMIZE,WIN_MAXIMIZE,WIN_CLOSE };
 static const char *const sections[SECTIONS]={"System","Display","Network","Storage","Processor","USB","Sound","Wi-Fi","Device Manager","About"};

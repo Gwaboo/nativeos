@@ -134,6 +134,7 @@ with wave.open(str(Path(os.environ["LAB_TEST_DIR"])/"usb.wav"),"rb") as wav:
     assert len(samples)>=2*8192*2 and peak>50, "Missing USB audio output"
     assert samples[::2]==samples[1::2], "USB stereo channels disagree"
 print("PASS USB playback, repeated preview, WAV capture, mute, 64 ISO completions during a parked NVMe read and unplug")
+print("PASS two independent GPU scanout pages, DISPI offset switch and readback")
 print("PASS HD Audio codec discovery, DMA, volume preview, output and microphone mute")
 print("PASS desktop offline, left/right Windows key, Win+D, Shift, Caps Lock, Left, End, numpad, HID F5 Settings, F2 Files, context menu and USB text preview")
 print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")

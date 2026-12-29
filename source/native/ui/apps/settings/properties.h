@@ -31,6 +31,22 @@ static void device_properties(Bounds b,uint64_t key){
         number(v,hw_pci_count());device_prop(b,3,"PCI functions",v,FG);
         number(v,manager.usb);device_prop(b,4,"USB devices",v,FG);
         device_prop(b,5,"Native",NATIVE_VERSION "   /   Bare metal",GREEN);
+    }else if(key==HW_MONITORS){
+        number(v,displays.count);device_prop(b,0,"Connected displays",v,FG);
+        device_prop(b,1,"Layout","Settings / Display",DESK_DIM);
+    }else if(key>=HW_MONITOR_KEY){
+        const UiMonitor *m=device_monitor(key);
+        if(!m){device_prop(b,0,"Status","Disconnected",DESK_DIM);return;}
+        device_prop(b,0,"Status",display_role(m),m->active?GREEN:DESK_DIM);
+        display_mode(v,m);device_prop(b,1,"Resolution and aspect ratio",v,FG);
+        if(display_independent(m)){
+            p=v;
+            if(m->x<0)*p++='-';
+            p=append_text(number(p,m->x<0?-m->x:m->x),", ");
+            if(m->y<0)*p++='-';
+            number(p,m->y<0?-m->y:m->y);
+            device_prop(b,2,"Position from main display",v,FG);
+        }
     }else if(key==HW_CPU||(key<HW_DIMM&&key>=HW_CORE)){
         processor_name(v);device_prop(b,0,"Processor",v,FG);
         if(key==HW_CPU){

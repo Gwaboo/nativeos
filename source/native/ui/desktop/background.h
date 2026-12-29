@@ -16,9 +16,12 @@ enum { TRAY_BG=0x18172d, TRAY_INK=0xfff6ef };
 static void desktop_bar(void){
     if(desk.solid)box(0,0,desktop_width,desktop_height,0x18233a);
     begin_layer();
-    box(0,task_y,desktop_width,BAR_H,TRAY_BG);
-    box(0,task_y,desktop_width,2,0x473951);
-    viewport.y=screen.height-viewport.h;
+    Bounds area=desktop_area();
+    Damage monitor=desktop_primary();
+    box(area.x,area.y+area.h,area.w,BAR_H,TRAY_BG);
+    box(area.x,area.y+area.h,area.w,2,0x473951);
+    viewport.x=monitor.x;
+    viewport.y=monitor.y+monitor.h-viewport.h;
     rect(6,871,99,26,5,0x393150);
     for(int i=0;i<3;i++)box(18+i*5,885-4*i,3,6+4*i,0xffbe88);
     str(41,889,16,TRAY_INK,"Native");
@@ -42,7 +45,8 @@ static void desktop_bar(void){
 }
 static void desktop_tray(void){
     begin_layer();
-    viewport.x=screen.width-viewport.w;
+    Damage primary=desktop_primary();
+    viewport.x=primary.x+primary.w-viewport.w;
     char value[50];
     if(desk.locks&2)str(890,889,15,DESK_ACCENT,"CAPS");
     if(!(desk.locks&1))str(853,889,15,DESK_DIM,"NAV");
@@ -60,7 +64,8 @@ static void desktop_tray(void){
     if(!desk.clock_off)str(1534,889,16,TRAY_INK,desk.time);
 }
 static void desktop_icon(int k){
-    viewport=(Damage){0,0,desktop_view.w*4/3,desktop_view.h*4/3};
+    Damage p=desktop_primary();
+    viewport=(Damage){p.x,p.y,desktop_view.w*4/3,desktop_view.h*4/3};
     begin_layer();
     Bounds ib=icon_bounds(k);
     int x=ib.x+41,y=ib.y+24;

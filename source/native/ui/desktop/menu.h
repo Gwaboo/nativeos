@@ -51,6 +51,11 @@ static MenuEntry menu_entry(int i){
 static void popup(int menu,int x,int y,int owner){
     active_popup=popup_model(menu,owner);
     desk.menu=active_popup.count?menu:MENU_NONE;desk.item=0;desk.owner=owner;
+    if(menu==MENU_START){
+        Bounds area=desktop_area();
+        x=area.x+7;
+        y=area.y+area.h-menu_items()*POPUP_STEP-14;
+    }
     desk.menu_x=clamp_value(x,2,desktop_width-POPUP_WIDTH-5);
     desk.menu_y=clamp_value(y,2,task_y-menu_items()*POPUP_STEP-14);
 }

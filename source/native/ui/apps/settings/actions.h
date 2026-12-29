@@ -4,9 +4,9 @@ typedef struct {unsigned char section;Button bounds;const char *label;} SettingA
 static const SettingAction settings_actions[SETTING_ACTIONS]={
     [OPEN_MONITOR]={SEC_SYSTEM, {0,230,146},"Open Monitor"},
     [OPEN_DEVICES]={SEC_SYSTEM, {156,230,175},"Device Manager"},
-    [WALL_ALPINE] ={SEC_DISPLAY,{0,115,126},"Alpine"},
-    [WALL_SOLID]  ={SEC_DISPLAY,{135,115,126},"Solid"},
-    [TOGGLE_CLOCK]={SEC_DISPLAY,{270,115,166},"Hide clock"},
+    [WALL_ALPINE] ={SEC_DISPLAY,{0,0,126},"Alpine"},
+    [WALL_SOLID]  ={SEC_DISPLAY,{135,0,126},"Solid"},
+    [TOGGLE_CLOCK]={SEC_DISPLAY,{270,0,166},"Hide clock"},
     [OPEN_FILES]  ={SEC_STORAGE,{0,180,128},"Computer"},
     [CPU_DOWN]    ={SEC_CPU,{0,150,116},"-" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
     [CPU_UP]      ={SEC_CPU,{125,150,116},"+" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
@@ -74,6 +74,13 @@ static int settings_wheel(Bounds b,int wheel,int x){
 }
 static int settings_close(void){sound_action(SOUND_CLOSE,0,0);about.next=0;about.offset=0;return 1;}
 static void settings_key(int key,int mods){
+    if(desk.drag==DRAG_MONITOR){
+        if(key==HID_ESC)desk.drag=DRAG_NONE;
+        return;
+    }
+    if(desk.section==SEC_DISPLAY&&(mods&MOD_SHIFT)&&(key==HID_UP||key==HID_DOWN)){
+        display_key(key,mods);return;
+    }
     if((mods&KEY_REPEAT)&&desk.section==SEC_CPU&&(key==HID_RIGHT||key==HID_LEFT||key==HID_M))return;
     if(key==HID_ESC){win_action(APP_SETTINGS,WIN_CLOSE);return;}
     if(desk.section==SEC_DEVICES&&!(mods&(MOD_ALT|MOD_CTRL))){
@@ -96,6 +103,7 @@ static void settings_key(int key,int mods){
         select_section((desk.section+(back?SECTIONS-1:1))%SECTIONS);
     }else if((mods&MOD_ALT)&&(key==HID_LEFT||key==HID_RIGHT))settings_history(key==HID_RIGHT);
     else if(desk.section==SEC_DISPLAY){
+        display_key(key,mods);
         if(key==HID_A)settings_action(WALL_ALPINE);
         if(key==HID_S)settings_action(WALL_SOLID);
         if(key==HID_C)settings_action(TOGGLE_CLOCK);
@@ -139,6 +147,10 @@ static void settings_click(Bounds b,int x,int y){
         return;
     }
     Bounds body=settings_body(b);
+    if(desk.section==SEC_DISPLAY){
+        if(display_click(body,x,y))return;
+        body=display_wall(body);
+    }
     if(desk.section==SEC_WIFI){wireless_click(body,x,y);return;}
     if(desk.section==SEC_SOUND){sound_click(body,x,y);return;}
     for(int i=0;i<SETTING_ACTIONS;i++){

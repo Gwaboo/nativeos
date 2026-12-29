@@ -6,6 +6,7 @@
 #pragma GCC push_options
 #pragma GCC optimize ("Os")
 #endif
+#include "../adapters/displays.h"
 #include "state.h"
 // One frame owns the command list. Save just the next row on an IRQ or
 // deadline and resume the same window before accepting new input.
@@ -37,6 +38,7 @@ static int body_pause(int next){
 #include "../apps/monitor/monitor.h"
 #include "../apps/settings/about.h"
 #include "../adapters/inventory.h"
+#include "../apps/settings/displays.h"
 #include "../apps/settings/devices.h"
 #include "../apps/settings/actions.h"
 #include "../apps/settings/view.h"

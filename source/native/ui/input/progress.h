@@ -15,7 +15,7 @@ static int local_choice(int row){
     return 0;
 }
 static int local_key(int k,int mods){
-    if(desk.drag==DRAG_LEVEL)return 0;
+    if(desk.drag==DRAG_LEVEL||desk.drag==DRAG_MONITOR)return 0;
     if(power_dialog.request)return k==HID_ESC||k==HID_TAB||k==HID_LEFT||k==HID_RIGHT;
     if(k==HID_LEFT_GUI||k==HID_RIGHT_GUI||k==HID_MENU||(k==HID_ESC&&(mods&MOD_CTRL)))return 1;
     if(desk.dispatching||sound.listening)return desk.menu&&k==HID_ESC;
@@ -44,7 +44,7 @@ static int local_key(int k,int mods){
 }
 static int local_mouse(UiInput e){
     int edge=e.buttons&~desk.buttons,x=e.x,y=e.y;
-    if(desk.drag==DRAG_LEVEL)return 0;
+    if(desk.drag==DRAG_LEVEL||desk.drag==DRAG_MONITOR)return 0;
     if(!edge&&!e.wheel)return !desk.dispatching||!desk.drag;
     if(desk.dispatching||sound.listening||power_dialog.request)return 0;
     if(desk.menu){
@@ -52,7 +52,9 @@ static int local_mouse(UiInput e){
         return local_choice((y-desk.menu_y-6)/POPUP_STEP);
     }
     if(edge&24)return 0; // File history buttons.
-    if(y>=task_y&&!e.wheel){
+    Bounds primary=desktop_area();
+    if(!e.wheel&&on_bar(x,y,primary)){
+        x-=primary.x;
         if(x<TASK_START_END)return 1;
         return x<TASK_APPS_END&&local_launch(task_app(x));
     }
@@ -68,7 +70,7 @@ static int local_mouse(UiInput e){
     }
     if(edge&2)return 1;
     for(int i=0;i<desktop_entries();i++)
-        if(contains(icon_bounds(i),x*3/4,y*3/4))return i>APP_FILES&&i<APPS;
+        if(contains(icon_bounds(i),(x-primary.x)*3/4,(y-primary.y)*3/4))return i>APP_FILES&&i<APPS;
     return 1;
 }
 static int local_input(UiInput e){

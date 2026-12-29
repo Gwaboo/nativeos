@@ -6,6 +6,9 @@ static void desktop_present(int result){
     if(result<0){painting=FRAME_PIXELS;return;}
     painting=0;
     panel_valid=result;
+#ifdef NATIVE_OUTPUT
+    if(panel_valid)gpu_present();
+#endif
     if(panel_valid)desk.presents++;else desk.errors++;
 }
 // Record the next scene in small pieces. A pending frame holds the input
@@ -71,6 +74,9 @@ static void desktop_resume(void){
 static void desktop_draw(void){
     if(!desk.showing)return;
     if(painting){desk.dirty=1;return;}
+#ifdef NATIVE_OUTPUT
+    if(!gpu_begin()){desk.dirty=1;return;}
+#endif
     frame_work.cursor=(StripCursor){0};
     desk.dirty=0;
     painting=FRAME_BAR;
@@ -80,22 +86,21 @@ static void desktop_draw(void){
 // Power messages take ownership of the scene buffers. An I/O completion
 // during shutdown must never resume a cursor into the replaced scene.
 static inline void desktop_quiesce(void){
+#ifdef NATIVE_OUTPUT
+    gpu_shutdown();
+#endif
     if(painting==FRAME_PIXELS)panel_valid=0;
     desk.showing=painting=0;
     viewport=(Damage){0};
 }
 
 static void desktop_start(void){
-    int unit=clamp_value(screen.width/2560,1,4);
-    int vw=clamp_value(screen.width,1,1200*unit),vh=clamp_value(screen.height,1,675*unit);
-    desktop_view=(Damage){0,0,vw,vh};
-    desktop_width=grid_x(screen.width-1)+1;
-    desktop_height=grid_y(screen.height-1)+1;
-    task_y=desktop_height-BAR_H;
+    display_reflow();
+    Bounds area=desktop_area();
     for(int i=0;i<APPS;i++){
         Bounds b=apps[i].initial;
-        b.x=clamp_value(b.x,1,desktop_width-b.w-1);
-        b.y=clamp_value(b.y,1,task_y-b.h-1);
+        b.x=area.x+clamp_value(b.x,1,area.w-b.w-1);
+        b.y=area.y+clamp_value(b.y,1,area.h-b.h-1);
         desk.order[i]=i;desk.windows[i].b=b;
     }
     desk.icon=-1;desk.locks=LOCK_NUM;

@@ -61,6 +61,9 @@ static void mouse_input(XSlot *s,UINT64 ptr,unsigned result,unsigned left){
         if(panel.my<0)panel.my=0;
         if((unsigned)panel.mx>=screen.width)panel.mx=screen.width-1;
         if((unsigned)panel.my>=screen.height)panel.my=screen.height-1;
+#ifdef NATIVE_OUTPUT
+        output_pointer(&panel.mx,&panel.my);
+#endif
         panel.buttons=m->buttons;
         desktop_mouse(panel.mx,panel.my,panel.buttons,motion.wheel);
         return;

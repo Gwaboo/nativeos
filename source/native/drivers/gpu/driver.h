@@ -1,0 +1,276 @@
+// Native display controller. The firmware owns link training at boot.
+// Only touch complete, validated scanouts after ExitBootServices.
+#include "ports.h"
+#include "skylake.h"
+#include "bochs.h"
+enum { GPU_LINEAR,GPU_INTEL,GPU_BOCHS };
+static struct {
+    unsigned kind,rescan,generation,mask,observed,debouncing,restore;
+    int route[5],pipe;
+    Device *device;
+    volatile uint8_t *regs;
+    uint64_t aperture,capacity,distance;
+    unsigned pending,front,retired,failures;
+    uint64_t deadline;
+    NativeTimer confirm,latch;
+} gpu;
+static const char *gpu_name(const Device *d){
+    if(!gpu.device||gpu.device!=d)return NULL;
+    return gpu.kind==GPU_INTEL?"Native Skylake":"Native DISPI";
+}
+
+static void gpu_detect_later(void){if(gpu.regs)gpu.rescan=1;}
+static void gpu_recheck(NativeTimer *t,uint64_t late){
+    (void)t;(void)late;
+    gpu.rescan=1;desk.dirty=1;
+}
+static void output_changed(void){
+    if(!desk.showing)return;
+    display_reflow();
+    Damage p=desktop_primary();
+    panel.mx=p.x+p.w/2;panel.my=p.y+p.h/2;
+    surface->valid=0;
+    if(shown(APP_SETTINGS))device_sync();
+}
+static int ui_arrange(const UiMonitor *out,unsigned n){
+    if(!out||painting||gpu.pending||gpu.debouncing||n<2)return 0;
+    if(gpu.regs){
+        int route[5];
+        if(skl_ports(gpu.regs,route)!=gpu.mask)return 0;
+        for(unsigned i=0;i<5;i++)if(route[i]!=gpu.route[i])return 0;
+    }
+    if(!apply_layout(&connected,out,n))return 0;
+    output_changed();
+    return 1;
+}
+static void add_output(MonitorList *list,unsigned id,unsigned idx,const char *name){
+    if(list->count>=DISPLAY_MAX)return;
+    unsigned n=list->count++;
+    UiMonitor *m=list->monitors+n;
+    m->id=id;list->index[n]=idx;
+    copy_text(m->name,sizeof m->name,name);
+    if(idx>=gpu_count)return;
+    const GpuSurface *s=gpu_fb+idx;
+    m->width=s->mode.width;m->height=s->mode.height;
+    if(!gpu.generation){
+        m->hz=s->hz;
+        if(*s->name)copy_text(m->name,sizeof m->name,s->name);
+    }
+    m->active=1;
+    for(unsigned j=0;j<n;j++)if(list->index[j]==idx)m->mirrored=1;
+    m->selectable=!m->mirrored;
+}
+static int extra_output(unsigned i){
+    const Display *d=&gpu_fb[i].mode;
+    if(d->red_first!=gpu_fb[0].mode.red_first||!policy.root)return 0;
+    unsigned type=span_type(&policy,(uintptr_t)d->pixels,(uint64_t)d->height*d->pitch*4);
+    return type==MT_UC||type==MT_WC;
+}
+static unsigned surface_for(int pipe){
+    if(pipe<0)return DISPLAY_MAX;
+    for(unsigned i=0;i<gpu_count;i++){
+        Display *m=&gpu_fb[i].mode;
+        uint64_t offset=(uintptr_t)m->pixels-gpu.aperture;
+        if(offset>UINT32_MAX||(i&&(!extra_output(i)||
+           (gpu.capacity&&(offset>=gpu.capacity||gpu_fb[i].bytes>gpu.capacity-offset)))))continue;
+        if(!i&&gpu.front)offset+=gpu.distance;
+        if(skl_plane(gpu.regs,pipe,m,(uint32_t)offset))return i;
+    }
+    return DISPLAY_MAX;
+}
+// Preserve a chosen primary across cable changes if it is still present.
+// A changed set of scanouts starts with a contiguous left-to-right layout.
+static void gpu_inventory(void){
+    MonitorList list={0};
+    unsigned preferred=0,main=DISPLAY_MAX;
+    for(unsigned i=0;i<connected.count;i++)if(connected.monitors[i].primary)
+        preferred=connected.monitors[i].id;
+    gpu.pipe=-1;
+    if(gpu.regs){
+        for(unsigned i=0;i<5;i++)if(gpu.mask!=UINT32_MAX&&(gpu.mask&(1u<<i))){
+            char label[]="Intel DDI A";
+            label[10]+=(char)i;
+            unsigned idx=surface_for(gpu.route[i]);
+            if(idx==0&&gpu.pipe<0)gpu.pipe=gpu.route[i];
+            add_output(&list,16+i,idx,label);
+        }
+    }else{
+        for(unsigned i=0;i<gpu_count;i++){
+            if(i&&!extra_output(i))continue;
+            char name[]="Display 1";name[8]+=(char)i;
+            add_output(&list,1+i,i,name);
+        }
+    }
+    for(unsigned i=0;i<list.count;i++){
+        UiMonitor *m=list.monitors+i;
+        if(!m->selectable)continue;
+        if(main==DISPLAY_MAX||m->id==preferred||(!preferred&&list.index[i]==0))main=i;
+    }
+    if(main!=DISPLAY_MAX){
+        list.monitors[main].primary=1;
+        int x=(int)list.monitors[main].width;
+        for(unsigned i=0;i<list.count;i++)if(i!=main&&independent(list.monitors+i)){
+            list.monitors[i].x=x;x+=(int)list.monitors[i].width;
+        }
+    }
+    if(main==DISPLAY_MAX||(!recall_display(&list)&&!apply_layout(&list,list.monitors,list.count))){
+        // No verified independent destination. Keep the boot framebuffer
+        // writable for recovery without inventing a connected monitor.
+        for(unsigned i=0;i<list.count;i++){
+            UiMonitor *m=list.monitors+i;
+            m->active=m->primary=m->mirrored=m->selectable=0;
+        }
+        connected=list;outputs.count=0;screen=gpu_fb[0].mode;monitor_revision++;
+    }
+    if(gpu.front&&outputs.count<=1)screen.pixels=gpu_fb[0].mode.pixels+gpu.distance/4;
+    output_changed();
+}
+static void gpu_scan(int immediate){
+    gpu.rescan=0;
+    if(!gpu.regs)return;
+    int routes[5];
+    unsigned mask=skl_ports(gpu.regs,routes);
+    if(mask==UINT32_MAX)return;
+    unsigned changed=mask!=gpu.mask;
+    for(unsigned i=0;i<5;i++)if(routes[i]!=gpu.route[i])changed=1;
+    if(!changed&&!immediate){gpu.debouncing=0;return;}
+    if(!immediate&&(!gpu.debouncing||mask!=gpu.observed)){
+        gpu.observed=mask;gpu.debouncing=1;
+        timer_after_ms(100,&gpu.confirm);
+        return;
+    }
+    gpu.debouncing=0;
+    if(!changed&&monitor_revision)return;
+    gpu.mask=mask;
+    for(unsigned i=0;i<5;i++)gpu.route[i]=routes[i];
+    if(monitor_revision)gpu.generation++;
+    gpu_inventory();
+}
+static void ui_detect(void){
+    if(gpu.pending||painting)gpu_detect_later();
+    else gpu_scan(1);
+}
+static int intel_start(Device *d){
+    if(!d->assigned||d->id!=0x19128086||d->class_rev>>8!=0x030000||
+       !policy.root||d->length[0]<0xc4004||!(pci_read(d->key,4)&2)||
+       (d->bar[2]&9)!=8)return 0;
+    uint64_t base=pci_base(d,0),fb=pci_base(d,2);
+    if(base<0x100000||fb!=(uintptr_t)screen.pixels||base==fb||
+       (base&4095)||!cache_mmio(base,0xc4004))return 0;
+    gpu.regs=(volatile uint8_t *)(uintptr_t)base;
+    gpu.aperture=fb;gpu.capacity=d->length[2];
+    gpu.kind=GPU_INTEL;
+    gpu.mask=UINT32_MAX;
+    gpu_scan(1);
+    return 1;
+}
+static int intel_back(uint64_t *distance){
+    if(gpu.pipe<0||!gpu.capacity||connected.count!=1||gpu_count!=1)return 0;
+    uint64_t bytes=frame_bytes(),step=(bytes+0x3ffff)&~0x3ffffULL;
+    uint64_t extent=step+bytes+136*4096;
+    // BAR capacity alone does not convey ownership of a single GGTT page.
+    if(extent>gpu.capacity||extent>gpu_fb[0].bytes||extent>UINT32_MAX||
+       !skl_flip_capable(gpu.regs,gpu.pipe,&screen,(uint32_t)step))return 0;
+    *distance=step;
+    return 1;
+}
+static void flip_failed(void){
+    gpu.failures++;gpu.pending=0;
+    if(gpu.kind==GPU_INTEL&&gpu.pipe>=0)
+        gpu.front=skl_live(gpu.regs,gpu.pipe)==gpu.distance;
+    else if(gpu.kind==GPU_BOCHS)gpu.front=bochs_y&&*bochs_y==bochs_rows;
+    screen.pixels=gpu_fb[0].mode.pixels+gpu.front*(gpu.distance/4);
+    surface->scratch=NULL;surface->valid=0;panel_valid=0;desk.dirty=1;
+}
+static void gpu_latched(NativeTimer *t,uint64_t late){
+    (void)late;
+    if(!gpu.pending)return;
+    uint32_t live=skl_live(gpu.regs,gpu.pipe);
+    if(live==gpu.distance*(gpu.front^1)){
+        gpu.front^=1;gpu.pending=0;gpu.retired++;
+        return;
+    }
+    if(live==UINT32_MAX||!tick_before(ticks(),gpu.deadline)){flip_failed();return;}
+    timer_after_ms(1,t);
+}
+static void gpu_start(void){
+    outputs.wall_w=screen.width;outputs.wall_h=screen.height;
+    gpu.confirm.fire=gpu_recheck;gpu.latch.fire=gpu_latched;
+    gpu.pipe=-1;
+    uint64_t distance=0;
+    for(unsigned i=0;i<device_count;i++){
+        Device *d=devices+i;
+        if(intel_start(d)){gpu.device=d;intel_back(&distance);break;}
+        if(gpu_count==1&&bochs_start(d,&distance)){gpu.device=d;gpu.kind=GPU_BOCHS;break;}
+    }
+    if(!monitor_revision)gpu_inventory();
+    if(!distance)return;
+    uint64_t back=(uintptr_t)screen.pixels+distance;
+    if(back<distance||back>UINTPTR_MAX-frame_bytes())return;
+    unsigned type=span_type(&policy,back,frame_bytes());
+    if(type!=MT_UC&&type!=MT_WC)return;
+    // One extra compact command list, allocated only when flipping is
+    // possible. Each scanout page remembers its own previous scene.
+    surface->scratch=(void *)(uintptr_t)pages_get((sizeof(SceneList)+4095)/4096,0);
+    if(surface->scratch)gpu.distance=distance;
+}
+static int gpu_begin(void){
+    if(gpu.pending)return 0;
+    if(gpu.rescan&&!desk.borrowed)gpu_scan(0);
+    if(gpu.restore&&!desk.borrowed){
+        gpu.restore=0;
+        if(recall_display(&connected))output_changed();
+    }
+    raster_origin=0;
+    if(surface->scratch){
+        if(gpu.kind==GPU_INTEL&&(!clock_ready||gpu.pipe<0||connected.count!=1)){
+            if(!clock_ready)return 1;
+            flip_failed();return 1;
+        }
+        screen.pixels=gpu_fb[0].mode.pixels+(gpu.front^1)*(gpu.distance/4);
+    }else if(gpu.pipe>=0&&outputs.count==1){
+        // A previously timed-out flip may latch late. Follow only the
+        // two verified surface addresses and fully repaint the new one.
+        if(gpu.failures&&gpu.distance){
+            uint32_t live=skl_live(gpu.regs,gpu.pipe);
+            if((!live||live==gpu.distance)&&gpu.front!=(live!=0)){
+                gpu.front=live!=0;
+                screen.pixels=gpu_fb[0].mode.pixels+live/4;
+                surface->valid=0;panel_valid=0;
+            }
+        }
+        uint32_t y=skl_scanline(gpu.regs,gpu.pipe);
+        if(y>32&&y<screen.height)raster_origin=y-32;
+    }
+    return 1;
+}
+static void gpu_present(void){
+    if(!surface->scratch)return;
+    display_finish();
+    if(gpu.kind==GPU_BOCHS){
+        if(!bochs_present(gpu.front^1)){flip_failed();return;}
+        gpu.front^=1;gpu.retired++;
+    }else if(!clock_ready){
+        // Firmware's first frame was drawn in place. Both pages must
+        // receive a full paint before any incremental update can reuse one.
+        surface->initialized=0;
+    }else{
+        uint32_t next=(uint32_t)(gpu.distance*(gpu.front^1));
+        if(!skl_flip_capable(gpu.regs,gpu.pipe,&gpu_fb[0].mode,next)){
+            flip_failed();return;
+        }
+        gpu.pending=1;gpu.deadline=ticks()+ticks_ms(100);
+        skl_flip(gpu.regs,gpu.pipe,next);
+        timer_after_ms(1,&gpu.latch);
+    }
+}
+static void gpu_shutdown(void){
+    timer_cancel(&gpu.confirm);timer_cancel(&gpu.latch);
+    if(gpu.distance){
+        if(gpu.kind==GPU_BOCHS)bochs_present(0);
+        else if(gpu.pipe>=0&&skl_flip_capable(gpu.regs,gpu.pipe,&gpu_fb[0].mode,0))
+            skl_flip(gpu.regs,gpu.pipe,0);
+        surface->scratch=NULL;
+    }
+    screen=gpu_fb[0].mode;outputs.count=0;surface->valid=0;raster_origin=0;
+}

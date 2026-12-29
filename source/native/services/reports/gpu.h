@@ -1,0 +1,36 @@
+static void gpu_report(Report *r){
+    SAY(gpu.kind==GPU_INTEL?"Intel Skylake 8086:1912":gpu.kind==GPU_BOCHS?
+        "QEMU Standard VGA":"Linear framebuffer");
+    SAY(" | ");DEC(screen.width);SAY("x");DEC(screen.height);
+    SAY(" | ");DEC(connected.count);SAY(" connected | ");DEC(outputs.count);
+    SAY(" independent | revision ");DEC(monitor_revision);ENDL();
+    SAY("Scanout | ");
+    SAY(surface->scratch?(gpu.kind==GPU_INTEL?"vblank flip":"DISPI pan"):
+        (gpu.pipe>=0&&outputs.count==1?"scanline-aware strips":"direct strips"));
+    SAY(" | completed flips ");DEC(gpu.retired);
+    SAY(" | pending ");DEC(gpu.pending);SAY(" | faults ");DEC(gpu.failures);
+    SAY(" | supplied bytes ");DEC(gpu_fb[0].bytes);ENDL();
+    if(gpu.regs){
+        SAY("Intel | live pins ");HEX(gpu.mask,2);
+        if(gpu.pipe>=0){
+            SAY(" | pipe ");DEC(gpu.pipe);
+            SAY(" | frame ");DEC(skl_frame(gpu.regs,gpu.pipe));
+            SAY(" | line ");DEC(skl_scanline(gpu.regs,gpu.pipe));
+        }
+        ENDL();
+    }
+    for(unsigned i=0;i<connected.count;i++){
+        const UiMonitor *m=connected.monitors+i;
+        DEC(i+1);SAY(" ");SAY(m->name);
+        SAY(m->primary?" | primary":m->mirrored?" | mirror":m->active?" | extended":" | connected");
+        if(m->width){
+            SAY(" | ");DEC(m->width);SAY("x");DEC(m->height);
+            if(m->hz){SAY(" | EDID ");DEC(m->hz);SAY(" Hz");}
+            if(!m->mirrored){
+                SAY(" | ");if(m->x<0)SAY("-");DEC(m->x<0?-m->x:m->x);
+                SAY(",");if(m->y<0)SAY("-");DEC(m->y<0?-m->y:m->y);
+            }
+        }
+        ENDL();
+    }
+}

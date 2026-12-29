@@ -46,7 +46,7 @@ static char *capacity(char *p,uint64_t bytes,unsigned volume){
 static inline void note(const char *s){
     begin_frame();
     if(surface->valid){
-        *recording=surface->frames[surface->front];
+        *recording=*canvas_visible();
         begin_layer();
     }
     box(80,839,1440,59,BG);

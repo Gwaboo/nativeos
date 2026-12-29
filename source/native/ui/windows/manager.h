@@ -24,7 +24,7 @@ static void win_action(int id,int action){
     if(action==WIN_MINIMIZE)w->minimized=1;
     if(action==WIN_MAXIMIZE){
         if(w->full)w->b=w->restore;
-        else{w->restore=w->b;w->b=(Bounds){0,0,desktop_width,task_y-1};}
+        else{w->restore=w->b;w->b=desktop_area();w->b.h--;}
         w->full=!w->full;
     }
     if(action==WIN_CLOSE){

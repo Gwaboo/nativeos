@@ -38,7 +38,7 @@ static void terminal_run(void){
     if(same_text(s,"clear"))term.written=0;
     else if(same_text(s,"help")){
         terminal_line("status   net   cpu   temp   freq [MHz|max]   mem   fs   ls [path]");
-        terminal_line("board    usb   audio   wifi   pci   rtc    sensors    sata   watchdog");
+        terminal_line("board    usb   gpu   audio   wifi   pci   rtc    sensors    sata   watchdog");
         terminal_line("files    computer    notepad    monitor    settings    clear    exit");
     }else if(same_text(s,"exit"))win_action(APP_CONSOLE,WIN_CLOSE);
     else if(same_text(s,"files"))nav_open(GO_HOME);
@@ -83,8 +83,8 @@ static void terminal_run(void){
         p=number(append_text(p," C   /   Target "),desk.last_target);
         append_text(p," MHz");terminal_line(v);
     }else{
-        static const char *const keys[]={"pci","mem","rtc","board","sensors","watchdog","sata","usb","audio","wifi","wifi verify","wifi init","audio test","audio pins","wifi scan"};
-        static const unsigned codes[]={1,3,5,6,7,8,9,10,43,44,45,46,47,49,50};
+        static const char *const keys[]={"pci","mem","rtc","board","sensors","watchdog","sata","usb","audio","wifi","wifi verify","wifi init","audio test","audio pins","wifi scan","gpu"};
+        static const unsigned codes[]={1,3,5,6,7,8,9,10,43,44,45,46,47,49,50,53};
         for(unsigned i=0;i<sizeof keys/sizeof keys[0];i++)if(same_text(s,keys[i])){terminal_report(codes[i]);return;}
         terminal_line("Unknown command. Type help.");
     }

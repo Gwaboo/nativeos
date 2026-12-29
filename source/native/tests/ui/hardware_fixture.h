@@ -1,4 +1,30 @@
 // Isolated controller records, never passed to a live driver.
+static UiMonitor mock_outputs[DISPLAY_MAX];
+static unsigned mock_heads,mock_revision,mock_detected,mock_applied,mock_refused;
+static unsigned ui_display_revision(void){return mock_revision;}
+static unsigned ui_monitors(UiMonitor *out){
+    memcpy(out,mock_outputs,mock_heads*sizeof *out);return mock_heads;
+}
+static int ui_arrange(const UiMonitor *out,unsigned count){
+    assert(!desk.borrowed&&count==mock_heads);
+    if(mock_refused)return 0;
+    memcpy(mock_outputs,out,count*sizeof *out);
+    mock_revision++;mock_applied++;return 1;
+}
+static void ui_detect(void){assert(!desk.borrowed);mock_detected++;}
+static int ui_primary_rect(Damage *out){
+    int x=0,y=0;
+    const UiMonitor *primary=NULL;
+    for(unsigned i=0;i<mock_heads;i++){
+        const UiMonitor *m=mock_outputs+i;
+        if(m->primary)primary=m;
+        if(!display_independent(m))continue;
+        if(m->x<x)x=m->x;
+        if(m->y<y)y=m->y;
+    }
+    if(!primary)return 0;
+    *out=(Damage){-x,-y,primary->width,primary->height};return 1;
+}
 static PciInfo mock_pci[HW_PCI_LIMIT]={
     {.id=0x191f8086,.cls=0x060000},
     {.id=0x19128086,.address=0x1000,.cls=0x030000},

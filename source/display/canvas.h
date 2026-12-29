@@ -30,6 +30,8 @@ typedef struct {
 } SceneList;
 typedef struct {
     SceneList frames[2];
+    SceneList *pages[2],*scratch;
+    unsigned initialized;
     Strips strips;
     Damage dirty[MAX_LAYERS*2];
     const uint32_t *base;
@@ -41,6 +43,10 @@ static SceneList *recording;
 static uint64_t canvas_bytes(void){return sizeof(Canvas);}
 static void canvas_init(uint32_t *mem){
     surface=(Canvas *)mem;
+    surface->pages[0]=surface->frames;
+    surface->pages[1]=surface->frames+1;
+    surface->scratch=NULL;
+    surface->initialized=0;
     surface->front=0;surface->valid=0;surface->base=0;
 }
 static inline void canvas_background(const uint32_t *pixels){
@@ -52,8 +58,12 @@ static void begin_layer(void){
     if(recording->nlayers>=MAX_LAYERS){recording->failed=1;return;}
     recording->layers[recording->nlayers++]=(Layer){.first=recording->used};
 }
+static inline const SceneList *canvas_visible(void){return surface->pages[surface->front];}
+static inline const SceneList *canvas_previous(void){
+    return surface->pages[surface->front^(surface->scratch!=NULL)];
+}
 static void begin_frame(void){
-    recording=&surface->frames[surface->front^1];
+    recording=surface->scratch?surface->scratch:surface->pages[surface->front^1];
     recording->used=recording->nlayers=recording->nplots=0;
     recording->failed=0;
     begin_layer();
@@ -96,17 +106,26 @@ static int layer_matches(const SceneList *a,const SceneList *b,unsigned i){
 typedef struct { StripCursor cursor;unsigned count;int all; } FrameWork;
 // Only commit the new front list after the last row has been submitted.
 static inline int present_continue(FrameWork *f,Layers paint,int sliced){
-    const SceneList *old=f->all?NULL:&surface->frames[surface->front];
+    const SceneList *old=f->all?NULL:canvas_previous();
     if(!compose_slice(&surface->strips,surface->base,paint,old,recording,
                       surface->dirty,f->count,sliced?&f->cursor:NULL))return -1;
     surface->front^=1;surface->valid=1;
+    if(surface->scratch){
+        surface->scratch=surface->pages[surface->front];
+        surface->pages[surface->front]=recording;
+        surface->initialized|=1u<<surface->front;
+    }
     return 1;
 }
 static inline int present_start(FrameWork *f,int all,Layers paint,int sliced){
     if(recording->failed)return 0; // Never submit a partial frame.
-    const SceneList *old=&surface->frames[surface->front];
+    const SceneList *old=canvas_previous();
     unsigned n=0;
     f->all=all||!surface->valid;
+    if(surface->scratch){
+        if(f->all)surface->initialized=0;
+        if(!(surface->initialized&(1u<<(surface->front^1))))f->all=1;
+    }
     if(!f->all)for(unsigned i=0;i<old->nlayers||i<recording->nlayers;i++){
         if(layer_matches(old,recording,i))continue;
         const Layer *a=old->layers+i,*b=recording->layers+i;

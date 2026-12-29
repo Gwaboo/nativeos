@@ -30,7 +30,7 @@ static void desktop_report(Report *r,unsigned request){
     SAY(" | dropped ");DEC(desk.drops);
     SAY(" | render errors ");DEC(desk.errors);
     SAY(" | presents ");DEC(desk.presents);
-    SAY(" | commands ");DEC(surface->frames[surface->front].used);
+    SAY(" | commands ");DEC(canvas_visible()->used);
     if(id==APP_FILES){SAY(" | entries ");DEC(browser.count);}
     SAY(" | desktop items ");DEC(folder.count);
     if(request)SAY(" | view queued");

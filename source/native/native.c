@@ -11,6 +11,7 @@
 extern volatile UINT64 clock_irqs,foreground_irqs;
 #define DISPLAY_WAKE() (clock_irqs+foreground_irqs)
 #define DISPLAY_DUE() (timers.head&&timer_near(ticks()))
+#include "drivers/gpu/output.h"
 #include "ui/panel.h"
 
 static void stop(const char *why) __attribute__((noreturn));
@@ -30,6 +31,15 @@ static void fence(void){__asm__ volatile("mfence":::"memory");}
 #include "drivers/nvme/storage.h"
 #include "platform/discover.h"
 #include "platform/pci.h"
+#include "drivers/gpu/firmware.h"
+#include "ui/adapters/displays.h"
+#include "drivers/gpu/layout.h"
+static int gpu_begin(void);
+static void gpu_present(void);
+static void gpu_shutdown(void);
+static void gpu_detect_later(void);
+static const char *gpu_name(const Device *d);
+static void save_display(void);
 #include "platform/reset.h"
 #include "boot/bootvars.h"
 #include "core/cpu/cores.h"
@@ -47,6 +57,8 @@ static void fence(void){__asm__ volatile("mfence":::"memory");}
 #include "ui/adapters/usb.h"
 #include "ui/adapters/native.h"
 #include "boot/display_cache.h"
+#include "ui/adapters/display_store.h"
+#include "drivers/gpu/driver.h"
 #include "services/board.h"
 #include "core/dispatch.h"
 #include "network/dhcp.h"
@@ -67,6 +79,7 @@ static void boot_devices(void){
 #else
     speed_init(0);
 #endif
+    if(load_display())gpu.restore=1;
     places_start();
     ui_begin();
     bench_turn=benchmark_turn;

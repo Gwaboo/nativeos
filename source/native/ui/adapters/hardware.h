@@ -9,7 +9,11 @@ static PciInfo hw_pci(unsigned i){
     XHost *hc=xhost_for(d);
     PciInfo p={.id=d->id,.address=d->key,.cls=d->class_rev>>8,.revision=d->class_rev&255,
                .msi=d->msi,.msix=d->msix};
-    if(d->key==nic_key&&bar){
+    const char *graphics=gpu_name(d);
+    if(graphics){
+        p.driver=graphics;
+        p.status=outputs.count?DEVICE_RUNNING:DEVICE_NO_LINK;
+    }else if(d->key==nic_key&&bar){
         p.driver="RTL8168H";p.irq=msi_live?1:0;
         p.status=panel.mbps?DEVICE_LINK:DEVICE_NO_LINK;
     }else if(d->key==nv.pci&&d->id==nv.id){

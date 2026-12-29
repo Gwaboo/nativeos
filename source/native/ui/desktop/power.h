@@ -4,7 +4,7 @@ enum { POWER_NONE,POWER_RESTART,POWER_OFF };
 static struct {int request,apply;const char *error;} power_dialog;
 static const char *ui_power(int off);
 static Bounds power_bounds(void){
-    return window_dialog((Bounds){0,0,desktop_width,task_y});
+    return window_dialog(desktop_area());
 }
 static void power_prompt(int action){
     desk.menu=desk.drag=0;
