@@ -7,9 +7,26 @@ static struct {
     int x,y;
     const char *message;
 } displays={.scale=100};
+static struct {
+    UiMode entries[UI_MODE_MAX];
+    unsigned count,current,choice,remaining;
+} timing;
+static void display_select(unsigned index){
+    displays.selected=index;
+    displays.message=NULL;
+    timing.count=timing.current=timing.choice=0;
+    if(index>=displays.count)return;
+    const UiMonitor *m=displays.list+index;
+    if(!m->active||m->mirrored)return;
+    unsigned n=ui_modes(m->id,timing.entries,&timing.current);
+    if(n>UI_MODE_MAX||timing.current>=n)return;
+    timing.count=n;timing.choice=timing.current;
+}
 static int display_sync(void){
+    unsigned seconds=ui_mode_trial(),before=timing.remaining;
+    if(seconds!=before){timing.remaining=seconds;desk.dirty=1;}
     unsigned rev=ui_display_revision();
-    if(displays.loaded&&rev==displays.revision)return 0;
+    if(displays.loaded&&rev==displays.revision&&!!seconds==!!before)return 0;
     int had=displays.count!=0;
     unsigned id=had?displays.list[displays.selected].id:0;
     displays.count=ui_monitors(displays.list);
@@ -17,7 +34,8 @@ static int display_sync(void){
     displays.selected=0;
     for(unsigned i=0;i<displays.count;i++)if(displays.list[i].primary)displays.selected=i;
     for(unsigned i=0;had&&i<displays.count;i++)if(displays.list[i].id==id)displays.selected=i;
-    displays.message=NULL;
+    display_select(displays.selected);
+    if(before&&!seconds)displays.message="Display trial ended.";
     if(desk.drag==DRAG_MONITOR)desk.drag=DRAG_NONE;
     desk.dirty=1;
     return 1;
@@ -25,6 +43,7 @@ static int display_sync(void){
 static int display_independent(const UiMonitor *m){
     return m->active&&!m->mirrored&&m->width&&m->height;
 }
+#include "modes.h"
 static const char *display_role(const UiMonitor *m){
     if(!m->active)return "Connected, inactive";
     if(m->mirrored)return "Mirrored";
@@ -36,6 +55,13 @@ static void display_mode(char *s,const UiMonitor *m){
     while(h){unsigned rem=w%h;w=h;h=rem;}
     char *p=number(append_text(number(s,m->width)," x "),m->height);
     p=number(append_text(number(append_text(p,"   "),m->width/w),":"),m->height/w);
+    if(timing.count&&m==displays.list+displays.selected){
+        UiMode c=timing.entries[timing.current];
+        if(c.width==m->width&&c.height==m->height&&c.millihz){
+            mode_rate(append_text(p,"   "),c.millihz);
+            return;
+        }
+    }
     if(m->hz)append_text(number(append_text(p,"   EDID "),m->hz)," Hz");
 }
 // Match the compact boot density at 100%. A wider virtual desktop must
@@ -105,7 +131,7 @@ static int map_px(const DisplayMap *map,int n){
     return (int)(((int64_t)n*map->pixels+map->span/2)/map->span);
 }
 static DisplayMap display_map(Bounds body){
-    DisplayMap map={.area={body.x,body.y,body.w,clamp_value(body.h-132,100,340)}};
+    DisplayMap map={.area={body.x,body.y,body.w,display_map_height(body)}};
     int l=0,r=0,t=0,b=0;
     for(unsigned i=0;i<displays.count;i++){
         const UiMonitor *m=displays.list+i;
@@ -127,7 +153,7 @@ static DisplayMap display_map(Bounds body){
     for(unsigned i=0;i<displays.count;i++){
         const UiMonitor *m=displays.list+i;
         if(!display_independent(m)){
-            map.tile[i]=(Bounds){body.x+body.w-56-(k/3)*46,body.y+12+(k%3)*34,40,29};k++;
+            map.tile[i]=(Bounds){body.x+body.w-56-(k/3)*46,body.y+4+(k%3)*29,40,26};k++;
             continue;
         }
         map.tile[i]=(Bounds){x+map_px(&map,m->x-l),y+map_px(&map,m->y-t),
@@ -136,7 +162,7 @@ static DisplayMap display_map(Bounds body){
     return map;
 }
 static void display_submit(UiMonitor *layout,unsigned primary){
-    if(display_sync())return;
+    if(display_sync()||timing.remaining)return;
     int x=layout[primary].x,y=layout[primary].y;
     for(unsigned i=0;i<displays.count;i++){
         layout[i].primary=i==primary;
@@ -224,11 +250,15 @@ static void display_key(int key,int mods){
         return;
     }
     if((key==HID_RIGHT||key==HID_LEFT)&&n){
-        displays.selected=(displays.selected+(key==HID_LEFT?n-1:1))%n;
-        displays.message=NULL;
+        display_select((displays.selected+(key==HID_LEFT?n-1:1))%n);
     }
     if(mods&KEY_REPEAT)return;
-    if(key==HID_M||key==HID_ENTER||key==HID_KP_ENTER)display_primary();
+    if(key==HID_V||key==HID_H)mode_step(key==HID_H,(mods&MOD_SHIFT)?-1:1);
+    if(key==HID_M)display_primary();
+    if(key==HID_ENTER||key==HID_KP_ENTER){
+        if(mode_pending())mode_apply();
+        else display_primary();
+    }
     if(key==HID_R)ui_detect();
     if(key==HID_MINUS||key==HID_KP_MINUS)display_scale(-25);
     if(key==HID_EQUAL||key==HID_KP_PLUS)display_scale(25);
@@ -240,7 +270,7 @@ static Bounds display_controls(Bounds body,DisplayMap map){
     return body;
 }
 static Bounds display_wall(Bounds body){
-    body.y+=clamp_value(body.h-132,100,340)+91;
+    body.y+=display_map_height(body)+124;
     return body;
 }
 static int display_click(Bounds body,int x,int y){
@@ -248,8 +278,9 @@ static int display_click(Bounds body,int x,int y){
     DisplayMap map=display_map(body);
     Bounds bar=display_controls(body,map);
     displays.message=NULL;
+    if(mode_click(bar,x,y))return 1;
     for(unsigned i=0;i<displays.count;i++)if(contains(map.tile[i],x,y)){
-        displays.selected=i;
+        display_select(i);
         if(map.active>1&&display_independent(displays.list+i)){
             desk.grab_x=x;desk.grab_y=y;desk.drag=DRAG_MONITOR;
             displays.x=displays.y=0;
@@ -298,7 +329,7 @@ static void draw_displays(Bounds body){
     int x=bar.x,y=bar.y,end=x+body.w;
     const UiMonitor *m=displays.count?displays.list+displays.selected:NULL;
     char text[96],*p;
-    paint_button(body,display_buttons[DISP_DETECT],"Detect",0);
+    if(!timing.remaining)paint_button(body,display_buttons[DISP_DETECT],"Detect",0);
     box(x,body.y,body.w,map.area.h,0x0c1120);
     for(unsigned i=0;i<displays.count;i++)if(i!=displays.selected)display_tile(&map,i);
     if(m){
@@ -309,6 +340,8 @@ static void draw_displays(Bounds body){
         label(x,y+27,end-242,17,FG,text);
         display_mode(text,m);label(end-235,y+27,end,16,DESK_DIM,text);
     }else label(x+20,body.y+map.area.h/2+6,end,18,DESK_DIM,"No displays detected");
+    draw_modes(bar);
+    if(timing.remaining)return;
     display_button(bar,DISP_MAKE,m&&m->primary?"Main display":"Make primary",m&&!m->primary&&m->selectable);
     label(x+166,y+63,x+220,16,DESK_DIM,"Scale");
     display_button(bar,DISP_SMALLER,"-",display_scale_ok((int)displays.scale-25));
@@ -320,10 +353,12 @@ static void draw_displays(Bounds body){
 }
 static const char *display_help(void){
     if(displays.message)return displays.message;
+    if(timing.remaining)return "K  Keep     Esc  Revert     No response restores the previous mode.";
     if(desk.drag==DRAG_MONITOR)return "Drop beside another display to align edges. Esc cancels.";
     if(displays.count&&!displays.list[displays.selected].active)
         return "Detected without an active desktop. Select an independent display to arrange it.";
     if(displays.count&&displays.list[displays.selected].mirrored)
         return "This output mirrors another display. Only independent displays can be arranged.";
+    if(timing.count>1)return "V  Resolution     H  Refresh     Shift  Reverse     Enter  Apply     Drag to arrange     M  Main";
     return "Drag to arrange     Left / Right  Select     Shift + arrows  Move     M  Main     R  Detect     - / +  Scale";
 }

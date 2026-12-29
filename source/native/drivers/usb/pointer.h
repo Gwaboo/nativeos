@@ -54,16 +54,9 @@ static void mouse_input(XSlot *s,UINT64 ptr,unsigned result,unsigned left){
         mouse_post(s,i);xkick(s,m->endpoint);
         if(!ok){m->rejected++;return;}
         m->reports++;m->buttons=motion.buttons;
-        if(!panel.pointer){panel.mx=screen.width/2;panel.my=screen.height/2;}
+        if(!panel.pointer)output_center(&panel.mx,&panel.my);
         panel.pointer=1;
-        panel.mx+=motion.x;panel.my+=motion.y;
-        if(panel.mx<0)panel.mx=0;
-        if(panel.my<0)panel.my=0;
-        if((unsigned)panel.mx>=screen.width)panel.mx=screen.width-1;
-        if((unsigned)panel.my>=screen.height)panel.my=screen.height-1;
-#ifdef NATIVE_OUTPUT
-        output_pointer(&panel.mx,&panel.my);
-#endif
+        output_move(&panel.mx,&panel.my,motion.x,motion.y);
         panel.buttons=m->buttons;
         desktop_mouse(panel.mx,panel.my,panel.buttons,motion.wheel);
         return;

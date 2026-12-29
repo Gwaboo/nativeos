@@ -39,6 +39,7 @@ static int draw_settings(Bounds b){
         break;
     case SEC_DISPLAY:
         draw_displays(body);
+        if(timing.remaining){statusbar(b,display_help());return 1;}
         body=display_wall(body);
         break;
     case SEC_NETWORK:

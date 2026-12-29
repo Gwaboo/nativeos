@@ -23,6 +23,7 @@ static void settings_changed(void){
     device_sync();
 }
 static void select_section(int n){
+    if(desk.section==SEC_DISPLAY&&timing.remaining)return;
     if(n>=0&&n<SECTIONS&&n!=desk.section){
         about.next=0;
         if(n==SEC_ABOUT)about.offset=0;
@@ -35,6 +36,7 @@ static void change_wall(int solid){
     canvas_background(desk.solid?NULL:desk.wall);
 }
 static void settings_history(int forward){
+    if(desk.section==SEC_DISPLAY&&timing.remaining)return;
     about.next=0;
     if(forward&&desk.next_section>=0){
         desk.last_section=desk.section;desk.section=desk.next_section;desk.next_section=-1;
@@ -72,8 +74,18 @@ static int settings_wheel(Bounds b,int wheel,int x){
     select_section(clamp_value(desk.section-wheel,0,SECTIONS-1));
     return 1;
 }
-static int settings_close(void){sound_action(SOUND_CLOSE,0,0);about.next=0;about.offset=0;return 1;}
+static int settings_close(void){
+    if(desk.section==SEC_DISPLAY&&timing.remaining){
+        mode_confirm(0);
+        if(timing.remaining)return 0;
+    }
+    sound_action(SOUND_CLOSE,0,0);about.next=0;about.offset=0;return 1;
+}
 static void settings_key(int key,int mods){
+    if(desk.section==SEC_DISPLAY&&timing.remaining){
+        if(!(mods&KEY_REPEAT)&&(key==HID_ESC||key==HID_K))mode_confirm(key==HID_K);
+        return;
+    }
     if(desk.drag==DRAG_MONITOR){
         if(key==HID_ESC)desk.drag=DRAG_NONE;
         return;
@@ -133,6 +145,7 @@ static void settings_button(int action){
     }
 }
 static int settings_enabled(int action){
+    if(desk.section==SEC_DISPLAY&&timing.remaining)return 0;
     if(action==NAV_BACK)return desk.last_section>=0;
     if(action==NAV_NEXT)return desk.next_section>=0;
     if(action==NAV_UP)return desk.section!=SEC_SYSTEM;

@@ -1,6 +1,34 @@
 // Isolated controller records, never passed to a live driver.
 static UiMonitor mock_outputs[DISPLAY_MAX];
 static unsigned mock_heads,mock_revision,mock_detected,mock_applied,mock_refused;
+static UiMode mock_modes[UI_MODE_MAX];
+static unsigned mock_mode_head,mock_mode_count,mock_current,mock_before,mock_trial,mock_keep;
+static unsigned ui_mode_trial(void){return mock_trial;}
+static unsigned ui_modes(unsigned id,UiMode *out,unsigned *current){
+    if(id!=mock_mode_head)return 0;
+    memcpy(out,mock_modes,mock_mode_count*sizeof *out);
+    *current=mock_current;
+    return mock_mode_count;
+}
+static void mock_set_mode(unsigned choice){
+    for(unsigned i=0;i<mock_heads;i++)if(mock_outputs[i].id==mock_mode_head){
+        mock_outputs[i].width=mock_modes[choice].width;
+        mock_outputs[i].height=mock_modes[choice].height;
+    }
+    mock_current=choice;mock_revision++;
+}
+static int ui_try_mode(unsigned id,unsigned choice,unsigned rev){
+    assert(!desk.borrowed&&id==mock_mode_head&&choice<mock_mode_count&&rev==mock_revision);
+    if(mock_trial||mock_refused)return 0;
+    mock_before=mock_current;mock_trial=15;mock_set_mode(choice);
+    return 1;
+}
+static int ui_confirm_mode(int keep){
+    assert(!desk.borrowed&&mock_trial);
+    if(mock_refused)return 0;
+    if(keep)mock_keep++;else mock_set_mode(mock_before);
+    mock_trial=0;return 1;
+}
 static unsigned ui_display_revision(void){return mock_revision;}
 static unsigned ui_monitors(UiMonitor *out){
     memcpy(out,mock_outputs,mock_heads*sizeof *out);return mock_heads;

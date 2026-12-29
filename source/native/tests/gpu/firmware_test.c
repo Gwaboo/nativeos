@@ -79,20 +79,40 @@ int main(void){
     gpu_firmware();
     assert(gpu_count==2&&gpu_fb[0].mode.pixels==screen.pixels&&freed==1);
     assert(gpu_fb[0].hz==60&&!strcmp(gpu_fb[0].name,"Test panel"));
+    assert(gpu_timings[0].count==1&&gpu_timings[0].mode[0].clock_khz==148500);
+    assert(!gpu_timings[1].count);
     assert((uintptr_t)gpu_fb[1].mode.pixels==0x80000000&&!gpu_fb[1].hz);
     e[77]='X';
     assert(gpu_fb[0].name[0]=='T'); // no reference into firmware memory
     gpu_firmware();
-    assert(!gpu_fb[0].hz&&!gpu_fb[0].name[0]);
+    assert(!gpu_fb[0].hz&&!gpu_fb[0].name[0]&&!gpu_timings[0].count);
     e[77]='T';checksum(e);
     monitor[2].active=p->active;
     gpu_firmware();
-    assert(gpu_count==2&&!gpu_fb[0].name[0]&&!gpu_fb[0].hz);
+    assert(gpu_count==2&&!gpu_fb[0].name[0]&&!gpu_fb[0].hz&&!gpu_timings[0].count);
     monitor[2].active.Edid=NULL;
     count=12;
     gpu_firmware();
     assert(gpu_count==8&&gpu_fb[0].hz==60&&freed==4);
     puts("PASS primary-first GOP inventory, aliases, overlap, BLT-only, bounds and independent EDID");
+
+    // Separate monitors of the same resolution can advertise different rates.
+    uint8_t other[128];memcpy(other,e,sizeof other);
+    other[54]=0x02;other[55]=0x3a;
+    other[57]=0xd0;other[58]=0x72; // 720 horizontal blanking pixels
+    other[62]=16;other[65]=0x80;   // front porch 528, yielding 50 Hz
+    other[77]='R';checksum(other);
+    monitor[0].active=(EFI_EDID_ACTIVE_PROTOCOL){sizeof other,other};
+    gpu_firmware();
+    assert(gpu_timings[0].count==1&&gpu_timings[1].count==1);
+    assert(gpu_fb[0].hz==60&&gpu_fb[1].hz==50&&gpu_fb[1].name[0]=='R');
+    assert(gpu_timings[0].mode[0].htotal==2200&&gpu_timings[1].mode[0].htotal==2640);
+    other[77]=0;
+    assert(gpu_fb[1].name[0]=='R');
+    gpu_firmware();
+    assert(!gpu_timings[1].count&&!gpu_fb[1].hz&&gpu_timings[0].count==1);
+    monitor[0].active.Edid=NULL;
+    puts("PASS independent mode inventories across same-size GOP outputs");
 
     // Interlaced, mismatched, invalid sync, then conflicting progressive rates.
     const unsigned bad[][2]={{17,0x9e},{2,0x81},{9,0},{4,0x70}};
@@ -105,7 +125,7 @@ int main(void){
     e[126]=1;checksum(e);
     gpu_firmware();assert(!gpu_fb[0].hz);
     p->active.SizeOfEdid=256;
-    e[128]=2;e[130]=4;
+    e[128]=2;e[129]=3;e[130]=4;
     memcpy(e+132,timing,18);e[133]=0x30;
     checksum(e+128);gpu_firmware();
     assert(!gpu_fb[0].hz&&gpu_fb[0].name[0]=='T');

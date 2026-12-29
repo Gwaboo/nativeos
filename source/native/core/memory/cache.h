@@ -8,11 +8,7 @@ static MemoryTypes policy;
 static unsigned frame_type=MT_UNKNOWN;
 static uint64_t cache_excluded;
 static uint64_t frame_bytes(void){return (uint64_t)screen.pitch*screen.height*4;}
-static void cache_init(void){
-    CpuId cpu=cpu_leaf(1,0);
-#ifndef NATIVE_VM_TEST
-    if(!dell_skylake(cpu_leaf(0,0),cpu))return;
-#endif
+static void cache_snapshot(MemoryTypes *m,CpuId cpu){
     if((cpu.d&0x11020)!=0x11020||
        cpu_leaf(0x80000000,0).a<0x80000008)return;
     unsigned bits=cpu_leaf(0x80000008,0).a&255;
@@ -22,14 +18,39 @@ static void cache_init(void){
     uint64_t def=cpu_counter(0x2ff);
     unsigned count=cpu_counter(0xfe)&255;
     if(!(def&0x800)||!type_valid(def&255)||count>CACHE_REGIONS)return;
-    policy.mask=((1ULL<<bits)-1)&~4095ULL;
-    policy.pat=cpu_counter(0x277);
-    policy.def=def&255;
+    m->mask=((1ULL<<bits)-1)&~4095ULL;
+    m->pat=cpu_counter(0x277);
+    m->def=def&255;
     for(unsigned i=0;i<count;i++)
-        if(!region_add(&policy,cpu_counter(0x200+2*i),cpu_counter(0x201+2*i)))return;
-    if((cr3&policy.mask)>=(1ULL<<47))return;
-    policy.root=cr3&policy.mask;
-    frame_type=span_type(&policy,(uintptr_t)screen.pixels,frame_bytes());
+        if(!region_add(m,cpu_counter(0x200+2*i),cpu_counter(0x201+2*i)))return;
+    if((cr3&m->mask)>=(1ULL<<47))return;
+    m->root=cr3&m->mask;
+}
+// The allocator and PAT writer keep their existing platform restrictions.
+// Other Intel CPUs can still inspect the inherited mappings for display I/O.
+static MemoryTypes display_types;
+static const MemoryTypes *scanout_types=&policy;
+static void cache_init(void){
+    CpuId cpu=cpu_leaf(1,0);
+#ifndef NATIVE_VM_TEST
+    CpuId vendor=cpu_leaf(0,0);
+    if(!dell_skylake(vendor,cpu)){
+        int intel=vendor.b==0x756e6547&&vendor.d==0x49656e69&&vendor.c==0x6c65746e;
+        if(intel||(cpu.c&(1u<<31))){
+            cache_snapshot(&display_types,cpu);
+            scanout_types=&display_types;
+        }
+        return;
+    }
+#else
+    (void)display_types;
+#endif
+    cache_snapshot(&policy,cpu);
+    if(policy.root)frame_type=span_type(&policy,(uintptr_t)screen.pixels,frame_bytes());
+}
+static int display_mapping(uint64_t address,uint64_t bytes,int registers){
+    unsigned type=span_type(scanout_types,address,bytes);
+    return type==MT_UC||(!registers&&type==MT_WC);
 }
 // EFI_MEMORY_WB advertises capability. Only admit verified WB subranges
 // on supported hardware. Coalesce adjacent leaves into one allocator extent.

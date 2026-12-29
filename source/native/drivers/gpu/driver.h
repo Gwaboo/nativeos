@@ -1,5 +1,6 @@
 // Native display controller. The firmware owns link training at boot.
 // Only touch complete, validated scanouts after ExitBootServices.
+#include "family.h"
 #include "ports.h"
 #include "skylake.h"
 #include "bochs.h"
@@ -10,7 +11,7 @@ static struct {
     Device *device;
     volatile uint8_t *regs;
     uint64_t aperture,capacity,distance;
-    unsigned pending,front,retired,failures;
+    unsigned pending,front,retired,failures,relist;
     uint64_t deadline;
     NativeTimer confirm,latch;
 } gpu;
@@ -32,15 +33,24 @@ static void output_changed(void){
     surface->valid=0;
     if(shown(APP_SETTINGS))device_sync();
 }
+static void gpu_scan(int immediate);
+#include "modes.h"
 static int ui_arrange(const UiMonitor *out,unsigned n){
-    if(!out||painting||gpu.pending||gpu.debouncing||n<2)return 0;
-    if(gpu.regs){
-        int route[5];
-        if(skl_ports(gpu.regs,route)!=gpu.mask)return 0;
-        for(unsigned i=0;i<5;i++)if(route[i]!=gpu.route[i])return 0;
-    }
+    if(!out||painting||gpu.pending||gpu.debouncing||trial.phase||n<2||!mode_routes_live())return 0;
+    // When a tile is dropped, keep the pointer on the same physical
+    // pixel of the monitor that was under it, even if the origin moved.
+    const GpuHead *at=panel.pointer?output_at(panel.mx,panel.my):NULL;
+    GpuHead saved=at?*at:(GpuHead){0};
+    int x=panel.mx-(int)saved.x,y=panel.my-(int)saved.y;
     if(!apply_layout(&connected,out,n))return 0;
     output_changed();
+    for(unsigned i=0;at&&i<outputs.count;i++){
+        const GpuHead *o=outputs.heads+i;
+        if(o->fb.pixels==saved.fb.pixels){
+            panel.mx=o->x+x;panel.my=o->y+y;
+            break;
+        }
+    }
     return 1;
 }
 static void add_output(MonitorList *list,unsigned id,unsigned idx,const char *name){
@@ -62,9 +72,8 @@ static void add_output(MonitorList *list,unsigned id,unsigned idx,const char *na
 }
 static int extra_output(unsigned i){
     const Display *d=&gpu_fb[i].mode;
-    if(d->red_first!=gpu_fb[0].mode.red_first||!policy.root)return 0;
-    unsigned type=span_type(&policy,(uintptr_t)d->pixels,(uint64_t)d->height*d->pitch*4);
-    return type==MT_UC||type==MT_WC;
+    return d->red_first==gpu_fb[0].mode.red_first&&
+           display_mapping((uintptr_t)d->pixels,(uint64_t)d->height*d->pitch*4,0);
 }
 static unsigned surface_for(int pipe){
     if(pipe<0)return DISPLAY_MAX;
@@ -141,22 +150,24 @@ static void gpu_scan(int immediate){
     }
     gpu.debouncing=0;
     if(!changed&&monitor_revision)return;
+    if(trial.phase)mode_end();
     gpu.mask=mask;
     for(unsigned i=0;i<5;i++)gpu.route[i]=routes[i];
     if(monitor_revision)gpu.generation++;
     gpu_inventory();
 }
 static void ui_detect(void){
-    if(gpu.pending||painting)gpu_detect_later();
+    if(gpu.pending||painting||gpu_switching())gpu_detect_later();
     else gpu_scan(1);
 }
 static int intel_start(Device *d){
-    if(!d->assigned||d->id!=0x19128086||d->class_rev>>8!=0x030000||
-       !policy.root||d->length[0]<0xc4004||!(pci_read(d->key,4)&2)||
+    if(!d->assigned||!skylake_graphics(d->id)||d->class_rev>>8!=0x030000||
+       d->length[0]<0xc4004||!(pci_read(d->key,4)&2)||
        (d->bar[2]&9)!=8)return 0;
     uint64_t base=pci_base(d,0),fb=pci_base(d,2);
     if(base<0x100000||fb!=(uintptr_t)screen.pixels||base==fb||
-       (base&4095)||!cache_mmio(base,0xc4004))return 0;
+       (base&4095)||!display_mapping(base,0xc4004,1)||
+       !display_mapping(fb,frame_bytes(),0))return 0;
     gpu.regs=(volatile uint8_t *)(uintptr_t)base;
     gpu.aperture=fb;gpu.capacity=d->length[2];
     gpu.kind=GPU_INTEL;
@@ -165,7 +176,8 @@ static int intel_start(Device *d){
     return 1;
 }
 static int intel_back(uint64_t *distance){
-    if(gpu.pipe<0||!gpu.capacity||connected.count!=1||gpu_count!=1)return 0;
+    if(!skylake_programmable(gpu.device->id)||gpu.pipe<0||!gpu.capacity||
+       connected.count!=1||gpu_count!=1)return 0;
     uint64_t bytes=frame_bytes(),step=(bytes+0x3ffff)&~0x3ffffULL;
     uint64_t extent=step+bytes+136*4096;
     // BAR capacity alone does not convey ownership of a single GGTT page.
@@ -207,15 +219,18 @@ static void gpu_start(void){
     if(!distance)return;
     uint64_t back=(uintptr_t)screen.pixels+distance;
     if(back<distance||back>UINTPTR_MAX-frame_bytes())return;
-    unsigned type=span_type(&policy,back,frame_bytes());
-    if(type!=MT_UC&&type!=MT_WC)return;
+    if(!display_mapping(back,frame_bytes(),0))return;
     // One extra compact command list, allocated only when flipping is
     // possible. Each scanout page remembers its own previous scene.
     surface->scratch=(void *)(uintptr_t)pages_get((sizeof(SceneList)+4095)/4096,0);
     if(surface->scratch)gpu.distance=distance;
 }
 static int gpu_begin(void){
-    if(gpu.pending)return 0;
+    if(gpu.pending||gpu_switching()||trial.due)return 0;
+    if(gpu.relist&&!desk.borrowed){
+        gpu.relist=0;monitor_revision++;
+        if(shown(APP_SETTINGS))device_sync();
+    }
     if(gpu.rescan&&!desk.borrowed)gpu_scan(0);
     if(gpu.restore&&!desk.borrowed){
         gpu.restore=0;
@@ -266,6 +281,10 @@ static void gpu_present(void){
 }
 static void gpu_shutdown(void){
     timer_cancel(&gpu.confirm);timer_cancel(&gpu.latch);
+    if(trial.phase)mode_end();
+    if(gpu.kind==GPU_BOCHS&&bochs_matches(&gpu_fb[0].mode,gpu.front)&&
+       (bochs_boot.width!=screen.width||bochs_boot.height!=screen.height)&&
+       bochs_program(&bochs_boot))gpu_fb[0].mode=bochs_boot;
     if(gpu.distance){
         if(gpu.kind==GPU_BOCHS)bochs_present(0);
         else if(gpu.pipe>=0&&skl_flip_capable(gpu.regs,gpu.pipe,&gpu_fb[0].mode,0))

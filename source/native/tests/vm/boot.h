@@ -289,6 +289,76 @@ static void vm_remote_write(void *data){
     if(ws_remote_io(h,1,0,data,7,&n)||n!=7||ws_remote_close(h))
         stop("VM remote write");
 }
+// Query each new snapshot. The active mode can move within the list.
+static unsigned vm_mode_index(unsigned id,unsigned w,unsigned h,UiMode *target){
+    UiMode modes[UI_MODE_MAX];
+    unsigned current=UI_MODE_MAX,n=ui_modes(id,modes,&current);
+    if(n<2||n>UI_MODE_MAX||current>=n||modes[current].width!=screen.width||
+       modes[current].height!=screen.height||modes[current].millihz)
+        stop("VM GPU mode inventory");
+    unsigned pick=UI_MODE_MAX;
+    for(unsigned i=0;i<n;i++){
+        UiMode m=modes[i];
+        if(m.millihz)stop("VM DISPI invented refresh");
+        int smaller=m.width<=screen.width&&m.height<=screen.height&&
+                    (m.width<screen.width||m.height<screen.height);
+        if(w?(m.width==w&&m.height==h):smaller)pick=i;
+    }
+    if(pick==UI_MODE_MAX||pick==current)stop("VM GPU missing mode");
+    if(target)*target=modes[pick];
+    return pick;
+}
+static void vm_mode_geometry(unsigned w,unsigned h,int redraw){
+    if(!bochs_y||!surface->scratch||gpu.failures||screen.width!=w||screen.height!=h||
+       outputs.count!=1||outputs.heads[0].fb.width!=w||outputs.heads[0].fb.height!=h)
+        stop("VM GPU desktop geometry");
+    volatile uint16_t *d=bochs_y-BGA_Y;
+    if(d[BGA_WIDTH]!=w||d[BGA_HEIGHT]!=h||d[BGA_PITCH]!=screen.pitch||d[BGA_BPP]!=32||
+       d[BGA_ROWS]<2*h||d[BGA_X]||d[BGA_Y]!=gpu.front*h||(d[BGA_ENABLE]&0x43)!=0x41)
+        stop("VM GPU live DISPI mode");
+    if(!redraw)return;
+    unsigned page=gpu.front,before=gpu.retired;
+    desktop_draw();
+    if(!panel_valid||painting||gpu.retired!=before+1||gpu.front==page||d[BGA_Y]!=gpu.front*h)
+        stop("VM GPU resized desktop pan");
+}
+static void vm_modes(void){
+    if(!clock_ready||ui_mode_trial()||shown(APP_SETTINGS))stop("VM GPU trial setup");
+    Display boot=screen;
+    unsigned id=connected.monitors[0].id,rev=ui_display_revision();
+    UiMode target;
+    unsigned small=vm_mode_index(id,0,0,&target);
+    if(ui_try_mode(id,small,rev+1)||ui_mode_trial()||ui_display_revision()!=rev)
+        stop("VM GPU accepted stale revision");
+    vm_mode_geometry(boot.width,boot.height,0);
+    if(!ui_try_mode(id,small,rev)||!ui_mode_trial()||ui_display_revision()==rev)
+        stop("VM GPU start trial");
+    unsigned w=target.width,h=target.height;
+    vm_mode_geometry(w,h,1);
+    if(!ui_confirm_mode(1)||ui_mode_trial())stop("VM GPU keep");
+    vm_mode_geometry(w,h,0);
+
+    // Explicit revert and deadline expiry must both restore the *kept*
+    // smaller mode. The timeout belongs to the driver, outside Settings.
+    for(unsigned pass=0;pass<3;pass++){
+        unsigned original=vm_mode_index(id,boot.width,boot.height,NULL);
+        if(!ui_try_mode(id,original,ui_display_revision())||!ui_mode_trial())
+            stop("VM GPU retry boot mode");
+        vm_mode_geometry(boot.width,boot.height,0);
+        if(pass==1){
+            if(shown(APP_SETTINGS)||!timer_cancel(&trial.timer))stop("VM GPU trial timer");
+            trial.deadline=ticks();trial.due=1;gpu_service();
+        }else if(!ui_confirm_mode(pass==2))stop("VM GPU confirm");
+        if(ui_mode_trial()||timer_cancel(&trial.timer))stop("VM GPU stuck trial");
+        if(pass<2)vm_mode_geometry(w,h,0);
+    }
+    vm_mode_geometry(boot.width,boot.height,1);
+    if(screen.pitch!=boot.pitch||screen.red_first!=boot.red_first)
+        stop("VM GPU boot pitch or format");
+    // A full TCG redraw can cross a telemetry deadline. Retire due
+    // callbacks before the following interrupt delivery test.
+    timer_dispatch(ticks());
+}
 static void vm_check(void){
     if(gpu.kind!=GPU_BOCHS||!bochs_y||!surface->scratch||gpu.retired<2||
        gpu.failures||outputs.count!=1||connected.count!=1||*bochs_y!=gpu.front*screen.height)
@@ -297,6 +367,7 @@ static void vm_check(void){
     desktop_draw();
     if(gpu.retired!=before+1||gpu.front==page||*bochs_y!=gpu.front*screen.height)
         stop("VM GPU page switch");
+    vm_modes();
     vm_irq_check();
     vm_timer_check();
     vm_suspend_check();

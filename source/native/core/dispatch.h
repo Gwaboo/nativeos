@@ -17,6 +17,7 @@ static int engine_dispatch(void){
     unsigned was_awake=timers.woke;
     int dispatched=timer_dispatch(ticks());
     if(dispatched==TIMER_WOKE)return 1;
+    if(trial.due)gpu_service();
     if(wifi.scanning&&!power_pending)radio_turn(ticks(),1);
     if(io_work){
         Engine turn={ticks(),0};
@@ -37,7 +38,7 @@ static int engine_dispatch(void){
         paint_charts=0;
         desk.dirty=1;
     }
-    desktop_service();
+    if(!gpu_switching())desktop_service();
     if(!was_awake&&timers.woke)return 1;
     // A callback may have become due ahead of the waiting command during
     // a device turn. Keep the limit of one callback batch per dispatch.
