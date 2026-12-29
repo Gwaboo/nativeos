@@ -8,12 +8,14 @@ typedef struct {
     EduPort port;
     EngineChannel channel;
     Device *device;
-    unsigned index,ticket,expired,draining,quarantined;
+    unsigned index,ticket,expired,draining,quarantined,attached;
 } Module;
 _Static_assert(sizeof(Module)<=4096,"driver control page");
+_Static_assert(MAX_DEVICES<=UINT8_MAX,"PCI owner index");
 enum { MODULE_WORDS=(MAX_DEVICES+63)/64 };
 static struct {
     Module *slot[MAX_DEVICES];
+    uint8_t owner[MAX_DEVICES];
     uint64_t pending[MODULE_WORDS],ready[MODULE_WORDS],irq;
     unsigned count,generation,locked,more,waiting;
 } modules;
@@ -54,27 +56,4 @@ static int module_submit(Module *m,ModuleImage *image){
     modules.waiting++;
     return 1;
 }
-static int module_supports(unsigned profile,Device *d){
-    if(profile==ND_EDU)return edu_available(d);
-    unsigned bar=profile==ND_PCH?0:5;
-    return module_sensor(profile,d->id,d->class_rev)&&d->assigned&&
-           d->length[bar]>=(bar?16u:12u)&&pci_base(d,bar)>=0x100000;
-}
-static int module_input(unsigned profile,Module *m,uint32_t *value){
-    Device *d=m->device;
-    if(!module_supports(profile,d))return 0;
-    if(profile==ND_EDU)return edu_invert(&m->port,0x3144524e,value);
-    unsigned bar=profile==ND_PCH?0:5;
-    if(pci_read(d->key,8)!=d->class_rev||pci_read(d->key,16+4*bar)!=d->bar[bar]||
-       ((d->bar[bar]&6)==4&&(bar==5||pci_read(d->key,20+4*bar)!=d->bar[bar+1])))return 0;
-    volatile UINT8 *p=mapped(d,bar,bar?16:12);
-    if(!p)return 0;
-    if(profile==ND_PCH){
-        if(!(p[8]&1))return 0;
-        *value=(*(volatile UINT16 *)p)&511;
-    }else{
-        if(!(mm32(p,4)&0x80000000u))return 0;
-        *value=mm32(p,12);
-    }
-    return 1;
-}
+#include "pci.h"

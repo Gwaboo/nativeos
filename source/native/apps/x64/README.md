@@ -2,7 +2,7 @@
 
 Press **F3**, type `app c` and press Enter. Choose **Run → Run x86-64** in Notepad. **Ten ticks** opens in a standard desktop window. Space pauses or resumes, Enter restarts and Esc closes it. The sample stays in Notepad for editing. To save the executable, use **Run → Build .nx64...** and choose a new path. Open the saved file in Files and confirm **Run**, or use `app run /workspace/Documents/Ticks.nx64` in Console.
 
-The development image is experimental. Use trusted inputs in a disposable UEFI VM. The transition code has functional tests on QEMU. It has no independent security assessment or physical Dell validation.
+The development image is experimental. Use trusted inputs in a disposable UEFI VM. QEMU tests cover program launch, preemption and memory permissions. On an OptiPlex 3050, Native 21.4 also ran the three bundled hardware readers through the same user-mode transition. These functional tests do not establish security against untrusted programs.
 
 ## What runs where
 

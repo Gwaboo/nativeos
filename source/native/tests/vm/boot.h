@@ -680,10 +680,20 @@ static void vm_check(void){
     if(paint_charts)stop("VM deferred redraw lost");
     // Stretch the admission budget for TCG. An early device wake must
     // preserve the timer, and a later replacement cannot slide the guard.
+    // A settings save or display timer from the preceding desktop test
+    // can precede both synthetic deadlines. Deliver that work normally
+    // before testing the order of TCP against the command timer alone.
+    UINT64 setup_limit=ticks()+hz;
+    while(timers.head&&tick_before(timers.head->due,ticks()+ticks_ms(6))){
+        if(!tick_before(ticks(),setup_limit))stop("VM guard setup busy");
+        UINT64 next=timers.head->due;
+        if(tick_before(ticks(),next))engine_wait(next,0);
+        engine_dispatch();
+    }
     UINT64 budget=turn_budget;
     turn_budget=ticks_ms(10);
     UINT64 deadline=ticks()+ticks_ms(4);
-    if(!timer_at_ticks(deadline,&command_wake))stop("VM guard setup");
+    if(!timer_at_ticks(deadline,&command_wake)||timers.head!=&command_wake)stop("VM guard setup");
     tcp_due=deadline-ticks_ms(1);
     if(defer_turn())stop("VM guard over TCP");
     tcp_due=0;

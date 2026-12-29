@@ -3,7 +3,7 @@
 #define NATIVE_NRD1_H
 enum { ND_MAGIC=0x3144524e, ND_ABI=1 };
 enum { ND_IDENTIFY, ND_ATTACH, ND_REQUEST, ND_COMPLETE, ND_DETACH };
-enum { ND_EDU=1, ND_PCH, ND_SATA };
+enum { ND_EDU=1, ND_PCH, ND_SATA, ND_PCI };
 enum { ND_IDLE, ND_TRANSFER };
 typedef struct {
     unsigned magic, abi, event, profile, id, class_rev, generation, input, op, value, state[8];
@@ -11,6 +11,14 @@ typedef struct {
 } NativeDriver;
 #define ND_MAIL ((volatile NativeDriver *)0x42fe00)
 #define driver_state (ND_MAIL->state)
+// Optional extension immediately after the original 164-byte NRD1 mailbox.
+// The match is read at identification only. Each PCI event receives a
+// fresh snapshot of standard fields, with no BAR or DMA addresses.
+typedef struct {unsigned cls, mask, first, last;} NativePciMatch;
+enum { ND_PCI_MSI=1, ND_PCI_MSIX=2, ND_PCI_SUBSYSTEM=4 };
+typedef struct {unsigned command, status, subsystem, flags;} NativePciInfo;
+typedef struct {NativePciMatch match; NativePciInfo info;} NativePci;
+#define ND_PCI_DATA ((volatile NativePci *)(ND_MAIL+1))
 
 static inline unsigned driver_event(void){return ND_MAIL->event;}
 static inline unsigned driver_input(void){return ND_MAIL->input;}
@@ -37,6 +45,22 @@ static inline void driver_match(unsigned vendor,unsigned device){
     if(driver_event()==ND_IDENTIFY)
         ND_MAIL->value=(vendor&0xffffu)|(device<<16);
 }
+static inline void driver_pci_class(unsigned cls,unsigned mask){
+    if(driver_event()==ND_IDENTIFY){
+        ND_PCI_DATA->match.cls=cls;
+        ND_PCI_DATA->match.mask=mask;
+    }
+}
+static inline void driver_pci_revision(unsigned first,unsigned last){
+    if(driver_event()==ND_IDENTIFY){
+        ND_PCI_DATA->match.first=first;
+        ND_PCI_DATA->match.last=last;
+    }
+}
+static inline unsigned driver_pci_vendor(void){return ND_MAIL->id&65535u;}
+static inline unsigned driver_pci_device(void){return ND_MAIL->id>>16;}
+static inline unsigned driver_pci_rev(void){return ND_MAIL->class_rev&255u;}
+static inline const volatile NativePciInfo *driver_pci_info(void){return &ND_PCI_DATA->info;}
 static inline void driver_status(const char *text){
     driver_copy(ND_MAIL->status,text,64);
 }

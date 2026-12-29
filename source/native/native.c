@@ -74,6 +74,7 @@ static const char *settings_warning;
 #include "drivers/nvme/nv_irq.h"
 #include "drivers/nvme/owners.h"
 #include "platform/platform.h"
+#include "drivers/iommu/vtd.h"
 #include "drivers/audio/hda.h"
 #include "drivers/wifi/iwl8265.h"
 #include "filesystem/ntfs/native.h"
@@ -98,7 +99,15 @@ static void module_service(void);
 static int module_shutdown(void);
 #include "core/dispatch.h"
 #include "apps/x64/runtime.h"
+// Only unowned functions may accept a local PCI driver. Ignore the
+// binding being considered here so replacement rechecks built-in ownership.
+static int module_reserved(const Device *d){
+    return !d||gpu_name(d)||(d->key==nic_key&&bar)||(d->key==nv.pci&&d->id==nv.id)||
+           xhost_for(d)||wifi.dev==d||(d->class_rev>>16)==0x0403;
+}
 #include "drivers/modules/runtime.h"
+#include "services/reports/modules.h"
+#include "drivers/modules/check.h"
 #include "network/dhcp.h"
 #ifdef NATIVE_VM_TEST
 #include "tests/vm/boot.h"

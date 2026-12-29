@@ -31,7 +31,7 @@ The cross linker adds only the referenced memory and text helpers. The last 512 
 
 The x86-64 target also provides [`<driver.h>`](include/driver.h). Open Console with **F3** and type `driver example sata`. Choose **Run → Build .nx64...** in Notepad and save to `/workspace/Documents/Sata.nx64`. Back in Console, use `driver load /workspace/Documents/Sata.nx64`. The local driver loader selects compatible hardware. Use `driver list` for slot numbers, `driver run N` to request a new sample and `driver unload N` to detach. Use a disposable VM and trusted examples during development.
 
-Drivers and windows share the NX64 image format. The driver loader uses a private 164-byte NRD1 mailbox at `0x42fe00` in place of the window mailbox. Use the driver API alone in a driver. The RV64 target has neither API.
+Drivers and windows share the NX64 image format. The driver loader uses a private 164-byte NRD1 mailbox at `0x42fe00` in place of the window mailbox. An optional 32-byte PCI extension follows it. Existing NRD1 fields keep their offsets. Use the driver API alone in a driver. The RV64 target has neither API.
 
 Call `driver_bind(profile, name)` at the start of each turn, keep the identity stable and return zero from `main` for success. The name holds up to 24 printable ASCII characters. `driver_status(text)` publishes up to 64 characters. `driver_state[0]` through `driver_state[7]` provide eight unsigned words between turns.
 
@@ -41,6 +41,10 @@ Call `driver_bind(profile, name)` at the start of each turn, keep the identity s
 | `ND_ATTACH`, `ND_REQUEST` | Process the first or next sample. Only EDU can request a one-word round trip with `driver_transfer(value)`. Return immediately. |
 | `ND_COMPLETE` | Read the returned word with `driver_input()`. The host owns the DMA buffer and interrupt. |
 | `ND_DETACH` | Return without requesting new work. |
+
+The [PCI sample](../examples/pci.c) uses `driver_bind(ND_PCI, "PCI SMBus")` and `driver_pci_class(0x0c0500, 0xffff00)` to select an unclaimed SMBus controller regardless of its programming interface. Use `driver example pci` to open it. Change the class and mask or use `driver_match(vendor, device)` to select another function. At least one selector is required. Class and mask are 24-bit values with no class bits outside the mask. Optional `driver_pci_revision(first, last)` narrows the inclusive 0–255 revision range. The host combines every constraint during identification and reserves built-in devices for their existing owners.
+
+On attach and request, use `driver_pci_vendor()`, `driver_pci_device()` and `driver_pci_rev()` for the matched identity. The read-only `driver_pci_info()` snapshot contains the command and status words. The `flags` field reports `ND_PCI_MSI`, `ND_PCI_MSIX` and `ND_PCI_SUBSYSTEM` when available. Only type-zero headers supply the subsystem pair, with subsystem vendor in the low 16 bits. ND_PCI has no DMA, register write or raw configuration interface.
 
 The [SATA sample](../examples/sata.c) counts implemented ports in the AHCI mask, including empty ports. The [PCH sample](../examples/pch.c) converts a supported chipset's raw temperature reading to degrees Celsius. The [EDU sample](../examples/edu.c) checks each returned word against the value it previously submitted on a QEMU EDU device. The host tests execute the compiled examples against synthetic inputs, including a mismatched completion.
 

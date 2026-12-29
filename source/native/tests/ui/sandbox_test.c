@@ -118,6 +118,7 @@ static void check_drivers(void){
     assert(foreground()==APP_NOTEPAD&&pad.dirty&&pad.source&&!strcmp(pad.text,tiny_driver_edu));
     command("driver example sata");assert(!strcmp(pad.text,tiny_driver_edu));
     note_reset();command("driver example sata");assert(!strcmp(pad.text,tiny_driver_sata));
+    note_reset();command("driver example pci");assert(!strcmp(pad.text,tiny_driver_pci));
     note_reset();command("driver example pch");assert(!strcmp(pad.text,tiny_driver_pch));
     note_reset();
 #endif

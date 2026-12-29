@@ -12,9 +12,11 @@
 typedef uint8_t UINT8;
 typedef uint16_t UINT16;
 enum { MAX_DEVICES=128, DEVICE_FAILED, DEVICE_DRAINING, DEVICE_RUNNING, DEVICE_READY };
-typedef struct {uint32_t key,id,class_rev,assigned,bar[6],length[6];} Device;
+typedef struct {uint32_t key,id,class_rev,assigned,bar[6],length[6],msi,msix;} Device;
 typedef struct {unsigned irq,generation,status; const char *driver,*reason;} PciInfo;
 static Device devices[MAX_DEVICES];
+static Device *reserved;
+static int module_reserved(const Device *d){return d==reserved;}
 static unsigned device_count,power_pending,controls,spaces,ports,detached,completed,lines;
 static uint64_t module_irqs,now;
 static struct {int dirty;} desk;
@@ -39,8 +41,12 @@ static int pages_put(uintptr_t p){assert(p&&controls);controls--;free((void *)p)
 #define NATIVE_MODULE_EDU_H
 typedef struct {Device *dev; unsigned busy,word,done,uncertain;} EduPort;
 static int edu_available(Device *d){return d->id==0x11e81234&&d->assigned;}
+static unsigned deny;
+static const char *edu_bind_error(void){return "No DMA isolation.";}
 static int edu_bind(EduPort *p,Device *d){
     assert(!p->dev&&edu_available(d));
+    if(deny==1)return 0;
+    if(deny==2){p->dev=d;p->uncertain=1;ports++;return 0;}
     p->dev=d;ports++;return 1;
 }
 static int edu_invert(EduPort *p,uint32_t n,uint32_t *v){assert(p->dev);*v=~n;return 1;}
@@ -59,9 +65,14 @@ static int edu_unbind(EduPort *p){
     assert(ports);ports--;*p=(EduPort){0};return 1;
 }
 static uint32_t regs[4];
+static unsigned config[3],reads,absent_at;
 static uint32_t pci_base(Device *d,unsigned bar){return d->bar[bar];}
 static uint32_t pci_read(unsigned key,unsigned off){
     Device *d=devices+key;
+    if(++reads==absent_at)return UINT32_MAX;
+    if(off==4)return config[0];
+    if(off==12)return config[1];
+    if(off==0x2c)return config[2];
     if(off==8)return d->class_rev;
     if(off==0)return d->id;
     assert(off>=16&&off<=36);
@@ -86,20 +97,26 @@ static void nx_release(NxSpace *s){
     if(!s->tables)return;
     assert(spaces);spaces--;free(s->tables);*s=(NxSpace){0};
 }
+static NativePciMatch requested;
+static NativePciInfo observed;
+static uint32_t exact;
 static const char *nx_dispatch_limit(NxSpace *s,NxFrame *f,unsigned limit){
     assert(f->rip==NX_TEXT&&limit==4);
     NativeDriver *r=(NativeDriver *)(s->data+MODULE_MAIL);
+    NativePci *pci=(NativePci *)(r+1);
     assert(!r->magic&&!r->op&&!r->name[0]&&!r->status[0]);
     unsigned mode=s->code[1];
     r->magic=ND_MAGIC;r->abi=ND_ABI;r->profile=s->code[0];
     strcpy(r->name,mode==RENAMED?"v2":"v1");
     if(r->event==ND_IDENTIFY){
         assert(!r->generation&&!r->id&&!r->input);
+        assert(pci->match.last==255&&!pci->info.command&&!pci->info.flags);
+        if(r->profile==ND_PCI){pci->match=requested;r->value=exact;}
         if(mode==SPECIFIC)r->value=0xa1318086;
         return NULL;
     }
     assert(r->generation&&r->id);
-    if(r->event==ND_DETACH){detached++;return NULL;}
+    if(r->event==ND_DETACH){assert(!pci->info.flags&&!pci->info.subsystem);detached++;return NULL;}
     if(r->event==ND_COMPLETE){
         completed++;
         assert(r->input==r->state[0]);
@@ -107,6 +124,12 @@ static const char *nx_dispatch_limit(NxSpace *s,NxFrame *f,unsigned limit){
         strcpy(r->status,"Done");return NULL;
     }
     assert(r->event==ND_ATTACH||r->event==ND_REQUEST);
+    if(r->profile==ND_PCI){
+        observed=pci->info;
+        // Modifying the private copy cannot expand permissions or affect
+        // the next event's observation.
+        memset(pci,0xff,sizeof(*pci));
+    }
     if(mode==REJECT)f->rax=1;
     if(mode==CRASH)return "Guest fault";
     if(mode==WRONG_PROFILE)r->profile=ND_SATA;
@@ -125,6 +148,7 @@ static void clean(void){
     assert(!controls&&!spaces&&!ports&&!modules.count&&!modules.waiting&&!modules.locked);
     assert(!timers.head&&!timers.ready&&!module_ready());
     for(unsigned w=0;w<MODULE_WORDS;w++)assert(!modules.ready[w]&&!modules.pending[w]);
+    for(unsigned i=0;i<MAX_DEVICES;i++)assert(!modules.owner[i]&&!modules.slot[i]);
 }
 static void irq(void){
     module_irqs++;
@@ -141,6 +165,67 @@ static void policy(void){
     r.op=ND_IDLE;r.name[1]=1;assert(!ACCEPT());r.name[1]='e';
     memset(r.status,'x',sizeof r.status);assert(!ACCEPT());
 #undef ACCEPT
+    NativePciMatch f={.last=255};
+    assert(module_filter(ND_EDU,0,f)&&!module_filter(ND_PCI,0,f));
+    assert(module_filter(ND_PCI,0x12348086,f)&&!module_filter(ND_PCI,0x1234ffff,f));
+    f.mask=0xffff00;f.cls=0x0c0500;
+    assert(module_filter(ND_PCI,0,f));
+    f.first=256;assert(!module_filter(ND_PCI,0,f));
+    f.first=0;f.last=256;assert(!module_filter(ND_PCI,0,f));
+    f.last=255;f.cls++;assert(!module_filter(ND_PCI,0,f));
+    f.mask=UINT32_MAX;assert(!module_filter(ND_PCI,0,f));
+}
+static void generic(void){
+    device_count=4;
+    for(unsigned i=0;i<4;i++)
+        devices[i]=(Device){.key=i,.id=0x12348086+i,.class_rev=0x0c050000+(i<<8)+i,.msi=64,.msix=80};
+    reserved=devices;
+    requested=(NativePciMatch){.cls=0x0c0500,.mask=0xffff00,.first=0,.last=3};
+    config[0]=0x12340007;config[1]=0x800000;config[2]=0x1234abcd;
+    reads=0;
+    exact=devices[0].id;
+    load(0,ND_PCI,GOOD);assert(!reads);clean();
+    exact=0;
+    devices[1].class_rev|=4;
+    load(0,ND_PCI,GOOD);
+    Module *a=module_get(1);
+    assert(a&&a->device==devices+2&&module_owner(devices+2)==a);
+    assert(reads==6&&observed.command==7&&observed.status==0x1234);
+    assert(observed.subsystem==config[2]&&observed.flags==(ND_PCI_MSI|ND_PCI_MSIX|ND_PCI_SUBSYSTEM));
+    assert(!ports&&!timers.head&&a->image.filter.last==3&&a->image.filter.cls==requested.cls);
+    load(0,ND_PCI,GOOD);assert(module_get(2)->device==devices+3);
+    // A changed match cannot reassign an existing binding. Even a new
+    // image matching the current device cannot request DMA through ND_PCI.
+    unsigned gen=a->image.generation;
+    exact=devices[3].id;
+    load(1,ND_PCI,GOOD);assert(a->image.generation==gen);
+    exact=devices[2].id;
+    load(1,ND_PCI,BAD_OP);assert(a->image.generation==gen&&!ports);
+    load(1,ND_PCI,GOOD);assert(a->image.generation>gen);
+    // A bridge has no type-zero subsystem field. A refresh replaces the
+    // snapshot, including bytes which guest code deliberately corrupted.
+    reads=0;config[1]=0x10000;config[0]=0;
+    module_run(1);
+    assert(reads==5&&!observed.command&&!observed.status&&!observed.subsystem);
+    assert(observed.flags==(ND_PCI_MSI|ND_PCI_MSIX));
+    absent_at=reads+5;
+    module_run(1);assert(!module_get(1)&&module_get(2));
+    reserved=devices+3;reads=0;absent_at=0;
+    module_run(2);assert(!reads);clean();
+    reserved=NULL;exact=0;
+    requested=(NativePciMatch){.last=255};
+    load(0,ND_PCI,GOOD);assert(!reads);clean();
+}
+static void failed_bind(void){
+    device_count=1;devices[0]=(Device){.id=0x11e81234,.assigned=1};
+    unsigned was=detached;
+    deny=1;assert(!strcmp(load(0,ND_EDU,GOOD),"No DMA isolation."));clean();
+    deny=2;load(0,ND_EDU,GOOD);
+    Module *m=module_get(1);
+    assert(m&&m->draining&&m->quarantined&&!m->attached&&module_shutdown()<0);
+    assert(ports==1&&spaces==1&&module_owner(devices)==m);
+    deny=0;load(0,ND_EDU,GOOD);assert(modules.count==1);
+    m->port.uncertain=0;module_unload(1);assert(detached==was);clean();
 }
 static void sensors(void){
     device_count=2;
@@ -232,6 +317,7 @@ static void shared_irq(void){
     clean();
 }
 int main(void){
-    policy();sensors();lifecycle();shared_irq();
+    policy();sensors();generic();failed_bind();lifecycle();shared_irq();
+    puts("PASS declarative PCI matching, protected ownership, metadata refresh and failed DMA bind retention");
     puts("PASS NRD1 owner selection, failed replacement, IRQ fanout, expiry quarantine, late completion and shutdown");
 }

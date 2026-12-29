@@ -47,7 +47,7 @@ static void window_test(unsigned char *entry,NativeWindow *w){
 }
 static void driver_turn(unsigned char *entry,NativeDriver *m,unsigned profile,unsigned event,
                         unsigned input,const char *text,int rc){
-    static const char *const names[]={"","EDU DMA","PCH temperature","SATA ports"};
+    static const char *const names[]={"","EDU DMA","PCH temperature","SATA ports","PCI SMBus"};
     m->magic=m->abi=m->profile=0;
     m->event=event;m->input=input;
     m->generation=42;m->id=0x1234;m->class_rev=0x42;
@@ -68,7 +68,13 @@ static void driver_test(unsigned char *entry,NativeDriver *m,unsigned profile){
                    offsetof(NativeDriver,status)==97&&sizeof(NativeDriver)==164,"NRD1 layout");
     assert((uintptr_t)m==(uintptr_t)ND_MAIL);
     driver_turn(entry,m,profile,ND_IDENTIFY,0,"",0);
-    if(profile==ND_EDU){
+    if(profile==ND_PCI){
+        assert(ND_PCI_DATA->match.cls==0x0c0500&&ND_PCI_DATA->match.mask==0xffff00);
+        ND_PCI_DATA->info.command=0;
+        driver_turn(entry,m,profile,ND_ATTACH,0,"SMBus 1234:0000 rev 42  I/O off",0);
+        ND_PCI_DATA->info.command=1;
+        driver_turn(entry,m,profile,ND_REQUEST,0,"SMBus 1234:0000 rev 42  I/O on",0);
+    }else if(profile==ND_EDU){
         driver_turn(entry,m,profile,ND_ATTACH,0,"DMA pending",0);
         unsigned first=m->value;
         driver_turn(entry,m,profile,ND_COMPLETE,first,"DMA verified",0);
@@ -117,9 +123,9 @@ static void check(const char *s,int expected,const char *error){
     assert(!mprotect(rx,65536,PROT_READ|PROT_EXEC));
     int got=0;
     if(s==tiny_window_demo)window_test(rx+entry,(NativeWindow *)(rw+0xfe00));
-    else if(s==tiny_driver_edu||s==tiny_driver_pch||s==tiny_driver_sata)
+    else if(s==tiny_driver_edu||s==tiny_driver_pch||s==tiny_driver_sata||s==tiny_driver_pci)
         driver_test(rx+entry,(NativeDriver *)(rw+0xfe00),
-                    s==tiny_driver_edu?ND_EDU:s==tiny_driver_pch?ND_PCH:ND_SATA);
+                    s==tiny_driver_edu?ND_EDU:s==tiny_driver_pch?ND_PCH:s==tiny_driver_sata?ND_SATA:ND_PCI);
     else got=call_main(rx+entry);
     memcpy(output,rw+65536-sizeof output,sizeof output);
     assert(!output[47]);
@@ -140,6 +146,7 @@ int main(void){
     check(tiny_driver_edu,0,NULL);
     check(tiny_driver_pch,0,NULL);
     check(tiny_driver_sata,0,NULL);
+    check(tiny_driver_pci,0,NULL);
     check("#include <driver.h>\n#include <driver.h>\nint main(void){"
           "driver_bind(ND_EDU,\"1234567890123456789012345\");"
           "driver_status(\"Line1\\nLine2\");"

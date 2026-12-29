@@ -50,7 +50,7 @@ This milestone tests both sides of the design. The desktop gives the app a windo
 | 3 | First independently built, trusted local app | Launch, stop and replace Elapsed from local storage with the same interface. The running EFI image and boot settings stay unchanged. |
 | 4–8 | Packages, distribution and development tools | Follow the gates below. Each step must work with its network source unavailable. |
 
-The host and disposable VM tests cover different parts of these gates. Version 21.3 extends the user-mode app runtime to local PCI driver callbacks. Physical Dell timing and teardown under load remain open.
+The host and disposable VM tests cover different parts of these gates. Version 21.4 adds PCI class, ID and revision matching and per-device DMA translation for EDU on Q35. On an OptiPlex 3050, 12 consecutive runs of `driver check` released all 36 bindings. Free managed memory was unchanged across the run. Mixed-load timing and teardown for the desktop in 2D remain open.
 
 ## What the proof established
 
@@ -138,7 +138,7 @@ Press **F3**, enter `app c`, and choose **Run → Run x86-64**. A [locally compi
 
 The [driver extension](../drivers/audio/README.md) loads signed preview instructions after matching the audio hardware. Each stream retains its own copy until preparation ends. The built-in driver keeps the controller, IRQs and DMA pages.
 
-[Local PCI drivers](../drivers/modules/README.md) use separate x86-64 address spaces. A host adapter grants specific operations on one matched device. QEMU EDU supports DMA and interrupts. PCH and AHCI expose read-only values. Replacement validates a candidate before releasing the previous image. Unload waits for hardware to release its buffer, and an uncertain stop quarantines it. Other device types require additional host adapters.
+[Local PCI drivers](../drivers/modules/README.md) use separate x86-64 address spaces. A host adapter grants specific operations on one matched device. Generic drivers select unoccupied PCI functions by class, revision and optional ID. They can read a validated configuration snapshot. [QEMU EDU](../drivers/iommu/README.md) requires its own VT-d domain for data transfers. PCH and AHCI expose read-only values. Replacement validates a candidate before releasing the previous image. Unload waits for hardware to release its buffer, and an uncertain stop quarantines it. Other device types require additional host adapters.
 
 Use `elapsed stats` for live instances, alarms, skipped periods, worst delivery delay and longest step in core-0 TSC ticks. The private allocation count excludes code linked into the host, package cache and renderer.
 

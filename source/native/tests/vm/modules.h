@@ -14,6 +14,7 @@ static void vm_driver_build(const char *example,const char *source){
     note_reset();
     desktop_key(HID_W,MOD_CTRL);vm_elapsed_pump();
 }
+#ifndef NATIVE_VM_NO_IOMMU
 static void vm_driver_wait(void){
     UINT64 end=ticks()+3*hz;
     while(modules.waiting){
@@ -22,15 +23,43 @@ static void vm_driver_wait(void){
         if(modules.waiting)engine_wait(end,0);
     }
 }
+#endif
 static void vm_modules(void){
-    vm_driver_build("example edu",NULL);
-    UINT64 before=available,irq=module_irqs;
+    vm_driver_build("example pci",NULL);
     terminal_driver("load " VM_MODULE);
     Module *a=module_get(1);
+    if(!a||a->image.profile!=ND_PCI||!begins(a->image.status,"SMBus ")||
+       (a->device->class_rev>>16)!=0x0c05||a->port.dev||vtd_count())stop("VM PCI match");
+    terminal_driver("run 1");
+    if(module_get(1)!=a||!begins(a->image.status,"SMBus "))stop("VM PCI query");
+    terminal_driver("unload 1");
+    if(modules.count||ws_change(13,VM_MODULE,NULL))stop("VM PCI cleanup");
+    terminal_driver("check");
+    if(modules.count||!same_text(term.lines[(term.written+95)%96],
+        "Driver check | passed 2 | skipped 1 | failed 0"))stop("VM PCI diagnostics");
+    vm_driver_build("example edu",NULL);
+    UINT64 before=available;
+#ifdef NATIVE_VM_NO_IOMMU
+    terminal_driver("load " VM_MODULE);
+    if(modules.count||available!=before||vtd_count()||
+       !begins(term.lines[(term.written+95)%96],"EDU needs")||ws_change(13,VM_MODULE,NULL))
+        stop("VM unprotected DMA admission");
+#else
+    UINT64 irq=module_irqs;
+    if(!vtd.ready)stop(vtd_status());
+    terminal_driver("load " VM_MODULE);
+    a=module_get(1);
     if(!a)stop(term.lines[(term.written+95)%96]);
     terminal_driver("load " VM_MODULE);
     Module *b=module_get(2);
     if(!b)stop(term.lines[(term.written+95)%96]);
+    ChannelCount counts={0};
+    ModuleCounts view=module_counts(&counts);
+    if(view.loaded!=2||view.dma!=2||view.isolated!=2||view.quarantined||vtd_count()!=2||
+       !vtd_live(a->device,(uintptr_t)a->port.page)||!vtd_live(b->device,(uintptr_t)b->port.page)||
+       vtd_owned(a->device,(uintptr_t)b->port.page)||
+       (uintptr_t)a->port.page==VTD_IOVA||(uintptr_t)b->port.page==VTD_IOVA)
+        stop("VM driver translation");
     if(a->device==b->device||a->port.page==b->port.page||
        a->image.space.tables==b->image.space.tables)stop("VM driver resource alias");
     terminal_driver("load " VM_MODULE);
@@ -69,6 +98,8 @@ static void vm_modules(void){
     vm_driver_wait();
     if(module_shutdown()!=1||module_get(1)||modules.count||modules.waiting||
        available!=before||ws_change(13,VM_MODULE,NULL))stop("VM driver release");
+    if(vtd_count())stop("VM driver grant leak");
+#endif
     vm_driver_build("example sata",NULL);
     terminal_driver("load " VM_MODULE);
     a=module_get(1);

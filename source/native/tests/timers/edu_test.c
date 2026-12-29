@@ -1,5 +1,4 @@
-// Synthetic PCI config space, MMIO and DMA. The test runner links host
-// binaries without PIE so the static page also fits the EDU 28-bit mask.
+// Emulate PCI and per-device IOVA translation independently.
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -14,7 +13,7 @@ static Device dev={.key=0x80003000,.id=0x11e81234,.class_rev=0x00ff0010,
 static _Alignas(4096) uint32_t page[1024];
 static _Alignas(8) uint32_t mm[40];
 static uint32_t cfg[64],initial[64],stored;
-static unsigned fail_vector,high,owned,stuck;
+static unsigned fail_vector,unavailable,owned,stuck,refuse_revoke;
 static uint32_t pci_read(uint32_t key,unsigned off){
     assert(key==dev.key&&off<256);
     return cfg[off/4];
@@ -43,17 +42,21 @@ static uint32_t mm32(volatile uint8_t *p,unsigned off){
     if(off==0x24){if(!stuck)mm[9]&=~mm[25];mm[25]=0;}
     return mm[off/4];
 }
-static uint64_t pages_get(unsigned n,int dma32){
-    assert(n==1&&dma32&&!owned);
+enum { VTD_IOVA=4096 };
+static uintptr_t vtd_grant(const Device *d){
+    assert(d==&dev&&!owned&&!(cfg[1]&4));
+    if(unavailable)return 0;
     owned=1;
-    return high?(1u<<28):(uintptr_t)page;
+    return (uintptr_t)page;
 }
-static int pages_put(uint64_t base){
-    assert(owned&&base==(high?(1u<<28):(uintptr_t)page));
+static int vtd_live(const Device *d,uintptr_t base){
+    return d==&dev&&base==(uintptr_t)page&&owned;
+}
+static int vtd_revoke(const Device *d,uintptr_t base){
+    assert(vtd_live(d,base)&&!(cfg[1]&4));
+    if(refuse_revoke)return 0;
+    memset(page,0,sizeof page);
     owned=0;return 1;
-}
-static int cache_dma(const void *base,uint64_t size){
-    return (uintptr_t)base==(high?(1u<<28):(uintptr_t)page)&&size==4096;
 }
 #include "drivers/modules/edu.h"
 
@@ -61,10 +64,10 @@ static void complete(EduPort *p){
     volatile uint64_t *dma=edu_dma(p);
     assert(owned&&dma[2]==4&&!mm[9]);
     if(p->phase==EDU_OUT){
-        assert(dma[0]==(uintptr_t)page&&dma[1]==EDU_RAM&&dma[3]==5);
+        assert(dma[0]==VTD_IOVA&&dma[1]==EDU_RAM&&dma[3]==5);
         stored=page[0];
     }else{
-        assert(p->phase==EDU_IN&&dma[0]==EDU_RAM&&dma[1]==(uintptr_t)(page+1)&&dma[3]==7);
+        assert(p->phase==EDU_IN&&dma[0]==EDU_RAM&&dma[1]==VTD_IOVA+4&&dma[3]==7);
         page[1]=stored;
     }
     dma[3]&=~1ULL;
@@ -84,7 +87,11 @@ int main(void){
     bad=dev;bad.class_rev++;assert(!edu_available(&bad));
     assert(!edu_bind(&p,&dev));clean(&p);
     mm[0]=0x010000ed;
-    high=1;assert(!edu_bind(&p,&dev));clean(&p);high=0;
+    unavailable=1;assert(!edu_bind(&p,&dev)&&strstr(edu_bind_error(),"VT-d"));clean(&p);unavailable=0;
+    fail_vector=refuse_revoke=1;
+    assert(!edu_bind(&p,&dev)&&p.dev==&dev&&owned&&!(cfg[1]&4));
+    assert(edu_unbind(&p)<0&&owned);
+    refuse_revoke=0;assert(edu_unbind(&p)==1);clean(&p);
     fail_vector=1;assert(!edu_bind(&p,&dev));clean(&p);fail_vector=0;
     assert(edu_bind(&p,&dev)&&!edu_bind(&other,&dev));
     assert(edu_invert(&p,31,&v)&&v==~31u);
@@ -94,6 +101,12 @@ int main(void){
     complete(&p);
     assert(edu_complete(&p,&v)==1&&v==42&&edu_unbind(&p)==1);clean(&p);
 
+    cfg[1]|=4;
+    assert(edu_bind(&p,&dev)&&edu_submit(&p,77));
+    complete(&p);refuse_revoke=1;
+    assert(edu_unbind(&p)<0&&owned&&!(cfg[1]&4)&&page[0]==77);
+    refuse_revoke=0;
+    assert(edu_unbind(&p)==1&&!page[0]&&!page[1]);clean(&p);
     // Cancel on both sides of the turnaround. Nothing can reuse the page
     // until the controller is idle and the latched completion is cleared.
     for(unsigned phase=EDU_OUT;phase<=EDU_IN;phase++){

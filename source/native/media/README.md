@@ -18,13 +18,17 @@ a new executable. Launch it in Files by selecting Open and confirming Run.
 In Console, "app example" launches the interpreted countdown and "app edit"
 opens its source in Notepad.
 
-Press F3 and enter "driver example edu" to open a local PCI driver.
-Choose Run > Build .nx64... and save as /workspace/edu.nx64. With a QEMU
-EDU device attached, enter "driver load /workspace/edu.nx64" in Console.
-Use "driver list" to check for DMA verified, then "driver unload 1" with
-the reported slot number. The "sata" and "pch" examples read port and
-temperature data on compatible systems. Use trusted local code only.
+Press F3 and enter "driver check" to compile the three bundled readers,
+test each available controller and release the temporary bindings.
+Enter "driver example pci" to open the SMBus reader in Notepad.
+Choose Run > Build .nx64... and save as /workspace/pci.nx64. Return to
+Console and enter "driver load /workspace/pci.nx64". Use "driver list",
+then "driver unload 1" with the actual slot number. Use trusted code only.
 Local bindings last until unload or shutdown.
+
+The EDU driver requires a QEMU Q35 virtual machine with the following
+options for isolated DMA. Use "dma" to inspect the current state.
+-machine q35 -device intel-iommu,intremap=off,caching-mode=off -device edu
 
 The bundled catalogue works offline with the clock set between January
 2026 and December 2028. A live session loses all files on shutdown.

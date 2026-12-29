@@ -39,7 +39,7 @@ python3 - "$dir/../examples" >> "$out/tiny.h" <<'PY'
 import json,pathlib,sys
 examples=pathlib.Path(sys.argv[1])
 print('#ifdef NATIVE_X64_WINDOWS')
-for name in ('window','edu','pch','sata'):
+for name in ('window','edu','pch','sata','pci'):
     symbol='tiny_window_demo' if name=='window' else 'tiny_driver_'+name
     demo=(examples/(name+'.c')).read_text(encoding='ascii')
     print('static const char '+symbol+'[]='+json.dumps(demo)+';')

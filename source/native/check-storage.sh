@@ -25,6 +25,12 @@ lab_first=$((288*2048))
 lab_count=$((2048*2048))
 sed -i "s/^#define LAB_FIRST .*/#define LAB_FIRST ${lab_first}ULL/;s/^#define LAB_COUNT .*/#define LAB_COUNT ${lab_count}u/" "$d/platform/optiplex.h"
 if [ "${NATIVE_VM_RESTART:-0}" = 1 ];then sed -i '1i#define NATIVE_VM_RESTART 1' "$d/native.c";fi
+remap=()
+case "${NATIVE_VM_IOMMU:-1}" in
+  1) remap=(-device intel-iommu,intremap=off,caching-mode=off);;
+  0) sed -i '1i#define NATIVE_VM_NO_IOMMU 1' "$d/native.c";;
+  *) echo "NATIVE_VM_IOMMU must be 0 or 1"; exit 1;;
+esac
 bash "$d/build.sh" 2>"$d/buildlog" || { tail -14 "$d/buildlog";exit 1; }
 truncate -s 32M "$d/second.img"
 mkfs.fat -F16 "$d/second.img" >/dev/null
@@ -125,7 +131,7 @@ echo "screendump $d/screen.ppm"; sleep .3; echo quit
 -drive if=pflash,unit=0,format=raw,readonly=on,file="$OVMF_CODE" \
 -drive if=pflash,unit=1,format=raw,file="$d/vars.fd" \
 -drive if=none,format=raw,id=int,file="$d/hd.img" -device nvme,drive=int,serial=TestOnly,addr=7,bootindex=1 \
--audiodev none,id=silent -device edu,addr=0x12 -device edu,addr=0x13 -device intel-hda,addr=6 -device hda-micro,audiodev=silent \
+-audiodev none,id=silent "${remap[@]}" -device edu,addr=0x12 -device edu,addr=0x13 -device intel-hda,addr=6 -device hda-micro,audiodev=silent \
 -device qemu-xhci,addr=5,id=x -device usb-kbd,id=keyboard,bus=x.0,port=1 -drive if=none,file="$d/usb.img",id=stick,format=raw \
 -drive if=none,file="$d/second.img",id=second,format=raw,readonly=on "${peers[@]}" -device usb-storage,id=drive3,drive=second,bus=peer1.0,port=2 \
 -drive if=none,file="$d/next.img",id=next,format=raw -device usb-hub,id=hub,bus=x.0,port=3 \
@@ -167,7 +173,11 @@ print("PASS screen saver blank frame, no repeated flips, USB mouse and keyboard 
 print("PASS sandbox workspace app, key events, safe replacement, timer cleanup and stop")
 print("PASS NX64 CPL3, private memory, guard faults, code protection, preemption and relaunch")
 print("PASS on-device TinyCC x86-64 build, save, reload and execution")
-print("PASS local NRD1 build, two EDU DMA bindings, IRQ, safe replacement, drain, shutdown and SATA inventory")
+print("PASS on-device PCI matching, ownership, read-only hardware check and SATA inventory")
+if os.environ.get("NATIVE_VM_IOMMU","1")=="0":
+    print("PASS DMA admission refused without a remapper")
+else:
+    print("PASS isolated VT-d domains, two EDU DMA bindings, IRQ, safe replacement, drain and shutdown")
 print("PASS x86-64 C window, alarm, keyboard, timeout recovery and concurrent Elapsed")
 print("PASS Start menu Elapsed, signed v2 reload, concurrent HD Audio, removal while running and reopen")
 print("PASS HD Audio codec discovery, DMA, volume preview, output and microphone mute")

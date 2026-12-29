@@ -7,11 +7,12 @@ static const char *module_unload(unsigned slot);
 static void module_list(void);
 
 static void terminal_driver_help(void){
+    terminal_line("driver check    Exercise bundled read-only PCI drivers");
     terminal_line("driver list | run N | unload N    N is the slot shown by driver list");
     terminal_line("driver load /workspace/name.nx64");
     terminal_line("driver replace N /workspace/name.nx64");
 #if defined(NATIVE_TINYCC) && defined(NATIVE_X64_WINDOWS)
-    terminal_line("driver example edu | pch | sata    Open C source in Notepad");
+    terminal_line("driver example pci | edu | pch | sata    Open C source in Notepad");
 #endif
 }
 static void terminal_driver_image(unsigned slot,const char *path){
@@ -24,15 +25,17 @@ static void terminal_driver_image(unsigned slot,const char *path){
 }
 static void terminal_driver(const char *cmd){
     if(desk.borrowed)return;
+    if(same_text(cmd,"check")){terminal_report(68);return;}
     if(same_text(cmd,"list")){module_list();return;}
     if(begins(cmd,"load ")){terminal_driver_image(0,cmd+5);return;}
 #if defined(NATIVE_TINYCC) && defined(NATIVE_X64_WINDOWS)
     if(begins(cmd,"example ")){
         const char *name=cmd+8;
-        const char *source=same_text(name,"edu")?tiny_driver_edu:
+        const char *source=same_text(name,"pci")?tiny_driver_pci:
+                           same_text(name,"edu")?tiny_driver_edu:
                            same_text(name,"pch")?tiny_driver_pch:
                            same_text(name,"sata")?tiny_driver_sata:NULL;
-        if(!source){terminal_line("Choose driver example edu, pch or sata.");return;}
+        if(!source){terminal_line("Choose driver example pci, edu, pch or sata.");return;}
         if(pad.dirty||pad.prompt){terminal_line("Save or close the current Notepad document first.");return;}
         note_reset();
         copy_text(pad.text,sizeof pad.text,source);

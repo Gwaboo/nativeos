@@ -4,10 +4,10 @@
 #ifndef NATIVE_MODULE_EDU_H
 #define NATIVE_MODULE_EDU_H
 #include <stdint.h>
-#include "core/memory/dma_pages.h"
+#include "core/dma.h"
 
 enum {
-    EDU_BAR_BYTES=1<<20, EDU_DMA_LIMIT=1<<28, EDU_RAM=0x40000,
+    EDU_BAR_BYTES=1<<20, EDU_RAM=0x40000,
     EDU_IRQ=0x100, EDU_RUN=1, EDU_READ=2, EDU_SIGNAL=4,
     EDU_IDLE=0, EDU_OUT=1, EDU_IN=2
 };
@@ -17,7 +17,7 @@ typedef struct {
     volatile uint32_t *page;
     uint32_t msi_lo,msi_hi;
     uint16_t command,msi_ctrl,msi_data;
-    uint8_t phase,draining;
+    uint8_t phase,draining,releasing;
 } EduPort;
 
 // Inventory only. QEMU EDU has one 32-bit BAR and a 64-bit MSI capability.
@@ -32,7 +32,7 @@ static int edu_present(Device *d){
 }
 static int edu_live(EduPort *p){
     Device *d=p->dev;
-    return edu_present(d)&&(pci_read(d->key,4)&6)==6&&
+    return edu_present(d)&&vtd_live(d,(uintptr_t)p->page)&&(pci_read(d->key,4)&6)==6&&
         pci_read(d->key,d->msi)==0x00810005&&mm32(p->regs,0)==0x010000ed;
 }
 static volatile uint64_t *edu_dma(EduPort *p){
@@ -54,28 +54,37 @@ static int edu_restore(EduPort *p){
         pci_read(key,m+4)==p->msi_lo&&pci_read(key,m+8)==p->msi_hi&&
         (uint16_t)pci_read(key,m+12)==p->msi_data;
 }
+// Admission and teardown share this retry point. If the hardware has
+// not confirmed revocation, keep both the slot and its exclusive page.
+static int edu_release(EduPort *p){
+    p->releasing=1;
+    if(!edu_present(p->dev)||!edu_restore(p)||!vtd_revoke(p->dev,(uintptr_t)p->page))return -1;
+    *p=(EduPort){0};
+    return 1;
+}
+static const char *edu_error;
+static const char *edu_bind_error(void){return edu_error;}
 static int edu_bind(EduPort *p,Device *d){
+    edu_error="PCI device unavailable.";
     if(p->dev||!edu_present(d)||pci_read(d->key,d->msi)!=0x00800005)return 0;
     unsigned key=d->key,m=d->msi;
     uint16_t cmd=pci_read(key,4);
     volatile uint8_t *r=device_mapping(d,0,EDU_BAR_BYTES,1);
     if(!r||mm32(r,0)!=0x010000ed||mm32(r,0x20)||mm32(r,0x24)||
        (*(volatile uint64_t *)(r+0x98)&EDU_RUN))goto reject;
-    // The default hardware mask is narrower than the DMA32 allocator.
-    // Refuse a page that could alias another physical address.
-    uintptr_t base=(uintptr_t)dma_pages(1);
-    if(!base)goto reject;
-    if(base>EDU_DMA_LIMIT-4096){
-        pages_put(base);goto reject;
-    }
+    // Leave bus mastering disabled until this requester has an isolated
+    // domain. A previous firmware setting cannot outlive the grant.
+    cmd&=~4u;
+    pci_write16(key,4,cmd|2);
+    if((pci_read(key,4)&6)!=2)goto reject;
+    uintptr_t base=vtd_grant(d);
+    if(!base){edu_error="EDU needs a private VT-d mapping. See dma.";goto reject;}
     *p=(EduPort){.dev=d,.regs=r,.page=(volatile uint32_t *)(uintptr_t)base,
         .command=cmd,.msi_ctrl=0x80,.msi_lo=pci_read(key,m+4),
         .msi_hi=pci_read(key,m+8),.msi_data=(uint16_t)pci_read(key,m+12)};
     pci_write16(key,4,cmd|6);
     if(device_vector(d,VECTOR_MODULE)==1&&edu_live(p))return 1;
-    // No address has been published to hardware at this point.
-    if(edu_present(d))edu_restore(p);
-    pages_put(base);*p=(EduPort){0};
+    edu_release(p);
     return 0;
 reject:
     if(edu_present(d)&&(uint16_t)pci_read(key,4)!=cmd)pci_write16(key,4,cmd);
@@ -92,8 +101,8 @@ static int edu_invert(EduPort *p,uint32_t input,uint32_t *output){
 static void edu_start(EduPort *p,unsigned phase){
     volatile uint64_t *dma=edu_dma(p);
     p->phase=phase;
-    dma[0]=phase==EDU_OUT?(uintptr_t)p->page:EDU_RAM;
-    dma[1]=phase==EDU_OUT?EDU_RAM:(uintptr_t)(p->page+1);
+    dma[0]=phase==EDU_OUT?VTD_IOVA:EDU_RAM;
+    dma[1]=phase==EDU_OUT?EDU_RAM:VTD_IOVA+sizeof(uint32_t);
     dma[2]=sizeof(uint32_t);
     dma_release();
     dma[3]=EDU_RUN|EDU_SIGNAL|(phase==EDU_IN?EDU_READ:0);
@@ -134,13 +143,11 @@ static int edu_complete(EduPort *p,uint32_t *output){
 static int edu_unbind(EduPort *p){
     if(!p->dev)return 1;
     p->draining=1;
+    if(p->releasing)return edu_release(p);
     if(!edu_live(p))return -1;
     if(edu_dma(p)[3]&EDU_RUN)return 0;
     if(p->phase&&!edu_ack(p))return -1;
-    if(mm32(p->regs,0x24)||!edu_restore(p))return -1;
-    p->page[0]=p->page[1]=0;
-    if(!pages_put((uintptr_t)p->page))return -1;
-    *p=(EduPort){0};
-    return 1;
+    if(mm32(p->regs,0x24))return -1;
+    return edu_release(p);
 }
 #endif
