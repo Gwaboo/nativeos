@@ -39,9 +39,9 @@ The boot processor owns packet processing and display updates. Device interrupts
 
 The [execution design](core/ENGINE.md) defines ownership, work limits, wakeups and the shared wait path for post-boot drivers.
 
-[Core 0](core/timers/clock.h) keeps the Native interrupt table active after verifying the local timer. [Device vectors](core/interrupts/vectors.h) use APIC priority class E and the local timer uses class F. The [assembly handlers](core/interrupts/irq.S) allow a timer to preempt a device handler before its end-of-interrupt acknowledgement. Their only application state is counters and a pending-work flag. Drivers retain ownership of their rings. [UEFI runtime calls](https://uefi.org/specs/UEFI/2.10/08_Services_Runtime_Services.html) temporarily run with the firmware interrupt table and maskable interrupts disabled.
+[Core 0](core/timers/clock.h) keeps the Native interrupt table active after verifying the local timer. [Device vectors](core/interrupts/vectors.h) use APIC priority class E and the local timer uses class F. The [assembly handlers](core/interrupts/irq.S) allow a timer to preempt a device handler before its end-of-interrupt acknowledgement. Their only application state is counters and a pending-work flag. Drivers retain ownership of their rings. Core 0 keeps this interrupt table and the caller's interrupt state during [UEFI runtime calls](https://uefi.org/specs/UEFI/2.11/02_Overview.html#x64-platforms). A service may temporarily mask interrupts. Native restores the incoming interrupt flag on return.
 
-The [VM harness](tests/vm/boot.h) checks timer delivery during active execution, restoration after a firmware time read, a timer nested inside a simulated Ethernet interrupt, and the pending-work check before waiting. Only the instrumented VM handler extends the test window. The VM has no physical Realtek controller.
+The [VM harness](tests/vm/boot.h) reads the live OVMF boot order and then injects a slow variable service. It checks that a timer can interrupt the Ethernet handler during this service, the caller's interrupt flag is restored on return and pending work prevents an idle wait. Only the instrumented VM handler extends the test window. The VM has no physical Realtek controller.
 
 The SSH commands `jitter` and `limits` return to the executor between observations. An absolute 100 Âµs schedule skips missed periods. The [sample window](core/timers/sample.h) tracks deadlines and the [percentile calculation](core/timers/gap.h) keeps full-width TSC differences. Clock requests and worker jobs publish once and return on acknowledgement or timeout. RAM benchmarks service the desktop and network between timed batches.
 
@@ -87,7 +87,7 @@ The [filesystem](filesystem/ownership.h) serializes changes per volume. Clean, r
 
 Each xHCI controller has a 32 KiB stack for startup and topology changes. Storage commands preserve their command, data and status order per device. Wi-Fi firmware reads, verification, radio commands, audio setup and stream retirement use resumable tasks. Wi-Fi and audio retirement each allocate 32 KiB on first use. A separate 32 KiB [foreground bridge](core/reactor.h) remains available for final drain and shutdown. Individual UEFI runtime calls are synchronous.
 
-Files caches eight page positions and checks the mount, directory and revision before reuse. FAT and exFAT metadata scans periodically service timers and transport. NTFS timestamps and the desktop clock use the firmware time sampled at boot plus elapsed TSC ticks. An explicit RTC query refreshes that sample.
+Files caches eight page positions and checks the mount, directory and revision before reuse. FAT and exFAT metadata scans periodically service timers and transport. NTFS timestamps, the desktop and `rtc` share one firmware time sample taken at boot. They advance it by elapsed TSC ticks. The clock can drift and `rtc` reports unavailable if the boot sample was invalid.
 
 The `io test` and `check /usb` commands return to the SSH executor between read pairs and audit batches. Dropping a pending command releases its timer or audit memory. Removal invalidates a pending audit even if the same path is reused. The `irq` report identifies which timer callback set the highest lateness record.
 
@@ -101,9 +101,9 @@ The [tree control](ui/controls/tree.h) stores a bounded preorder index with stab
 
 Restart and shutdown share one [power task](core/clients.h). The first request wins. The engine waits up to ten seconds for device owners to drain and refuses an open file or unretired DMA. USB storage flushes on the idle desktop stack. A failed eject cancels the request before hardware teardown. Any disks already ejected stay ejected. During this step the SSH executor pauses new commands while TCP and device completions continue.
 
-All xHCI controllers share a single one-second halt deadline. A controller that fails to halt keeps its DMA pages reserved. Native waits up to five seconds for NVMe shutdown acknowledgement. If that fails after teardown, the system remains offline and requires a manual power cycle. The VM suite exercises the shutdown path with a simulated final handoff.
+All xHCI controllers share a single one-second halt deadline. A controller that fails to halt keeps its DMA pages reserved. Native waits up to five seconds for NVMe shutdown acknowledgement. If that fails after teardown, the system remains offline and requires a manual power cycle. After the task releases the desktop stack, core 0 issues the [platform request](platform/reset.h) once. An ACPI reset that returns arms a 500 ms one-shot failure timer. Another timer can run during this interval. UEFI shutdown is terminal. An unexpected return leaves storage offline and displays an error.
 
-Boot-variable operations yield between firmware calls, including when no private command stack is available. A single firmware call, the final platform power request and early boot clock calibration can still occupy the boot CPU.
+Boot-variable operations yield between firmware calls, including when no private command stack is available. A verified change returns just the affected value or its absence. A full inventory requires an explicit request. Native cannot suspend a running firmware service or guarantee the time taken by a hardware reset.
 
 ### USB controllers and devices
 

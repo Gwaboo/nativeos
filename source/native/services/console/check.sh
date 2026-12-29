@@ -47,6 +47,18 @@ if client -i good lab@192.0.2.2 invalid; then exit 1; else test "$?" = 127;fi
 for i in {1..5};do client -i good lab@192.0.2.2 net | grep -q 'RTL8168H';done
 client -i good lab@192.0.2.2 fs | grep "LABDATA.*offline"
 if client -i good lab@192.0.2.2 write test demo;then exit 1;fi
+# Updates return only the verified variable. A separate live query still
+# enumerates the entries. This server uses in-memory EFI fixtures.
+client -i good lab@192.0.2.2 boot next 0001 >bootout
+grep 'BootNext 0001' bootout
+if grep -q 'BootOrder' bootout; then exit 1; fi
+client -i good lab@192.0.2.2 boot verify >bootout
+grep 'BootOrder 0000 0001' bootout
+grep 'BootNext 0001' bootout
+grep 'Boot0001 active T' bootout
+client -i good lab@192.0.2.2 boot clear-next | grep 'BootNext unset'
+client -i good lab@192.0.2.2 boot order 0001 0000 | grep 'BootOrder 0001 0000'
+client -i good lab@192.0.2.2 boot list | grep 'BootOrder 0001 0000'
 client -i good lab@192.0.2.2 reboot | grep Restarting
 echo PASS
 client -i good lab@192.0.2.2 cpu >cpuinfo

@@ -53,12 +53,13 @@ static int memory_check(void){
     if(b)pages_put(b);
     return ok&&before==available;
 }
+#include "core/timers/calendar.h"
 static void rtc_report(Report *r){
-    EFI_TIME t={0};
-    if(!firmware_time(&t)||!wall_seed(t,ticks())){SAY("RTC unavailable\r\n");return;}
+    EFI_TIME t;
+    if(!wall_calendar(ticks(),&t)){SAY("RTC unavailable\r\n");return;}
     SAY("RTC ");DEC(t.Year);SAY("-");rnumber(r,t.Month,10,2);SAY("-");rnumber(r,t.Day,10,2);
     SAY(" ");rnumber(r,t.Hour,10,2);SAY(":");rnumber(r,t.Minute,10,2);SAY(":");rnumber(r,t.Second,10,2);
-    SAY(" (firmware time)\r\n");
+    SAY(" (derived from the boot clock sample and elapsed ticks)\r\n");
 }
 static void board_report(Report *r){
     SAY(manufacturer);SAY(" ");SAY(model_name);ENDL();

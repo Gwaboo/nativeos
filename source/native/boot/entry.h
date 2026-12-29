@@ -1,3 +1,4 @@
+#include "clock_calibration.h"
 EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     InitializeLib(image,sys);
     reset_prepare(sys);
@@ -9,23 +10,19 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     EFI_PHYSICAL_ADDRESS frames=0;
     if(EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,
         (canvas_bytes()+4095)/4096,&frames)))return EFI_OUT_OF_RESOURCES;
+    BootClock calibration={0};
+    boot_clock_begin(&calibration);
     canvas_init((UINT32 *)(UINTN)frames);
     unsigned wall_pages=desktop_wallpaper(loaded);
+    boot_clock_mark(&calibration,0);
     provisioned=read_keys(loaded);
     EFI_PHYSICAL_ADDRESS stack=0;
     if(provisioned && !EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,2048,&stack)))
         stack_top=(void *)(UINTN)(stack+2048*4096);
     storage_prepare(loaded);
     visit_pci(pci_firmware);
-    if(cpu_leaf(0,0).a>=0x15){
-        CpuId ratio=cpu_leaf(0x15,0);
-        hz=tsc_rate(ratio.a,ratio.b,ratio.c);
-    }
-    if(!hz){
-        UINT64 t=ticks();if(EFI_ERROR(BS->Stall(50000)))return EFI_DEVICE_ERROR;
-        hz=(ticks()-t)*20;
-        if(hz<1000000||hz>TSC_MAX_HZ)return EFI_DEVICE_ERROR;
-    }
+    boot_clock_mark(&calibration,1);
+    if(!hz)return EFI_DEVICE_ERROR;
     speed_prepare();
     EFI_PHYSICAL_ADDRESS base=0xffffffffULL;
     EFI_STATUS s=BS->AllocatePages(AllocateMaxAddress,EfiLoaderData,sizeof(Area)/4096,&base);

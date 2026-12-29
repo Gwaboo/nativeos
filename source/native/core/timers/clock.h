@@ -44,20 +44,14 @@ static int interrupts_enabled(void){
     __asm__ volatile("pushfq;popq %0":"=r"(flags)::"memory");
     return !!(flags&512);
 }
-// The BSP owns its IDT throughout Native execution. Keep the original
-// firmware call environment for runtime services and restore IF on return.
-static inline void firmware_enter(void){
-    if(clock_ready)__asm__ volatile("cli;lidt %0"::"m"(firmware_table):"memory");
-}
-static inline void firmware_leave(void){
-    if(clock_ready)__asm__ volatile("lidt %0;sti"::"m"(native_table):"memory");
-}
-static int firmware_time(EFI_TIME *t){
-    if(!RT||!RT->GetTime)return 0;
-    firmware_enter();
-    EFI_STATUS status=RT->GetTime(t,NULL);
-    firmware_leave();
-    return !EFI_ERROR(status);
+// UEFI 2.11 section 2.3.4 allows the caller's IF after ExitBootServices.
+// Keep Native's IDT installed. IRQ stubs only acknowledge and latch work,
+// so they can interrupt firmware without re-entering a runtime service.
+static inline int firmware_enter(void){return interrupts_enabled();}
+static inline void firmware_leave(int enabled){
+    if(enabled==interrupts_enabled())return;
+    if(enabled)__asm__ volatile("sti":::"memory");
+    else __asm__ volatile("cli":::"memory");
 }
 // Core 0 stays awake. Only the foreground owns the timer queue and APIC
 // programming. While idle, observe the two IRQ notifications in RAM.

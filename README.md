@@ -84,7 +84,7 @@ Boot **Bare Metal** and wait for **Port 2222** on the Dell. On the Windows works
 | `mem copy` | Compare [scalar, SSE2 and Native copies](source/native/README.md#ram-copies) on warm RAM. Five trials per size. |
 | `mem latency` | [Core 0 dependent reads](source/native/README.md#dependent-read-latency) across 16 KiB to 32 MiB. Services the desktop and network between timed slices. |
 | `mem` or `mem test` | Managed pages, effective cache types and worker reply size. `mem test` also checks allocation and readback. |
-| `rtc` | Current firmware clock through the UEFI runtime time service |
+| `rtc` | Boot clock sample advanced by elapsed TSC ticks |
 | `sensors` | CPU and chipset temperature, sampled package power and SMBIOS inventory |
 | `watchdog` | Read-only WDAT and Intel TCO status |
 | `sata` | AHCI ports, negotiated link generation and signature |
@@ -126,7 +126,7 @@ The four processors have separate interrupt tables and one-shot local timers. Na
 
 After verifying timer delivery, core 0 accepts device interrupts during normal work, including desktop rendering. The [Ethernet driver](source/native/drivers/ethernet/events.h) keeps the Realtek receive and link interrupts enabled when MSI setup succeeds. The [handlers](source/native/core/interrupts/irq.S) count interrupts, flag pending work and acknowledge the local APIC. The timer can interrupt a device handler. Devices share one priority class and cannot interrupt one another. See [Intel SDM volume 3A, APIC priorities](https://cdrdv2-public.intel.com/835754/253668-sdm-vol-3a.pdf#page=422).
 
-The [event engine](source/native/core/engine.h) combines deadlines on core 0. The [dispatcher](source/native/core/dispatch.h) shares a one-shot timer between the active sources. The [core 0 timer API](source/native/README.md#scheduling-a-one-shot) accepts absolute TSC deadlines and relative delays in ticks, nanoseconds, microseconds, milliseconds or seconds. Desktop telemetry uses cancellable foreground callbacks. Timed SSH commands arm their own wake before yielding. Before sleep, Native checks DMA ownership, pending device work and elapsed time. An interrupt that has already arrived can cancel sleep. Firmware runtime calls temporarily restore the original interrupt table with maskable interrupts disabled.
+The [event engine](source/native/core/engine.h) combines deadlines on core 0. The [dispatcher](source/native/core/dispatch.h) shares a one-shot timer between the active sources. The [core 0 timer API](source/native/README.md#scheduling-a-one-shot) accepts absolute TSC deadlines and relative delays in ticks, nanoseconds, microseconds, milliseconds or seconds. Desktop telemetry uses cancellable foreground callbacks. Timed SSH commands arm their own wake before yielding. Before waiting, Native checks DMA ownership, pending device work and elapsed time. Core 0 keeps its interrupt table installed and leaves interrupts enabled for live UEFI variable calls. Firmware can mask interrupts internally. Foreground work resumes when the call returns.
 
 Run `irq` twice during activity. It reports callback count and last and worst callback lateness in TSC ticks and nanoseconds. This measures time from the requested deadline to foreground dispatch and includes delays caused by other work. The foreground count includes device and worker reply interrupts delivered outside the halt window. It excludes timer interrupts. Several packets may share one interrupt. Packet handling, UI work and storage completions still run in the foreground. The [shared I/O loop](source/native/core/reactor.h) services timers, TCP, independent DMA and local desktop input while a driver waits. The desktop, console and independent USB controllers have separate resumable tasks. Requests for the same device or volume wait for their owner. Without usable MSI the NIC uses timed checks.
 
@@ -248,7 +248,7 @@ Use whole MHz from 800 to 3100 in 100 MHz steps. A request stays in effect acros
 
 ## CPU measurements
 
-Run `cpu`, `temp` or `jitter` in the SSH prompt. The `cpu` command reads the latest active clock shown on the desktop. Package power in `sensors` uses the same sampling window, normally about one second. Neither command waits for a new sample. Native reads the timestamp counter (TSC) rate from CPUID when available and otherwise calibrates it at boot. Telemetry reads are limited to the matched Skylake processor with the relevant CPU features. Unsupported measurements and invalid temperature readings are reported as unavailable.
+Run `cpu`, `temp` or `jitter` in the SSH prompt. The `cpu` command reads the latest active clock shown on the desktop. Package power in `sensors` uses the same sampling window, normally about one second. Neither command waits for a new sample. Native reads the timestamp counter (TSC) rate from CPUID when available. Otherwise it [measures the rate during existing boot work](source/native/boot/clock_calibration.h) using the ACPI power management timer or UEFI timestamp protocol. An eligible Intel processor can supply a nominal fallback rate. Telemetry reads are limited to the matched Skylake processor with the relevant CPU features. Unsupported measurements and invalid temperature readings are reported as unavailable.
 
 `jitter` measures how late the boot processor services 100 Âµs deadlines over a 100 ms window. The desktop and network continue running. Each service pass takes at most one observation. The result reports missed periods separately. Earlier releases measured consecutive timestamp reads in a dedicated loop, so their numbers have a different meaning. The median and 99th percentile use exact nearest ranks over up to 1,000 full-width TSC differences. The maximum preserves the full counter difference too. Counts at 1, 10 and 100 microseconds are cumulative. The SMI count covers the whole sample and cannot identify the cause of any individual gap. The observed maximum is specific to that run and provides no timing guarantee.
 
@@ -296,7 +296,7 @@ FAT and exFAT use [FatFs R0.16](https://elm-chan.org/fsw/ff/00index_e.html). NTF
 
 ## UEFI boot settings over SSH
 
-`boot` and `boot verify` read BootCurrent, BootNext, BootOrder and the descriptions of referenced Boot#### entries. `boot entry 0002` reads one entry. The following commands write settings and immediately read them back.
+`boot` and `boot verify` read BootCurrent, BootNext, BootOrder and the descriptions of referenced Boot#### entries. `boot entry 0002` reads one entry. The following commands verify each change by reading back the affected variable. They report that variable alone. Use `boot verify` for the complete live inventory.
 
 | Command | Action |
 | --- | --- |

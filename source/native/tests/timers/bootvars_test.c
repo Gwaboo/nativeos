@@ -11,11 +11,12 @@
 #include "core/io.h"
 
 static unsigned inside,calls,turns,writes;
-static void firmware_enter(void){
+static int firmware_enter(void){
     assert(!inside&&(!io_checkpoint||calls==turns));
     inside=1;
+    return 1;
 }
-static void firmware_leave(void){assert(inside);inside=0;}
+static void firmware_leave(int irq){assert(inside&&irq);inside=0;}
 #include "boot/bootvars.h"
 
 static void checkpoint(void *owner){

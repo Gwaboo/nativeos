@@ -177,6 +177,8 @@ print("PASS USB MBR exFAT and GPT NTFS read/write/flush, eject, read-only guard,
 print("PASS xHCI command ring, HID F1 key and USB BOT READ CAPACITY")
 print("PASS 10 ns request skips idle wait, cancellation and preserved deadline after early IRQ")
 print("PASS timers on 4 CPUs, busy-core IRQ, timer preemption of Ethernet ISR and active wait race")
+print("PASS live OVMF boot order, nested IRQs inside a simulated variable read and interrupt flag restoration")
+print("PASS single detached reset, independent timer progress and terminal timeout without a parked task")
 print("PASS worker reply interrupts, concurrent AP jobs, speed change, stops and timed completion")
 print("PASS asynchronous NVMe read, exclusive submission and data after dispatch")
 print("PASS direct completion, suspended stack, timer and transport during IO, timeout and resumption")

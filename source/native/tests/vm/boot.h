@@ -10,10 +10,12 @@ static UINT64 vm_usb_delay(UINT64 now,UINT64 delay){
 }
 // Instrumented VM build only. Never run these writes against real disks.
 volatile UINT32 vm_nest;
-static void vm_irq_check(void){
-    if(!clock_ready||!interrupts_enabled())stop("VM foreground IRQs disabled");
-    EFI_TIME t;
-    if(!firmware_time(&t)||!interrupts_enabled())stop("VM runtime IRQ restore");
+// Test the actual variable adapter with a deliberately slow EFI callback.
+// Only the VM image replaces Native's local RT pointer. OVMF remains intact.
+static EFI_STATUS EFIAPI vm_slow_read(CHAR16 *name,EFI_GUID *guid,UINT32 *attr,
+                                      UINTN *size,VOID *data){
+    (void)name;(void)guid;(void)attr;(void)size;(void)data;
+    if(!interrupts_enabled())stop("VM masked runtime IRQs");
     // No HLT or explicit yield here. The timer must preempt foreground code.
     UINT64 before=clock_irqs,start=ticks();
     if(!wake_in_ms(3))stop("VM foreground timer request");
@@ -32,6 +34,23 @@ static void vm_irq_check(void){
     clock_disarm();
     if(ether_irqs==before||vm_nest!=2||foreground_irqs==active)stop("VM nested timer");
     vm_nest=0;
+    // Simulate firmware that changes IF on return. Native must restore
+    // the caller before the command checkpoint can service other work.
+    __asm__ volatile("cli":::"memory");
+    return EFI_NOT_FOUND;
+}
+static void vm_irq_check(void){
+    if(!clock_ready||!interrupts_enabled())stop("VM foreground IRQs disabled");
+    // Exercise OVMF's runtime boundary without writing a boot variable.
+    EFI_TIME t;
+    UINT8 order[128];UINT32 attr;
+    if(!wall_calendar(ticks(),&t)||lab_boot_read(0,0,order,sizeof order,&attr)<2||
+       !interrupts_enabled())stop("VM runtime clock or boot variables");
+    EFI_RUNTIME_SERVICES *saved=RT,fixture={.GetVariable=vm_slow_read};
+    RT=&fixture;
+    int n=lab_boot_read(1,0,order,sizeof order,&attr);
+    RT=saved;
+    if(n!=-1||!interrupts_enabled())stop("VM firmware IRQ restore");
     if(!device_pending||clock_wait(ticks(),hz/10)||device_pending||!interrupts_enabled())
         stop("VM pending IRQ ignored");
     // A device can also wake this pass. Its latch and the measurement
@@ -983,19 +1002,30 @@ static void vm_check(void){
     power_service();
     if(!power_active||desktop_job.run!=power_action||vm_handoffs)
         stop("VM synchronous shutdown");
-    unsigned power_parked=0;
-    while(desktop_job.run&&tick_before(ticks(),power_end)){
+    while(!vm_handoffs&&tick_before(ticks(),power_end)){
         if(lab_service(0)!=2)stop("VM power admission");
-        if(desktop_job.wait&&desktop_job.wait->step==delay_step&&!desk.showing&&
-           !lab_enabled&&!vm_handoffs)power_parked=1;
-        if(desktop_job.run)engine_wait(power_end,0);
+        if(!vm_handoffs)engine_wait(power_end,0);
     }
-    if(desktop_job.run)stop("VM power task timeout");
-    if(parked!=suspended_io)stop("VM power parked foreground");
+    if(vm_handoffs!=1||power_active!=POWER_WAITING||desktop_job.run||desktop_job.wait||
+       executing||io_granted||pending_io||io_busy(&desktop_job))stop("VM power handoff ownership");
     if(desk.showing||lab_enabled||esp_enabled||usb_disk[1])stop("VM power device drain");
     if((reg_get(0x1c)&14)!=8)stop("VM power NVMe acknowledgement");
-    if(vm_handoffs!=1)stop("VM power handoff count");
-    if(!power_parked)stop("VM lost deferred handoff");
+    // A separate deadline must run while the detached reset timer is live.
+    // Neither another engine turn nor a duplicate command may post it again.
+    UINT64 response=power_response.due;
+    NativeTimer progress={.fire=vm_timeout};
+    unsigned prior_fired=vm_fired;
+    if(power_request(2)||!timer_at_ticks(response-ticks_ms(250),&progress))
+        stop("VM reset timer setup");
+    while(power_active==POWER_WAITING&&tick_before(ticks(),power_end)){
+        if(lab_service(0)!=2||desktop_job.run||desktop_job.wait||vm_handoffs!=1||
+           power_response.due!=response)stop("VM repeated power handoff");
+        if(power_active==POWER_WAITING)engine_wait(power_end,0);
+    }
+    if(power_active!=POWER_FAILED||tick_before(ticks(),response)||vm_fired!=prior_fired+1||
+       timer_cancel(&progress)||timer_cancel(&power_response))stop("VM reset timer progress");
+    if(lab_service(0)!=2||vm_handoffs!=1||!power_pending||power_request(2)||
+       desktop_job.run||parked!=suspended_io)stop("VM power terminal state");
     for(unsigned i=0;i<xhost_count;i++)
         if(xhosts[i].state==X_RUNNING||xhosts[i].state==X_HALTING||
            xhosts[i].state==X_HALT_FAILED)stop("VM USB shutdown");

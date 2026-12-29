@@ -8,10 +8,10 @@ static void boot_name(unsigned kind,unsigned id,CHAR16 name[16]){
         for(i=0;i<4;i++)name[4+i]=hex[(id>>(12-4*i))&15];
     }
 }
-// Restore Native's interrupt table before yielding the SSH task or
-// servicing one foreground turn when its private stack is unavailable.
-static void boot_variable_leave(void){
-    firmware_leave();
+// The single core 0 command owner yields after each indivisible call.
+// No variable pointer or service invocation survives the checkpoint.
+static void boot_variable_leave(int irq){
+    firmware_leave(irq);
     if(io_checkpoint)io_checkpoint(&boot_global);
 }
 // Return byte count, -1 missing, -2 error or oversized.
@@ -19,9 +19,9 @@ int lab_boot_read(unsigned kind,unsigned id,UINT8 *buf,unsigned cap,UINT32 *attr
     if(kind>3||id>65535||cap>4096||!RT||!RT->GetVariable)return -2;
     CHAR16 name[16];boot_name(kind,id,name);
     UINTN size=cap;
-    firmware_enter();
+    int irq=firmware_enter();
     EFI_STATUS s=RT->GetVariable(name,&boot_global,attr,&size,buf);
-    boot_variable_leave();
+    boot_variable_leave(irq);
     if(s==EFI_NOT_FOUND)return -1;
     return EFI_ERROR(s)||size>cap?-2:(int)size;
 }
@@ -43,9 +43,9 @@ int lab_boot_write(unsigned kind,const UINT8 *buf,unsigned size){
     if(!size&&existing==-1)return 0;
     if(size&&existing==(int)size&&oldattr==7&&eq(old,buf,size))return 0;
     if(!RT||!RT->SetVariable)return 3;
-    firmware_enter();
+    int irq=firmware_enter();
     EFI_STATUS s=RT->SetVariable(name,&boot_global,size?7:0,size,(VOID*)buf);
-    boot_variable_leave();
+    boot_variable_leave(irq);
     if(EFI_ERROR(s))return 3;
     UINT8 check[128];attr=0;
     int n=lab_boot_read(kind,0,check,sizeof(check),&attr);

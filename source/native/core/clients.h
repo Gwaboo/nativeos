@@ -44,8 +44,8 @@ static void power_cancel(const char *reason){
     desk.dirty=1;
     usb_closing=power_pending=power_active=0;
 }
-// Borrow the idle desktop stack. Driver waits yield to the same executor
-// as ordinary transfers. Only the final platform request is indivisible.
+// Borrow the idle desktop stack for the driver drain only. The foreground
+// takes over once task_step has returned and io_advance has unlinked us.
 static void power_action(void){
     if(!usb_flush_all()){
         power_cancel("USB flush failed. Power action cancelled.");
@@ -59,12 +59,17 @@ static void power_action(void){
     ws_disable();
     note("Closing storage");
     if(!power_storage()){
-        note("NVMe shutdown unconfirmed. Reset cancelled.");
+        power_failed("NVMe shutdown unconfirmed. Reset cancelled.");
         return;
     }
-    power_handoff();
+    power_active=POWER_POSTED;
 }
 static void power_service(void){
+    if(power_active&&power_active!=POWER_CLOSING){
+        if(power_active==POWER_POSTED)power_handoff();
+        else if(power_active==POWER_EXPIRED)power_failed("Reset timed out. Power cycle.");
+        return;
+    }
     // Drain completions even when topology changes and new opens are fenced.
     usb_closing=1;
     usb_service();
@@ -88,7 +93,7 @@ static void power_service(void){
         power_cancel("Power task unavailable. Try again.");
         return;
     }
-    power_active=1;
+    power_active=POWER_CLOSING;
 }
 
 static inline int desktop_needs_io(void){

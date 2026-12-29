@@ -2,6 +2,7 @@
 // byte-wide I/O reset mechanism verified on this OptiPlex.
 extern void ws_disable(void);
 static unsigned has_wdat;
+static const UINT8 *boot_fadt;
 static UINT8 reset_value;
 static int acpi_valid(const UINT8 *b,UINT32 n){
     if(!b||n<20||n>1024*1024)return 0;
@@ -26,15 +27,18 @@ static void reset_prepare(EFI_SYSTEM_TABLE *sys){
             if(f&&eq(f,(const UINT8*)"WDAT",4)&&acpi_valid(f,u32le(f+4)))has_wdat=1;
             if(!f||!eq(f,(const UINT8*)"FACP",4))continue;
             UINT32 len=u32le(f+4);
-            if(len>=129&&acpi_valid(f,len)&&(u32le(f+112)&(1u<<10))&&
+            if(len<116||!acpi_valid(f,len))continue;
+            boot_fadt=f;
+            if(len>=129&&(u32le(f+112)&(1u<<10))&&
                f[116]==1&&f[117]==8&&!f[118]&&f[119]==1&&
                u64le(f+120)==0xb2&&f[128]==0x73)reset_value=f[128];
         }
     }
 }
 int lab_can_reboot(void){return reset_value!=0;}
-// The first accepted request owns the transition until cancellation or
-// hardware handoff. Admission alone never touches a controller.
+// The first accepted request owns the transition. Once the desktop closes,
+// every subsequent phase keeps new requests fenced, including on failure.
+enum { POWER_CLOSING=1,POWER_POSTED,POWER_WAITING,POWER_EXPIRED,POWER_FAILED };
 static unsigned power_pending,power_active;
 static UINT64 power_deadline;
 static int power_request(unsigned request){
@@ -56,27 +60,48 @@ static int power_storage(void){
     reg_set(0x14,cc|(1u<<14));
     return io_register((void *)(UINTN)(nv.mmio+0x1c),4,14,8,5*hz,ticks_ms(1));
 }
-#ifdef NATIVE_VM_TEST
-// VM tests stop at the actual controller acknowledgement, before reset.
-static unsigned vm_handoffs;
-static void power_handoff(void){
-    // Model a platform that takes time to react, even when QEMU retires
-    // every controller immediately. This never invokes firmware or ACPI.
-    io_delay(ticks_ms(2));
-    vm_handoffs++;
+static void power_timeout(NativeTimer *timer,uint64_t late){
+    (void)timer;(void)late;
+    if(power_active==POWER_WAITING)power_active=POWER_EXPIRED;
 }
-#else
+static NativeTimer power_response={.fire=power_timeout};
+static int power_runnable(void){
+    return power_active==POWER_POSTED||power_active==POWER_EXPIRED;
+}
+static void power_failed(const char *message){
+    power_active=POWER_FAILED;
+    note(message);
+}
+#ifdef NATIVE_VM_TEST
+static unsigned vm_handoffs;
+#endif
+// Foreground only. The closing task has already returned and been unlinked.
+// Consume the post before touching hardware. A returning reset is terminal.
 static void power_handoff(void){
+    if(power_active!=POWER_POSTED||desktop_job.run||executing||io_granted||pending_io)return;
+    power_active=POWER_WAITING;
+#ifdef NATIVE_VM_TEST
+    // Simulate a delayed response without invoking either platform service.
+    if(desktop_job.wait||desktop_job.work.result!=IO_DONE||timers.dispatching)
+        stop("VM power task still owns handoff");
+    vm_handoffs++;
+#else
     if(power_pending==2){
         note("Powering off");
-        firmware_enter();
-        RT->ResetSystem(EfiResetShutdown,EFI_SUCCESS,0,NULL);
-        firmware_leave();
-    }else{
-        note("Restarting   /   ACPI reset");
-        __asm__ volatile("outb %0,%w1"::"a"(reset_value),"d"(0xb2):"memory");
-        io_delay(ticks_ms(500));
+        if(RT&&RT->ResetSystem){
+            int irq=firmware_enter();
+            RT->ResetSystem(EfiResetShutdown,EFI_SUCCESS,0,NULL);
+            firmware_leave(irq);
+        }
+        power_failed("Shutdown failed. Power cycle.");
+        return;
     }
-    note("Reset failed. Power cycle.");
-}
+    if(power_pending!=1||!lab_can_reboot()){
+        power_failed("Reset unavailable. Power cycle.");
+        return;
+    }
+    note("Restarting   /   ACPI reset");
+    __asm__ volatile("outb %0,%w1"::"a"(reset_value),"d"(0xb2):"memory");
 #endif
+    if(!timer_after_ms(500,&power_response))power_failed("Reset failed. Power cycle.");
+}

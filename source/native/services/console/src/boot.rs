@@ -42,6 +42,16 @@ fn entry(id: u16, out: &mut Reply) {
     }
     let _ = writeln!(out, "\r");
 }
+fn list_ids(label: &str, ids: &[u8], out: &mut Reply) -> fmt::Result {
+    out.write_str(label)?;
+    if ids.is_empty() {
+        return out.write_str(" unset\r\n");
+    }
+    for pair in ids.chunks_exact(2) {
+        write!(out, " {:04X}", u16::from_le_bytes([pair[0], pair[1]]))?;
+    }
+    out.write_str("\r\n")
+}
 pub fn answer(line: &[u8], out: &mut Reply) -> fmt::Result {
     let s = core::str::from_utf8(line).unwrap_or("");
     let args = s.split_ascii_whitespace().skip(1);
@@ -72,7 +82,11 @@ pub fn answer(line: &[u8], out: &mut Reply) -> fmt::Result {
             out.status = 1;
             return writeln!(out, "Boot variable update failed ({r}).\r");
         }
+        // The C adapter already verified this variable, including its
+        // attributes or absence. Avoid a second inventory of every Boot####.
         out.write_str("Written and read-back verified.\r\n")?;
+        let label = if kind == 0 { "BootOrder" } else { "BootNext" };
+        return list_ids(label, &data[..n], out);
     } else if cmd == "entry" {
         let Some(id) = args.next().and_then(hex) else {
             out.status = 1;
@@ -88,19 +102,15 @@ pub fn answer(line: &[u8], out: &mut Reply) -> fmt::Result {
     let mut b = [0; 128];
     for (kind, label) in [(2, "BootCurrent"), (1, "BootNext"), (0, "BootOrder")] {
         let n = read(kind, 0, &mut b);
-        write!(out, "{label}")?;
         if n == -1 {
-            out.write_str(" unset\r\n")?;
+            list_ids(label, &[], out)?;
             continue;
         }
-        if n < 0 || n & 1 != 0 {
-            out.write_str(" unavailable\r\n")?;
+        if n <= 0 || n & 1 != 0 {
+            writeln!(out, "{label} unavailable\r")?;
             continue;
         }
-        for pair in b[..n as usize].chunks_exact(2) {
-            write!(out, " {:04X}", u16::from_le_bytes([pair[0], pair[1]]))?;
-        }
-        out.write_str("\r\n")?;
+        list_ids(label, &b[..n as usize], out)?;
         if kind == 0 {
             for pair in b[..n as usize].chunks_exact(2) {
                 if out.len + 512 >= out.bytes.len() {

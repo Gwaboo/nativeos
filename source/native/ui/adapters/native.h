@@ -91,7 +91,7 @@ static void ui_metrics(void){
 // to its final allocation. Other modes resample once and free the source.
 static unsigned desktop_wallpaper(EFI_LOADED_IMAGE *loaded){
     EFI_TIME t={0};
-    if(firmware_time(&t))wall_seed(t,ticks());
+    if(RT&&RT->GetTime&&!EFI_ERROR(RT->GetTime(&t,NULL)))wall_seed(t,ticks());
     enum { PIXELS=1920*1080, BYTES=PIXELS*4 };
     UINTN size=0;
     EFI_PHYSICAL_ADDRESS mem=0;

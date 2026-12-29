@@ -94,9 +94,14 @@ are FIFO. Periodic users skip missed periods or explicitly choose a new interval
 ## Startup and idle
 
 Native uses the [CPUID.15H clock ratio](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=497)
-when the CPU also reports a valid crystal frequency. Otherwise it measures
-the rate once using a 50 ms UEFI stall before handoff. After handoff the first
-local alarm or timer calibration overlaps device discovery and the first frame.
+when the CPU also reports a valid crystal frequency. Otherwise [calibration](../boot/clock_calibration.h)
+samples the ACPI PM timer or EFI timestamp protocol around the existing
+framebuffer, wallpaper, key and device setup. A two-second firmware event
+rejects long windows that might hide a counter wrap. Native never waits for
+that event. With a valid clock ratio and an invariant TSC, Intel's nominal
+base frequency can supply a last resort. Without a usable rate Native returns
+an error before leaving boot services. After handoff the first local alarm
+or APIC calibration overlaps device discovery and the first frame.
 Core 0 verifies interrupt delivery before storage startup, independently of
 worker availability. It enables NVMe notifications after queue creation,
 before reading the volumes. The APs start work while core 0 verifies delivery
@@ -331,10 +336,19 @@ still run in a single pass. An unfinished desktop frame keeps the dispatcher run
 ## Remaining limits
 
 A parked call retains its stack and device buffers. Work that needs the
-same lock or device waits in order. Firmware time queries, boot variable
-access and final shutdown remain synchronous inside firmware. Interrupts
-are restored between calls. Operations that stay in CPU code
-between checkpoints run cooperatively. If the first interrupt has not arrived,
+same lock or device waits in order. Core 0 keeps its native interrupt
+handlers installed across live boot-variable calls. The timer can interrupt a
+device handler while firmware allows interrupts. Foreground callbacks resume
+after the service returns. A service can mask interrupts or enter system
+management mode. Its duration has no software deadline. Normal clock reads
+use the startup sample and elapsed TSC ticks.
+
+The power task posts a single request after NVMe acknowledges shutdown.
+The foreground consumes it after the task exits. A returned ACPI reset
+arms an independent 500 ms deadline. A returned UEFI shutdown fails immediately.
+The engine cannot run once hardware actually resets or powers off.
+
+Operations that stay in CPU code between checkpoints run cooperatively. If the first interrupt has not arrived,
 core 0 checks for it for up to 100 ms. Without a verified alarm the engine
 returns to event dispatch after each `PAUSE`. Hardware
 recovery can require timed probes even with a reliable alarm. Neither callback
