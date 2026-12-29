@@ -31,27 +31,27 @@
 <div class="intro">
 <p class="eyebrow">Installation guide &nbsp; / &nbsp; 21.5 preview</p>
 <h1>Start with a live session.</h1>
-<p class="summary">Boot the ISO on a 64-bit UEFI PC or in a virtual machine. Try the desktop in RAM, then decide whether to give NativeOS its own space on a drive.</p>
+<p class="summary">The unsigned preview needs <strong>64-bit UEFI with Secure Boot off</strong> to run live or start from an installed drive.</p>
 <p class="notice"><strong>Before you write to a drive</strong><br>Back up your files to a separate drive and keep recovery keys available. A power failure during partition changes can damage data. Try the preview in a disposable VM first.</p>
 </div>
 <section class="page"><div>
 <p class="eyebrow">01 &nbsp; / &nbsp; Startup</p><h2>Try the desktop.</h2>
 <p>Press <kbd>Enter</kbd> or wait eight seconds. Live mode uses a 32 MiB RAM workspace. Changes disappear at shutdown. The arrow keys pause the countdown.</p>
-<p>If your PC requires Secure Boot, use a build signed by a certificate its firmware trusts. Default builds are unsigned. The installer leaves your firmware keys alone.</p>
-<a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md#secure-boot">Build and signing instructions</a>
-</div><figure><img src="assets/boot/installer.png" width="1280" height="800" alt="NativeOS live boot menu with installation and update choices"><figcaption>These screens come from virtual machines. Secure Boot is shown on a build signed for the test VM.</figcaption></figure></section>
+<p>To keep Secure Boot on for your PC, use a virtual machine with Secure Boot off. NativeOS leaves your firmware keys and security settings alone.</p>
+<a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md#try-the-desktop-in-qemu">Try the preview in QEMU</a>
+</div><figure><img src="assets/boot/installer.png" width="1280" height="800" alt="NativeOS live boot menu with installation and update choices"><figcaption>All six screens follow one installation of the unsigned preview in a virtual machine.</figcaption></figure></section>
 <section class="page"><div>
 <p class="eyebrow">02 &nbsp; / &nbsp; Storage</p><h2>Choose a drive.</h2>
 <p>Press <kbd>D</kbd> on the ISO menu. Check the model, serial number when available, capacity and partition layout. Press <kbd>R</kbd> to refresh.</p>
 <p>Choose a blank drive or an unallocated gap. The preview supports fixed NVMe and direct SATA AHCI drives with 512-byte logical sectors. An existing disk needs a standard 128-entry GPT.</p>
 <p>For NTFS or ext4, use the <a href="https://github.com/terrafirma2026/nativeos/blob/main/source/native/media/partition/README.md">offline helper from Ubuntu Live</a> if you need more space. For encrypted disks use the original operating system's tools.</p>
-</div><figure><img src="assets/boot/space.png" width="1280" height="800" alt="A 64 MiB gap alongside an NTFS volume and a second data partition"><figcaption>The NTFS volume stays in place. Only the selected space becomes the new NativeOS partition.</figcaption></figure></section>
+</div><figure><img src="assets/boot/space.png" width="1280" height="800" alt="A 66 MiB gap after the existing EFI and NTFS partitions"><figcaption>This drive has 66 MiB of unallocated space after partitions 1 and 2. Select option 1 to use that space.</figcaption></figure></section>
 <section class="page"><div>
 <p class="eyebrow">03 &nbsp; / &nbsp; Confirmation</p><h2>Review the changes.</h2>
 <p>Choose a size of at least 64 MiB. Check the drive ID and exact partition boundaries. <kbd>Esc</kbd> cancels before saving.</p>
 <p>Type <kbd>INSTALL</kbd> for free space, or <kbd>RESIZE</kbd> to shrink an eligible FAT32 data partition with unused space at the end. The last letter commits the operation. Keep power connected.</p>
 <p>NativeOS creates its own FAT32 EFI partition for the system and workspace. It reads back both GPT copies and the installed files.</p>
-</div><figure><img src="assets/boot/review.png" width="1280" height="800" loading="lazy" alt="Review screen showing the proposed EFI partition and exact sector range"><figcaption>A separate VM example with an existing EFI partition. The installer has yet to write any changes.</figcaption></figure></section>
+</div><figure><img src="assets/boot/review.png" width="1280" height="800" loading="lazy" alt="Review screen showing the proposed EFI partition and exact sector range"><figcaption>The preview shows a new 64 MiB partition 3. The existing EFI and NTFS partitions stay in place.</figcaption></figure></section>
 <section class="page"><div>
 <p class="eyebrow">04 &nbsp; / &nbsp; Firmware</p><h2>Choose how to start.</h2>
 <p>After installation, <kbd>B</kbd> opens a second confirmation. Type <kbd>BOOT</kbd> to append NativeOS to the UEFI boot order. Existing Windows and GRUB entries keep their positions.</p>
@@ -65,9 +65,9 @@
 <section class="page"><div>
 <p class="eyebrow">06 &nbsp; / &nbsp; Installed</p><h2>Boot NativeOS.</h2>
 <p>Press <kbd>Enter</kbd> for NativeOS. If one eligible Windows Boot Manager is available, <kbd>W</kbd> opens it. You can also choose your other operating system from firmware.</p>
-<p>For system updates, boot a newer release ISO and press <kbd>A</kbd>. Updates require a separate NativeOS release signature. Use <kbd>R</kbd> on the ISO menu to roll back an eligible installation.</p>
+<p>This preview can run live or install a fresh system. <kbd>A</kbd> requires a separate release signed by the NativeOS maintainer. <kbd>R</kbd> rolls back an eligible update.</p>
 <a href="https://github.com/terrafirma2026/nativeos/blob/main/source/native/media/README.md">Full installer and recovery guide</a>
-</div><figure><img src="assets/boot/choice.png" width="1280" height="800" loading="lazy" alt="Installed NativeOS startup menu showing the Windows option"><figcaption>The VM used a test EFI application in the Windows boot path. The screenshot shows the menu before handoff.</figcaption></figure></section>
+</div><figure><img src="assets/boot/choice.png" width="1280" height="800" loading="lazy" alt="Installed NativeOS startup menu showing the Windows option"><figcaption>The installed menu starts NativeOS after two seconds. In this VM the Windows option opens a test EFI application.</figcaption></figure></section>
 <p class="end"><a href="https://terrafirma2026.github.io/nativeos/">NativeOS desktop tour</a> &nbsp; · &nbsp; <a href="https://github.com/terrafirma2026/nativeos">Source on GitHub</a></p>
 </main>
 </body>

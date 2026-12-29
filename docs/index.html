@@ -132,20 +132,20 @@
       <div>
         <p class="eyebrow">Hardware</p>
         <h2 id="hardware-title">Will it run on my PC?</h2>
-        <p>NativeOS targets x86-64 PCs with UEFI. It detects devices at startup and uses its own drivers. The desktop works offline, even without a supported Ethernet adapter.</p>
+        <p>The unsigned preview runs on x86-64 PCs with UEFI and Secure Boot off. To keep Secure Boot on for your PC, use a virtual machine and leave it off in the guest.</p>
         <p>Boot the ISO and press Enter to try the desktop in RAM. Press D to choose a drive, review its partitions and see exactly where NativeOS would go. You can keep Windows and Linux on the same disk.</p>
         <a class="button" href="install.html">Read the installation guide <svg><use href="#out"/></svg></a>
       </div>
       <div class="specs">
         <h3>Current hardware support</h3>
         <dl>
-          <div><dt>Startup</dt><dd>64-bit UEFI</dd></div>
+          <div><dt>Startup</dt><dd>64-bit UEFI · Secure Boot off</dd></div>
           <div><dt>Display</dt><dd>UEFI framebuffer</dd></div>
           <div><dt>Input</dt><dd>USB keyboard and mouse via xHCI</dd></div>
           <div><dt>Storage</dt><dd>NVMe, SATA AHCI and USB drives</dd></div>
           <div><dt>Ethernet</dt><dd>Realtek RTL8168H</dd></div>
         </dl>
-        <p>Install to a fixed NVMe or SATA drive with 512-byte logical sectors. Choose a blank drive or free space on a GPT disk. Secure Boot requires a signer your PC trusts. <a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md#secure-boot">Build and signing guide</a>.</p>
+        <p>Install to a fixed NVMe or SATA drive with 512-byte logical sectors. Choose a blank drive or free space on a GPT disk.</p>
       </div>
     </section>
   </main>

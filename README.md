@@ -18,7 +18,7 @@ NativeOS discovers devices at boot. The desktop works offline. Current [drivers]
 
 ## Try the 21.5 preview
 
-Boot the [portable image](source/native/media/README.md) in a UEFI virtual machine. Press Enter or wait eight seconds for **Run Live**. The desktop works offline in a 32 MiB RAM workspace. Live changes disappear at shutdown. Press **D** to install to a drive. See the [illustrated installation guide](https://terrafirma2026.github.io/nativeos/install.html).
+The [preview ISO](source/native/media/README.md) is unsigned and requires [Secure Boot off](GUIDE.md#secure-boot). Try it in a UEFI virtual machine to keep your PC’s firmware settings unchanged. Press Enter or wait eight seconds for **Try NativeOS**. The desktop works offline in a 32 MiB RAM workspace. Live changes disappear at shutdown. Press **D** to install to a drive. See the [illustrated installation guide](https://terrafirma2026.github.io/nativeos/install.html).
 
 ### Install alongside an existing system
 
@@ -26,7 +26,7 @@ Choose a fixed NVMe or direct SATA AHCI drive with 512-byte logical sectors. The
 
 If you need to make room, the installer can shrink a supported FAT32 data partition with a free tail. For NTFS or ext4 use the [offline helper](source/native/media/partition/README.md) from Ubuntu Live. **Back up your files and recovery keys before changing partitions.** Check the drive identity and size, then type the requested confirmation. The installer reads back the disk layout and files. Adding a UEFI boot entry needs separate approval.
 
-Choose NativeOS from firmware to see the two-second startup menu. It can also launch Windows when one Windows Boot Manager is detected on a supported fixed EFI partition. Existing Windows and GRUB entries retain their order. For [Secure Boot](GUIDE.md#secure-boot), the PC must trust the signer of each EFI image.
+Choose NativeOS from firmware to see the two-second startup menu. It can also launch Windows when one Windows Boot Manager is detected on a supported fixed EFI partition. Existing Windows and GRUB entries retain their order.
 
 ### On the desktop
 

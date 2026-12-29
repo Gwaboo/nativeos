@@ -18,7 +18,7 @@ python3 media/check.py build/portable/NativeOS.iso --screens build/proof
 python3 media/check-install.py build/portable/NativeOS.iso --screens build/installer
 ```
 
-The [portable guide](source/native/media/README.md) covers Live, install requirements and recovery. The ISO uses a shared FAT boot partition for optical and USB boot. The readme sits in the optical filesystem. Use a UEFI VM with 512 MiB or more and an xHCI keyboard. The default image is unsigned. Confirm its SHA-256 against the separately supplied checksum before booting it. The optional 1920 × 1080 wallpaper is loaded from `build/Alpine.bgrx` or the file named by `NATIVE_WALLPAPER`. A clean source checkout uses a solid background if the asset is absent.
+The [portable guide](source/native/media/README.md) covers Live, install requirements and recovery. The ISO uses a shared FAT boot partition for optical and USB boot. The readme sits in the optical filesystem. Use a UEFI VM with [Secure Boot off](#secure-boot), 512 MiB or more and an xHCI keyboard. Confirm its SHA-256 against the separately supplied checksum before booting it. The optional 1920 × 1080 wallpaper is loaded from `build/Alpine.bgrx` or the file named by `NATIVE_WALLPAPER`. A clean source checkout uses a solid background if the asset is absent.
 
 The production test creates its own files in a temporary directory. It runs a Live session, cancels an installation, verifies the original disk hash, installs to an empty partition, checks for rejected repeat installs, installs both apps, the audio profile and the HDA filter, exercises TinyCC and a local C window, restarts without the ISO and checks adjacent bytes and the FAT filesystem. It does not mount a host drive or use the network.
 
@@ -32,13 +32,29 @@ For plain NTFS or ext4, the [Ubuntu Live helper](source/native/media/partition/R
 
 ### Secure Boot
 
-An EFI image must be accepted by the [firmware's Secure Boot policy](https://uefi.org/specs/UEFI/2.10/32_Secure_Boot_and_Driver_Signing.html). A self-signed build only works where that signer is already trusted. NativeOS leaves platform keys and firmware security settings alone. It cannot display a message before firmware allows the first image to run.
+**The preview ISO is unsigned. It needs Secure Boot off for both the live session and the installed desktop.** NativeOS boots directly through UEFI. The installer leaves firmware security settings and keys alone.
 
-With `sbsigntool` installed, pass paths to your authorized signing key and certificate in `NATIVE_SB_KEY` and `NATIVE_SB_CERT` for the build. For OS updates, sign the EFI first and then prepare the separate [release signature](source/native/media/updates.md). Keep keys outside the checkout.
+To keep Secure Boot enabled on your PC, [try the preview in a virtual machine](#try-the-desktop-in-qemu) with Secure Boot off. If the firmware rejects the boot application, the NativeOS menu cannot appear.
 
-To exercise firmware rejection, acceptance, installation and a second EFI loader in a disposable VM, build an unsigned ISO and run `bash media/check-secure.sh` from `source/native`. This requires OpenSSL, sbsigntool, virt-fw-vars and Secure Boot capable OVMF. The test creates its own temporary keys and variable store. It uses a test application in the Windows boot path.
+The Store still verifies its catalogue. **Update NativeOS** needs a [release signed by the NativeOS maintainer](source/native/media/updates.md). The preview ISO can run live and install a fresh system. It cannot supply an update.
 
 ### Try the desktop in QEMU
+
+After building the ISO, run this from the repository root on Linux with QEMU and OVMF. Set `iso` to the preview ISO you want to try. Adjust `ovmf` if your distribution uses another firmware directory.
+
+```sh
+iso=source/native/build/portable/NativeOS.iso
+ovmf=/usr/share/OVMF
+qemu-system-x86_64 -machine q35 -accel tcg -cpu max -smp 4 -m 512 -nic none \
+  -drive if=pflash,format=raw,readonly=on,file="$ovmf/OVMF_CODE_4M.fd" \
+  -drive if=pflash,format=raw,snapshot=on,file="$ovmf/OVMF_VARS_4M.fd" \
+  -device qemu-xhci,id=x -device usb-kbd,bus=x.0 -device usb-mouse,bus=x.0 \
+  -drive media=cdrom,format=raw,readonly=on,file="$iso"
+```
+
+Press Enter for **Try NativeOS**. The VM has a read-only CD and no writable drive. Its firmware settings are temporary. Choose **Start → Shut down** to exit. Changes to the live workspace disappear at shutdown.
+
+### Automated VM tests
 
 Install QEMU for x86-64, OVMF, Python 3, mtools and dosfstools. From the repository root, run the production image with a temporary disk and emulated USB keyboard.
 
