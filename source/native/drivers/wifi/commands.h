@@ -22,26 +22,29 @@ static int iwl_scheduler(unsigned reported){
     IW(0x1e98)|=2;
     return 1;
 }
-// INIT has no ring wrap. Buffers remain owned until shutdown. Packets
-// in one receive page are independently aligned to 64 bytes.
+// Return pages in groups of eight. Keep a guard group so a returned
+// packet remains valid until the next receive call.
+static void iwl_recycle(void){
+    wifi.events++;wifi.offset=0;
+    if(!(wifi.events&7)){fence();IW(0x1bc8)=(wifi.events-8)&255;}
+}
 static const UINT8 *iwl_next(UINT64 until){
     volatile UINT16 *closed=(void *)(wifi.dma+1024);
     do{
         unsigned bits=IW(8);wifi.csr|=bits;
         if(bits&0x22000000)return NULL;
         if(bits){IW(8)=bits;if(bits&0x80000008)IW(16)=0x40030000;}
-        unsigned count=*closed&4095;
+        unsigned count=*closed&255;
         fence();
-        if(count>IWL_RX_PAGES-8||count<wifi.events)return NULL;
-        while(wifi.events<count){
+        while((wifi.events&255)!=count){
             unsigned off=wifi.offset;
-            const UINT8 *p=wifi.dma+IWL_RX*4096+4096*wifi.events+off;
+            const UINT8 *p=wifi.dma+IWL_RX*4096+4096*(wifi.events&255)+off;
             unsigned word=iwl_le(p);
-            if(!word||word==0x55550000){wifi.events++;wifi.offset=0;continue;}
+            if(!word||word==0x55550000){iwl_recycle();continue;}
             unsigned len=word&0x3fff;
             if(len<4||len>4092-off)return NULL;
             wifi.offset+=((len+4+63)&~63u);
-            if(wifi.offset==4096){wifi.events++;wifi.offset=0;}
+            if(wifi.offset==4096)iwl_recycle();
             wifi.last=u16le(p+4);wifi.seq=u16le(p+6);wifi.pkt_len=len;
             return p;
         }

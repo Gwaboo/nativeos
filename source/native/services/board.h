@@ -129,7 +129,26 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
                 SAY(" | status ");DEC(wifi.scan_status);ENDL();
             }
             if(wifi.dma&&!wifi.owned){SAY("DMA stop unconfirmed. Pages reserved until reboot.");ENDL();}
-            SAY("Wireless link offline. Ethernet unchanged.");ENDL();
+            if(sta.name[0]){
+                SAY("Station channel ");DEC(sta.ap.channel);SAY(" | TX ");DEC(sta.sent);
+                SAY(" | completed ");DEC(sta.done);SAY(" | status ");HEX(sta.tx_result,4);
+                SAY(" | RX ");DEC(sta.received);SAY(" | AP status ");DEC(sta.reason);
+                SAY(" | EAPOL ");DEC(sta.eapol);SAY(" | step ");DEC(sta.step);ENDL();
+                if(sta.phase>=STA_DHCP){
+                    SAY("Wi-Fi MAC ");
+                    for(unsigned j=0;j<6;j++){if(j)SAY(":");HEX(sta.local[j],2);}
+                    if(sta.phase==STA_UP){
+                        SAY(" | DHCP ");
+                        for(unsigned j=0;j<4;j++){if(j)SAY(".");DEC((sta.ip.addr>>(24-8*j))&255);}
+                        SAY(" | lease seconds ");DEC(sta.ip.lease);
+                    }
+                    ENDL();
+                    SAY("CCMP RX ");DEC(sta.rx_ok);SAY(" TX ");DEC(sta.tx_ok);
+                    SAY(" rejected ");DEC(sta.rejected);SAY(" | ARP ");DEC(sta.arp);
+                    SAY(" | ICMP replies ");DEC(sta.ping);ENDL();
+                }
+            }
+            SAY("Ethernet unchanged.");ENDL();
         }
         break;
     case 49:

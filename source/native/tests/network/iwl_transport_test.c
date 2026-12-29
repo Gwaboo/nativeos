@@ -86,7 +86,7 @@ int main(void){
     assert(cmd[0]==0x4f&&cmd[1]==1&&cmd[4]==144);
     assert(iwl_le(cmd+8)==0x308&&iwl_le(cmd+16)==5);
     assert(iwl_le(cmd+40)==iwl_le(cmd+20)+33);
-    assert(dma[4096*IWL_DMA_PAGES-1]==17);
+    assert(dma[4096*IWL_FRAMES-1]==17);
     assert(dma[4096*IWL_TX+3]==2);
     fw.paged++;assert(!iwl_paging(&fw));
     UINT8 b[96]={0};
@@ -98,6 +98,25 @@ int main(void){
     b[41]=33;iwl_beacon(b,50);b[41]=4;b[42]=27;iwl_beacon(b,50);
     assert(wlan.count==1);
     assert(iwl_channel(0)==1&&iwl_channel(14)==36&&iwl_channel(50)==181);
+    // Wrap through zero and keep the last eight pages behind the device.
+    wifi.events=255;wifi.offset=0;dma[1024]=1;
+    UINT8 *tail=reply+255*4096;
+    tail[0]=4;tail[4]=0xc0;
+    assert(iwl_next(0)==tail&&iwl_next(0)==reply);
+    assert(wifi.events==256&&csr[0x1bc8/4]==248);
+    assert(sta_supported(sta_rsn+2,20));
+    UINT8 suites[20];memcpy(suites,sta_rsn+2,20);
+    for(unsigned k=0;k<18;k++)assert(!sta_supported(suites,k));
+    suites[18]=64;assert(!sta_supported(suites,20)); // mandatory management protection
+    suites[18]=0;suites[17]=8;assert(!sta_supported(suites,20)); // SAE only
+    suites[17]=2;suites[11]=2;assert(!sta_supported(suites,20)); // TKIP only
+    suites[6]=255;assert(!sta_supported(suites,20));
+    UINT8 wire[342];IPv4Lease other={0x11223344,0,0,0};
+    UINT8 radio[6]={2,4,6,8,10,12};
+    assert(lease_request(wire,0,radio,1,other)==342);
+    assert(eq(wire+6,radio,6)&&eq(wire+70,radio,6)&&get32(wire+46)==other.xid);
+    assert(!xid&&!addr&&!server&&!lease&&!direct);
+    puts("PASS 8265 RX wrap, RSN compatibility and isolated WLAN DHCP identity");
     puts("PASS passive channel map, beacon bounds, duplicate and control-byte filtering");
     puts("PASS runtime paging layout, wide header, split DMA and oversize rejection");
     puts("PASS PHY record bounds, command lengths and packed receive notifications");

@@ -1,4 +1,4 @@
-// Intel 8265 PCIe, first generation flow handler. No RF transmission here.
+// Intel 8265 PCIe, first generation flow handler.
 // Probe enables register decode only. Initialization and passive scans are explicit.
 #include "firmware.h"
 #include "networks.h"
@@ -12,7 +12,7 @@ enum {
     IWL_FW_PAGES=(IWL_SIZE+4095)/4096, IWL_RX_LOG=8, IWL_RX_PAGES=1u<<IWL_RX_LOG,
     IWL_RX=1+IWL_TRANSFER/4096, IWL_KW=IWL_RX+IWL_RX_PAGES, IWL_TX=IWL_KW+1, IWL_QUEUES=31,
     IWL_TFD_PAGES=256*128/4096, IWL_BC=IWL_TX+IWL_QUEUES*IWL_TFD_PAGES,
-    IWL_PAGE_BASE=IWL_BC+(IWL_QUEUES+3)/4, IWL_DMA_PAGES=IWL_PAGE_BASE+41
+    IWL_PAGE_BASE=IWL_BC+(IWL_QUEUES+3)/4, IWL_FRAMES=IWL_PAGE_BASE+41, IWL_DMA_PAGES=IWL_FRAMES+8
 };
 _Static_assert(IWL_RX_PAGES*4<=1024,"Status must follow the descriptor ring");
 static struct {
@@ -27,6 +27,7 @@ static struct {
     unsigned cal_used,record[64],runtime,runtime_alive,runtime_ok,ack,init_events,init_bytes;
     const UINT8 *response;
     UINT64 permitted,scan_end,next,seen;
+    unsigned stamp,quota_v2,dynamic_quota;
     unsigned want_scan,scanning,profile,scan_status,scan_channels,scan_frames,rx_channel;
     const char *status;
 } wifi={.status="No supported radio"};
@@ -313,5 +314,6 @@ static void wifi_load(int start){
     }
     if(b)pages_put((UINTN)b);
 }
+#include "station.h"
 #include "scan.h"
 #undef IW
