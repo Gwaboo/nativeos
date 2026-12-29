@@ -50,7 +50,7 @@ This milestone tests both sides of the design. The desktop gives the app a windo
 | 3 | First independently built, trusted local app | Launch, stop and replace Elapsed from local storage with the same interface. The running EFI image and boot settings stay unchanged. |
 | 4–8 | Packages, distribution and development tools | Follow the gates below. Each step must work with its network source unavailable. |
 
-The host and disposable VM tests cover different parts of these gates. Version 21.2 adds a local x86-64 process, installed Elapsed callbacks in user mode, and a loadable HDA preview filter. Physical Dell timing and teardown under load remain open.
+The host and disposable VM tests cover different parts of these gates. Version 21.3 extends the user-mode app runtime to local PCI driver callbacks. Physical Dell timing and teardown under load remain open.
 
 ## What the proof established
 
@@ -128,7 +128,7 @@ Paths start at `source/native`. These are the next integration points. The propo
 
 ## After the first window
 
-### Phase 3 · Independent applications
+### Phase 3 · Independent applications and drivers
 
 Run `bash apps/build.sh build` from `source/native`. GCC produces independent x86-64 [ELF64 relocatable objects](https://gabi.xinuos.com/elf/02-eheader.html) in `build/elapsed1.o` and `build/elapsed2.o`. The versions display `0 s` and `0 sec` respectively. Native links the built-in fallback separately. A signed catalogue can install either pinned build. The loader also recognises the byte-exact reviewed distribution build of v2 so that changing workstation compilers need not invalidate the bundled release.
 
@@ -136,7 +136,9 @@ The [ELF loader](../apps/elf.h) checks the complete pinned object, sections and 
 
 Press **F3**, enter `app c`, and choose **Run → Run x86-64**. A [locally compiled program](../apps/x64/README.md) can return a result or open a standard window. Each event gets private user-mode execution, a deadline and a checked reply. Save the program to the workspace and launch it from Files or Console.
 
-The [driver extension](../drivers/audio/README.md) loads signed preview instructions after matching the audio hardware. Each stream retains its own copy until preparation ends. The built-in driver keeps the controller, IRQs and DMA pages. General third-party PCI drivers still require resource isolation and verified hardware teardown.
+The [driver extension](../drivers/audio/README.md) loads signed preview instructions after matching the audio hardware. Each stream retains its own copy until preparation ends. The built-in driver keeps the controller, IRQs and DMA pages.
+
+[Local PCI drivers](../drivers/modules/README.md) use separate x86-64 address spaces. A host adapter grants specific operations on one matched device. QEMU EDU supports DMA and interrupts. PCH and AHCI expose read-only values. Replacement validates a candidate before releasing the previous image. Unload waits for hardware to release its buffer, and an uncertain stop quarantines it. Other device types require additional host adapters.
 
 Use `elapsed stats` for live instances, alarms, skipped periods, worst delivery delay and longest step in core-0 TSC ticks. The private allocation count excludes code linked into the host, package cache and renderer.
 

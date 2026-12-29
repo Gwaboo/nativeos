@@ -14,8 +14,8 @@ volatile UINT64 irq_stamp;
 static uint32_t irq_wait_mode=IRQ_IDLE;
 volatile UINT64 foreground_irqs;
 static UINT64 idle_waits,idle_ticks,probe_waits;
-extern void worker_vector(void),wifi_vector(void),audio_vector(void),usb_vector(void),nv_vector(void),clock_vector(void),ether_vector(void),other_vector(void),spurious_vector(void);
-volatile UINT64 worker_irqs,wifi_irqs,audio_irqs,usb_irqs,nv_irqs,clock_irqs,ether_irqs,other_irqs;
+extern void module_vector(void),worker_vector(void),wifi_vector(void),audio_vector(void),usb_vector(void),nv_vector(void),clock_vector(void),ether_vector(void),other_vector(void),spurious_vector(void);
+volatile UINT64 module_irqs,worker_irqs,wifi_irqs,audio_irqs,usb_irqs,nv_irqs,clock_irqs,ether_irqs,other_irqs;
 int irq_x2;
 static int clock_ready,tsc_mode;
 static UINT32 lapic_hz;
@@ -122,6 +122,7 @@ static void clock_begin(void){
     for(unsigned i=32;i<256;i++)bsp_gate(i,cs,other_vector);
     bsp_gate(VECTOR_CLOCK,cs,clock_vector);
     bsp_gate(VECTOR_WORKER,cs,worker_vector);
+    bsp_gate(VECTOR_MODULE,cs,module_vector);
     bsp_gate(VECTOR_WIFI,cs,wifi_vector);
     bsp_gate(VECTOR_AUDIO,cs,audio_vector);
     bsp_gate(VECTOR_USB,cs,usb_vector);

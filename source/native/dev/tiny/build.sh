@@ -6,8 +6,10 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 mkdir sys
-python3 -c 'import json,pathlib,sys;print(json.dumps(pathlib.Path(sys.argv[1]).read_text()))' \
-    "$dir/include/native.h" > window.inc
+for h in native driver; do
+    python3 -c 'import json,pathlib,sys;print(json.dumps(pathlib.Path(sys.argv[1]).read_text()))' \
+        "$dir/include/$h.h" > "$h.inc"
+done
 for h in stdlib stdio string errno math fcntl setjmp time unistd sys/time sys/mman assert inttypes; do
     touch "$h.h"
 done
@@ -33,10 +35,13 @@ PY
 : > "$out/tiny.h"
 guest tiny_compiler RISCV64
 guest tiny_cross X86_64
-python3 - "$dir/../examples/window.c" >> "$out/tiny.h" <<'PY'
+python3 - "$dir/../examples" >> "$out/tiny.h" <<'PY'
 import json,pathlib,sys
-demo=pathlib.Path(sys.argv[1]).read_text(encoding='ascii')
+examples=pathlib.Path(sys.argv[1])
 print('#ifdef NATIVE_X64_WINDOWS')
-print('static const char tiny_window_demo[]='+json.dumps(demo)+';')
+for name in ('window','edu','pch','sata'):
+    symbol='tiny_window_demo' if name=='window' else 'tiny_driver_'+name
+    demo=(examples/(name+'.c')).read_text(encoding='ascii')
+    print('static const char '+symbol+'[]='+json.dumps(demo)+';')
 print('#endif')
 PY

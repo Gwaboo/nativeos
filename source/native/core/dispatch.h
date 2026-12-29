@@ -23,6 +23,7 @@ static int engine_dispatch(void){
         int saving=settings_dispatch();
         if(saving&&power_pending)return 0;
     }
+    if(module_ready())module_service();
     if(power_pending){power_service();return 0;}
     if(app_ready()&&app_eligible(ticks())){
         // Alternate when both hosts have work. Never run two app events
@@ -65,7 +66,7 @@ static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
     if(timers.woke){timers.woke=0;return 0;}
     // The final timer batch may have advanced a flip or woken link training
     // after this turn's display service. Only runnable work prevents idle.
-    if(power_runnable()||remote_call.ready||trial.due||
+    if(module_ready()||power_runnable()||remote_call.ready||trial.due||
        (!power_active&&pending_settings.due&&!desktop_job.run))return 0;
     if(!power_pending){
         if(painting||refresh_status||paint_charts||app_eligible(now))return 0;

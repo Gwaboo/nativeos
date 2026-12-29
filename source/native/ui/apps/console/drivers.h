@@ -1,0 +1,57 @@
+// Only the local Console starts a driver. The runtime selects and owns
+// the device. An ordinary app launch never delegates driver privileges.
+#include "platform/inventory.h"
+static const char *module_load(unsigned slot,const uint8_t *code,unsigned length,unsigned entry);
+static const char *module_run(unsigned slot);
+static const char *module_unload(unsigned slot);
+static void module_list(void);
+
+static void terminal_driver_help(void){
+    terminal_line("driver list | run N | unload N    N is the slot shown by driver list");
+    terminal_line("driver load /workspace/name.nx64");
+    terminal_line("driver replace N /workspace/name.nx64");
+#if defined(NATIVE_TINYCC) && defined(NATIVE_X64_WINDOWS)
+    terminal_line("driver example edu | pch | sata    Open C source in Notepad");
+#endif
+}
+static void terminal_driver_image(unsigned slot,const char *path){
+    unsigned length,entry;
+    uint8_t *file=terminal_image(path,&length,&entry);
+    if(!file)return;
+    const char *message=module_load(slot,file+NX64_HEADER,length,entry);
+    pages_put((uintptr_t)file);
+    terminal_line(message);
+}
+static void terminal_driver(const char *cmd){
+    if(desk.borrowed)return;
+    if(same_text(cmd,"list")){module_list();return;}
+    if(begins(cmd,"load ")){terminal_driver_image(0,cmd+5);return;}
+#if defined(NATIVE_TINYCC) && defined(NATIVE_X64_WINDOWS)
+    if(begins(cmd,"example ")){
+        const char *name=cmd+8;
+        const char *source=same_text(name,"edu")?tiny_driver_edu:
+                           same_text(name,"pch")?tiny_driver_pch:
+                           same_text(name,"sata")?tiny_driver_sata:NULL;
+        if(!source){terminal_line("Choose driver example edu, pch or sata.");return;}
+        if(pad.dirty||pad.prompt){terminal_line("Save or close the current Notepad document first.");return;}
+        note_reset();
+        copy_text(pad.text,sizeof pad.text,source);
+        pad.source=pad.dirty=1;
+        nav_open(APP_NOTEPAD);
+        note_status("Run > Build .nx64...   /   Load in Console with driver load PATH");
+        return;
+    }
+#endif
+    int replace=begins(cmd,"replace "),run=begins(cmd,"run ");
+    if(!replace&&!run&&!begins(cmd,"unload ")){terminal_driver_help();return;}
+    const char *s=cmd+(replace?8:run?4:7);
+    unsigned slot=0;
+    // Reject zero, aliases with leading zeros and overflow before any I/O.
+    if(*s!='0')while(*s>='0'&&*s<='9'&&slot<=HW_PCI_LIMIT)slot=slot*10+(*s++-'0');
+    if(!slot||slot>HW_PCI_LIMIT||(replace?(*s!=' '||!s[1]):!!*s)){
+        terminal_line("Use a slot number from driver list. Type driver for help.");
+        return;
+    }
+    if(replace)terminal_driver_image(slot,s+1);
+    else terminal_line(run?module_run(slot):module_unload(slot));
+}

@@ -581,6 +581,7 @@ static void vm_elapsed_remove(void){
 }
 #include "nx64.h"
 #include "nxcompile.h"
+#include "modules.h"
 #include "owner.h"
 static void vm_check(void){
     if(gpu.kind!=GPU_BOCHS||!bochs_y||!surface->scratch||gpu.retired<2||
@@ -633,6 +634,7 @@ static void vm_check(void){
     if(!hd.irq||!audio_irqs)stop("VM audio interrupt");
     vm_elapsed_remove();
     vm_nxcompile();
+    vm_modules();
     sound_action(SOUND_MUTE,0,0);sound_action(SOUND_PREVIEW,0,0);
     if(sound.playing)stop("VM output mute");
     sound_action(SOUND_MUTE,1,0);

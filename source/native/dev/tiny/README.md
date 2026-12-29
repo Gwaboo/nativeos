@@ -27,6 +27,23 @@ The first command after `mkdir` generates `build/tiny.h`. Rebuilding the firmwar
 
 The cross linker adds only the referenced memory and text helpers. The last 512 bytes of the writable mapping are reserved. The [window API](include/native.h) uses a mailbox at `0x42fe00`. The `puts` helper writes a null-terminated output line to the final 48 bytes at `0x42ffd0`. The host reads these fixed areas on successful return. It never dereferences program-provided pointers. The code runs only when the [user-mode runtime](../../apps/x64/runtime.h) can establish isolation.
 
+## Driver SDK
+
+The x86-64 target also provides [`<driver.h>`](include/driver.h). Open Console with **F3** and type `driver example sata`. Choose **Run → Build .nx64...** in Notepad and save to `/workspace/Documents/Sata.nx64`. Back in Console, use `driver load /workspace/Documents/Sata.nx64`. The local driver loader selects compatible hardware. Use `driver list` for slot numbers, `driver run N` to request a new sample and `driver unload N` to detach. Use a disposable VM and trusted examples during development.
+
+Drivers and windows share the NX64 image format. The driver loader uses a private 164-byte NRD1 mailbox at `0x42fe00` in place of the window mailbox. Use the driver API alone in a driver. The RV64 target has neither API.
+
+Call `driver_bind(profile, name)` at the start of each turn, keep the identity stable and return zero from `main` for success. The name holds up to 24 printable ASCII characters. `driver_status(text)` publishes up to 64 characters. `driver_state[0]` through `driver_state[7]` provide eight unsigned words between turns.
+
+| Event from `driver_event()` | Action |
+| --- | --- |
+| `ND_IDENTIFY` | Declare the profile and name. Optionally call `driver_match(vendor, device)` to require an exact PCI ID within that profile. |
+| `ND_ATTACH`, `ND_REQUEST` | Process the first or next sample. Only EDU can request a one-word round trip with `driver_transfer(value)`. Return immediately. |
+| `ND_COMPLETE` | Read the returned word with `driver_input()`. The host owns the DMA buffer and interrupt. |
+| `ND_DETACH` | Return without requesting new work. |
+
+The [SATA sample](../examples/sata.c) counts implemented ports in the AHCI mask, including empty ports. The [PCH sample](../examples/pch.c) converts a supported chipset's raw temperature reading to degrees Celsius. The [EDU sample](../examples/edu.c) checks each returned word against the value it previously submitted on a QEMU EDU device. The host tests execute the compiled examples against synthetic inputs, including a mismatched completion.
+
 ## Source and license
 
 `vendor/` contains the unmodified TinyCC sources and headers used by this build. They come from [Debian's original TinyCC 0.9.27 git snapshot](https://deb.debian.org/debian/pool/main/t/tcc/tcc_0.9.27+git20200814.62c30a4a.orig.tar.bz2), commit `62c30a4a`, dated 2020-08-14. The archive SHA-256 is `d63c113bcdd657f51c8ee197a0b0a24203603313e19a52b5f678d40ab7f5df35`, as recorded in the [Debian source description](https://deb.debian.org/debian/pool/main/t/tcc/tcc_0.9.27+git20200814.62c30a4a-2.dsc).

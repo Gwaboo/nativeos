@@ -85,14 +85,19 @@ static void device_properties(Bounds b,uint64_t key){
         PciInfo d=hw_pci(key-HW_PCI);
         int active=d.status==DEVICE_LINK||d.status==DEVICE_READY||d.status==DEVICE_RUNNING;
         device_prop(b,0,"Status",device_pci_status(d.status),active?GREEN:d.status?WARM:FG);
-        device_prop(b,1,"Driver",d.driver?d.driver:"No Native driver",d.driver?FG:DESK_DIM);
+        if(d.generation&&d.driver){
+            copy_text(v,64,d.driver);
+            number(append_text(v+str_count(v),"   #"),d.generation);
+            device_prop(b,1,"Driver",v,FG);
+        }else device_prop(b,1,"Driver",d.driver?d.driver:"No Native driver",d.driver?FG:DESK_DIM);
         hw_pair(v,d.id,d.id>>16);device_prop(b,2,"Vendor / Device",v,FG);
         hw_address(v,d.address);device_prop(b,3,"PCI address",v,FG);
         p=hw_hex(v,d.cls,6);hw_hex(append_text(p,"   /   "),d.revision,2);
         device_prop(b,4,"Class / Revision",v,FG);
         const char *cap=d.msix?(d.msi?"MSI-X, MSI":"MSI-X"):d.msi?"MSI":"None reported";
         const char *mode=d.irq==2?"MSI-X":d.irq?"MSI":"Polling";
-        if(d.reason)device_prop(b,5,"Reason",d.reason,WARM);
+        if(d.reason&&*d.reason)
+            device_prop(b,5,active?"Driver result":"Reason",d.reason,active?FG:WARM);
         else if(d.generation&&!active)device_prop(b,5,"IRQ capabilities",cap,FG);
         else device_prop(b,5,d.driver?"Interrupt mode":"IRQ capabilities",d.driver?mode:cap,FG);
     }else{

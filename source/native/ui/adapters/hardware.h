@@ -4,6 +4,9 @@ _Static_assert((int)MAX_DEVICES<=HW_PCI_LIMIT,"Device Manager capacity");
 static unsigned hw_pci_count(void){return device_count;}
 static unsigned hw_cores(void){return speed_pages[2]?4:1;}
 static unsigned hw_load(unsigned index){return loads[index];}
+#ifdef NATIVE_DRIVER_HOST
+static int module_inventory(unsigned index,PciInfo *p);
+#endif
 static PciInfo hw_pci(unsigned i){
     const Device *d=devices+i;
     XHost *hc=xhost_for(d);
@@ -55,6 +58,9 @@ static PciInfo hw_pci(unsigned i){
             }
         }
     }
+#ifdef NATIVE_DRIVER_HOST
+    else module_inventory(i,&p);
+#endif
     return p;
 }
 static const char *usb_format(unsigned);

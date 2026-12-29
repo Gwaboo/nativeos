@@ -127,7 +127,10 @@ int open(const char *path,int mode,...){
     if(!strcmp(path,"stdio.h"))header="int puts(const char *);\n";
 #ifdef TCC_TARGET_X86_64
     else if(!strcmp(path,"native.h"))header=
-#include "window.inc"
+#include "native.inc"
+        ;
+    else if(!strcmp(path,"driver.h"))header=
+#include "driver.inc"
         ;
     else if(!strcmp(path,"string.h"))header=
         "typedef unsigned long size_t;\n"

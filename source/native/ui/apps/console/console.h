@@ -78,6 +78,9 @@ static void terminal_elapsed(void){
 #ifdef NATIVE_TIMER_H
 #include "app.h"
 #endif
+#ifdef NATIVE_DRIVER_HOST
+#include "drivers.h"
+#endif
 static void terminal_run(void){
     char v[120],*p;
     char *s=term.previous;
@@ -94,6 +97,9 @@ static void terminal_run(void){
 #ifdef NATIVE_TIMER_H
         terminal_app_help();
 #endif
+#ifdef NATIVE_DRIVER_HOST
+        terminal_line("driver    Load, replace or inspect a local driver. Type driver for help.");
+#endif
     }else if(same_text(s,"exit"))win_action(APP_CONSOLE,WIN_CLOSE);
     else if(same_text(s,"files"))nav_open(GO_HOME);
     else if(same_text(s,"computer"))nav_open(GO_COMPUTER);
@@ -102,6 +108,9 @@ static void terminal_run(void){
     else if(same_text(s,"settings"))nav_open(GO_SETTINGS+SEC_SYSTEM);
     else if(same_text(s,"elapsed"))nav_open(GO_ELAPSED);
     else if(same_text(s,"store"))nav_open(APP_STORE);
+#ifdef NATIVE_DRIVER_HOST
+    else if(same_text(s,"driver")||begins(s,"driver "))terminal_driver(s[6]?s+7:"");
+#endif
 #ifdef NATIVE_TIMER_H
     else if(same_text(s,"app")||begins(s,"app "))terminal_app(s[3]?s+4:"");
 #endif
@@ -176,6 +185,9 @@ static void terminal_key(int k,int mods){
     }
     else if(k==HID_TAB){
         static const char *const commands[]={"help","status","net","cpu","temp","freq","mem","fs","ls","app",
+#ifdef NATIVE_DRIVER_HOST
+            "driver",
+#endif
             "dma","board","usb","audio","wifi","pci","rtc","sensors","sata","watchdog","files","computer","notepad","monitor","settings","elapsed","store","clear","exit"};
         const char *match=NULL;
         for(unsigned j=0;j<sizeof commands/sizeof commands[0];j++)if(begins(commands[j],term.input)){

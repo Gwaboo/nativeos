@@ -9,6 +9,7 @@
 #define NATIVE_X64_WINDOWS 1
 #include "rv.h"
 #include "include/native.h"
+#include "include/driver.h"
 static unsigned char guest_memory[RV_RAM];
 static unsigned turns;
 static char output[48];
@@ -44,6 +45,49 @@ static void window_test(unsigned char *entry,NativeWindow *w){
     window_turn(entry,w,NW_TIMER,10,"Finished",0);
     window_turn(entry,w,NW_ENTER,0,"Running",1000);
 }
+static void driver_turn(unsigned char *entry,NativeDriver *m,unsigned profile,unsigned event,
+                        unsigned input,const char *text,int rc){
+    static const char *const names[]={"","EDU DMA","PCH temperature","SATA ports"};
+    m->magic=m->abi=m->profile=0;
+    m->event=event;m->input=input;
+    m->generation=42;m->id=0x1234;m->class_rev=0x42;
+    m->op=m->value=~0u;
+    memset(m->status,0xff,sizeof m->status);
+    assert(call_main(entry)==rc);
+    assert(m->magic==ND_MAGIC&&m->abi==ND_ABI&&m->profile==profile);
+    assert(m->generation==42&&m->id==0x1234&&m->class_rev==0x42);
+    assert(m->event==event&&m->input==input);
+    assert(!strcmp(m->name,names[profile])&&!strcmp(m->status,text));
+    if(profile==ND_EDU&&(event==ND_ATTACH||event==ND_REQUEST)){
+        assert(m->op==ND_TRANSFER&&m->value==m->state[0]);
+    }else if(profile==ND_EDU&&event==ND_IDENTIFY)assert(m->op==ND_IDLE&&m->value==0x11e81234);
+    else assert(m->op==ND_IDLE&&!m->value);
+}
+static void driver_test(unsigned char *entry,NativeDriver *m,unsigned profile){
+    _Static_assert(offsetof(NativeDriver,state)==40&&offsetof(NativeDriver,name)==72&&
+                   offsetof(NativeDriver,status)==97&&sizeof(NativeDriver)==164,"NRD1 layout");
+    assert((uintptr_t)m==(uintptr_t)ND_MAIL);
+    driver_turn(entry,m,profile,ND_IDENTIFY,0,"",0);
+    if(profile==ND_EDU){
+        driver_turn(entry,m,profile,ND_ATTACH,0,"DMA pending",0);
+        unsigned first=m->value;
+        driver_turn(entry,m,profile,ND_COMPLETE,first,"DMA verified",0);
+        driver_turn(entry,m,profile,ND_REQUEST,0,"DMA pending",0);
+        assert(m->value==first+1);
+        driver_turn(entry,m,profile,ND_COMPLETE,first,"DMA mismatch",1);
+    }else if(profile==ND_PCH){
+        driver_turn(entry,m,profile,ND_ATTACH,185,"42.5 C",0);
+        driver_turn(entry,m,profile,ND_REQUEST,100,"0.0 C",0);
+        driver_turn(entry,m,profile,ND_REQUEST,400,"150.0 C",0);
+        driver_turn(entry,m,profile,ND_REQUEST,401,"Sensor unavailable",0);
+    }else{
+        driver_turn(entry,m,profile,ND_ATTACH,0,"0 implemented ports",0);
+        driver_turn(entry,m,profile,ND_REQUEST,0x80000000u,"1 implemented port",0);
+        driver_turn(entry,m,profile,ND_REQUEST,0x3f,"6 implemented ports",0);
+        driver_turn(entry,m,profile,ND_REQUEST,~0u,"32 implemented ports",0);
+    }
+    driver_turn(entry,m,profile,ND_DETACH,0,"",0);
+}
 #endif
 static void check(const char *s,int expected,const char *error){
     NativeCResult r;
@@ -73,6 +117,9 @@ static void check(const char *s,int expected,const char *error){
     assert(!mprotect(rx,65536,PROT_READ|PROT_EXEC));
     int got=0;
     if(s==tiny_window_demo)window_test(rx+entry,(NativeWindow *)(rw+0xfe00));
+    else if(s==tiny_driver_edu||s==tiny_driver_pch||s==tiny_driver_sata)
+        driver_test(rx+entry,(NativeDriver *)(rw+0xfe00),
+                    s==tiny_driver_edu?ND_EDU:s==tiny_driver_pch?ND_PCH:ND_SATA);
     else got=call_main(rx+entry);
     memcpy(output,rw+65536-sizeof output,sizeof output);
     assert(!output[47]);
@@ -88,6 +135,15 @@ int main(void){
     static const char requires_window[]="#include <native.h>\nint main(void){return 17;}";
     tiny_run(requires_window,sizeof requires_window-1,&rv,guest_memory,NULL);
     assert(rv.error);
+    tiny_run(tiny_driver_edu,sizeof tiny_driver_edu-1,&rv,guest_memory,NULL);
+    assert(rv.error);
+    check(tiny_driver_edu,0,NULL);
+    check(tiny_driver_pch,0,NULL);
+    check(tiny_driver_sata,0,NULL);
+    check("#include <driver.h>\n#include <driver.h>\nint main(void){"
+          "driver_bind(ND_EDU,\"1234567890123456789012345\");"
+          "driver_status(\"Line1\\nLine2\");"
+          "return ND_MAIL->name[24]||ND_MAIL->name[23]!='4'||ND_MAIL->status[5]!=' ';}",0,NULL);
     check(tiny_window_demo,0,NULL);
     check("#include <native.h>\n#include <native.h>\nint main(){"
           "native_window(\"01234567890123456789012345678901x\");"
@@ -122,5 +178,5 @@ int main(void){
     check("extern int hello(); int main(){return hello();}",0,"hello");
     check("char big[70000]; int main(){return big[123];}",0,"64 KiB");
     check("int main(){return 23;}",23,NULL);
-    puts("PASS TinyCC x86-64 compiler, NX64, NW1 sample events, functions, data and diagnostics");
+    puts("PASS TinyCC x86-64 compiler, NX64, NW1 window, NRD1 drivers, functions, data and diagnostics");
 }

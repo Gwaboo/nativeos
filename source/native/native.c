@@ -1,4 +1,4 @@
-// Native composition and post-UEFI startup. Drivers are linked into one image.
+// Native composition and post-UEFI startup. Hardware brokers remain in the host.
 #include <efi.h>
 #include <efilib.h>
 #include "network/wire.h"
@@ -17,6 +17,7 @@ static void web_request(void);
 static int native_x64_run(const unsigned char *,unsigned,unsigned,int *);
 #define NATIVE_X64_HOST 1
 #define NATIVE_X64_WINDOWS 1
+#define NATIVE_DRIVER_HOST 1
 static const char *nx_reason;
 static char nx_output[48];
 #include "ui/panel.h"
@@ -92,8 +93,12 @@ static const char *settings_warning;
 #include "drivers/gpu/driver.h"
 #include "ui/adapters/settings.h"
 #include "services/board.h"
+static inline int module_ready(void);
+static void module_service(void);
+static int module_shutdown(void);
 #include "core/dispatch.h"
 #include "apps/x64/runtime.h"
+#include "drivers/modules/runtime.h"
 #include "network/dhcp.h"
 #ifdef NATIVE_VM_TEST
 #include "tests/vm/boot.h"

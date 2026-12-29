@@ -24,7 +24,7 @@ static void note_tiny_run(int mode){
             note_save_begin();
             if(!ws_idle())note_status("Storage busy. Try again.");
             else if(note_publish(pad.name,im.file,im.length,0))
-                note_status("Built .nx64. Open it in Files or use app run in Console.");
+                note_status("Built .nx64. Use app run or driver load in Console.");
             note_save_end();
             if(shown(APP_FILES)&&browser.mode==FILE_LIST)file_list();
         }

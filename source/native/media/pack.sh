@@ -40,8 +40,8 @@ cp network/https/BearSSL-LICENSE.txt "$tmp/iso/licenses/BearSSL.txt"
 cp dev/tiny/vendor/COPYING "$tmp/iso/licenses/TinyCC.txt"
 # Ship the compiler sources and guest linker scripts with the image.
 tar --sort=name --mtime=@0 --owner=0 --group=0 -czf "$tmp/iso/TinyCC-source.tar.gz" \
-    dev/examples/window.c dev/tiny/vendor \
-    dev/tiny/{include/native.h,config.h,guest.c,guest.ld,nxlink.h,runtime.h,build.sh,README.md}
+    dev/examples/{window,edu,pch,sata}.c dev/tiny/vendor \
+    dev/tiny/{include/native.h,include/driver.h,config.h,guest.c,guest.ld,nxlink.h,runtime.h,build.sh,README.md}
 xorriso -as mkisofs -quiet -R -J -V NATIVEOS -o "$tmp/NativeOS.iso" \
   -append_partition 2 0xef "$img" -appended_part_as_gpt \
   -e --interval:appended_partition_2:all:: -no-emul-boot "$tmp/iso"

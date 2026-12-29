@@ -9,6 +9,7 @@
 #define IRQ_STAMPED 3
 #define VECTOR_WORKER 0xe6
 #define VECTOR_QUEUE 0xe7
+#define VECTOR_MODULE 0xe8
 // Paired 32-bit IRQ counters share an aligned load and the monitored
 // request line. A separate AP-owned line carries acceptance and completion.
 #define AP_QUEUE_PTR 0x270

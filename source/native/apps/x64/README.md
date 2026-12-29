@@ -12,6 +12,7 @@ The development image is experimental. Use trusted inputs in a disposable UEFI V
 | Installed Elapsed | The reviewed text section of a pinned ELF object | One address space per window, including across updates or removal |
 | Built-in Elapsed | Linked desktop code | Used when no package is installed |
 | NAPP | Bounded [text interpreter](../napp.h) | Shares one local window slot with NX64 |
+| [Local PCI driver](../../drivers/modules/README.md) | Checked NRD1 reply from a private user-mode image | One instance per matched function until unload or shutdown |
 | HDA filter | Signed [audio instructions](../../drivers/audio/README.md) | Matched to the installed driver and copied for a single preview |
 
 The loader has no path for general ELF, PE, kernel modules or device register access. Its entry points are local desktop actions. A stored file never starts just because the folder was opened.
@@ -29,7 +30,7 @@ Each machine-code launch uses private four-level [page tables](address.h). User 
 
 These are allocations while running. Shared runtime code, descriptors, compiler memory, temporary file buffers and UI state are additional. Close cancels the alarm, clears the private allocation and returns the pages. No EFI executable pages are reserved for downloaded programs.
 
-The [runtime](runtime.h) runs one program slice on core 0. A one-shot interrupt uses the earlier of the engine deadline and a 250 µs quantum. Already-due work gets a turn before entry. A device interrupt returns through the normal foreground checkpoint. A terminal call or local window event gets an 8 ms execution budget and a Store callback gets 1 ms. The implementation samples the TSC around transitions and bounds retries separately. Interrupt delivery, virtualisation and machine firmware can cause overshoot. These budgets do not guarantee hard real-time behaviour.
+The [runtime](runtime.h) runs one program slice on core 0. A one-shot interrupt uses the earlier of the engine deadline and a 250 µs quantum. Already-due work gets a turn before entry. A device interrupt returns through the normal foreground checkpoint. A terminal call or local window event gets an 8 ms execution budget and a Store or driver callback gets 1 ms. The runtime samples the TSC around transitions. An interrupted slice consumes at most one quantum, even if a delayed interrupt arrives before the entry instruction runs. The 128-attempt limit also bounds retries. Interrupt delivery, virtualisation and machine firmware can cause overshoot. These budgets do not guarantee hard real-time behaviour.
 
 The application returns through [a single gate](transition.S). Built-in callbacks remain in the host. [Installed Elapsed](window.h) receives a guest-only copy of the text and alarm interface. The host checks the response against the actual caller, length and grants before applying requests. [Local windows](local.h) publish printable text, progress, an optional alarm and eight state words. Their input events come from the existing local window queue. No host callback or app-supplied address is used as a service pointer.
 

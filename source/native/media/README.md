@@ -17,6 +17,15 @@ or resume, Enter to restart and Esc to close. Run > Build .nx64... saves
 a new executable. Launch it in Files by selecting Open and confirming Run.
 In Console, "app example" launches the interpreted countdown and "app edit"
 opens its source in Notepad.
+
+Press F3 and enter "driver example edu" to open a local PCI driver.
+Choose Run > Build .nx64... and save as /workspace/edu.nx64. With a QEMU
+EDU device attached, enter "driver load /workspace/edu.nx64" in Console.
+Use "driver list" to check for DMA verified, then "driver unload 1" with
+the reported slot number. The "sata" and "pch" examples read port and
+temperature data on compatible systems. Use trusted local code only.
+Local bindings last until unload or shutdown.
+
 The bundled catalogue works offline with the clock set between January
 2026 and December 2028. A live session loses all files on shutdown.
 

@@ -100,6 +100,7 @@ static void nx_irq(unsigned v){
         case VECTOR_USB: usb_irqs++; break;
         case VECTOR_NV: nv_irqs++; break;
         case VECTOR_WORKER: worker_irqs++; break;
+        case VECTOR_MODULE: module_irqs++; break;
         case VECTOR_WIFI: wifi_irqs++; break;
         default: other_irqs++; break;
         }
@@ -134,12 +135,12 @@ static int nx_allocate(NxSpace *s,unsigned span,unsigned bytes){
 }
 // Only the active slice owns the transition stack. An interrupted program
 // retains its registers on the calling task's stack across engine turns.
-static const char *nx_dispatch(NxSpace *s,NxFrame *frame){
+static const char *nx_dispatch_limit(NxSpace *s,NxFrame *frame,unsigned quanta){
     if(nx_busy||!clock_ready||!interrupts_enabled()||!nx_prepare_tables())
         return "CPU isolation unavailable.";
     frame->cs=35;frame->ss=27;frame->flags=0x202;frame->rsp=NX_TOP-8;
     s->stack[s->span*512-1]=NX_FINISH;
-    uint64_t quantum=ticks_us(250),left=s->span==NX_SMALL?quantum*4:quantum*32;
+    uint64_t quantum=ticks_us(250),left=quantum*quanta;
     // Account for early device interrupts by elapsed ticks. Bound retries
     // separately so a noisy device cannot monopolize the engine.
     for(unsigned turn=0;turn<128;turn++){
@@ -172,10 +173,17 @@ static const char *nx_dispatch(NxSpace *s,NxFrame *frame){
         if(frame->rip>=0x800000000000ULL||frame->rsp>=0x800000000000ULL)
             return "Invalid program context.";
         device_turn();
+        // A late timer can arrive at the entry instruction, before user
+        // code executes. One interrupted slice can spend at most one
+        // quantum of credit. Early IRQs still debit actual elapsed ticks.
+        if(spent>quantum)spent=quantum;
         if(spent>=left)return "Execution time limit.";
         left-=spent;
     }
     return "Interrupt retry limit.";
+}
+static const char *nx_dispatch(NxSpace *s,NxFrame *frame){
+    return nx_dispatch_limit(s,frame,s->span==NX_SMALL?4:32);
 }
 #include "local.h"
 static int native_x64_run(const unsigned char *code,unsigned size,unsigned entry,int *result){

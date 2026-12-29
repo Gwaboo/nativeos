@@ -16,13 +16,15 @@ The [event engine](source/native/core/ENGINE.md) runs the desktop and device eve
 
 NativeOS discovers devices at boot. The desktop works offline. Current [drivers](source/native/drivers) include xHCI for USB, Realtek RTL8168H Ethernet and NVMe storage. The Dell OptiPlex 3050 is the reference PC for hardware measurements.
 
-## Try the 21.2 preview
+## Try the 21.3 preview
 
 Boot the [portable image](source/native/media/README.md) in a UEFI virtual machine. Press Enter or wait eight seconds for **Run Live**. The desktop works offline in a 32 MiB RAM workspace. Live changes disappear at shutdown. The optional installer only accepts a dedicated, empty FAT32 EFI partition labelled NATIVEOS on a compatible NVMe drive. Leave existing Windows partitions alone.
 
 Open **Start → Store**. Install and open Elapsed, then launch a second timer from Start. Install **Counter**, choose **Edit** and press **F5** in Notepad. The program sums 1 through 10 and returns 55. Change 10 to 20 and run it again for 210.
 
 Press **F3**, enter `app c` and choose **Run → Run x86-64** in Notepad. Space pauses the **Ten ticks** demo and Enter restarts it. Press Esc to return to your code. Choose **Run → Build .nx64...** to save the program and launch it from Files. See the [C window API](source/native/dev/README.md#a-window-in-c) and [application runtime](source/native/apps/x64/README.md).
+
+Use **F3** and `driver example edu` to open a [local PCI driver](source/native/drivers/modules/README.md) in Notepad. A QEMU EDU device can perform a DMA round trip. The SATA and Intel temperature examples use read-only hardware profiles.
 
 With wired Ethernet online, press **U** inside Store to [check for a catalogue](source/native/network/https/README.md). The bundled [Store](source/native/packages/README.md) includes Elapsed, Counter, a Dell ALC255 profile and an HDA preview filter. The audio extension only activates on matching hardware. The EFI image is unsigned and experimental. Use trusted local apps in a disposable VM.
 

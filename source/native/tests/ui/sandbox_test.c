@@ -13,6 +13,10 @@ static unsigned pause_now;
 #define DISPLAY_WAKE() pause_now
 #define DISPLAY_DUE() 0
 #define NATIVE_X64_HOST 1
+#define NATIVE_DRIVER_HOST 1
+#ifdef NATIVE_TINYCC
+#define NATIVE_X64_WINDOWS 1
+#endif
 static const char *nx_reason;
 static char nx_output[48];
 static uint64_t pages_get(unsigned,int);
@@ -70,6 +74,55 @@ static int native_x64_run(const uint8_t *code,unsigned n,unsigned entry_offset,i
     strcpy(nx_output,"Local");*result=INT32_MIN;return 1;
 }
 static const char *last_line(void){return term.lines[(term.written-1)%96];}
+static unsigned driver_calls,driver_slot;
+static const char *module_load(unsigned slot,const uint8_t *code,unsigned length,unsigned entry){
+    assert(!opened&&loaded&&code==loaded+NX64_HEADER&&size==length+NX64_HEADER&&entry==1);
+    assert(!memcmp(code,file+NX64_HEADER,length));
+    driver_slot=slot;driver_calls++;return slot?"Replacement":"Loaded";
+}
+static const char *module_run(unsigned slot){driver_slot=slot;driver_calls++;return "Requested";}
+static const char *module_unload(unsigned slot){driver_slot=slot;driver_calls++;return "Stopped";}
+static void module_list(void){driver_calls++;terminal_line("Slot list");}
+#ifdef NATIVE_TINYCC
+static void nx_local_close(void){abort();}
+static int nx_local_event(unsigned event,unsigned age,NappResult *result){
+    (void)event;(void)age;(void)result;abort();
+}
+#endif
+static void check_drivers(void){
+    unsigned initial=reads,apps=calls;
+    const char *load="driver load /workspace/Local app.nx64";
+    const char *bad[]={"driver unload","driver run 0","driver run 129","driver run 01",
+        "driver unload 3x","driver replace 8","driver run 4294967297",
+        "driver replace 0 /workspace/Local app.nx64","driver load /workspace/../a.nx64",
+        "driver load /efi/Local app.nx64","driver load /workspace/Local app.c"};
+    for(unsigned i=0;i<sizeof bad/sizeof *bad;i++)command(bad[i]);
+    assert(!driver_calls&&reads==initial&&!loaded);
+    size=10;memcpy(file,"NX64\1\0\0\0\0\0",10);
+    file[0]=0;command(load);file[0]='N';
+    assert(!strcmp(last_line(),"Invalid NX64 image."));
+    changed=1;command(load);changed=0;
+    assert(!driver_calls&&!loaded);
+    command(load);
+    assert(!strcmp(last_line(),"Loaded")&&driver_calls==1&&!driver_slot&&!loaded);
+    command("driver replace 128 /workspace/Local app.nx64");
+    assert(!strcmp(last_line(),"Replacement")&&driver_slot==HW_PCI_LIMIT&&!loaded);
+    command("driver run 10");assert(driver_slot==10&&!strcmp(last_line(),"Requested"));
+    command("driver unload 1");assert(driver_slot==1&&!strcmp(last_line(),"Stopped"));
+    command("driver list");assert(!strcmp(last_line(),"Slot list"));
+    assert(driver_calls==5&&calls==apps);
+    strcpy(term.input,"dri");terminal_key(HID_TAB,0);assert(!strcmp(term.input,"driver"));
+#ifdef NATIVE_TINYCC
+    note_reset();
+    command("driver example edu");
+    assert(foreground()==APP_NOTEPAD&&pad.dirty&&pad.source&&!strcmp(pad.text,tiny_driver_edu));
+    command("driver example sata");assert(!strcmp(pad.text,tiny_driver_edu));
+    note_reset();command("driver example sata");assert(!strcmp(pad.text,tiny_driver_sata));
+    note_reset();command("driver example pch");assert(!strcmp(pad.text,tiny_driver_pch));
+    note_reset();
+#endif
+    puts("PASS local driver snapshot, slot routing, replace, run, unload and workspace checks");
+}
 static void check_nx64(void){
     const char *run="app run /workspace/Local app.nx64";
     unsigned entry_offset,initial=reads;
@@ -257,7 +310,7 @@ int main(void){
     hz=1000000;
     screen=(Display){NULL,1920,1080,1920,0};
     uint32_t *arena=calloc(1,canvas_bytes());assert(arena);
-    canvas_init(arena);desktop_start();check_parser();check_app();check_nx64();
+    canvas_init(arena);desktop_start();check_parser();check_app();check_nx64();check_drivers();
     free(arena);
     printf("PASS bounded NAPP text, workspace load and replacement, private state, timer wrap, paused paint, input queue and stop (%zu bytes)\n",sizeof sandbox+sizeof sandbox_view);
 }

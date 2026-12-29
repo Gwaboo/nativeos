@@ -16,30 +16,39 @@ static unsigned sandbox_read(const char *path,uint8_t *buffer){
 }
 #ifdef NATIVE_X64_HOST
 #include "apps/x64/image.h"
-// Shared by the explicit local command and the Files Run dialog.
-static void terminal_nx64(const char *path){
-    if(desk.borrowed)return;
-    if(!nx64_path(path)){terminal_line("Choose a .nx64 program under Home.");return;}
+// Apps and drivers use the same snapshot. Callers own the temporary pages
+// after successful validation. No workspace handle survives this call.
+static uint8_t *terminal_image(const char *path,unsigned *length,unsigned *entry){
+    if(desk.borrowed)return NULL;
+    if(!nx64_path(path)){terminal_line("Choose a .nx64 program under Home.");return NULL;}
     uint64_t base=pages_get((NX64_CAP+4095)/4096,0);
-    if(!base){terminal_line("Insufficient memory.");return;}
+    if(!base){terminal_line("Insufficient memory.");return NULL;}
     uint8_t *file=(void *)(uintptr_t)base;
-    unsigned n=program_read(path,file,NX64_CAP),entry;
-    const char *status=n?"Invalid NX64 image.":"Unreadable, changed or oversized .nx64 file.";
-    char line[60];
-    if(nx64_image(file,n,&entry)){
-        int value=0;
-        int rc=native_x64_run(file+NX64_HEADER,n-NX64_HEADER,entry,&value);
-        if(rc==NX64_OPENED)status="Started x86-64 window.";
-        else if(rc==NX64_RETURNED){
-            if(*nx_output)terminal_line(nx_output);
-            char *out=append_text(line,"x86-64 returned ");
-            if(value<0)*out++='-';
-            number(out,value<0?0u-(unsigned)value:(unsigned)value);
-            status=line;
-        }else status=nx_reason?nx_reason:"x86-64 unavailable.";
+    unsigned n=program_read(path,file,NX64_CAP);
+    if(!nx64_image(file,n,entry)){
+        pages_put(base);
+        terminal_line(n?"Invalid NX64 image.":"Unreadable, changed or oversized .nx64 file.");
+        return NULL;
     }
-    pages_put(base);
-    terminal_line(status);
+    *length=n-NX64_HEADER;
+    return file;
+}
+static void terminal_nx64(const char *path){
+    unsigned length,entry;
+    uint8_t *file=terminal_image(path,&length,&entry);
+    if(!file)return;
+    int value=0;
+    int rc=native_x64_run(file+NX64_HEADER,length,entry,&value);
+    pages_put((uintptr_t)file);
+    char line[60];
+    if(rc==NX64_OPENED)terminal_line("Started x86-64 window.");
+    else if(rc==NX64_RETURNED){
+        if(*nx_output)terminal_line(nx_output);
+        char *out=append_text(line,"x86-64 returned ");
+        if(value<0)*out++='-';
+        number(out,value<0?0u-(unsigned)value:(unsigned)value);
+        terminal_line(line);
+    }else terminal_line(nx_reason?nx_reason:"x86-64 unavailable.");
 }
 #endif
 static void terminal_app_help(void){

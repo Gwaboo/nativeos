@@ -125,7 +125,7 @@ echo "screendump $d/screen.ppm"; sleep .3; echo quit
 -drive if=pflash,unit=0,format=raw,readonly=on,file="$OVMF_CODE" \
 -drive if=pflash,unit=1,format=raw,file="$d/vars.fd" \
 -drive if=none,format=raw,id=int,file="$d/hd.img" -device nvme,drive=int,serial=TestOnly,addr=7,bootindex=1 \
--audiodev none,id=silent -device intel-hda,addr=6 -device hda-micro,audiodev=silent \
+-audiodev none,id=silent -device edu,addr=0x12 -device edu,addr=0x13 -device intel-hda,addr=6 -device hda-micro,audiodev=silent \
 -device qemu-xhci,addr=5,id=x -device usb-kbd,id=keyboard,bus=x.0,port=1 -drive if=none,file="$d/usb.img",id=stick,format=raw \
 -drive if=none,file="$d/second.img",id=second,format=raw,readonly=on "${peers[@]}" -device usb-storage,id=drive3,drive=second,bus=peer1.0,port=2 \
 -drive if=none,file="$d/next.img",id=next,format=raw -device usb-hub,id=hub,bus=x.0,port=3 \
@@ -167,6 +167,7 @@ print("PASS screen saver blank frame, no repeated flips, USB mouse and keyboard 
 print("PASS sandbox workspace app, key events, safe replacement, timer cleanup and stop")
 print("PASS NX64 CPL3, private memory, guard faults, code protection, preemption and relaunch")
 print("PASS on-device TinyCC x86-64 build, save, reload and execution")
+print("PASS local NRD1 build, two EDU DMA bindings, IRQ, safe replacement, drain, shutdown and SATA inventory")
 print("PASS x86-64 C window, alarm, keyboard, timeout recovery and concurrent Elapsed")
 print("PASS Start menu Elapsed, signed v2 reload, concurrent HD Audio, removal while running and reopen")
 print("PASS HD Audio codec discovery, DMA, volume preview, output and microphone mute")
