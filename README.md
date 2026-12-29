@@ -4,6 +4,8 @@ A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal 
 
 [Native website and benchmarks](https://terrafirma2026.github.io/optiplex-lab/) · [Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v20.3) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
 
+The [public mirror](https://github.com/terrafirma2026/optiplex-lab) serves the [website](https://terrafirma2026.github.io/optiplex-lab/) from [docs/](docs/) on `main`. Update the charts and benchmark data there when publishing new measurements. The benchmarks describe the builds tested.
+
 ## Hardware discovery and portability
 
 Native collects PCI resources before handoff, then scans PCI segment 0 using the firmware bus list, bus 0 and bridge secondary bus numbers. It caches up to 128 functions. A BAR length of zero means firmware did not supply a verified size. `pci` lists capabilities. `board` reports the active storage interrupt mode.
