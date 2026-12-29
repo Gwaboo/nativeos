@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#04080f">
+<title>Native 20.11 — A bare-metal desktop, measured</title>
+<meta name="description" content="A desktop running directly on a 2015 Intel Core i5. Explore Native's nanosecond timing, estimated CPU cycles, counters, memory and Ethernet benchmarks. Download the measurements.">
+<link rel="canonical" href="https://terrafirma2026.github.io/optiplex-lab/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Native — The hardware was never the problem.">
+<meta property="og:description" content="A bare-metal desktop on a 2015 Core i5. Nanoseconds, CPU cycles and 1.82 billion measured intervals. Explore the results.">
+<meta property="og:image" content="https://terrafirma2026.github.io/optiplex-lab/assets/native-blue.jpg">
+<meta property="og:url" content="https://terrafirma2026.github.io/optiplex-lab/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg?v=20.11" type="image/svg+xml">
+<link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/boot.webp" as="image">
+<link rel="stylesheet" href="style.css">
+<script src="stats.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="chain" viewBox="0 0 24 24"><path d="M10 13.6a5 5 0 0 0 7.1 0l3.2-3.2a5 5 0 0 0-7.1-7.1l-1.9 1.9M14 10.4a5 5 0 0 0-7.1 0l-3.2 3.2a5 5 0 0 0 7.1 7.1l1.9-1.9"/></symbol>
+<symbol id="mark" viewBox="0 0 53 28"><path fill="currentColor" stroke="none" d="M0 28 20 0h9L9 28zm12 0L32 0h9L21 28zm12 0L44 0h9L33 28z"/></symbol>
+<symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></symbol>
+<symbol id="pulse" viewBox="0 0 24 24"><path d="M1 12h5l4-10 4 20 4-10h5"/></symbol>
+<symbol id="cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></symbol>
+<symbol id="ram" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="13" rx="2"/><path d="M2 14h20M6 9v2m4-2v2m4-2v2m4-2v2M6 18v2m4-2v2m4-2v2m4-2v2"/></symbol>
+<symbol id="disk" viewBox="0 0 24 24"><path d="m2 14 3-9h14l3 9M6 16h.5m3 0h.5"/><rect x="2" y="13" width="20" height="7" rx="2"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+<symbol id="menu" viewBox="0 0 24 24"><path d="M2 7h20M2 17h20"/></symbol>
+<symbol id="zoom" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+ <div class="wrap bar">
+  <a class="brand" href="#overview" aria-label="Native, home"><svg aria-hidden="true"><use href="#mark"/></svg><span>NATIVE</span></a>
+  <nav aria-label="Main" id="nav"><a href="#overview" aria-current="location">Overview</a><a href="#benchmarks">Benchmarks</a><a href="#system">System</a><a href="#manifesto">Manifesto</a></nav>
+  <div class="actions"><a class="button outlined" href="native-20.3-measurements.zip" download><svg><use href="#download"/></svg>Download data</a>
+  <button id="hamburger" aria-label="Toggle navigation" aria-expanded="false" aria-controls="nav"><svg><use href="#menu"/></svg></button></div>
+ </div>
+</header>
+<main id="main">
+<section id="overview" aria-label="Overview">
+ <div class="hero wrap">
+   <div class="art">
+     <video id="boot" muted playsinline preload="none" poster="assets/boot.webp" width="704" height="704" aria-hidden="true">
+       <source src="assets/boot.mp4" type="video/mp4">
+       <source src="assets/boot.webm" type="video/webm">
+     </video>
+     <button id="replay" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 10a9 9 0 1 1 1 7"/></svg><span>Play boot animation</span></button>
+   </div>
+   <div class="intro">
+    <div class="tag">Native 20.11 <i></i> Bare-metal desktop</div>
+    <h1>The hardware<br>was never the<br><em>problem.</em></h1>
+    <p>A 2015 Intel Core&nbsp;i5 running without an OS kernel.<br class="wide"> We work in nanoseconds and CPU cycles.</p>
+    <div class="cta"><a class="button bright" href="#benchmarks">Explore benchmarks <svg><use href="#down"/></svg></a>
+      <button class="button secondary method"><svg><use href="#book"/></svg>Methodology</button></div>
+   </div>
+ </div>
+ <div class="kpi wrap">
+  <div><h3><svg><use href="#pulse"/></svg>Median loop gap</h3><strong>21 <em>ns</em></strong><p><a href="#benchmarks/timing/filter/cycles" aria-label="View the estimated 59 CPU cycles at 2.80 GHz under load">≈ 59 CPU cycles at 2.80 GHz</a></p></div>
+  <div><h3><svg><use href="#cpu"/></svg>Filter throughput</h3><strong>6.395 <em>GSa/s</em></strong><p>Across three worker cores</p></div>
+  <div><h3><svg><use href="#ram"/></svg>Memory in use</h3><strong>17.85 <em>MiB</em></strong><p>Native 20.3</p></div>
+  <div><h3><svg><use href="#disk"/></svg>Native.efi size</h3><strong>1,000 <em>KiB</em></strong><p>Native 20.11</p></div>
+ </div>
+</section>
+<section id="benchmarks" class="wrap block">
+ <div class="tag">01 <i></i> Performance lab</div>
+ <div class="heading"><h2>Benchmarks<span>.</span></h2><span class="record">Recorded on Native 20.3</span></div>
+ <div class="tabs" role="tablist" aria-label="Benchmark category">
+  <button role="tab" id="timing" aria-selected="true" aria-controls="panel">Timing</button>
+  <button role="tab" id="processor" aria-selected="false" aria-controls="panel" tabindex="-1">CPU<span> &amp; SIMD</span></button>
+  <button role="tab" id="memory" aria-selected="false" aria-controls="panel" tabindex="-1">Memory</button>
+  <button role="tab" id="ethernet" aria-selected="false" aria-controls="panel" tabindex="-1">Ethernet</button>
+ </div>
+ <div id="panel" role="tabpanel" aria-labelledby="timing" tabindex="0"></div>
+ <noscript>Enable JavaScript to explore the charts or download the measurements as CSV files.</noscript>
+ <div class="reportLinks"><button class="method"><svg><use href="#book"/></svg>How we measured</button><button id="share"><svg><use href="#chain"/></svg><span aria-live="polite">Copy chart link</span></button><a download href="native-20.3-measurements.zip"><svg><use href="#download"/></svg>Download CSVs</a></div>
+</section>
+<section id="system" class="band">
+ <div class="wrap block">
+ <div class="tag">02 <i></i> Inside Native</div>
+ <h2>One small desktop<span>.</span></h2>
+ <div class="machine">
+  <div class="gallery">
+   <button class="screen" aria-label="Expand desktop preview"><img id="screen" width="1200" height="675" loading="lazy" src="assets/home.webp" alt="Native desktop with the launcher open"><span><svg><use href="#zoom"/></svg></span></button>
+   <div id="gallery" class="segmented" role="group" aria-label="Desktop preview">
+    <button aria-pressed="true" data-image="home">Desktop</button><button aria-pressed="false" data-image="files">Files</button><button aria-pressed="false" data-image="monitor">Monitor</button><button aria-pressed="false" data-image="about">About</button>
+   </div>
+   <small>Rendered with Native’s own UI code and sample data.</small>
+  </div>
+  <div class="specs">
+   <h3>Dell OptiPlex 3050</h3>
+   <p>After UEFI hands over control, Native drives the display, storage, audio and networking directly. Core 0 runs the desktop and handles I/O. The other three cores take compute jobs.</p>
+   <dl>
+    <div><dt>Processor</dt><dd><a href="https://www.intel.com/content/www/us/en/products/sku/88183/intel-core-i56500t-processor-6m-cache-up-to-3-10-ghz/specifications.html" target="_blank" rel="noopener noreferrer">Intel Core i5-6500T <svg><use href="#link"/></svg></a></dd></div>
+    <div><dt>Architecture</dt><dd>x86-64 · 4 cores / 4 threads</dd></div>
+    <div><dt>Rated base / turbo</dt><dd>2.50 / 3.10 GHz</dd></div>
+    <div><dt>Memory</dt><dd>16 GB DDR4</dd></div>
+    <div><dt>Ethernet</dt><dd>Realtek RTL8168H · 1 Gbps</dd></div>
+    <div><dt>Wi-Fi</dt><dd>Intel 8265 · WPA2 · LAN ping</dd></div>
+    <div><dt>Audio</dt><dd>HD Audio · DMA playback</dd></div>
+    <div><dt>Display</dt><dd>1920 × 1080 · CPU rendered</dd></div>
+   </dl>
+  </div>
+ </div>
+ </div>
+</section>
+<section id="manifesto" class="wrap block">
+ <div class="tag">03 <i></i> Manifesto</div>
+ <div class="words">
+  <h2>How much faster<br> does a computer<br> <em>need to get?</em></h2>
+  <div>
+   <p>Every year the chips get faster. Why do we still wait for a window to open?</p>
+   <p>We took a small office PC with a processor from 2015 and wrote a desktop that talks directly to the hardware. The goal is simple. Press a key and see the result on the next refresh.</p>
+   <p>On this machine, 21 nanoseconds is about 59 CPU cycles under load. That’s the median gap between two clock reads in our timing loop. Watch what happens when the working set outgrows the cache. See how much RAM the wallpaper takes.</p>
+   <p>Before we ask you to buy a faster computer, we should earn the one you already own.</p>
+  </div>
+ </div>
+</section>
+</main>
+<footer><div class="wrap bar"><a class="brand" href="#overview" aria-label="Native, home"><svg aria-hidden="true"><use href="#mark"/></svg><span>NATIVE</span></a><small>Native 20.11 · Bare-metal desktop</small><a href="#overview">Back to top <svg><use href="#down"/></svg></a></div></footer>
+<dialog id="methods" aria-labelledby="methodTitle">
+ <div class="dialogtop"><h2 id="methodTitle">Methodology</h2><button aria-label="Close" class="close"><svg><use href="#close"/></svg></button></div>
+ <div class="prose">
+ <p>The timing, throughput and memory figures come from one Dell OptiPlex 3050 running Native 20.3. The homepage shows the current 20.11 EFI file size separately. This session tested Native alone. It did not measure other operating systems or key-to-screen latency.</p>
+ <h3>Nanoseconds and CPU cycles</h3>
+ <p>Core 0 repeatedly read the time stamp counter (TSC) with ordering fences. Each interval includes the timing loop itself. Native paused normal network processing during each 100 ms window. There were 180 windows with idle workers and 180 with three workers filtering data.</p>
+ <p>The 21 ns figure on the overview is the median under load. We take the median of the window medians, the median of the window 99th percentiles and the largest recorded gap. Nanoseconds are rounded. Windows were collected in batches with breaks in between. A zero SMI count inside these windows cannot guarantee uninterrupted execution.</p>
+ <h3>Ticks and cycles</h3>
+ <p>Native calibrated the invariant TSC at 792,129,400 ticks per second. The recorded tick counts are for each window’s longest gap. The estimated cycle chart multiplies rounded nanoseconds by the 2.80 GHz active clock sampled on core 0 under load using APERF and MPERF. Clock speed can change. These estimates do not count instructions or hardware performance events.</p>
+ <h3>CPU and SIMD</h3>
+ <p>Three workers ran a five-tap finite impulse response (FIR) filter over generated 16-bit samples for about 3.1 seconds per run. We sum their rates, then take the median across nine runs. An independent calculation matched all 27 result checksums. Sample rates describe this in-memory workload.</p>
+ <p>At startup each core timed 1,024-sample blocks with SSE2, AVX2 and FMA. Results are the median of five batches of eight blocks. Core 0 ran before boost. Compare instruction sets within a core. Temperature is the highest of nine readings during the filter trials.</p>
+ <h3>Memory and footprint</h3>
+ <p>Dependent reads follow a shuffled pointer chain. Each point is the median of seven sweep medians, each based on eight batch averages. The copy test repeatedly uses warm buffers. It shows the median of nine reports with five trials per report.</p>
+ <p>The RAM figure includes 18,276 KiB allocated by Native, including 8,100 KiB for wallpaper. It excludes the firmware framebuffer. Native.efi is 980,985 bytes. The boot menu, animation and wallpaper are separate files.</p>
+ <h3>Ethernet</h3>
+ <p>A Windows client timed ICMP echo requests to Native across a wired LAN. After 50 warm-ups, we sent 2,000 pairs of 32-byte and 1,472-byte payloads and switched the order in each pair. Times include both hosts and the network. For p95 and p99 we use the nearest rank.</p>
+ <a class="button bright" href="native-20.3-measurements.zip" download><svg><use href="#download"/></svg>Download measurements</a>
+ </div>
+</dialog>
+<dialog id="shareDialog" aria-label="Share chart"><div class="dialogtop"><h2>Chart link</h2><button class="close" aria-label="Close"><svg><use href="#close"/></svg></button></div><input aria-label="Link to this chart" id="shareURL" readonly></dialog>
+<dialog id="lightbox" aria-label="Native interface preview"><button class="close" aria-label="Close preview"><svg><use href="#close"/></svg></button><img alt="Native desktop"></dialog>
+</body>
+</html>
