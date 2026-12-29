@@ -49,10 +49,21 @@ int main(void){
     *cmd=0x704;assert(!worker_step(page)&&!local->queue.head&&!local->alarm);
     assert(local->queue.fired==1);
     puts("PASS worker-local deadline callback and stop cancellation");
+    if(__builtin_cpu_supports("avx2")){
+        uint32_t p[JOB_BATCH+4]={21,22,23,24};
+        for(uint32_t seed=0;seed<65536;seed+=997){
+            uint32_t sum=fir_stream_avx2(p,seed);
+            for(unsigned i=0;i<4;i++)assert(p[i]==21+i);
+            for(unsigned i=1;i<=JOB_BATCH;i++)assert(p[i+3]==((seed+i*257)&65535));
+            assert(sum==fir_scalar(p));
+        }
+        puts("PASS AVX2 input lanes, wrap, preserved history and scalar FIR sums");
+    }
     for(unsigned path=0;path<FIR_PATHS;path++){
         if(path==FIR_AVX2&&!__builtin_cpu_supports("avx2"))continue;
         if(path==FIR_FMA&&!__builtin_cpu_supports("fma"))continue;
         caps->selected=path;
+        caps->verified=SIMD_SSE2|(path==FIR_AVX2?SIMD_AVX2:path==FIR_FMA?SIMD_FMA:0);
         *cmd=0x702+path*512;
         uint32_t check=0;
         for(unsigned i=1;i<=JOB_BATCH*70;i++){

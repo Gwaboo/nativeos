@@ -8,13 +8,31 @@
 static inline uint32_t next_sample(uint32_t x){
     x^=x<<13;x^=x>>17;return x^(x<<5);
 }
+// The generator and the filter share eight lanes. Keep all four history
+// samples and mask each new input to 16 bits before the first tap.
+static __attribute__((target("avx2"))) uint32_t fir_stream_avx2(uint32_t *p,uint32_t index){
+    const __m256i stride=_mm256_set1_epi32(8*257);
+    const __m256i mask=_mm256_set1_epi32(65535);
+    __m256i next=_mm256_add_epi32(_mm256_set1_epi32(index),
+        _mm256_setr_epi32(257,2*257,3*257,4*257,5*257,6*257,7*257,8*257));
+    for(unsigned i=0;i<JOB_BATCH;i+=8){
+        _mm256_storeu_si256((__m256i *)(p+i+4),_mm256_and_si256(next,mask));
+        next=_mm256_add_epi32(next,stride);
+    }
+    return fir_avx2(p);
+}
 static inline void process(Worker *w,WorkerPrivate *local,const Simd *simd){
     uint32_t x=w->value;
     if(w->active==JOB_FILTER){
         uint32_t p[JOB_BATCH+4] __attribute__((aligned(32)));
         for(unsigned i=0;i<4;i++)p[i]=local->history[i];
-        for(unsigned i=0;i<JOB_BATCH;i++)p[i+4]=(w->index+257*(i+1))&65535;
-        x+=(simd->verified&SIMD_SSE2)?fir_run(simd->selected,p):fir_scalar(p);
+        if(simd->selected==FIR_AVX2&&(simd->verified&SIMD_AVX2))
+            x+=fir_stream_avx2(p,w->index);
+        else{
+            for(unsigned i=0;i<JOB_BATCH;i++)p[i+4]=(w->index+257*(i+1))&65535;
+            if(simd->selected==FIR_FMA&&(simd->verified&SIMD_FMA))x+=fir_fma(p);
+            else x+=(simd->verified&SIMD_SSE2)?fir_sse2(p):fir_scalar(p);
+        }
         w->index=p[JOB_BATCH+3];
         for(unsigned i=0;i<4;i++)local->history[i]=p[JOB_BATCH+i];
     }else{
