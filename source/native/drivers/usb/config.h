@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include "route.h"
 #include "audio_format.h"
+enum { USB_AUDIO=1, USB_HID=3, USB_STORAGE=8, USB_HUB=9 };
 enum { USB_HID_CANDIDATES=8 };
 typedef struct {
     uint16_t bytes,out_bytes,descriptor;
@@ -40,14 +41,14 @@ static int usb_config(UsbConfig *cfg,const uint8_t *a,unsigned n,unsigned speed,
         UsbInterface f={.number=b[2],.cls=b[5],.protocol=b[7]};
         const uint8_t *iface=b;
         AudioAlt alt={0};
-        int audio=f.cls==1&&!f.protocol;
+        int audio=f.cls==USB_AUDIO&&!f.protocol;
         if(audio&&b[6]==1&&!b[3])ac=1;
         int stream=audio&&b[6]==2;
         unsigned bit=1u<<(f.number&31);
         if(stream&&!b[3]&&!b[4])idle[f.number>>5]|=bit;
         stream=stream&&b[3]&&b[4]==1&&(idle[f.number>>5]&bit);
-        int hid=f.cls==3&&(!b[6]||(b[6]==1&&(b[7]==1||b[7]==2)));
-        int active=!b[3]&&(hid||(f.cls==8&&b[6]==6&&b[7]==80)||(f.cls==9&&speed!=2&&usb_depth(route)<USB_HOPS));
+        int hid=f.cls==USB_HID&&(!b[6]||(b[6]==1&&(b[7]==1||b[7]==2)));
+        int active=!b[3]&&(hid||(f.cls==USB_STORAGE&&b[6]==6&&b[7]==80)||(f.cls==USB_HUB&&speed!=2&&usb_depth(route)<USB_HOPS));
         if(hid&&!b[6])f.protocol=0;
         i+=b[0];
         while(i<n){
@@ -63,19 +64,19 @@ static int usb_config(UsbConfig *cfg,const uint8_t *a,unsigned n,unsigned speed,
             }
             if(b[1]!=5)continue;
             if(b[0]<7)return 0;
-            if((b[3]&3)!=(f.cls==8?2:3))continue;
+            if((b[3]&3)!=(f.cls==USB_STORAGE?2:3))continue;
             unsigned ep=(b[2]&15)*2+(b[2]>>7),bytes=b[4]|(unsigned)b[5]<<8;
             if(ep<2||(b[2]&0x70)||!bytes||bytes>1024)return 0;
             if((ep&1)&&!f.in){
                 unsigned exp=0;
-                if(f.cls!=8&&!usb_interval(speed,b[6],&exp))return 0;
+                if(f.cls!=USB_STORAGE&&!usb_interval(speed,b[6],&exp))return 0;
                 f.in=ep;f.bytes=bytes;f.interval=exp;
-            }else if(!(ep&1)&&f.cls==8){f.out=ep;f.out_bytes=bytes;}
+            }else if(!(ep&1)&&f.cls==USB_STORAGE){f.out=ep;f.out_bytes=bytes;}
         }
         if(stream)ua_candidate(cfg->audio,alt,iface,speed);
         if(!active||!f.in)continue;
         if(!hid){
-            if(!cfg->keyboard.in&&!cfg->count&&(f.cls!=8||f.out)){cfg->function=f;return 1;}
+            if(!cfg->keyboard.in&&!cfg->count&&(f.cls!=USB_STORAGE||f.out)){cfg->function=f;return 1;}
         }else if(f.protocol==1){
             if(f.bytes>=8&&!cfg->keyboard.in)cfg->keyboard=f;
         }else if(f.bytes>=3&&(f.protocol==2||f.descriptor)&&cfg->count<USB_HID_CANDIDATES){
@@ -84,8 +85,10 @@ static int usb_config(UsbConfig *cfg,const uint8_t *a,unsigned n,unsigned speed,
     }
     AudioFormat *f=cfg->audio;
     if(ac&&(f[0].alt||f[1].alt)&&!(f[0].alt&&f[1].alt&&f[0].iface==f[1].iface)){
-        cfg->function.cls=1;return 1;
+        cfg->function.cls=USB_AUDIO;return 1;
     }
-    return cfg->keyboard.in||cfg->count;
+    if(!cfg->keyboard.in&&!cfg->count)return 0;
+    cfg->function.cls=USB_HID;
+    return 1;
 }
 #endif

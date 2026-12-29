@@ -1,3 +1,29 @@
+// Hub-only state lives in the slot's existing page, between the control
+// response and the change bitmap. No extra allocation on HID or disk slots.
+typedef struct {UINT64 due;unsigned phase,tries;} HubPort;
+static HubPort *hub_ports(XSlot *s){return (void *)(s->data+1024);}
+_Static_assert((USB_HUB_PORTS+1)*sizeof(HubPort)<=2048,"hub page layout");
+static int xhub_bind(XSlot *s,UsbInterface f,unsigned cfg){
+    if(!xring(&s->rx)||!xctrl(s,0x900,cfg,0,0))return 0;
+    s->packet=f.bytes<2?f.bytes:2;
+    unsigned ss=s->speed>=4;
+    if(ss&&!xctrl(s,0xc20,usb_depth(s->route),0,0))return 0;
+    UINT8 *a=s->data;
+    if(!xctrl(s,0x6a0,ss?0x2a00:0x2900,0,ss?12:7)||
+       a[1]!=(ss?0x2a:0x29)||!a[2]||a[2]>USB_HUB_PORTS||s->packet*8<=a[2])return 0;
+    s->ports=a[2];
+    unsigned delay=a[5]*2+20;
+    UINT32 *slot=xcontext(s,0,0);
+    slot[0]|=1<<26;slot[1]|=s->ports<<24;
+    if(s->speed==3)slot[2]|=((a[3]>>5)&3)<<16;
+    xendpoint(s,&s->rx,f.in,X_INTERRUPT_IN,f.bytes,f.interval);
+    if(!xcommit_endpoints(s))return 0;
+    for(unsigned j=1;j<=s->ports;j++)if(!xctrl(s,0x323,8,j,0))return 0;
+    HubPort *ports=hub_ports(s);
+    zero((UINT8*)ports,(s->ports+1)*sizeof(*ports));
+    ports[0].due=ticks()+(UINT64)delay*hz/1000;s->host->due=1;
+    return 1;
+}
 // External hub ports use USB class requests and a change bitmap. There is
 // one interrupt IN transfer per hub. Consume it before borrowing the same
 // DMA page for GET_STATUS, or use a separate address while it is posted.

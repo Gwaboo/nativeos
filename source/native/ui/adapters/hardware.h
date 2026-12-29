@@ -17,7 +17,7 @@ static PciInfo hw_pci(unsigned i){
         p.status=nv.stage==20?DEVICE_READY:DEVICE_FAILED;
     }else if(hc){
         p.driver="Native xHCI";p.irq=hc->mode;p.ports=hc->ports;
-        p.status=hc->state==10?DEVICE_RUNNING:DEVICE_STOPPED;
+        p.status=hc->state==X_RUNNING?DEVICE_RUNNING:DEVICE_STOPPED;
     }else if(wifi.dev==d){
         p.driver="Intel 8265";p.irq=wifi.irq;
         p.status=wifi.regs?DEVICE_NO_LINK:DEVICE_FAILED;

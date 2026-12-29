@@ -2,14 +2,14 @@ static void usb_panel(void){
     unsigned count=0;
     for(unsigned j=0;j<xhost_count;j++)for(unsigned i=0;i<xhosts[j].used;i++){
         XSlot *s=xhosts[j].slots_used[i];
-        if(s&&s->cls==8&&!s->retiring)count++;
+        if(s&&s->cls==USB_STORAGE&&!s->retiring)count++;
     }
     unsigned page=count>2?((ticks()/hz)/6)%((count+1)/2):0;
     XSlot *visible[2]={0};
     unsigned n=0;
     for(unsigned j=0;j<xhost_count;j++)for(unsigned i=0;i<xhosts[j].used;i++){
         XSlot *s=xhosts[j].slots_used[i];
-        if(!s||s->cls!=8||s->retiring)continue;
+        if(!s||s->cls!=USB_STORAGE||s->retiring)continue;
         if(n/2==page)visible[n%2]=s;
         n++;
     }

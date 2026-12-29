@@ -25,7 +25,7 @@ static int ui_keys(char *out){
     for(unsigned k=0;k<xhost_count;k++)for(unsigned i=0;i<xhosts[k].used;i++){
         XSlot *s=xhosts[k].slots_used[i];
         if(!s)continue;
-        if(!s->ready||s->retiring||s->cls!=3||!(s->protocol&1))continue;
+        if(!s->ready||s->retiring||s->cls!=USB_HID||!(s->protocol&1))continue;
         BootKeyboard *kb=&s->keyboard;
         for(unsigned j=0;j<8&&p<buf+160;j++)if(kb->mods&(1u<<j))
             p=append_text(append_text(p,mods[j]),"   ");

@@ -6,9 +6,8 @@ static int bulk_resume(XSlot *s,int in){
     if(s->retiring||!xctrl(s,0x102,0,(ep>>1)|(in?128:0),0))return 0;
     // The stalled TD has been consumed. Reset the xHC endpoint and skip
     // the failed TD, retaining the producer cycle across a link TRB.
-    unsigned target=(ep<<16)|(s->slot<<24);
-    if(!xcommand(s->host,(14u<<10)|target,0,NULL))return 0;
-    if(!xcommand(s->host,(16u<<10)|target,(UINTN)&q->p[q->tail]|q->cycle,NULL))return 0;
+    if(!xep_command(s,X_RESET_EP,ep,0))return 0;
+    if(!xep_command(s,X_SET_DEQUEUE,ep,(UINTN)&q->p[q->tail]|q->cycle))return 0;
     s->stalls++;
     return 1;
 }
@@ -16,7 +15,7 @@ static int xbulk(XSlot *s,int in,UINT8 *a,unsigned len){
     if(s->retiring)return -1;
     XRing *q=in?&s->rx:&s->tx;
     UINT64 p=xpush(q,(UINTN)a,len,(1<<10)|32|4);
-    xwr(s->host->db,s->slot*4,in?s->in:s->out);
+    xkick(s,in?s->in:s->out);
     unsigned left=0,code=xevent_limit(s->host,p,32,NULL,&left,10*hz); // Flash erase and cache flush can take seconds.
     if((code==1||code==13)&&left<=len)return (int)(len-left);
     s->diag=code;

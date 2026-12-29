@@ -1,0 +1,45 @@
+// EP0 requests have one producer for both synchronous controls and
+// asynchronous keyboard LEDs. The caller owns the data until completion.
+static UINT64 xcontrol_post(XSlot *s,unsigned req,unsigned val,unsigned index,UINT8 *data,unsigned len){
+    UINT64 setup=req|((UINT64)val<<16)|((UINT64)index<<32)|((UINT64)len<<48);
+    unsigned input=len&&(req&128);
+    unsigned transfer=len?(input?3u:2u):0;
+    xpush(&s->ep0,setup,8,(2<<10)|64|(transfer<<16));
+    if(len)xpush(&s->ep0,(UINTN)data,len,(3<<10)|(input<<16));
+    UINT64 status=xpush(&s->ep0,0,0,(4<<10)|32|(input?0:1<<16));
+    xkick(s,1);
+    return status;
+}
+static int xctrl(XSlot *s,unsigned req,unsigned val,unsigned index,unsigned len){
+    UINT64 status=xcontrol_post(s,req,val,index,s->data,len);
+    return xevent(s->host,status,32,NULL,NULL)==1;
+}
+enum { X_ISO_OUT=1,X_BULK_OUT=2,X_CONTROL=4,X_ISO_IN=5,X_BULK_IN=6,X_INTERRUPT_IN=7 };
+// The slot context tracks the highest enabled endpoint. EP0 (DCI 1)
+// always remains present. A duplex stream can keep its opposite direction
+// enabled without adding that endpoint again or resetting its ring.
+static UINT32 *xcontext(XSlot *s,unsigned keep,unsigned drop){
+    zero(s->input,4096);
+    UINT32 *ctl=(void *)s->input,*slot=(void *)(s->input+s->host->stride);
+    ctl[0]=drop?1u<<drop:0;
+    ctl[1]=1;
+    slot[0]=s->route|(s->speed<<20)|((keep?keep:1u)<<27);
+    slot[1]=s->port<<16;slot[2]=s->tt;
+    return slot;
+}
+static void xendpoint(XSlot *s,XRing *r,unsigned ep,unsigned type,unsigned bytes,unsigned interval){
+    unsigned stride=s->host->stride;
+    UINT32 *ctl=(void *)s->input,*slot=(void *)(s->input+stride);
+    UINT32 *ctx=(void *)(s->input+stride*(ep+1));
+    ctl[1]|=1u<<ep;
+    if(ep>(slot[0]>>27))slot[0]=(slot[0]&0x07ffffffu)|(ep<<27);
+    int iso=type==X_ISO_OUT||type==X_ISO_IN;
+    unsigned periodic=iso||type==X_INTERRUPT_IN;
+    ctx[0]=interval<<16;
+    ctx[1]=(bytes<<16)|(type<<3)|(iso?0:3u<<1);
+    ctx[2]=(UINTN)r->p|1;ctx[3]=0;
+    ctx[4]=(periodic?bytes<<16:0)|(iso?bytes:8u);
+}
+static int xcommit_endpoints(XSlot *s){
+    return xcmd(s->host,12,s->slot,(UINTN)s->input,NULL);
+}

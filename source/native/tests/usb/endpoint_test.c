@@ -1,0 +1,72 @@
+// Exercise the actual xHCI context and control TRB builders against RAM.
+// No PCI, hardware commands, event waits or physical addresses are used.
+#include <assert.h>
+#include <stdio.h>
+#include "native.c"
+static UINT32 input[1024],doorbells[2];
+static XTrb transfers[256];
+static UINT8 data[4096];
+
+static void contexts(XSlot *s,unsigned stride){
+    s->host->stride=stride;
+    UINT32 *slot=xcontext(s,0,0);
+    xendpoint(s,&s->ep0,1,X_CONTROL,64,0);
+    assert(input[0]==0&&input[1]==3&&slot[0]>>27==1);
+    assert((slot[0]&0xfffff)==s->route&&slot[1]==s->port<<16&&slot[2]==s->tt);
+    UINT32 *ctx=input+2*stride/4;
+    assert(ctx[1]==((64u<<16)|(4u<<3)|6)&&ctx[4]==8);
+    assert(ctx[2]==((UINT32)(UINTN)transfers|1)&&!ctx[3]);
+
+    // Unordered endpoint numbers must preserve the highest active DCI.
+    slot=xcontext(s,0,0);
+    xendpoint(s,&s->rx,31,X_INTERRUPT_IN,64,3);
+    xendpoint(s,&s->tx,3,X_INTERRUPT_IN,8,4);
+    assert(input[1]==0x80000009u&&slot[0]>>27==31);
+    ctx=input+32*stride/4;
+    assert(ctx[0]==3u<<16&&ctx[4]==((64u<<16)|8));
+    slot=xcontext(s,0,0);
+    xendpoint(s,&s->rx,5,X_BULK_IN,512,0);
+    xendpoint(s,&s->tx,6,X_BULK_OUT,512,0);
+    assert(input[1]==97&&slot[0]>>27==6);
+    ctx=input+7*stride/4;
+    assert(ctx[1]==((512u<<16)|(2u<<3)|6)&&ctx[4]==8);
+
+    // Start output beside a higher-numbered capture stream, then remove
+    // each direction without adding the surviving endpoint to the command.
+    slot=xcontext(s,7,0);
+    xendpoint(s,&s->tx,2,X_ISO_OUT,192,3);
+    ctx=input+3*stride/4;
+    assert(input[1]==5&&slot[0]>>27==7);
+    assert(ctx[1]==((192u<<16)|8)&&ctx[4]==((192u<<16)|192));
+    slot=xcontext(s,2,0);
+    xendpoint(s,&s->rx,7,X_ISO_IN,100,3);
+    assert(input[1]==129&&slot[0]>>27==7);
+    slot=xcontext(s,2,7);
+    assert(input[0]==128&&input[1]==1&&slot[0]>>27==2);
+    slot=xcontext(s,0,2);
+    assert(input[0]==4&&input[1]==1&&slot[0]>>27==1);
+}
+static void controls(XSlot *s){
+    UINT64 status=xcontrol_post(s,0x680,0x100,0,data,18);
+    assert(doorbells[1]==1&&status==(UINTN)transfers[2]);
+    assert(transfers[0][0]==0x01000680&&transfers[0][1]==(18u<<16));
+    assert((transfers[0][3]>>16)==3&&(transfers[1][3]>>16)==1&&!(transfers[2][3]>>16));
+    status=xcontrol_post(s,0x0122,0x100,3,data,3);
+    assert(status==(UINTN)transfers[5]&&transfers[3][1]==0x00030003);
+    assert((transfers[3][3]>>16)==2&&!(transfers[4][3]>>16)&&(transfers[5][3]>>16)==1);
+    status=xcontrol_post(s,0x0b01,0,5,data,0);
+    assert(status==(UINTN)transfers[7]&&!(transfers[6][3]>>16)&&(transfers[7][3]>>16)==1);
+    s->cls=USB_HID;s->protocol=1;s->iface=9;s->led_sent=~0u;
+    xled(s);
+    assert(s->led_pending==(UINTN)transfers[10]&&transfers[8][0]==0x02000921);
+    assert(transfers[8][1]==0x10009&&transfers[9][0]==(UINT32)(UINTN)(data+3072));
+    xled(s);assert(s->ep0.tail==11);
+}
+int main(void){
+    XHost host={.db=(UINT8*)doorbells};
+    XSlot s={.host=&host,.slot=1,.port=4,.route=0x32,.speed=1,.tt=513,
+             .input=(void *)input,.data=data,.ep0={transfers,0,1}};
+    s.rx=s.tx=s.ep0;
+    contexts(&s,32);contexts(&s,64);controls(&s);
+    puts("PASS xHCI contexts, bidirectional ISO masks, control directions and LED submission");
+}

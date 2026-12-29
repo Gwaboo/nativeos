@@ -8,23 +8,15 @@ typedef struct {
     unsigned length[ISO_DEPTH],ep,queued,configured,fault;
 } IsoPipe;
 static int iso_open(XSlot *s,IsoPipe *q,unsigned ep,unsigned packet,unsigned interval,unsigned other){
-    XHost *hc=s->host;
     if(s->retiring||q->fault||q->configured||ep<2||ep>31||packet>ISO_STRIDE||!packet)return 0;
     XRing *ring=ep&1?&s->rx:&s->tx;
-    if(!ring->p&&!xring(ring))return 0;
+    if(!xring(ring))return 0;
     if(!q->dma)q->dma=xpage(1);
     if(!q->dma)return 0;
-    zero((UINT8*)ring->p,4096);
-    ring->tail=0;ring->cycle=1;
     *q=(IsoPipe){.ring=ring,.dma=q->dma,.ep=ep};
-    UINT32 *slot=xcontext(s,ep,0);
-    if(other>ep)slot[0]=(slot[0]&0x7ffffff)|(other<<27);
-    UINT32 *ctx=(void *)(s->input+hc->stride*(ep+1));
-    ctx[0]=interval<<16;
-    ctx[1]=(packet<<16)|((ep&1?5u:1u)<<3); // Isochronous, CErr = 0
-    ctx[2]=(UINTN)ring->p|1;
-    ctx[4]=(packet<<16)|packet;
-    if(!xcmd(hc,12,s->slot,(UINTN)s->input,NULL)){
+    xcontext(s,other,0);
+    xendpoint(s,ring,ep,ep&1?X_ISO_IN:X_ISO_OUT,packet,interval);
+    if(!xcommit_endpoints(s)){
         // A timed out command may have taken effect. Pin its storage.
         q->fault=1;return 0;
     }
@@ -36,15 +28,10 @@ static int iso_close(XSlot *s,IsoPipe *q,unsigned other){
     if(s->retiring)return 0;
     XHost *hc=s->host;
     volatile UINT32 *ctx=(void *)(s->output+hc->stride*q->ep);
-    if((ctx[0]&7)==1){
-        unsigned stop=(15u<<10)|(q->ep<<16)|(s->slot<<24);
-        if(!xcommand(hc,stop,0,NULL))goto failed;
-    }
+    if((ctx[0]&7)==1&&!xep_command(s,X_STOP_EP,q->ep,0))goto failed;
     if(s->retiring)goto failed;
-    UINT32 *slot=xcontext(s,0,0),*ctl=(void *)s->input;
-    ctl[0]=1u<<q->ep;
-    slot[0]|=(other?other:1u)<<27;
-    if(!xcmd(hc,12,s->slot,(UINTN)ctl,NULL))goto failed;
+    xcontext(s,other,q->ep);
+    if(!xcommit_endpoints(s))goto failed;
     q->configured=0;q->queued=0;
     zero(q->dma,4096);
     return 1;

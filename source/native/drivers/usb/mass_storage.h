@@ -55,10 +55,18 @@ static int usb_eject(unsigned i){
     return 1;
 }
 static void xmount(XSlot *s){
-    if(s->retiring||s->cls!=8||s->sector_size!=512||!s->ready)return;
+    if(s->retiring||s->cls!=USB_STORAGE||s->sector_size!=512||!s->ready)return;
     for(unsigned i=0;i<X_MOUNTS;i++)if(!usb_disk[i]){
         usb_disk[i]=s;
         if(!ws_usb_mount(i))usb_disk[i]=NULL;
         return;
     }
+}
+static int xstorage_bind(XSlot *s,UsbInterface f,unsigned cfg){
+    if(!xring(&s->rx)||!xring(&s->tx))return 0;
+    xcontext(s,0,0);
+    xendpoint(s,&s->rx,f.in,X_BULK_IN,f.bytes,0);
+    xendpoint(s,&s->tx,f.out,X_BULK_OUT,f.out_bytes,0);
+    if(!xcommit_endpoints(s)||!xctrl(s,0x900,cfg,0,0))return 0;
+    waitms(50);return xcapacity(s);
 }

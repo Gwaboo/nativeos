@@ -7,7 +7,7 @@ static void usb_host_report(Report *r,Device *d){
     XHost *hc=xhost_for(d);
     SAY("xHCI ");bdf(r,d);
     if(!hc){SAY(" | inactive\r\n");return;}
-    if(hc->state!=10){SAY(" | stopped at stage ");DEC(hc->state);ENDL();return;}
+    if(hc->state!=X_RUNNING){SAY(" | stopped at stage ");DEC(hc->state);ENDL();return;}
     volatile UINT8 *p=hc->cap;
     unsigned n=hc->ports;
     SAY(" | ports ");DEC(n);SAY(" | running | slot limit ");DEC(hc->slots);
@@ -32,7 +32,7 @@ static void usb_host_report(Report *r,Device *d){
                 SAY(" speed ID ");DEC(s->speed);
             }
             SAY(" ");HEX(s->vid,4);SAY(":");HEX(s->pid,4);
-            if(s->cls==3){
+            if(s->cls==USB_HID){
                 if(s->protocol&1){SAY(" keyboard | local actions ");DEC(s->keys);}
                 if(s->mouse){
                     MouseInput *m=s->mouse;
@@ -53,8 +53,8 @@ static void usb_host_report(Report *r,Device *d){
                     if(a->error){SAY(" error ");DEC(a->error);}
                 }
             }
-            else if(s->cls==9){SAY(" hub | ports ");DEC(s->ports);}
-            else if(s->cls==8){
+            else if(s->cls==USB_HUB){SAY(" hub | ports ");DEC(s->ports);}
+            else if(s->cls==USB_STORAGE){
                 SAY(" storage | MiB ");DEC(s->capacity>>20);
                 if(!s->ready||s->diag){SAY(" phase ");DEC(s->phase);SAY(" sense ");HEX(s->sense,6);}
                 if(s->stalls){SAY(" recovered stalls ");DEC(s->stalls);}

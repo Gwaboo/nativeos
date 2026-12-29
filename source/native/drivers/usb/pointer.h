@@ -23,7 +23,7 @@ static void mouse_start(XSlot *s,UsbInterface ep){
     if(ep.interval<=3)while(m->depth<MOUSE_QUEUE&&(m->depth+1)*m->packet<=KEY_DATA)m->depth++;
     m->sample=ticks();
     for(unsigned j=0;j<m->depth;j++)mouse_post(s,j);
-    xwr(s->host->db,s->slot*4,m->endpoint);
+    xkick(s,m->endpoint);
 }
 static void mouse_rates(UINT64 now){
     for(unsigned j=0;j<xhost_count;j++)for(unsigned i=0;i<xhosts[j].used;i++){
@@ -51,7 +51,7 @@ static void mouse_input(XSlot *s,UINT64 ptr,unsigned result,unsigned left){
             motion=(HidMotion){(int8_t)p[1],(int8_t)p[2],0,p[0]&7};ok=1;
         }
         // Give the buffer back before the desktop processes any input.
-        mouse_post(s,i);xwr(s->host->db,s->slot*4,m->endpoint);
+        mouse_post(s,i);xkick(s,m->endpoint);
         if(!ok){m->rejected++;return;}
         m->reports++;m->buttons=motion.buttons;
         if(!panel.pointer){panel.mx=screen.width/2;panel.my=screen.height/2;}

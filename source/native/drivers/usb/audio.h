@@ -79,7 +79,7 @@ static void ua_event(XSlot *s,UINT64 ptr,unsigned result,unsigned left){
         }
         ua_fill(a,(unsigned)i);
         if(!a->pipe.queued)a->finished=1;
-        else xwr(s->host->db,s->slot*4,a->fmt.ep);
+        else xkick(s,a->fmt.ep);
         return;
     }
 }
@@ -96,7 +96,7 @@ static int ua_start(XSlot *s,unsigned in){
     a->frames=a->packets=a->finished=a->error=a->peak=a->samples=0;
     a->active=1;a->deadline=ticks()+hz/4;
     for(unsigned i=0;i<ISO_DEPTH;i++)ua_fill(a,i);
-    xwr(s->host->db,s->slot*4,f.ep);
+    xkick(s,f.ep);
     if(in)sound.listening=1;else sound.playing=1;
     sound.status="USB audio   /   48 kHz   /   isochronous DMA";
     return 1;
