@@ -64,9 +64,8 @@ nav a[aria-current]::after {
   height: 2px;
   background: var(--accent);
 }
-.source { gap: 9px; white-space: nowrap; background: var(--ink); color: white; border-radius: 8px; padding: 10px 16px }
+.source { gap: 9px; white-space: nowrap; border-radius: 8px; padding: 9px 15px }
 .source svg:last-child, footer svg { width: 16px; height: 16px }
-.source:hover { background: #404145 }
 .menu { display: none }
 
 /* The monitor housing scales with its actual 16:9 framebuffer. */
@@ -236,7 +235,7 @@ kbd { margin-left: auto; padding: .22em .54em; border: 1px solid var(--line); bo
 small { font-size: .82rem; color: var(--mid) }
 
 /* Source repository */
-.project { color: white; background: #1b1c1f }
+.project { background: var(--paper); border-block: 1px solid var(--line) }
 .project-inner, .hardware { display: grid; grid-template-columns: 44% 48%; justify-content: space-between }
 .project-inner { align-items: center }
 .project p:not(.eyebrow), .hardware p:not(.eyebrow) {
@@ -246,24 +245,26 @@ small { font-size: .82rem; color: var(--mid) }
   color: var(--mid);
   margin-top: 24px;
 }
-.project p:not(.eyebrow) { color: #d0d1d4; max-width: 30em }
-.project .repo { margin-top: 30px; background: white; color: var(--ink); gap: 12px }
-.project .repo:hover { background: #f5e3d8 }
+.project p:not(.eyebrow) { max-width: 30em }
+.project .repo { margin-top: 30px; gap: 12px }
+.source, .button.repo { background: white; border: 1px solid var(--line); color: var(--ink) }
+.source:hover, .button.repo:hover { background: #fff6f0; border-color: var(--accent) }
+.source svg:last-child, .repo svg:last-child, .paths svg { color: var(--accent) }
 .repo svg:first-child { width: 22px; height: 22px }
-.paths { border-top: 1px solid #ffffff36 }
+.paths { border-top: 1px solid var(--line) }
 .paths a {
   display: flex;
   align-items: center;
   gap: 14px;
   padding: 24px 0;
-  border-bottom: 1px solid #ffffff36;
+  border-bottom: 1px solid var(--line);
   font-size: clamp(16px, 1.35vw, 20px);
   font-weight: 510;
   letter-spacing: -.025em;
 }
-.paths span { margin-left: auto; font: .8rem var(--mono); letter-spacing: 0; color: #c0c2c7 }
-.paths svg { color: #ff8359; width: 20px }
-.paths a:hover { color: #ff956d }
+.paths span { margin-left: auto; font: .8rem var(--mono); letter-spacing: 0; color: var(--mid) }
+.paths svg { width: 20px }
+.paths a:hover { color: #bc380e; border-color: var(--accent) }
 
 /* Hardware and footer */
 .hardware .button { margin-top: 34px }
