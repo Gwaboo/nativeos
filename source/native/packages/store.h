@@ -56,27 +56,43 @@ typedef struct {
     // its generation floor and permit replacing only this exact receipt.
     StoreReceipt damaged;
     unsigned slot;
-    uint8_t data[STORE_OBJECT+1];
 } StoreSelection;
+// One bounded buffer per installed payload. The same capacities constrain
+// catalogue entries and disk reads. Each buffer has a spare terminator.
+#define STORE_BUFFER(n) {(uint8_t[(n)+1]){0},(n)}
+static const struct { uint8_t *data; unsigned cap; } store_buffers[STORE_COUNT]={
+    STORE_BUFFER(STORE_OBJECT),STORE_BUFFER(STORE_SOURCE),
+    STORE_BUFFER(HA_PROFILE_BYTES),STORE_BUFFER(HA_FILTER_BYTES)
+};
+#undef STORE_BUFFER
 static StoreSelection store_active[STORE_COUNT];
 static StoreBundle store_catalog;
 static int store_cache_slot=-1;
 static unsigned store_busy;
+#ifdef NATIVE_TINYCC
+static unsigned tiny_installed;
+#endif
 
 static int store_message(const char *message,int ok){store_status=message;return ok;}
 static unsigned store_installed(unsigned index){
+#ifdef NATIVE_TINYCC
+    if(index==STORE_TINYCC)return tiny_installed;
+#endif
     if(index>=STORE_COUNT)return 0;
     const StoreReceipt *r=&store_active[index].receipt;
     return !r->sequence||r->removed?0:r->m.app[index].version;
 }
 static unsigned store_available(unsigned index){
+#ifdef NATIVE_TINYCC
+    if(index==STORE_TINYCC)return 1;
+#endif
     return index<STORE_COUNT?store_catalog.m.app[index].version:0;
 }
 static const uint8_t *store_payload(unsigned index,unsigned *length){
     *length=0;
-    if(!store_installed(index))return NULL;
+    if(index>=STORE_COUNT||!store_installed(index))return NULL;
     *length=store_active[index].receipt.m.app[index].bytes;
-    return store_active[index].data;
+    return store_buffers[index].data;
 }
 // Dependencies are signed row bits. Resolve the reachable graph once, in
 // topological order, before publishing any changes. No recursion or heap.
@@ -107,7 +123,7 @@ static int store_plan(const StoreManifest *m,unsigned index,StorePlan *plan){
 // A corrupt or missing dependency leaves the consumer installed but inert.
 // A newer backwards-compatible dependency also satisfies its signed floor.
 static int store_ready(unsigned i){
-    if(!store_installed(i))return 0;
+    if(i>=STORE_COUNT||!store_installed(i))return 0;
     const StoreManifest *m=&store_active[i].receipt.m;
     StorePlan plan;
     if(!store_plan(m,i,&plan))return 0;
@@ -130,7 +146,6 @@ static void store_audio_sync(void){
     ha_filter=next;
 }
 static int store_signed(const StoreManifest *m){
-    static const unsigned limit[STORE_COUNT]={STORE_OBJECT,STORE_SOURCE,HA_PROFILE_BYTES,HA_FILTER_BYTES};
     static const unsigned services[STORE_COUNT]={3,0,0,4},deps[STORE_COUNT]={0,0,0,1u<<STORE_AUDIO};
     int old=m->count==3;
     if(!eq(m->magic,(const uint8_t *)(old?"NCATv2\r\n":"NCATv3\r\n"),8)||m->generation<3||
@@ -141,7 +156,7 @@ static int store_signed(const StoreManifest *m){
         append_text((char *)id,store_ids[i]);
         if(!eq(a->id,id,16)||!a->version||a->kind!=i+1||a->arch!=(i?0u:1u)||
            a->abi_min!=1||a->abi_max!=1||a->services!=services[i]||a->dependencies!=deps[i]||
-           !a->bytes||a->bytes>limit[i])return 0;
+           !a->bytes||a->bytes>store_buffers[i].cap)return 0;
     }
     if(!old)return native_manifest_v3_valid(store_root,(const uint8_t *)m);
     static const uint8_t blank[sizeof(StoreEntry)];
@@ -244,11 +259,10 @@ static int store_folder(const char *path){
 // Publish a new sibling only after close and byte-for-byte read-back. A
 // previous power cut may have stranded a staging file. Skip existing names
 // without truncating them. Only inactive receipt/cache slots are replaced.
-static int store_write(const char *path,const void *src,unsigned size,int replace){
+// The caller supplies a separate read-back buffer of at least size bytes.
+static int store_publish(const char *path,const void *src,unsigned size,int replace,uint8_t *check){
     char tmp[112];
-    uint8_t check[STORE_LIMIT];
     unsigned h,n=0,a[3];
-    if(!size||size>sizeof check)return 0;
     for(unsigned k=0;;k++){
         if(k==8)return 0;
         number(append_text(append_text(tmp,path),".stage."),k);
@@ -256,11 +270,18 @@ static int store_write(const char *path,const void *src,unsigned size,int replac
     }
     if(ws_open(tmp,2|8|32,&h))return 0;
     int rc=ws_io(h,1,0,(uint8_t *)src,size,&n);
-    int ok=!ws_close(h)&&!rc&&n==size&&store_read(tmp,check,sizeof check)==(int)size&&
+    int ok=!ws_close(h)&&!rc&&n==size&&store_read(tmp,check,size)==(int)size&&
            eq(src,check,size)&&(!replace||!ws_change(13,path,NULL))&&!ws_change(18,tmp,path);
     if(!ok)ws_change(13,tmp,NULL);
     return ok;
 }
+static int store_write(const char *path,const void *src,unsigned size,int replace){
+    uint8_t check[STORE_LIMIT];
+    return size&&size<=sizeof check&&store_publish(path,src,size,replace,check);
+}
+#ifdef NATIVE_TINYCC
+#include "compiler.h"
+#endif
 static void store_path(char *path,unsigned i,unsigned v,int file){
     char *p=number(append_text(append_text(path,store_dirs[i]),"/v"),v);
     if(file)append_text(p,store_names[i]);
@@ -323,11 +344,12 @@ static void store_restore(unsigned i){
         const StoreEntry *a=r[k].m.app+i;
         if(!r[k].removed){
             store_path(path,i,a->version,1);
-            if(store_read(path,s->data,STORE_OBJECT)!=(int)a->bytes||!store_validate(i,a,s->data)){
+            uint8_t *data=store_buffers[i].data;
+            if(store_read(path,data,store_buffers[i].cap)!=(int)a->bytes||!store_validate(i,a,data)){
                 if(!attempt){s->damaged=r[k];s->slot=k;}
                 continue;
             }
-            s->data[a->bytes]=0;
+            data[a->bytes]=0;
         }
         s->receipt=r[k];s->slot=k;
         return;
@@ -354,6 +376,10 @@ static void store_init(void){
     for(int i=0;i<2;i++)store_load_catalog(store_caches[i],i);
     if(!store_catalog.m.generation)store_status="No valid catalogue. Import native.cat.";
     else store_status=store_fresh(&store_catalog.m)?"Verified offline catalogue.":"Check clock or import a current catalogue.";
+#ifdef NATIVE_TINYCC
+    const char *catalog_status=store_status;
+    if(tiny_restore())store_status=catalog_status;
+#endif
 }
 // File and HTTPS callers enter the same validation and commit path. Copy
 // borrowed data before hashing, which may yield to unrelated device work.
@@ -451,6 +477,7 @@ static int store_commit(unsigned i,int remove){
     if(!store_write(record,&next,sizeof next,old!=0)||store_record(record,i,&prior)!=1||
        !eq((const uint8_t *)&prior,(const uint8_t *)&next,sizeof next))
         return store_message("Receipt not confirmed. Restart to recover.",0);
+    uint8_t *data=store_buffers[i].data;
     StoreEntry removed=*a;
     s->receipt=next;s->slot=slot;
     zero((uint8_t *)&s->damaged,sizeof s->damaged);
@@ -460,11 +487,11 @@ static int store_commit(unsigned i,int remove){
         // Only remove the exact installed file, after the tombstone is durable.
         // Documents, edited copies, and other files in the folder are untouched.
         store_path(path,i,a->version,1);
-        if(store_read(path,check,STORE_OBJECT)==(int)a->bytes&&eq(check,s->data,a->bytes))
+        if(store_read(path,check,STORE_OBJECT)==(int)a->bytes&&eq(check,data,a->bytes))
             ws_change(13,path,NULL);
         return store_message("Removed. User files kept.",1);
     }
-    cp(s->data,check,a->bytes);s->data[a->bytes]=0;
+    cp(data,check,a->bytes);data[a->bytes]=0;
     if(i>=STORE_AUDIO){
         store_audio_sync();
         if(i==STORE_FILTER)return store_message("Filter installed. Activates on a matching audio output.",1);
@@ -495,7 +522,7 @@ static int store_apply(unsigned index,int remove){
 // Only call on a resumable owner. No firmware calls, download, parsing or
 // disk operations run inside the renderer. Fail closed on a shared cursor.
 static int store_action(unsigned index,unsigned op){
-    if(index>=STORE_COUNT||op<1||op>3)return store_message("Invalid store request.",0);
+    if(index>=STORE_ROWS||op<1||op>3)return store_message("Invalid store request.",0);
     if(store_busy||!ws_idle())return store_message("Workspace busy. Try again.",0);
     uint64_t total=0,available=0;
     if(op!=2&&volume_space(0,&total,&available)&&available<STORE_LIMIT+sizeof(StoreReceipt))
@@ -503,7 +530,12 @@ static int store_action(unsigned index,unsigned op){
     if(op==3)return store_import();
     store_busy=1;
     ws_save_begin();
-    int ok=store_apply(index,op==2);
+    int ok;
+#ifdef NATIVE_TINYCC
+    if(index==STORE_TINYCC)ok=tiny_change(op==2);
+    else
+#endif
+        ok=store_apply(index,op==2);
     ws_save_end();
     store_busy=0;
     return ok;
@@ -511,7 +543,7 @@ static int store_action(unsigned index,unsigned op){
 int lab_store(unsigned index,unsigned op,unsigned *versions,unsigned char *status,unsigned cap){
     int ok=!op||store_action(index,op);
     if(op)refresh_status=1;
-    for(unsigned i=0;i<STORE_COUNT;i++){
+    for(unsigned i=0;i<STORE_ROWS;i++){
         versions[i*2]=store_installed(i);
         versions[i*2+1]=store_available(i);
     }

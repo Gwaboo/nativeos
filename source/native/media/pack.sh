@@ -55,7 +55,7 @@ cp dev/tiny/vendor/COPYING "$tmp/iso/licenses/TinyCC.txt"
 # Ship the compiler sources and guest linker scripts with the image.
 tar --sort=name --mtime=@0 --owner=0 --group=0 -czf "$tmp/iso/TinyCC-source.tar.gz" \
     dev/examples/{window,edu,pch,sata,pci}.c dev/tiny/vendor \
-    dev/tiny/{include/native.h,include/driver.h,config.h,guest.c,guest.ld,nxlink.h,runtime.h,build.sh,README.md}
+    dev/tiny/{include/native.h,include/driver.h,config.h,guest.c,guest.ld,nxlink.h,runtime.h,build.sh,pack.py,unpack.h,README.md}
 xorriso -as mkisofs -quiet -R -J -V NATIVEOS -o "$tmp/NativeOS.iso" \
   -append_partition 2 0xef "$img" -appended_part_as_gpt \
   -e --interval:appended_partition_2:all:: -no-emul-boot "$tmp/iso"

@@ -227,7 +227,7 @@ int main(void){
     assert(!store_installed(1)&&store_installed(0)==2);
     assert(!access("workspace/notes.c",F_OK)&&!access("workspace/.native-apps/counter/v1/other.c",F_OK));
     now=1200;
-    unsigned versions[8];unsigned char msg[80];
+    unsigned versions[2*STORE_ROWS];unsigned char msg[80];
     assert(lab_store(1,1,versions,msg,sizeof msg)&&versions[0]==2&&versions[2]==1&&refresh_status);
     assert(!store_action(4,1)&&!store_action(0,10)&&!store_payload(4,&len));
     put("workspace/.native-apps/elapsed/v2/elapsed.o","tampered");

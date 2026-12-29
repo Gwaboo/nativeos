@@ -34,7 +34,7 @@ static void terminal_report(unsigned code){
 static void terminal_store(const char *cmd){
     if(same_text(cmd,"refresh"))store_action(0,3);
     else if(same_text(cmd,"list")){
-        for(unsigned i=0;i<STORE_COUNT;i++){
+        for(unsigned i=0;i<STORE_ROWS;i++){
             char line[80],*p=append_text(line,store_ids[i]);
             p=number(append_text(p,"  installed "),store_installed(i));
             number(append_text(p,"  available "),store_available(i));
@@ -46,10 +46,13 @@ static void terminal_store(const char *cmd){
         else if(begins(cmd,"update ")){op=1;cmd+=7;}
         else if(begins(cmd,"remove ")){op=2;cmd+=7;}
         unsigned i=0;
-        while(i<STORE_COUNT&&!same_text(cmd,store_ids[i]))i++;
-        if(!op||i==STORE_COUNT){
+        while(i<STORE_ROWS&&!same_text(cmd,store_ids[i]))i++;
+        if(!op||i==STORE_ROWS){
             terminal_line("store list | refresh | install NAME | update NAME | remove NAME");
-            terminal_line("Names   elapsed   counter   alc255   hdafilter");
+            char names[77],*p=append_text(names,"Names");
+            for(unsigned j=0;j<STORE_ROWS;j++)
+                p=append_text(append_text(p,"   "),store_ids[j]);
+            terminal_line(names);
             return;
         }
         store_action(i,op);

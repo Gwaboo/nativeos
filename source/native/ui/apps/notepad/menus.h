@@ -38,6 +38,12 @@ static const MenuGroup note_groups[]={
     MENU_GROUP("Help",HID_H,58,note_help_menu)
 };
 static void note_command(int command){
+#ifdef NATIVE_STORE_COMPILER_H
+    if(!tiny_installed&&(command==NOTE_CMD_TINY||command==NOTE_CMD_X64||command==NOTE_CMD_BUILD)){
+        note_status("Install TinyCC from Store.");
+        return;
+    }
+#endif
     switch(command){
     case NOTE_CMD_EXIT:win_action(APP_NOTEPAD,WIN_CLOSE);break;
     case NOTE_CMD_CUT:note_key(HID_X,MOD_CTRL);break;

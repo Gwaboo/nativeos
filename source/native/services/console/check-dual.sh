@@ -130,6 +130,11 @@ client -i good lab@192.0.2.2 'simd' | grep 'SIMD fixture'
 client -i good lab@192.0.2.2 'mem copy' | grep 'Copy fixture'
 client -i good lab@192.0.2.2 'mem latency' | grep 'Latency fixture'
 client -i good lab@192.0.2.2 nvme | grep 'NVMe 15b7:5030'
+client -i good lab@192.0.2.2 'store list' >storeout
+test "$(grep -c ' | installed ' storeout)" = 4
+if grep -q 'tinycc' storeout;then exit 1;fi
+if client -i good lab@192.0.2.2 'store install tinycc' >storeout;then exit 1;else test "$?" = 1;fi
+echo 'PASS Store hides TinyCC on builds without the compiler'
 client -i good lab@192.0.2.2 fs > fsinfo
 grep 'Native.efi 268928 bytes CRC32 dd76d266' fsinfo
 python3 - <<'PYTEST'

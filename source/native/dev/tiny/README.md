@@ -2,6 +2,12 @@
 
 The optional compiler is [TinyCC](https://bellard.org/tcc/) with a freestanding runtime. The build creates two RISC-V images, each with one target backend. The [host interpreter](rv.h) reads the selected compiler image as data. The RV64 backend compiles and runs the entire program inside guest RAM. The x86-64 backend emits a flat NX64 image for a separate processor execution step or explicit export. See [the Notepad examples](../README.md).
 
+## Offline installation
+
+The default EFI image carries a compressed copy of both compilers. On first use of a fresh workspace, [Store](../../packages/compiler.h) unpacks the pair, verifies the package against the image's SHA-256 digest and reads back the staged file before installing it at `/workspace/.native-apps/tinycc/compiler.pkg`. Each compilation reads only the selected compiler into temporary RAM and verifies its digest before execution.
+
+In **Store → TinyCC**, press **Delete** to remove the workspace copy or **I** to reinstall from the EFI image. The empty `tinycc` directory preserves removal across restarts on a persistent workspace. Live sessions start fresh. See [Store commands](../../packages/README.md#manage-tinycc-offline) for Console and SSH.
+
 ## Build and test
 
 Run from `source/native` on Linux or WSL with Bash, Python 3, Clang with the RISC-V target, LLD and llvm-objcopy. The compiler itself builds offline. The surrounding Native build uses the usual Native toolchain.
@@ -13,7 +19,7 @@ bash dev/tiny/check.sh
 NATIVE_TINYCC=1 bash build.sh
 ```
 
-The first command after `mkdir` generates `build/tiny.h`. Rebuilding the firmware regenerates that file. The check compiles each guest from source, executes examples and tests failed builds, out-of-range accesses, budget exhaustion and recovery. The build prints each compiler image size before packaging.
+The first command after `mkdir` generates the raw package `build/tinycc.pkg` and the compressed copy and digests in `build/tiny.h`. It prints both sizes. The check builds each guest from source, executes examples and tests failed builds, out-of-range accesses, budget exhaustion and recovery. Use `NATIVE_TINYCC=0 bash build.sh` to omit the compiler, recovery copy and Store row.
 
 ## Execution boundary
 

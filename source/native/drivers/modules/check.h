@@ -51,6 +51,7 @@ static int module_check_one(Report *r,unsigned i,unsigned char *scratch){
 static int module_check(Report *r){
 #ifdef NATIVE_TINYCC
     static int checking;
+    if(!tiny_installed){say(r,"Install TinyCC from Store.\r\n");return -(int)r->n;}
     if(checking||power_pending||modules.locked){
         say(r,"Driver service busy.\r\n");return -(int)r->n;
     }

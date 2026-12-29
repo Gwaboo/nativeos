@@ -28,27 +28,27 @@ unsafe extern "C" {
     fn lab_store(index: u32, op: u32, versions: *mut u32, status: *mut u8, cap: u32) -> i32;
 }
 
+// Match the host's installed/available pairs. TinyCC is an optional fifth
+// row outside the signed catalogue. A four-row host leaves its pair zero.
+const APPS: [&str; 5] = ["elapsed", "counter", "alc255", "hdafilter", "tinycc"];
+
 pub(super) fn parse(s: &str) -> Command {
     let mut parts = s.split_ascii_whitespace().skip(1);
     match (parts.next(), parts.next(), parts.next()) {
         (None | Some("list"), None, None) => Command::Store(0, 0),
         (Some("refresh"), None, None) => Command::Store(0, 3),
         (Some(op @ ("install" | "update" | "remove")), Some(name), None) => {
-            let index = match name {
-                "elapsed" => 0,
-                "counter" => 1,
-                "alc255" => 2,
-                "hdafilter" => 3,
-                _ => return Command::Unknown,
+            let Some(index) = APPS.iter().position(|&app| app == name) else {
+                return Command::Unknown;
             };
-            Command::Store(index, if op == "remove" { 2 } else { 1 })
+            Command::Store(index as u8, if op == "remove" { 2 } else { 1 })
         }
         _ => Command::Unknown,
     }
 }
 
 pub(super) async fn answer(index: u8, op: u8, out: &mut Reply) -> fmt::Result {
-    let mut versions = [0u32; 8];
+    let mut versions = [0u32; APPS.len() * 2];
     let mut status = [0u8; 96];
     let ok = unsafe {
         offload(|| lab_store(index.into(), op.into(), versions.as_mut_ptr(), status.as_mut_ptr(),
@@ -57,7 +57,8 @@ pub(super) async fn answer(index: u8, op: u8, out: &mut Reply) -> fmt::Result {
     out.status = (ok == 0) as u32;
     let end = status.iter().position(|b| *b == 0).unwrap_or(status.len());
     writeln!(out, "{}\r", core::str::from_utf8(&status[..end]).unwrap_or("Store unavailable"))?;
-    for (app, pair) in ["elapsed", "counter", "alc255", "hdafilter"].into_iter().zip(versions.chunks_exact(2)) {
+    for (app, pair) in APPS.into_iter().zip(versions.chunks_exact(2)) {
+        if app == "tinycc" && pair[1] == 0 { continue; }
         write!(out, "{app} | installed ")?;
         if pair[0] == 0 { out.write_str("none")? } else { write!(out, "v{}", pair[0])? };
         if pair[1] == 0 { out.write_str(" | offline\r\n")? }

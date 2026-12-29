@@ -11,7 +11,8 @@ static uint64_t now;
 static uint64_t ordered_time(void){return now;}
 static void timer_rearm(void){}
 #include "core/timers/timer.h"
-static unsigned installed[4],available_versions[]={1,1,1,1},bad,downloads;
+#include "packages/list.h"
+static unsigned installed[STORE_ROWS],available_versions[STORE_ROWS],bad,downloads;
 #define STORE_ONLINE_REFRESH() (++downloads)
 static const char *store_status="Offline";
 static unsigned store_installed(unsigned i){return installed[i];}
@@ -176,13 +177,19 @@ static void test_windows(void){
     assert(!page_calls[0]&&!page_calls[1]);
 }
 static void test_install(void){
+    for(unsigned i=0;i<STORE_ROWS;i++)available_versions[i]=1;
     launch(APP_STORE);store_snapshot();
     store_key(HID_U,0);store_key(HID_U,KEY_REPEAT);assert(downloads==1);
+#ifdef NATIVE_TINYCC
+    // Skip the compiler when wrapping from Elapsed to the filter.
+    store_key(HID_UP,0);assert(store_selected==STORE_TINYCC);
+#endif
     store_key(HID_UP,0);store_key(HID_I,0);assert(installed[3]==1);
     store_key(HID_DELETE,0);assert(!installed[3]);
     store_key(HID_UP,0);store_key(HID_I,0);assert(installed[2]==1);
     store_key(HID_DELETE,0);assert(!installed[2]);
-    store_key(HID_DOWN,0);store_key(HID_DOWN,0);store_key(HID_I,0);
+    for(int i=STORE_AUDIO;i<STORE_ROWS;i++)store_key(HID_DOWN,0);
+    assert(!store_selected);store_key(HID_I,0);
     assert(installed[0]==1);store_snapshot();store_key(HID_ENTER,0);dispatch();
     assert(page_calls[0]==1&&!page_calls[1]);
     assert(!strcmp(elapsed.label[0].text,"0 s"));
@@ -213,6 +220,37 @@ static void test_install(void){
     key_event(HID_F5,0);
     assert(pad.prompt==NOTE_C_RESULT&&!note_result.error&&note_result.value==2);
 }
+#ifdef NATIVE_TINYCC
+static void test_tinycc_store(void){
+    // Returning to Notepad must leave its current unsaved document intact.
+    key_event(HID_ESC,0);
+    installed[STORE_TINYCC]=1;
+    store_focus(STORE_TINYCC+1);store_snapshot();
+    Bounds b={0,0,WIN_MIN_W,WIN_MIN_H};
+    begin_frame();body_row=0;
+    assert(draw_store(b)&&!recording->failed);
+    assert(store_enabled(STORE_TINYCC,0)&&!store_enabled(STORE_TINYCC,1));
+    store_key(HID_DELETE,0);
+    store_key(HID_ENTER,0);
+    assert(!installed[STORE_TINYCC]&&foreground()==APP_STORE);
+    Bounds r=store_button(b,STORE_TINYCC,1);
+    store_key(HID_TAB,0);assert(!store_selected);
+    store_click(b,r.x+1,r.y+1);
+    assert(store_selected==STORE_TINYCC&&installed[STORE_TINYCC]);
+    store_key(HID_ENTER,0);
+    assert(foreground()==APP_NOTEPAD&&pad.dirty&&!strcmp(pad.text,"int main(){return 2;}"));
+    nav_open(APP_STORE);
+    r=store_button(b,STORE_TINYCC,2);
+    store_click(b,r.x+1,r.y+1);
+    assert(!installed[STORE_TINYCC]);
+    store_key(HID_I,0);assert(installed[STORE_TINYCC]);
+    terminal_store("remove tinycc");assert(!installed[STORE_TINYCC]);
+    terminal_store("install tinycc");assert(installed[STORE_TINYCC]);
+    terminal_store("list");
+    assert(strstr(term.lines[(term.written+94)%96],"tinycc  installed 1  available 1"));
+    puts("PASS TinyCC Store keyboard, mouse, Console, minimum size and document preservation");
+}
+#endif
 int main(void){
     hz=1000000;
     object_tests();
@@ -222,6 +260,9 @@ int main(void){
     uint32_t *arena=calloc(1,canvas_bytes());assert(arena);
     canvas_init(arena);desktop_start();
     test_windows();test_install();
+#ifdef NATIVE_TINYCC
+    test_tinycc_store();
+#endif
     assert(!munmap(code,APP_PAGE*2));free(arena);
     printf("PASS Elapsed dual instances, wrap, stale IDs, interrupted frame, close, ELF pinning, v1/v2 replacement and removal (%zu host bytes)\n",sizeof elapsed);
 }

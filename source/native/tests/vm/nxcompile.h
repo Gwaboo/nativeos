@@ -2,6 +2,35 @@
 // compiler, process boundary and saved file without host-built objects.
 static void vm_nxcompile(void){
 #if defined(NATIVE_TINYCC) && defined(NATIVE_X64_HOST)
+    // Store owns the compiler. Exercise removal, corruption and repair
+    // on the same disposable volume as the real Notepad runs below.
+    unsigned attrs[3],h,n;
+    if(!store_installed(STORE_TINYCC)||ws_stat(TINY_FILE,0,attrs)||attrs[0]!=TINY_PACKAGE_BYTES)
+        stop("VM compiler preinstall");
+    if(!store_action(STORE_TINYCC,2)||ws_stat(TINY_FILE,0,attrs)!=2)stop("VM compiler removal");
+    store_init();
+    note_reset();
+    copy_text(pad.text,sizeof pad.text,"int main(void){return 35;}");
+    note_command(NOTE_CMD_BUILD);
+    if(store_installed(STORE_TINYCC)||pad.prompt)stop("VM removed compiler");
+    note_run();
+    if(note_result.error||note_result.value!=35)stop("VM independent C subset");
+    note_confirm();
+    if(!store_action(STORE_TINYCC,1))stop(store_status);
+    uint8_t byte;
+    if(ws_open(TINY_FILE,3,&h)||ws_io(h,0,0,&byte,1,&n)||n!=1)stop("VM compiler fixture read");
+    byte^=1;
+    if(ws_io(h,1,0,&byte,1,&n)||n!=1||ws_close(h))stop("VM compiler fixture write");
+    note_command(NOTE_CMD_TINY);
+    if(store_installed(STORE_TINYCC)||!note_result.error||!same_text(note_result.error,"TinyCC verification failed. Reinstall from Store."))
+        stop("VM compiler digest check");
+    note_confirm();
+    if(!store_action(STORE_TINYCC,1))stop(store_status);
+    store_init();
+    note_command(NOTE_CMD_TINY);
+    if(note_result.error)stop(note_result.error);
+    if(note_result.value!=35)stop("VM TinyCC RV64 result");
+    note_confirm();
     static const char source[]="#include <stdio.h>\nint x=7,y; int square(int n){return n*n;}"
         "int main(void){puts(\"Native\");y+=square(x);return y-7;}";
     const char *path=HOME_PATH "/vm.nx64";

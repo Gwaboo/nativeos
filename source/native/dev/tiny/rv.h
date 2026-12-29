@@ -7,8 +7,21 @@
 #include "../../apps/x64/image.h"
 #include "tiny.h"
 enum { RV_RAM=4<<20,RV_SOURCE=RV_RAM-16384,RV_STEPS=16000000,RV_CODE=4096 };
-_Static_assert(sizeof tiny_compiler<0xc0000-RV_CODE,"TinyCC exceeds heap boundary");
-_Static_assert(sizeof tiny_cross<0xc0000-RV_CODE,"TinyCC cross compiler exceeds heap boundary");
+_Static_assert(TINY_RV_BYTES<0xc0000-RV_CODE&&TINY_X64_BYTES<0xc0000-RV_CODE,
+               "TinyCC exceeds heap boundary");
+#ifndef NATIVE_STORE_COMPILER_H
+#if !__STDC_HOSTED__
+#error "Freestanding builds must load TinyCC through Store"
+#endif
+// Standalone compiler and desktop fixtures have no mounted workspace.
+#include "unpack.h"
+static const char *tiny_load(unsigned char *dst,int cross){
+    static unsigned char pair[TINY_PACKAGE_BYTES];
+    if(!tiny_unpack(pair,sizeof pair,tiny_seed,sizeof tiny_seed))return "Invalid TinyCC package";
+    __builtin_memcpy(dst,pair+(cross?TINY_RV_BYTES:0),cross?TINY_X64_BYTES:TINY_RV_BYTES);
+    return NULL;
+}
+#endif
 static uint64_t rv_sign(uint64_t x,unsigned n){
     uint64_t bit=UINT64_C(1)<<(n-1);
     return ((x&(bit*2-1))^bit)-bit;
@@ -124,8 +137,7 @@ invalid:
     result->error="Unsupported guest instruction";
 }
 static void tiny_guest(const char *s,unsigned n,NativeCResult *result,
-                       unsigned char *mem,void (*turn)(void),
-                       const unsigned char *image,unsigned size){
+                       unsigned char *mem,void (*turn)(void),int cross){
     *result=(NativeCResult){0};
     if(!mem){result->error="No free memory for TinyCC";return;}
     if(!s||!n||n>8192){result->error="Use up to 8 KiB of C source";return;}
@@ -133,7 +145,8 @@ static void tiny_guest(const char *s,unsigned n,NativeCResult *result,
         for(unsigned i=0;i<65536;i++)mem[pos+i]=0;
         if(turn)turn();
     }
-    for(unsigned i=0;i<size;i++)mem[RV_CODE+i]=image[i];
+    result->error=tiny_load(mem+RV_CODE,cross);
+    if(result->error)return;
     for(unsigned i=0;i<n;i++){
         if(!s[i]){result->error="Invalid source";return;}
         mem[RV_SOURCE+i]=(unsigned char)s[i];
@@ -142,14 +155,14 @@ static void tiny_guest(const char *s,unsigned n,NativeCResult *result,
 }
 static inline void tiny_run(const char *s,unsigned n,NativeCResult *result,
                      unsigned char *mem,void (*turn)(void)){
-    tiny_guest(s,n,result,mem,turn,tiny_compiler,sizeof tiny_compiler);
+    tiny_guest(s,n,result,mem,turn,0);
 }
 // Borrow the NX64 header and payload until the next compiler run. No guest
 // pointers escape. Treat every output byte as untrusted, including metadata.
 typedef struct {unsigned char *file;unsigned length,entry;} TinyImage;
 static inline TinyImage tiny_x64(const char *s,unsigned n,NativeCResult *result,
                                 unsigned char *mem,void (*turn)(void)){
-    tiny_guest(s,n,result,mem,turn,tiny_cross,sizeof tiny_cross);
+    tiny_guest(s,n,result,mem,turn,1);
     if(result->error)return (TinyImage){0};
     unsigned off=(unsigned)result->value;
     result->value=0;

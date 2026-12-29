@@ -131,7 +131,7 @@ class Guest:
         start=self.screen(self.medium+"-elapsed")
         time.sleep(1.2)
         assert start!=self.screen(self.medium+"-elapsed2"), "Elapsed did not redraw"
-        self.key("ctrl-w","up","i")
+        self.key("ctrl-w","up","up","i")
         time.sleep(.6)
         self.screen(self.medium+"-audio")
         self.key("up","up","i")
@@ -239,6 +239,9 @@ def check(root):
         g.desktop()
         g.app_cycle()
         g.shutdown()
+    folder="::workspace/.native-apps/tinycc/"
+    compiler=run("mtype","-i",vol,folder+"compiler.pkg")
+    assert compiler
     # Compare with the distribution object. The local compiler can generate
     # different valid code for the same source.
     seed=pathlib.Path("packages/seed/native.cat").read_bytes()
@@ -259,7 +262,24 @@ def check(root):
         g.key("ret")
         time.sleep(1.25)
         g.screen("reopened")
+        g.key("ctrl-w","up","delete")
+        time.sleep(.5)
+        g.screen("tinycc-removed")
         g.shutdown()
+    # Check the actual volume again *after* a full boot with no Store action.
+    with Guest(root,disk,"installed") as g:
+        g.desktop()
+        g.shutdown()
+    assert not run("mdir","-b","-i",vol,folder).strip()
+    with Guest(root,disk,"installed") as g:
+        g.desktop()
+        g.open_store()
+        g.key("up","i")
+        time.sleep(1.5)
+        g.screen("tinycc-restored")
+        g.shutdown()
+    assert run("mtype","-i",vol,folder+"compiler.pkg")==compiler
+    print("PASS TinyCC removal survives cold boot and offline reinstall matches exactly",flush=True)
     assert (digest(disk,0,MiB),digest(disk,97*MiB))==edges
     run("sgdisk","-v",str(disk))
     with disk.open("rb") as d,fs.open("wb") as f:

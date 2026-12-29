@@ -16,7 +16,7 @@ The [event engine](source/native/core/ENGINE.md) runs the desktop and device eve
 
 NativeOS discovers devices at boot. The desktop works offline. Current [drivers](source/native/drivers) include xHCI for USB, Realtek RTL8168H Ethernet and portable storage on NVMe and SATA AHCI. The Dell OptiPlex 3050 is the reference PC for hardware measurements.
 
-## Try the 21.5 preview
+## Try the 21.6 preview
 
 The [preview ISO](source/native/media/README.md) is unsigned and requires [Secure Boot off](GUIDE.md#secure-boot). Try it in a UEFI virtual machine to keep your PC’s firmware settings unchanged. Press Enter or wait eight seconds for **Try NativeOS**. The desktop works offline in a 32 MiB RAM workspace. Live changes disappear at shutdown. Press **D** to install to a drive. See the [illustrated installation guide](https://terrafirma2026.github.io/nativeos/install.html).
 
@@ -36,7 +36,9 @@ Press **F3**, enter `app c` and choose **Run → Run x86-64** in Notepad. Space 
 
 Press **F3** and enter `driver check` to compile and test the bundled read-only PCI drivers. Open `driver example pci` in Console to edit a [local C driver](source/native/drivers/modules/README.md) in Notepad. Use `dma` to see the active channels, quarantined devices and DMA isolation status. The EDU transfer example requires a [supported QEMU Q35 remapper](source/native/drivers/iommu/README.md).
 
-With wired Ethernet online, press **U** inside Store to [check for a catalogue](source/native/network/https/README.md). The bundled [Store](source/native/packages/README.md) includes Elapsed, Counter, a Dell ALC255 profile and an HDA preview filter. The audio extension only activates on matching hardware. Development builds are experimental and unsigned by default. Try them in a disposable VM first.
+[TinyCC](source/native/dev/tiny/README.md) comes preinstalled. In **Store**, select TinyCC and press **Delete** to remove it or **I** to reinstall offline. F5 still runs the C subset without TinyCC.
+
+With wired Ethernet online, press **U** inside Store to [download and verify](source/native/network/https/README.md) the [signed catalogue from terrafirma2026/nativeos](https://github.com/terrafirma2026/nativeos/blob/main/docs/catalog/native.cat). The bundled [Store](source/native/packages/README.md) includes Elapsed, Counter, a Dell ALC255 profile and an HDA preview filter. The audio extension only activates on matching hardware. Development builds are experimental and unsigned by default. Try them in a disposable VM first.
 
 ## Build and test
 

@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'if [ -n "${srv:-}" ]; then kill "$srv" 2>/dev/null || true; fi; rm -rf -- "$tmp"' EXIT
 bash ../../filesystem/ntfs/build.sh "$tmp/nt.o"
-gcc -Wall -O2 tun.c ../../boot/stack.S "$tmp/nt.o" ../../filesystem/workspace.c ../../filesystem/fatfs/ff.c "${CARGO_TARGET_DIR:-../../build/cargo}/release/liblabconsole.a" -o "$tmp/server"
+gcc -Wall -O2 -DCHECK_TINYCC_STORE tun.c ../../boot/stack.S "$tmp/nt.o" ../../filesystem/workspace.c ../../filesystem/fatfs/ff.c "${CARGO_TARGET_DIR:-../../build/cargo}/release/liblabconsole.a" -o "$tmp/server"
 cd "$tmp"
 for key in host good other; do ssh-keygen -q -t ed25519 -f "$key" -N ''; done
 python3 - <<'PY'
@@ -39,6 +39,20 @@ grep -q 'elapsed | installed none' storeout
 grep -q 'counter | installed none' storeout
 grep -q 'alc255 | installed none' storeout
 grep -q 'hdafilter | installed none' storeout
+check_compiler(){
+    client -i good lab@192.0.2.2 "store $1" >storeout
+    tr -d '\r' <storeout | grep -Fx "tinycc | installed $2 | available v1"
+}
+check_compiler list v1
+check_compiler 'remove tinycc' none
+check_compiler list none
+check_compiler 'install tinycc' v1
+check_compiler 'update tinycc' v1
+for cmd in 'install tinycc extra' 'remove tinycc2' 'update TinyCC' 'remove ../tinycc';do
+    if client -i good lab@192.0.2.2 "store $cmd" >storeout;then exit 1;else test "$?" = 127;fi
+done
+check_compiler list v1
+echo 'PASS TinyCC Store list, remove, reinstall, update and exact command matching'
 if client -i good lab@192.0.2.2 'store install hdafilter' >storeout; then exit 1; else test "$?" = 1; fi
 if client -i good lab@192.0.2.2 'store install alc255' >storeout; then exit 1; else test "$?" = 1; fi
 grep -q 'No catalogue' storeout

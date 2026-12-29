@@ -92,6 +92,13 @@ a firmware graphics framebuffer. Networking is optional.
 
 Open Start and choose Store. Press I to install the selected app. Press
 Enter to open it. Counter opens a copy in Notepad. F5 runs its C subset.
+
+TinyCC comes installed in a fresh workspace. Select TinyCC in Store and
+press Enter to open Notepad, Delete to remove the compiler or I to reinstall
+it offline from the EFI image. Console also accepts `store remove tinycc`
+and `store install tinycc`. Only installed systems keep that choice across
+restarts.
+
 Run > Run with TinyCC compiles and executes the current document in a
 bounded RV64 guest. Run > Run x86-64 compiles locally and executes the
 result on the processor in user mode. Use trusted examples on this
@@ -117,7 +124,9 @@ options for isolated DMA. Use "dma" to inspect the current state.
 The bundled catalogue works offline with the clock set between January
 2026 and December 2028. A live session loses all files on shutdown.
 
-Inside Store press U to download the signed catalogue directly over Ethernet.
+Inside Store press U to download the [signed catalogue](https://terrafirma2026.github.io/nativeos/catalog/native.cat)
+from [terrafirma2026/nativeos](https://github.com/terrafirma2026/nativeos/blob/main/docs/catalog/native.cat)
+over Ethernet.
 This requires a supported NIC, DHCP with DNS, a valid clock and RDSEED.
 Choose Install or Update after the catalogue is checked. Hardware packages
 are applied only when the local device matches.

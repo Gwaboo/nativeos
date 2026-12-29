@@ -21,8 +21,22 @@ int lab_async_done(void){return 1;}
 void lab_async_drain(void){}
 // The isolated SSH harness has no signed catalogue in its synthetic volume.
 int lab_store(unsigned index,unsigned op,unsigned *versions,unsigned char *status,unsigned cap){
-    (void)index;
     memset(versions,0,8*sizeof *versions);
+#ifdef CHECK_TINYCC_STORE
+    static unsigned installed=1;
+    if(index==4){
+        assert(op==1||op==2);
+        installed=op==1;
+    }
+    versions[8]=installed;
+    versions[9]=1;
+    if(index==4){
+        snprintf((char *)status,cap,"TinyCC %s",installed?"installed":"removed");
+        return 1;
+    }
+#else
+    (void)index;
+#endif
     snprintf((char *)status,cap,"No catalogue on this test volume");
     return op==0;
 }

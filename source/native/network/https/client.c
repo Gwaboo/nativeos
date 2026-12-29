@@ -1,13 +1,14 @@
 // The TCP stack borrows one BearSSL record span per event turn.
 #include <bearssl.h>
 #include "roots.h"
+#include "../../packages/source.h"
 #include "response.h"
 static const br_x509_trust_anchor anchors[]={
     {{X1,sizeof X1},BR_X509_TA_CA,{BR_KEYTYPE_RSA,{.rsa={modulus,sizeof modulus,exponent,sizeof exponent}}}},
     {{X2,sizeof X2},BR_X509_TA_CA,{BR_KEYTYPE_EC,{.ec={BR_EC_secp384r1,point,sizeof point}}}}
 };
-static const char query[]="GET /nativeos/catalog/native.cat HTTP/1.1\r\n"
-    "Host: terrafirma2026.github.io\r\nConnection: close\r\nAccept-Encoding: identity\r\n\r\n";
+static const char query[]="GET " NATIVE_STORE_PATH " HTTP/1.1\r\n"
+    "Host: " NATIVE_STORE_HOST "\r\nConnection: close\r\nAccept-Encoding: identity\r\n\r\n";
 static struct {
     br_ssl_client_context client;
     br_x509_minimal_context verifier;
@@ -33,7 +34,7 @@ int native_tls_begin(const uint8_t *entropy,uint64_t utc){
     br_ssl_engine_set_suites(e,suites,sizeof suites/sizeof suites[0]);
     br_ssl_engine_set_buffer(e,tls.buffer,sizeof tls.buffer,1);
     br_ssl_engine_inject_entropy(e,entropy,32);
-    return br_ssl_client_reset(&tls.client,"terrafirma2026.github.io",0);
+    return br_ssl_client_reset(&tls.client,NATIVE_STORE_HOST,0);
 }
 int native_tls_io(uint8_t **ptr,unsigned *size){
     br_ssl_engine_context *e=&tls.client.eng;

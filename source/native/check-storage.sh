@@ -178,6 +178,7 @@ if os.environ.get("NATIVE_VM_IOMMU","1")=="0":
     print("PASS DMA admission refused without a remapper")
 else:
     print("PASS isolated VT-d domains, two EDU DMA bindings, IRQ, safe replacement, drain and shutdown")
+print("PASS TinyCC preinstall, removal, C subset, corruption rejection, offline repair and RV64")
 print("PASS x86-64 C window, alarm, keyboard, timeout recovery and concurrent Elapsed")
 print("PASS Start menu Elapsed, signed v2 reload, concurrent HD Audio, removal while running and reopen")
 print("PASS HD Audio codec discovery, DMA, volume preview, output and microphone mute")

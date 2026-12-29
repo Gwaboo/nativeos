@@ -3,6 +3,7 @@
 // calls. This path never supplies code directly to an application loader.
 #ifndef NATIVE_BOOT_CATALOGUE_H
 #define NATIVE_BOOT_CATALOGUE_H
+#include "../packages/source.h"
 typedef struct {BOOLEAN automatic;UINT8 address[4],mask[4];UINT16 port;} NetPoint;
 typedef struct {UINT32 version,ms;BOOLEAN ipv6;NetPoint *point;} NetConfig;
 typedef struct {UINT32 method;CHAR16 *url;} NetGet;
@@ -76,8 +77,8 @@ static int net_transfer(NetSession *s,NetHttp *http,NetSubmit op,NetMessage *msg
     return s->token.status==EFI_SUCCESS;
 }
 static unsigned net_read(NetSession *s,NetHttp *http){
-    NetGet get={0,L"https://terrafirma2026.github.io/nativeos/catalog/native.cat"};
-    NetField fields[]={{"Host","terrafirma2026.github.io"},{"Connection","close"},{"Accept-Encoding","identity"}};
+    NetGet get={0,L"https://" NATIVE_STORE_HOST NATIVE_STORE_PATH};
+    NetField fields[]={{"Host",NATIVE_STORE_HOST},{"Connection","close"},{"Accept-Encoding","identity"}};
     NetMessage req={&get,3,fields,0,NULL};
     if(!net_transfer(s,http,http->request,&req))return 0;
     UINT32 status=0;

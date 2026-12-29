@@ -6,9 +6,23 @@ in Notepad. Running timers keep their version until closed. Removing Elapsed
 restores the built-in version. Keep your documents outside `/workspace/.native-apps`.
 Live sessions use RAM, so copy out anything you want to keep before rebooting.
 
+## Manage TinyCC offline
+
+Default builds install [TinyCC](../dev/tiny/README.md) automatically in a
+fresh workspace. Select **Store → TinyCC** and press **Enter** to open
+Notepad. **Delete** removes the workspace package. **I** reinstalls it
+from the compressed copy in the EFI image, even without a catalogue or
+network connection. Removal persists on installed systems.
+
+In Console or authenticated SSH, use `store list`, `store remove tinycc`
+and `store install tinycc`. The signed catalogue controls the other four
+entries. TinyCC always comes from the running Native build.
+
 ## Install an update
 
-Use **Download** or press **U** on builds with online refresh enabled.
+Use **Download** or press **U** on builds with online refresh enabled to
+fetch the [signed catalogue](https://terrafirma2026.github.io/nativeos/catalog/native.cat)
+published from [terrafirma2026/nativeos](https://github.com/terrafirma2026/nativeos/blob/main/docs/catalog/native.cat).
 For an offline transfer, copy the single `native.cat` file to the root of a
 USB drive, or upload it to `/workspace/native.cat` via an existing SFTP session.
 Choose **Import** or press **R**. The Store checks `/usb/native.cat` first and
@@ -77,16 +91,15 @@ than 6,656 bytes. It checks signed metadata, freshness, digests, reviewed
 Elapsed bytes, driver instructions and dependencies before replacing the local output.
 An existing signed file provides a generation and version floor even after
 expiry. The device also validates Counter with its bounded C compiler.
-The portable boot path can use firmware HTTPS to request the Pages mirror
-at `https://terrafirma2026.github.io/nativeos/catalog/native.cat` when available.
+The portable boot path can use firmware HTTPS to request the same Pages mirror.
 Publication to Pages and GitHub Releases is a separate release step.
 
 ## Trust and compatibility
 
-Native 21.2 ships generation 4 with Elapsed v2, Counter v1, ALC255 v1 and
+Native 21.6 ships generation 4 with Elapsed v2, Counter v1, ALC255 v1 and
 HDA Filter v1. The 21.1 generation 3 catalogue remains available in
 `docs/catalog/native-21.1.cat`. Its signed receipts and compact catalogue are
-accepted on 21.2, subject to the usual version and generation checks.
+accepted from 21.2 onward, subject to the usual version and generation checks.
 The seed is valid from January 1, 2026 UTC until January 1, 2029 UTC, exclusive.
 A missing clock, future issue time or expired catalogue prevents fresh import
 and installation. Verified installed packages remain usable after expiry.
