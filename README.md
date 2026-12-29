@@ -29,7 +29,7 @@ The controller posts a port status event on connection changes. MSI or MSI-X wak
 - NTFS 3.x writes require a clean volume and a successful hibernation and log check. There is no automatic repair. The [NTFS adapter](source/native/filesystem/ntfs) uses an 8 MiB heap for each mounted NTFS disk. The console exposes ordinary files and folders using ASCII paths. It excludes metadata, encrypted files, reparse points and named streams. System, compressed and read-only files are protected from changes.
 
 
-`sensors` shows a short package energy sample and supported temperature readings. The board's fan remains under firmware control. `watchdog` only inspects state. It never arms or reloads the timer. `sata` reads controller status without submitting disk commands. The graphics path uses the existing framebuffer. Native has no Bluetooth or general GPIO driver. `poweroff` requests shutdown using UEFI runtime services. The Dell shutdown path has not been exercised.
+`sensors` shows average package power and supported temperature readings. The board's fan remains under firmware control. `watchdog` only inspects state. It never arms or reloads the timer. `sata` reads controller status without submitting disk commands. The graphics path uses the existing framebuffer. Native has no Bluetooth or general GPIO driver. `poweroff` requests shutdown using UEFI runtime services. The Dell shutdown path has not been exercised.
 
 Implementation references include [UEFI runtime services](https://uefi.org/specs/UEFI/2.9_A/08_Services_Runtime_Services.html), [PCI resource information](https://uefi.org/specs/UEFI/2.10/14_Protocols_PCI_Bus_Support.html), [xHCI structures](https://codebrowser.dev/linux/linux/drivers/usb/host/xhci.h.html), [PCH thermal registers](https://codebrowser.dev/linux/linux/drivers/thermal/intel/intel_pch_thermal.c.html) and [Intel TCO registers](https://codebrowser.dev/linux/linux/drivers/watchdog/iTCO_wdt.c.html).
 
@@ -210,7 +210,7 @@ Use whole MHz from 800 to 3100 in 100 MHz steps. A request stays in effect acros
 
 ## CPU measurements
 
-Run `cpu`, `temp` or `jitter` in the SSH prompt. The `cpu` command uses the same counter ratio as the display over a shorter 10 ms active sample. The timestamp counter (TSC) is calibrated at boot. Telemetry reads are limited to the matched Skylake processor with the relevant CPU features. Unsupported measurements and invalid temperature readings are reported as unavailable.
+Run `cpu`, `temp` or `jitter` in the SSH prompt. The `cpu` command reads the latest active clock shown on the desktop. Package power in `sensors` uses the same sampling window, normally about one second. Neither command waits for a new sample. The timestamp counter (TSC) is calibrated at boot. Telemetry reads are limited to the matched Skylake processor with the relevant CPU features. Unsupported measurements and invalid temperature readings are reported as unavailable.
 
 `jitter` records intervals between consecutive fenced timestamp reads on the boot processor. Each interval includes the cost of sampling and updating the histogram. Network polling pauses while the sample runs. The median and 99th percentile use one-tick bins up to 1023 ticks, with a final overflow bin. The maximum uses the full counter difference. Counts at 1, 10 and 100 microseconds are cumulative. The SMI count covers the whole sample and cannot identify the cause of any individual gap. The observed maximum is specific to that run and provides no timing guarantee.
 

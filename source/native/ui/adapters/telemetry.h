@@ -68,7 +68,6 @@ static void ui_begin(void){
     }
     panel.ram[HISTORY-1]=ram_in_use();panel.ram_free=available;
     paint=chart_time;
-    cpu_monitor_start();
     ui_update();
 }
 #endif

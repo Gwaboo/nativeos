@@ -7,16 +7,10 @@ static void sensors_report(Report *r){
         }
         ENDL();
     }
-    if(dell_skylake(cpu_leaf(0,0),cpu_leaf(1,0))){
-        UINT32 shift=(cpu_counter(0x606)>>8)&31;
-        UINT64 start=ticks();UINT32 first=cpu_counter(0x611);
-        if(clock_ready){clock_arm(hz/50);clock_wait(1);clock_arm(0);}
-        else waitms(20);
-        UINT32 diff=(UINT32)cpu_counter(0x611)-first;
-        UINT64 elapsed=ticks()-start;
-        if(shift<=24&&elapsed>hz/1000&&diff<1000000){
-            UINT64 mw=((UINT64)diff*hz/elapsed*1000)>>shift;
-            SAY("RAPL package ");DEC(mw);SAY(" mW over ");DEC(elapsed*1000/hz);SAY(" ms\r\n");
+    if(package_power.time){
+        if(package_power.ms){
+            SAY("RAPL package ");DEC(package_power.mw);
+            SAY(" mW over ");DEC(package_power.ms);SAY(" ms\r\n");
         }else SAY("RAPL sample unavailable\r\n");
     }
     Device *d=pci_class(0x118000);

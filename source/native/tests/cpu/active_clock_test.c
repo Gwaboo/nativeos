@@ -15,5 +15,14 @@ int main(void){
     assert(!active_mhz(zero,(ActiveClock){UINT64_MAX,8000},800));
     assert(active_mhz((ActiveClock){UINT64_MAX-9999,UINT64_MAX-4999},
                        (ActiveClock){21000,3000},800)==3100);
+    PackagePower p={.energy=UINT32_MAX-16383,.shift=14};
+    power_sample(&p,0,1000000,1000000);
+    assert(p.mw==1000&&p.ms==1000);
+    power_sample(&p,8192,1250000,1000000);
+    assert(p.mw==2000&&p.ms==250);
+    power_sample(&p,8192,1250001,1000000);assert(!p.ms&&!p.mw);
+    power_sample(&p,9999,25000000,1000000);assert(!p.ms);
+    p.shift=25;power_sample(&p,10000,26000000,1000000);assert(!p.ms);
+    puts("PASS package power across timer windows, energy wrap and invalid samples");
     puts("PASS active clock across idle, speed changes, invalid samples and counter wrap");
 }

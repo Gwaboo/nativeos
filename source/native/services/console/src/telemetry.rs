@@ -148,7 +148,7 @@ pub fn answer(cmd: Command, out: &mut Reply) -> fmt::Result {
             writeln!(out, "Console on boot processor | APIC ID {}\r", v[1])?;
             writeln!(
                 out,
-                "CPUID base {} | max {} | 10 ms active average {}\r",
+                "CPUID base {} | max {} | Desktop active average {}\r",
                 mhz(v[4]),
                 mhz(v[5]),
                 mhz(v[8])

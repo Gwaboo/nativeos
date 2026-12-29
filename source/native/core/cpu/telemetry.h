@@ -51,6 +51,8 @@ static void write_speed_request(uint64_t desired){
                       "d"((uint32_t)(desired>>32)):"memory");
 }
 #include "turbo.h"
+static uint32_t monitor_mhz;
+static PackagePower package_power;
 static void cpu_report(uint64_t *v,uint8_t *brand,CpuId vendor,CpuId cpu,
                        CpuId power,int supported){
     uint32_t ext=cpu_leaf(0x80000000,0).a;
@@ -70,12 +72,7 @@ static void cpu_report(uint64_t *v,uint8_t *brand,CpuId vendor,CpuId cpu,
     }
     v[6]=hz;
     v[7]=ext>=0x80000007 && (cpu_leaf(0x80000007,0).d&(1u<<8));
-    if(supported && (power.c&1)){
-        ActiveClock before=active_sample();
-        uint64_t t=ordered_time();
-        while(ordered_time()-t<hz/100)__asm__ volatile("pause");
-        v[8]=active_mhz(before,active_sample(),reference_mhz(v[4]));
-    }
+    if(supported&&(power.c&1))v[8]=monitor_mhz;
 }
 static void jitter_report(uint64_t *v,int supported){
     Gaps g={0};
@@ -145,22 +142,26 @@ int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *brand){
 }
 
 // The desktop consumes the same validated samples as the console.
-// Only the first sample needs a delay. Later updates use elapsed work.
+// Start before worker setup so the first sample includes real startup work.
 static ActiveClock previous_clock;
 static uint32_t clock_ref;
 static void cpu_monitor_start(void){
     CpuId vendor=cpu_leaf(0,0);
     clock_ref=0;
-    if(dell_skylake(vendor,cpu_leaf(1,0))&&vendor.a>=6&&(cpu_leaf(6,0).c&1)){
+    if(!dell_skylake(vendor,cpu_leaf(1,0)))return;
+    package_power=(PackagePower){.energy=(uint32_t)cpu_counter(0x611),
+        .shift=(cpu_counter(0x606)>>8)&31,.time=ticks()};
+    if(vendor.a>=6&&(cpu_leaf(6,0).c&1)){
         clock_ref=reference_mhz(vendor.a>=0x16?cpu_leaf(0x16,0).a&65535:0);
         previous_clock=active_sample();
-        waitms(10); // Initial reading only. Updates never wake the CPU to measure.
     }
 }
 static void cpu_monitor_sample(uint32_t *mhz,uint32_t *temperature){
+    if(package_power.time)
+        power_sample(&package_power,(uint32_t)cpu_counter(0x611),ticks(),hz);
     if(clock_ref){
         ActiveClock now=active_sample();
-        *mhz=active_mhz(previous_clock,now,clock_ref);
+        *mhz=monitor_mhz=active_mhz(previous_clock,now,clock_ref);
         previous_clock=now;
     }
     uint64_t v[12]={0};

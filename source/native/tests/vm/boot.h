@@ -50,6 +50,16 @@ static void vm_check(void){
     if(!panel_valid||panel.phase!=NET_START||panel.ip||panel.ssh)stop("Initial desktop");
     ui_network(NET_LINK,0);
     unsigned points=panel.points;
+    // A controller without MSI sleeps on a bounded timer with an empty
+    // ring, but an already completed RX descriptor skips the sleep.
+    if(msi_live||!clock_ready)stop("VM unexpected IRQ mode");
+    UINT64 initial_naps=naps;
+    ring->r[rd].flags=OWN;
+    service_local();network_wait(ticks()+hz,1);
+    if(naps!=initial_naps+1)stop("VM timer-only RX sleep");
+    ring->r[rd].flags=0;
+    network_wait(ticks()+hz,1);
+    if(naps!=initial_naps+1)stop("VM pending RX slept");
     UINT64 offline_end=ticks()+hz/2;
     while(ticks()<offline_end){service_local();network_wait(offline_end,0);}
     if(panel.points<points+2||panel.ip||panel.ssh||panel.phase!=NET_LINK)stop("Offline desktop");

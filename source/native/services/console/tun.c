@@ -17,6 +17,11 @@ extern int ws_mount(void);
 extern void console_run(uint32_t ip, const unsigned char *keys,const unsigned char *seed);
 uint64_t lab_time(void){struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts);return ts.tv_sec*1000ULL+ts.tv_nsec/1000000;}
 void lab_wait(uint64_t us){(void)us;}
+// The isolated console fixture has only a TUN device and no Wi-Fi radio.
+int lab_wifi_select(const uint8_t *name,size_t n){(void)name;(void)n;return 0;}
+int lab_wifi_join(const uint8_t *name,size_t n,const uint8_t *pmk){
+ (void)name;(void)n;(void)pmk;return 0;
+}
 int lab_board(unsigned code,unsigned char *out,unsigned cap){
  extern int ws_audit(unsigned,unsigned*);
  unsigned a[8]={0};

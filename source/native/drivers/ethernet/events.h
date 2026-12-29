@@ -48,24 +48,27 @@ static void network_wait(UINT64 until,int enabled){
     delay=audio_delay(start,delay);
     delay=wifi_delay(start,delay);
     if(!delay)return;
-    if(!clock_ready||(enabled&&!msi_live)){
-        if(delay>hz/10000)delay=hz/10000;
-        while(ticks()-start<delay)__asm__ volatile("pause");
+    if(enabled&&!(ring->r[rd].flags&OWN))return;
+    if(!clock_ready){
+        // No timer can wake HLT. Yield one instruction before servicing
+        // devices again rather than spinning through the whole interval.
+        __asm__ volatile("pause");
         wait_ticks+=ticks()-start;empty_waits++;return;
     }
-    if(enabled){
-        if(!(ring->r[rd].flags&OWN))return;
+    int irq=enabled&&msi_live;
+    if(enabled&&!irq&&delay>hz/10000)delay=hz/10000;
+    if(irq){
         R16(0x3c)=0x23;
         fence();
     }
-    if(!enabled||(!(R16(0x3e)&0x23)&&(ring->r[rd].flags&OWN))){
+    if(!irq||(!(R16(0x3e)&0x23)&&(ring->r[rd].flags&OWN))){
         clock_arm(delay);
         clock_wait(1);
         clock_arm(0);
         UINT64 elapsed=ticks()-start;
         nap_ticks+=elapsed;wait_ticks+=elapsed;naps++;
     }
-    if(enabled){R16(0x3c)=0;(void)R16(0x3c);}
+    if(irq){R16(0x3c)=0;(void)R16(0x3c);}
 }
 void lab_wait(uint64_t tcp_us){
     if(!tcp_us)return;

@@ -50,7 +50,7 @@ if client -i good lab@192.0.2.2 write test demo;then exit 1;fi
 client -i good lab@192.0.2.2 reboot | grep Restarting
 echo PASS
 client -i good lab@192.0.2.2 cpu >cpuinfo
-grep '10 ms active average 2800 MHz' cpuinfo
+grep 'Desktop active average 2800 MHz' cpuinfo
 grep 'Turbo Boost enabled | enabled at boot, verified' cpuinfo
 grep 'SpeedStep at boot 12x | requested 31x | readback 31x (verified)' cpuinfo
 client -i good lab@192.0.2.2 freq 2400 | grep 'Target 2400 MHz'
