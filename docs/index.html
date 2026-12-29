@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Native — A bare-metal desktop for your PC</title>
-  <meta name="description" content="Boot into Native or Windows on a Dell OptiPlex 3050. Explore the built-in apps, see the hardware requirements and inspect timing measurements from the real PC.">
+  <meta name="description" content="Boot into Native or Windows on a Dell OptiPlex 3050. Tour the built-in apps, check hardware support and explore the Native source code on GitHub.">
   <link rel="canonical" href="https://terrafirma2026.github.io/optiplex-lab/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Native — A bare-metal desktop for your PC">
@@ -19,8 +19,8 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/home.webp" as="image">
-  <link rel="stylesheet" href="style.css?v=22.1">
-  <script src="app.js?v=22.1" defer></script>
+  <link rel="stylesheet" href="style.css?v=22.2">
+  <script src="app.js?v=22.2" defer></script>
 </head>
 <body id="overview">
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -30,7 +30,6 @@
     <symbol id="expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
     <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="menu" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></symbol>
-    <symbol id="save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
     <symbol id="computer" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></symbol>
     <symbol id="folder" viewBox="0 0 24 24"><path d="M2 7a2 2 0 0 1 2-2h6l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 10h20"/></symbol>
     <symbol id="pencil" viewBox="0 0 24 24"><path d="m4 16 13-13a1.5 1.5 0 0 1 2 0l2 2a1.5 1.5 0 0 1 0 2L8 20l-5 1zm11-11 4 4M14 21h7"/></symbol>
@@ -46,10 +45,10 @@
       <nav id="nav" aria-label="Main">
         <a href="#overview" aria-current="location">Overview</a>
         <a href="#desktop">Desktop</a>
-        <a href="#benchmarks">Performance</a>
+        <a href="#source">Source code</a>
         <a href="#hardware">Hardware</a>
       </nav>
-      <a class="source" href="https://github.com/terrafirma2026/optiplex-lab"><svg><use href="#github"/></svg>GitHub<svg><use href="#out"/></svg></a>
+      <a class="source" href="https://github.com/terrafirma2026/optiplex-lab"><svg><use href="#github"/></svg>View on GitHub<svg><use href="#out"/></svg></a>
       <button class="menu" aria-label="Menu" aria-expanded="false" aria-controls="nav"><svg><use href="#menu"/></svg></button>
     </div>
   </header>
@@ -96,32 +95,19 @@
       </div>
       <small>Native 20.22 desktop renders with sample data. <span>Function keys open these apps on the PC.</span></small>
     </section>
-    <section id="benchmarks" class="performance" aria-labelledby="perf-title">
-      <div class="wrap section">
-        <p class="eyebrow">Performance · Native 20.22</p>
-        <div class="results">
-          <div>
-            <h2 id="perf-title"><span class="timing">331 <span>ns</span></span>Median timer response under load</h2>
-            <p>All ten runs on the OptiPlex 3050 returned the same median. Three cores filtered a combined <strong>9.77 billion samples per second</strong> while core 0 ran the desktop and handled Ethernet.</p>
-            <a class="download" download href="native-20.22-measurements.zip"><svg><use href="#save"/></svg>Download results <span>CSV · 2.5 MiB</span></a>
-          </div>
-          <figure class="chart">
-            <h3>One million timer checks</h3>
-            <img src="assets/timing.svg" width="498" height="225" loading="lazy" alt="Each pair of rows shows one run. The median timer response in every group of 1,000 checks was between 328 and 333 nanoseconds.">
-            <figcaption>
-              <div class="scale" aria-hidden="true">328 ns <span></span> 333 ns</div>
-              Each square shows the median of 1,000 checks. Just 5 ns separates the darkest and lightest squares.
-            </figcaption>
-          </figure>
+    <section id="source" class="project" aria-labelledby="project-title">
+      <div class="wrap section project-inner">
+        <div>
+          <p class="eyebrow">Source code</p>
+          <h2 id="project-title">Native on GitHub.</h2>
+          <p>Follow Native from the UEFI boot menu to the desktop. Browse the code, read the build guide or explore how the drivers talk to the hardware.</p>
+          <a class="button repo" href="https://github.com/terrafirma2026/optiplex-lab"><svg><use href="#github"/></svg>terrafirma2026/optiplex-lab <svg><use href="#out"/></svg></a>
         </div>
-        <details>
-          <summary>How we measured performance</summary>
-          <div class="method">
-            <p>Native scheduled a timer every 100 microseconds. Core 0 measured the time from each scheduled tick to the moment the waiting command resumed. Each run covers 100 groups of 1,000 checks. The figure of 331 ns is the median of those group medians.</p>
-            <p>Native reads the hardware timestamp counter to measure time in nanoseconds. At a CPU clock speed of 2.80 GHz, 331 ns corresponds to about 927 CPU cycles. The exact count depends on the active clock speed.</p>
-            <p>With Monitor open, three cores each ran a five-tap filter. We added their rates for each run and took the median of the ten totals. The Dell also answered 434,333 Ethernet ping requests during testing. The download includes the timing, network and power records.</p>
-          </div>
-        </details>
+        <div class="paths">
+          <a href="https://github.com/terrafirma2026/optiplex-lab/tree/main/source/menu">Boot menu <span>source/menu</span><svg><use href="#out"/></svg></a>
+          <a href="https://github.com/terrafirma2026/optiplex-lab/tree/main/source/native/ui">Desktop and apps <span>source/native/ui</span><svg><use href="#out"/></svg></a>
+          <a href="https://github.com/terrafirma2026/optiplex-lab/tree/main/source/native/drivers">Device drivers <span>source/native/drivers</span><svg><use href="#out"/></svg></a>
+        </div>
       </div>
     </section>
     <section class="wrap section hardware" id="hardware" aria-labelledby="hardware-title">
@@ -133,9 +119,8 @@
         <a class="button" href="https://github.com/terrafirma2026/optiplex-lab#build-and-test">Read the build guide <svg><use href="#out"/></svg></a>
       </div>
       <div class="specs">
-        <h3>Tested configuration</h3>
+        <h3>Dell OptiPlex 3050</h3>
         <dl>
-          <div><dt>PC</dt><dd>Dell OptiPlex 3050</dd></div>
           <div><dt>Processor</dt><dd>Intel Core i5-6500T · 4 cores</dd></div>
           <div><dt>Memory</dt><dd>16 GB DDR4</dd></div>
           <div><dt>Ethernet</dt><dd>Realtek RTL8168H · 1 Gbps</dd></div>
@@ -149,7 +134,7 @@
   <footer>
     <div class="wrap bar">
       <a class="brand" href="#overview"><img src="favicon.svg" width="28" height="28" alt="">Native</a>
-      <a href="https://github.com/terrafirma2026/optiplex-lab/tree/main/source/native">Source code <svg><use href="#out"/></svg></a>
+      <a href="https://github.com/terrafirma2026/optiplex-lab">GitHub repository <svg><use href="#out"/></svg></a>
       <a href="https://github.com/terrafirma2026/optiplex-lab#desktop">Desktop guide <svg><use href="#out"/></svg></a>
       <a href="#overview">Back to top <svg class="up"><use href="#arrow"/></svg></a>
     </div>

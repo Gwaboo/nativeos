@@ -2,9 +2,9 @@
 
 A dual-boot menu for the Dell OptiPlex 3050. Choose Windows or run a bare-metal desktop after `ExitBootServices`.
 
-[Native website and benchmarks](https://terrafirma2026.github.io/optiplex-lab/) · [Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v20.3) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
+[Native website](https://terrafirma2026.github.io/optiplex-lab/) · [Native on GitHub](https://github.com/terrafirma2026/optiplex-lab) · [Download the tested release](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v20.3) · [Previous release without the NVMe probe](https://github.com/terrafirma2021/optiplex-lab/releases/tag/v09)
 
-The [public mirror](https://github.com/terrafirma2026/optiplex-lab) serves the [website](https://terrafirma2026.github.io/optiplex-lab/) from [docs/](docs/) on `main`. Update the charts and benchmark data there when publishing new measurements. The benchmarks describe the builds tested.
+The [public mirror](https://github.com/terrafirma2026/optiplex-lab) serves the [website](https://terrafirma2026.github.io/optiplex-lab/) from [docs/](docs/) on `main`.
 
 ## Hardware discovery and portability
 

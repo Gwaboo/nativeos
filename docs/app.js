@@ -46,7 +46,7 @@ function markSection() {
 
 function oldBookmark() {
   const fragment = location.hash;
-  const target = fragment.startsWith('#benchmarks/') ? '#benchmarks'
+  const target = /^#benchmarks(?:\/|$)/.test(fragment) ? '#source'
     : fragment === '#system' ? '#desktop' : fragment === '#manifesto' ? '#overview' : null;
   if (target) {
     history.replaceState(null, '', target);
