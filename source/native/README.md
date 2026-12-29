@@ -33,6 +33,14 @@ A window can supply a fixed menu or choose one for the current folder. Each [pop
 
 The boot processor owns packet processing and display updates. Interrupts wake it. The earliest timer deadline covers charts, telemetry, USB, DHCP or TCP. Link changes invalidate the old lease and session. Native reads the NIC's own MAC from hardware. The workstation authenticates with its Ed25519 key and can change adapters without updating the Dell.
 
+### Timer deadlines and synchronous work
+
+The SSH commands `jitter` and `limits` return to the executor between observations. An absolute 100 µs schedule skips missed periods. The [sample window](core/timers/sample.h) tracks deadlines and the [percentile calculation](core/timers/gap.h) keeps full-width TSC differences. Clock requests and worker jobs publish once and return on acknowledgement or timeout. RAM benchmarks service the desktop and network between timed batches.
+
+The [I/O dispatcher](services/io.h) lets TCP and independent USB event rings advance while a device is pending. The active xHCI owner alone consumes its completions. The dispatcher does not re-enter an SSH command, a file operation or the desktop during a device transaction. NVMe, USB, Wi-Fi and audio operations can still delay their callers. A synchronous filesystem call keeps its buffer until the driver finishes.
+
+Startup still synchronizes with hardware. Early storage and [clock setup](core/timers/clock.h) run before Native can rely on timer interrupts. Once the timer passes its delivery check, the boot processor can sleep between worker startup signals and acknowledgement checks.
+
 ### Hardware inventory and power
 
 The [tree control](ui/controls/tree.h) stores a bounded preorder index with stable keys. Device Manager builds its index on first use and updates it after USB topology changes. Settings and Device Manager use the same [inventory interface](ui/adapters/inventory.h). The [hardware adapter](ui/adapters/hardware.h) reads current driver state from memory. USB selection follows the port path when a controller reuses a slot. The segment 0 inventory holds up to 128 PCI functions. Device Manager groups USB devices by controller PCI address and displays their full routes. The tree caches up to 255 connected USB devices across all controllers and shows a warning when full. Memory data uses [SMBIOS Type 17](https://www.dmtf.org/sites/default/files/standards/documents/DSP0134_3.7.0.pdf#page=99) with a limit of 16 populated modules. Incomplete capacity information is displayed as unknown. Slots with no module are omitted.
@@ -40,10 +48,6 @@ The [tree control](ui/controls/tree.h) stores a bounded preorder index with stab
 ### USB controllers and devices
 
 Core 0 schedules USB attachment on the existing one-shot timer. Root ports debounce for 100 ms. A reset completion event starts 20 ms of recovery, with a one-second timeout if the event is lost. Each controller reserves address zero for one root or downstream port at a time. After addressing, the device waits 5 ms before descriptor reads. Storage devices settle for 50 ms and get at most eight readiness attempts, 100 ms apart. The [drive probe test](tests/usb/storage_probe_test.c) checks the retry limit, delayed success, absent media and unplug. A disconnect cancels pending probes before releasing the slot.
-
-These intervals return control to the event loop. Individual device transactions and filesystem calls still finish in order. The [I/O dispatcher](services/io.h) lets TCP and independent USB event rings advance while a device is pending. The active xHCI owner alone consumes its completions. The dispatcher does not re-enter an SSH command, a file operation or the desktop during a device transaction. A slow transaction can still delay the caller and desktop input handling.
-
-The SSH commands `jitter` and `limits` return to the executor at each sample. An absolute 100 µs schedule skips missed periods. The report includes elapsed time and sample count. Clock requests and worker jobs publish once and return on acknowledgement or timeout. Startup still has bounded hardware synchronization before the interrupt timer is available.
 
 The [controller code](drivers/usb/controller.h) starts each host and owns its command and event rings. The [endpoint helpers](drivers/usb/endpoints.h) build control transfers and endpoint contexts for [HID](drivers/usb/bind_hid.h), [hubs](drivers/usb/hub.h), [storage](drivers/usb/mass_storage.h) and [audio](drivers/usb/audio.h). Each driver configures its own interfaces. The [endpoint tests](tests/usb/endpoint_test.c) cover both context sizes, keyboard LEDs and independent playback and capture endpoints.
 

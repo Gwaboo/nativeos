@@ -100,7 +100,7 @@ int lab_sample(unsigned mode,uint64_t *v,int first){
             timed_sample.late=(Gaps){0};
             if(timed_sample.supported)timed_sample.smi=cpu_counter(0x34);
         }
-        timed_sample.window=sample_window(ordered_time(),hz,mode==2?1000:100);
+        timed_sample.window=sample_window(ordered_time(),hz,mode==2?GAP_SAMPLES:100);
         return sample_pending();
     }
     SampleWindow *w=&timed_sample.window;
@@ -130,7 +130,7 @@ int lab_sample(unsigned mode,uint64_t *v,int first){
         v[5]=g->worst;v[6]=g->us1;v[7]=g->us10;v[8]=g->us100;
         v[9]=timed_sample.supported;
         if(timed_sample.supported)v[10]=(uint32_t)(cpu_counter(0x34)-timed_sample.smi);
-        v[11]=1000-w->count;
+        v[11]=GAP_SAMPLES-w->count;
     }else{
         v[10]=monitor_mhz;
         v[11]=(cpu_counter(0xce)>>8)&255;

@@ -78,9 +78,9 @@ client -i good lab@192.0.2.2 temp >thermal
 grep 'Boot core 43 C | 57 C to TjMax' thermal
 grep 'Package unavailable' thermal
 client -i good lab@192.0.2.2 jitter >gaps
-grep 'live timer samples' gaps
+grep -F '997 live timer samples in 100.000 ms | 3 missed periods' gaps
 grep 'Deadline lateness' gaps
-grep 'median 20 ns | p99 >=410 ns' gaps
+grep 'median 20 ns | p99 5000 ns' gaps
 grep 'Max 10000 ns (25000 TSC ticks)' gaps
 grep 'SMIs during sample 2' gaps
 echo 'PASS telemetry over SSH'

@@ -174,8 +174,8 @@ int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *name){
  }else if(mode==3){
   v[0]=0;v[1]=0;v[3]=17;v[7]=1024;v[8]=1;v[10]=795;v[11]=25;
  }else if(mode==2){
-  v[0]=2500000000ULL;v[1]=250000000;v[2]=1000000;
-  v[3]=50;v[4]=1024;v[5]=25000;v[6]=3;v[7]=1;v[9]=1;v[10]=2;
+  v[0]=2500000000ULL;v[1]=250000000;v[2]=997;v[11]=3;
+  v[3]=50;v[4]=12500;v[5]=25000;v[6]=13;v[7]=1;v[9]=1;v[10]=2;
  }else return 0;
  return 1;
 }
@@ -184,5 +184,5 @@ int lab_sample(unsigned mode,uint64_t *v,int first){
  if(first){assert(progress_step);progress_step(progress_arg);return -1;}
  if(!lab_telemetry(mode,v,NULL))return 0;
  v[12]=mode==3?10000:100000;
- return mode==3?100:1000;
+ return mode==3?100:997;
 }

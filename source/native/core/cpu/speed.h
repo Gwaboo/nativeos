@@ -50,7 +50,7 @@ static int speed_icr_idle(void){
     UINT64 t=ticks();
     while(local_apic[0x300/4]&4096){
         if(ticks()-t>hz/100)return 0;
-        __asm__ volatile("pause");
+        io_yield(NULL,ticks()+hz/50000);
     }
     return 1;
 }
@@ -79,7 +79,7 @@ static int speed_send(volatile UINT32 *p,UINT32 word){
     UINT64 t=ticks();
     while(p[0x300/4]!=word){
         if(ticks()-t>hz/10)return 0;
-        __asm__ volatile("pause");
+        io_yield(NULL,ticks()+hz/50000);
     }
     return p[0x308/4]==id&&p[0x304/4]==(word&255);
 }

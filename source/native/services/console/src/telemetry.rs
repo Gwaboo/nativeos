@@ -212,13 +212,10 @@ pub async fn answer(cmd: Command, out: &mut Reply) -> fmt::Result {
                 us / 1000,
                 us % 1000, v[11]
             )?;
-            let mark = |n: u64| if n >= 1024 { ">=" } else { "" };
             writeln!(
                 out,
-                "Deadline lateness at 100 us cadence | median {}{} ns | p99 {}{} ns\r",
-                mark(v[3]),
+                "Deadline lateness at 100 us cadence | median {} ns | p99 {} ns\r",
                 ns(v[3], v[0]),
-                mark(v[4]),
                 ns(v[4], v[0])
             )?;
             writeln!(
