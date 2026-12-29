@@ -1,0 +1,64 @@
+// Count hardware accesses on the production path without privileged opcodes.
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+typedef uint32_t UINT32;
+typedef uint64_t UINT64,UINTN;
+typedef int64_t INT64;
+#include "core/timers/tsc.h"
+static uint64_t now,clock_irqs,target;
+static uint32_t lapic_hz=100000000;
+static unsigned reads,writes,step,calls;
+static int clock_ready=1,tsc_mode=1;
+static uint64_t ordered_time(void){reads++;now+=step;return now;}
+static void clock_deadline(uint64_t when){assert(tsc_mode);writes++;target=when;}
+static void apic_write(unsigned reg,uint32_t count){
+    assert(!tsc_mode&&reg==0x380);writes++;target=count;
+}
+#include "core/timers/timer.h"
+#define ticks() ordered_time()
+#include "core/timers/alarm.h"
+#undef ticks
+static void callback(NativeTimer *self,uint64_t late){
+    assert(now-self->due==late);calls++;
+}
+int main(void){
+    NativeTimer bg={0},short_wait={.fire=callback},later={0};
+    hz=792129400;now=100;
+    assert(timer_at_ticks(5000,&bg)&&target==5000&&writes==1);
+    reads=0;
+    assert(timer_after_ticks(6000,&later)&&reads==1&&writes==1);
+    timer_rearm();timer_rearm();
+    assert(reads==1&&writes==1);
+    assert(timer_cancel(&later)&&writes==1);
+    // Eight ticks elapse before the alarm could be written. The old future
+    // deadline stays programmed throughout this request and its callback.
+    step=12;
+    assert(timer_after_ns(10,&short_wait)&&writes==1);
+    timer_dispatch(now);
+    assert(calls==1&&target==5000&&writes==1);
+    step=0;reads=0;
+    assert(timer_after_ticks(0,&short_wait)&&reads==1);
+    timer_dispatch(now);
+    assert(calls==2&&writes==1);
+    puts("PASS expired 10 ns and immediate callback with zero timer register writes");
+    assert(timer_at_ticks(500,&short_wait)&&writes==2&&target==500);
+    assert(timer_at_ticks(500,&short_wait)&&writes==2);
+    assert(timer_cancel(&short_wait)&&writes==3&&target==5000);
+    assert(timer_cancel(&bg)&&writes==4&&!target);
+    timer_rearm();assert(writes==4);
+    now=UINT64_MAX-4;
+    assert(timer_at_ticks(0,&bg)&&target==UINT64_MAX);
+    now=0;clock_irqs++;timer_dispatch(now);
+    assert(timers.woke&&!timers.head&&!target);
+    puts("PASS unchanged wake reuses alarm, cancellation restores it and zero wraps");
+    tsc_mode=0;writes=0;
+    assert(timer_after_seconds(60,&bg)&&target==UINT32_MAX&&writes==1);
+    timer_rearm();assert(writes==1);
+    now=hz*43;clock_irqs++;timer_rearm();
+    assert(target==17*lapic_hz&&writes==2);
+    now++;clock_irqs++;timer_rearm();
+    assert(writes==3);
+    assert(timer_cancel(&bg)&&!target);
+    puts("PASS APIC saturation and early timer IRQ invalidate cached expiry");
+}

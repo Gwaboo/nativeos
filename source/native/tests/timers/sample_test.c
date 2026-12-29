@@ -10,6 +10,9 @@ int main(void){
     assert(!sample_take(&w,510,&late));
     assert(sample_take(&w,1200,&late)&&late==600&&!w.left&&w.count==3);
     assert(!sample_take(&w,1300,&late));
+    w=sample_window(0,1000000,3);
+    assert(sample_take(&w,199,&late)&&late==99&&w.left==2&&w.next==200);
+    assert(sample_take(&w,300,&late)&&late==100&&!w.left&&w.count==2);
     w=sample_window(UINT64_MAX-50,1000000,1);
     assert(!sample_take(&w,48,&late));
     assert(sample_take(&w,49,&late)&&late==0);

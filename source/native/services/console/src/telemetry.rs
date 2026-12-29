@@ -34,7 +34,7 @@ fn sensor(out: &mut Reply, label: &str, raw: u64, target: u64) -> fmt::Result {
         if raw & 1 != 0 { "active" } else { "clear" }
     )
 }
-fn ns(ticks: u64, hz: u64) -> u64 {
+pub(super) fn ns(ticks: u64, hz: u64) -> u64 {
     // Keep intermediate products bounded even for a long outlier.
     let scale = if hz > 10_000_000_000 { 2 } else { 1 };
     let rounded = (hz + scale / 2) / scale;

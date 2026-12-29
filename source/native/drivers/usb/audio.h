@@ -78,7 +78,7 @@ static void ua_event(XSlot *s,UINT64 ptr,unsigned result,unsigned left){
             a->error=result?result:1;a->finished=1;return;
         }
         a->packets++;
-        a->deadline=ticks()+hz/4;
+        a->deadline=ticks()+ticks_ms(250);
         if(in){
             unsigned peak=pcm_peak((void *)(a->pipe.dma+i*ISO_STRIDE),bytes/2);
             if(peak>a->peak)a->peak=peak;
@@ -104,7 +104,7 @@ static int ua_start(XSlot *s,unsigned in){
         if(!xctrl(s,0x0122,0x100,f.address,3)||s->retiring)goto failed;
     }
     a->frames=a->packets=a->finished=a->error=a->peak=a->samples=0;
-    a->active=1;a->deadline=ticks()+hz/4;
+    a->active=1;a->deadline=ticks()+ticks_ms(250);
     for(unsigned i=0;i<ISO_DEPTH;i++)ua_fill(a,i);
     xkick(s,f.ep);
     if(in)sound.listening=1;else sound.playing=1;

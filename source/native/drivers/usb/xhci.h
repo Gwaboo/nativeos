@@ -103,7 +103,7 @@ static void xchange(XHost *hc,unsigned port){
     if(!(st&(1u<<17))){
         // A Port Reset Change normally arrives well before the watchdog.
         if(p->phase==ROOT_RESET&&(st&(1u<<21))&&!(st&16)){
-            p->phase=ROOT_RECOVER;p->due=ticks()+hz/50;hc->due=1;
+            p->phase=ROOT_RECOVER;p->due=ticks()+ticks_ms(20);hc->due=1;
         }
         return;
     }
@@ -111,7 +111,7 @@ static void xchange(XHost *hc,unsigned port){
     hc->changes++;hc->last_port=port;hc->last_connected=st&1;
     // A quick replug can produce just one latched change with CCS already set.
     retire_branch(hc,port,0);
-    *p=(RootPort){.due=(st&1)?ticks()+hz/10:0};
+    *p=(RootPort){.due=(st&1)?ticks()+ticks_ms(100):0};
     hc->due=1;
 }
 #include "pointer.h"
@@ -210,7 +210,7 @@ static void xbind(XHost *hc,unsigned index,unsigned port,unsigned route,unsigned
     unsigned packet=s->speed>=4?512:s->speed==3?64:8;
     xendpoint(s,&s->ep0,1,X_CONTROL,packet,0);
     if(!xcmd(hc,11,s->slot,(UINTN)ctl,NULL))return;
-    if(!s->retiring)s->probe_due=ticks()+hz/200;
+    if(!s->retiring)s->probe_due=ticks()+ticks_ms(5);
 }
 static __attribute__((cold)) int xdescribe(XSlot *s){
     XHost *hc=s->host;
@@ -259,7 +259,7 @@ static void xattach(XHost *hc,unsigned port){
         if((st&18)!=2)return;
         xclear(reg,st);
         hc->address_port=port;
-        p->phase=ROOT_RECOVER;p->due=ticks()+hz/50;
+        p->phase=ROOT_RECOVER;p->due=ticks()+ticks_ms(20);
         return;
     }
     if(!(st&2)){
@@ -300,7 +300,7 @@ static void xdetach(XHost *hc,unsigned index){
         if(!u->retiring&&u->waiting){u->changes|=u->waiting;u->waiting=0;}
     }
     for(unsigned i=1;i<=hc->ports;i++)if(hc->root[i].waiting){
-        hc->root[i].waiting=0;hc->root[i].due=ticks()+hz/10;
+        hc->root[i].waiting=0;hc->root[i].due=ticks()+ticks_ms(100);
     }
 }
 // Disable Slot can itself drain a port-change event. Pick the deepest
@@ -321,7 +321,7 @@ static void retire_slots(XHost *hc){
 static UINT64 xdelay(XHost *hc,UINT64 now,UINT64 delay){
     if(hc->state!=X_RUNNING)return delay;
     if(hc->seen!=usb_irqs)return 0;
-    if(!hc->mode&&delay>hz/1000)delay=hz/1000;
+    if(!hc->mode&&delay>ticks_ms(1))delay=ticks_ms(1);
     for(unsigned i=0;i<hc->used;i++){
         XSlot *s=hc->slots_used[i];
         if(!s)continue;
@@ -409,7 +409,7 @@ static __attribute__((cold)) void usb_online(void){
         if(xstart(hc,d))running++;
     }
     if(!running)return;
-    UINT64 settled=ticks()+hz/10;
+    UINT64 settled=ticks()+ticks_ms(100);
     for(unsigned j=0;j<xhost_count;j++){
         XHost *hc=xhosts+j;
         if(hc->state!=6)continue;

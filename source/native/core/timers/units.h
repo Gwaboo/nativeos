@@ -1,0 +1,23 @@
+// Convert once, at the call site. All deadlines use invariant TSC ticks.
+// The boot calibration bounds the rate. Units range from seconds to ns.
+#ifndef NATIVE_TIMER_UNITS_H
+#define NATIVE_TIMER_UNITS_H
+#include <stdint.h>
+#define TSC_MAX_HZ UINT64_C(20000000000)
+static inline uint64_t ticks_for(uint64_t rate,uint64_t amount,uint32_t units){
+    if(amount<=INT64_MAX/TSC_MAX_HZ)
+        return (rate*amount+units-1)/units;
+    // Rare long intervals. Avoid wrapping a large request into a short one.
+    __uint128_t n=(__uint128_t)rate*amount+units-1;
+    if(n>=((__uint128_t)units<<63))return UINT64_MAX;
+    return (uint64_t)(n/units);
+}
+static inline int tick_before(uint64_t a,uint64_t b){return (int64_t)(a-b)<0;}
+// APIC initial count is 32 bits. Zero disarms, so round positive waits up.
+// Split a long wait at the hardware limit and recheck the original deadline.
+static inline uint32_t apic_count(uint64_t delay,uint64_t rate,uint32_t apic){
+    __uint128_t n=(__uint128_t)delay*apic+rate-1;
+    if(n>=((__uint128_t)rate<<32))return UINT32_MAX;
+    return n<=UINT64_MAX?(uint64_t)n/rate:(uint32_t)(n/rate);
+}
+#endif

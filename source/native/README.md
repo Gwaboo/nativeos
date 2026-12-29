@@ -41,7 +41,35 @@ The [VM harness](tests/vm/boot.h) checks timer delivery during active execution,
 
 The SSH commands `jitter` and `limits` return to the executor between observations. An absolute 100 µs schedule skips missed periods. The [sample window](core/timers/sample.h) tracks deadlines and the [percentile calculation](core/timers/gap.h) keeps full-width TSC differences. Clock requests and worker jobs publish once and return on acknowledgement or timeout. RAM benchmarks service the desktop and network between timed batches.
 
-The [engine](core/engine.h) uses two 64-bit values per pass, the current timestamp and the time until the next wake. It needs no heap, timer queue or per-device allocation. Each source can shorten the delay. The [dispatcher](core/dispatch.h) combines the desktop, USB, audio, Wi-Fi, DHCP, TCP, lease and command deadlines on core 0. The hardware interrupt latch protects the final transition into sleep.
+The [engine](core/engine.h) uses two 64-bit values per pass, the current timestamp and the time until the next wake. The [dispatcher](core/dispatch.h) combines the earliest queued timer with USB, audio, Wi-Fi, DHCP, TCP and lease deadlines on core 0. An interrupt latch protects the final transition into sleep. Each worker keeps its own local timer.
+
+#### Scheduling a one-shot
+
+Use the [timer API](core/timers/timer.h) from the boot CPU's foreground. Give each independent request a persistent, zero-initialized timer. The [chart and status callbacks](ui/adapters/telemetry.h) are live examples.
+
+```c
+static uint64_t last_lateness;
+static void on_sample(NativeTimer *self,uint64_t late_ticks){
+    (void)self;
+    last_lateness=late_ticks;
+}
+static NativeTimer sample={.fire=on_sample};
+static int request_sample(void){
+    return timer_after_ns(10,&sample);
+}
+```
+
+- Use `timer_at_ticks(absolute_tsc,&sample)` for an absolute deadline. Relative calls are `timer_after_ticks`, `timer_after_ns`, `timer_after_us`, `timer_after_ms` and `timer_after_seconds`. Each returns 1 on success. Rescheduling replaces the previous request. `timer_cancel(&sample)` returns 1 if it removed pending work.
+- For a single shared wake without a callback, use `wake_at_ticks`, `wake_in_ticks`, `wake_in_ns`, `wake_in_us`, `wake_in_ms` or `wake_in_seconds`. The latest request replaces that wake. `wake_cancel()` clears it. SSH commands have a separate timer.
+- Relative times [round up](core/timers/units.h) to whole TSC ticks. Zero and overdue requests run on the next foreground dispatch. The signed comparison window is less than half the 64-bit counter range. A rejected interval leaves the existing timer intact.
+- The queue uses 48 bytes of shared state and 24 bytes per timer on x86-64. The [alarm cache](core/timers/alarm.h) uses another 16 bytes. There is no heap allocation. Submission and cancellation can walk the list. Checking the earliest deadline takes constant time.
+- Keep callbacks short. Equal deadlines run in submission order. A callback can cancel another ready timer or reschedule itself for a later pass. It runs with interrupts enabled. Keep the timer alive until it is cancelled or the callback returns, longer if rearmed.
+
+The initial TSC probe can defer work if it observes an older timestamp. Ordered reads anchor relative requests, measure lateness just before each callback and check the deadline after programming the hardware before sleep. An unchanged deadline reuses the existing alarm until a timer interrupt invalidates it. A short request can already be due by the time scheduling finishes. In that case Native skips sleep. The SSH `irq` report gives the callback count and last and worst dispatch lateness in TSC ticks and nanoseconds. These include any foreground delay. The requested unit does not guarantee response time.
+
+See the [queue tests](tests/timers/timer_test.c), [register access tests](tests/timers/alarm_test.c) and [VM checks](tests/vm/boot.h) for rounding, cancellation, rearming, counter wraparound and unrelated device interrupts.
+
+#### Device waits
 
 A scheduled operation saves its state and returns. A later pass checks it when its deadline arrives or its device signals completion. An early wake alone cannot complete the operation. The [engine tests](tests/timers/deadlines_test.c) cover independent probes, cancellation, wraparound and completion at the deadline.
 

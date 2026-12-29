@@ -106,7 +106,7 @@ static UINT64 wifi_delay(UINT64 now,UINT64 delay){
 }
 static void wifi_service(void){
     if(!wifi.scanning||wifi_delay(ticks(),1))return;
-    wifi.seen=wifi_irqs;wifi.next=ticks()+hz/50;
+    wifi.seen=wifi_irqs;wifi.next=ticks()+ticks_ms(20);
     const UINT8 *p;
     for(unsigned budget=128;budget&&(p=iwl_next(0));budget--){
         unsigned n=wifi.pkt_len-4;

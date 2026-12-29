@@ -83,8 +83,8 @@ static struct {
     uint32_t smi;
     int supported;
 } timed_sample;
-static int sample_pending(void){
-    command_timer(timed_sample.window.next);
+static int sample_pending(uint64_t now){
+    timer_set(now,timed_sample.window.next,&command_wake);
     return -1;
 }
 // A negative result yields to the TCP executor. Zero means unavailable.
@@ -92,7 +92,7 @@ static int sample_pending(void){
 int lab_sample(unsigned mode,uint64_t *v,int first){
     if(first){
         CpuId vendor=cpu_leaf(0,0),cpu=cpu_leaf(1,0);
-        if((mode!=2&&mode!=3)||!(cpu.d&16)||hz<1000000||hz>20000000000ULL)return 0;
+        if((mode!=2&&mode!=3)||!(cpu.d&16)||hz<1000000||hz>TSC_MAX_HZ)return 0;
         timed_sample.supported=dell_skylake(vendor,cpu);
         if(mode==3&&(!timed_sample.supported||vendor.a<6||!(cpu_leaf(6,0).a&1)))return 0;
         if(mode==2){
@@ -100,12 +100,12 @@ int lab_sample(unsigned mode,uint64_t *v,int first){
             if(timed_sample.supported)timed_sample.smi=cpu_counter(0x34);
         }
         timed_sample.window=sample_window(ordered_time(),hz,mode==2?GAP_SAMPLES:100);
-        return sample_pending();
+        return sample_pending(timed_sample.window.start);
     }
     SampleWindow *w=&timed_sample.window;
     uint64_t now=ordered_time(),late;
     if(!w->left)return 0;
-    if(!sample_take(w,now,&late))return sample_pending();
+    if(!sample_take(w,now,&late))return -1; // Earlier IRQ, same wake remains armed.
     if(mode==2)add_gap(&timed_sample.late,late,(hz+999999)/1000000);
     else{
         uint32_t reasons=cpu_counter(0x64f),status=cpu_counter(0x19c);
@@ -119,8 +119,8 @@ int lab_sample(unsigned mode,uint64_t *v,int first){
         v[7]|=reasons&0xffff;
         v[8]=reasons>>16;v[9]=status&0xffff;
     }
-    if(w->left)return sample_pending();
-    command_timer(0);
+    if(w->left)return sample_pending(now);
+    timer_cancel(&command_wake);
     v[12]=(now-w->start)*1000000/hz;
     if(mode==2){
         Gaps *g=&timed_sample.late;

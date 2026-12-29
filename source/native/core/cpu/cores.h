@@ -17,17 +17,21 @@ static int worker_snapshot(unsigned k,Worker *out){
 }
 // An SSH future keeps its own deadline and sequence. A cancelled command
 // leaves no callback or pointer into the client stack.
-static int await_worker(uint64_t *until){
-    uint64_t now=ticks();
-    if(!*until)*until=now+hz/10;
-    if(now>=*until)return -2;
-    uint64_t due=now+hz/10000;
-    command_timer(due>*until?*until:due);
+static int await_worker(uint64_t now,uint64_t *until){
+    if(!*until)*until=now+ticks_ms(100);
+    // An unrelated IRQ may let us observe an acknowledgement early.
+    // Keep this command's existing wake if the worker is still pending.
+    else if(tick_before(now,command_wake.due))return 2;
+    if(!tick_before(now,*until)){timer_cancel(&command_wake);return -2;}
+    uint64_t due=now+ticks_us(100);
+    timer_set(now,tick_before(due,*until)?due:*until,&command_wake);
     return 2;
 }
 int lab_speed_ack(uint32_t *state,uint64_t *until){
     state[2]=speed_confirmed(state[0]/100);
-    return state[2]==4?1:await_worker(until);
+    if(state[2]!=4)return await_worker(ticks(),until);
+    if(*until)timer_cancel(&command_wake);
+    return 1;
 }
 // 0 reads a snapshot, 1..3 request a job, 4 stops. Core 0 stays in control.
 int lab_core(unsigned k,unsigned op,uint64_t *v,uint64_t *ticket){
@@ -36,17 +40,21 @@ int lab_core(unsigned k,unsigned op,uint64_t *v,uint64_t *ticket){
     if(!k){v[1]=cpu_leaf(1,0).b>>24;return 1;}
     if(!speed_ready)return 0;
     Worker w={0};
-    if(!worker_snapshot(k,&w))return await_worker(ticket);
+    if(!worker_snapshot(k,&w))return await_worker(ticks(),ticket);
     volatile UINT32 *p=speed_pages[k-1],*command=p+JOB_REQUEST/4;
     v[1]=p[0x308/4];
     if(op&&!ticket[1]){
-        if(op!=JOB_STOP&&(w.active||w.ack!=*command))return -1;
+        if(op!=JOB_STOP&&(w.active||w.ack!=*command)){
+            if(*ticket)timer_cancel(&command_wake);
+            return -1;
+        }
         UINT32 word=((*command+256)&~255u)|op;
         ticket[1]=word;
         *command=word;
         __asm__ volatile("mfence":::"memory");
     }
-    if(op&&w.ack!=ticket[1])return await_worker(ticket);
+    if(op&&w.ack!=ticket[1])return await_worker(ticks(),ticket);
+    if(*ticket)timer_cancel(&command_wake);
     v[2]=w.active;v[3]=w.last;v[4]=w.samples;v[5]=w.elapsed;
     v[6]=w.worst;v[7]=w.value;v[8]=hz;
     return 1;

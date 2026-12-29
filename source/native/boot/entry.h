@@ -18,7 +18,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     visit_pci(pci_firmware);
     UINT64 t=ticks();if(EFI_ERROR(BS->Stall(50000)))return EFI_DEVICE_ERROR;
     hz=(ticks()-t)*20;
-    if(hz<1000000||hz>20000000000ULL)return EFI_DEVICE_ERROR;
+    if(hz<1000000||hz>TSC_MAX_HZ)return EFI_DEVICE_ERROR;
     speed_prepare();
     EFI_PHYSICAL_ADDRESS base=0xffffffffULL;
     EFI_STATUS s=BS->AllocatePages(AllocateMaxAddress,EfiLoaderData,sizeof(Area)/4096,&base);

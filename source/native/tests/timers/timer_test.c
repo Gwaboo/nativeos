@@ -1,0 +1,93 @@
+// Exercise the production queue with a deterministic clock and no MMIO.
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+typedef uint32_t UINT32;
+typedef uint64_t UINT64,UINTN;
+typedef int64_t INT64;
+#include "core/timers/tsc.h"
+static uint64_t now,armed;
+static unsigned reads;
+static uint64_t ordered_time(void){reads++;return now;}
+#include "core/timers/timer.h"
+static void timer_rearm(void){armed=timers.head?timers.head->due:0;}
+static NativeTimer a,b,c;
+static unsigned runs,order[8];
+static uint64_t last;
+static void record(NativeTimer *t,uint64_t late){
+    assert(runs<8&&!tick_before(now,t->due));
+    assert(late==now-t->due);
+    order[runs++]=t==&a?1:t==&b?2:3;
+    last=late;
+}
+static void change(NativeTimer *self,uint64_t late){
+    record(self,late);
+    assert(timer_cancel(&b));
+    assert(timer_after_ns(0,self));
+    timer_dispatch(now); // no recursion or immediate self-rearm loop
+    self->fire=record;
+}
+static void conversion(void){
+    hz=792129400;
+    assert(ticks_ns(0)==0&&ticks_ns(1)==1&&ticks_ns(10)==8);
+    assert(ticks_us(1)==793&&ticks_ms(1)==792130&&ticks_seconds(1)==hz);
+    assert(ticks_ns(1000000000)==hz&&ticks_us(1000000)==hz);
+    assert(ticks_seconds(UINT64_MAX)==UINT64_MAX);
+    assert(ticks_ns(UINT64_MAX)==UINT64_MAX);
+    hz=TSC_MAX_HZ;
+    assert(ticks_ns(1)==20&&ticks_ns(1000000000)==TSC_MAX_HZ);
+    assert(ticks_seconds(INT64_MAX/hz)==(INT64_MAX/hz)*hz);
+    assert(ticks_seconds(INT64_MAX/hz+1)==UINT64_MAX);
+    assert(apic_count(0,hz,1000000000)==0&&apic_count(1,hz,1000000000)==1);
+    assert(apic_count(21,hz,1000000000)==2);
+    assert(apic_count(hz*4,hz,1000000000)==4000000000u);
+    assert(apic_count(hz*5,hz,1000000000)==UINT32_MAX);
+    hz=792129400;
+    puts("PASS nanosecond ceiling, long intervals, overflow and APIC saturation");
+}
+int main(void){
+    conversion();
+    now=100;
+    a.fire=b.fire=c.fire=record;
+    assert(timer_after_ns(10,&a)&&armed==108&&reads==1);
+    assert(timer_after_us(1,&b)&&armed==108&&reads==2);
+    assert(timer_after_ms(1,&c)&&armed==108&&reads==3);
+    assert(!timer_after_seconds(UINT64_MAX,&a)&&armed==108);
+    assert(!timer_after_ticks(UINT64_MAX,&a)&&armed==108);
+    assert(timer_at_ticks(103,&c)&&armed==103);
+    assert(timer_cancel(&c)&&!timer_cancel(&c)&&armed==108);
+    now=107;timer_dispatch(now);
+    assert(!runs&&timer_delay(now,100)==1);
+    now=108;timer_dispatch(now);
+    assert(runs==1&&!last&&armed==893);
+    now=900;timer_dispatch(now);
+    assert(runs==2&&last==7&&!timers.head&&timers.worst_late==7);
+    assert(timer_at_ticks(888,&a)&&runs==2);
+    assert(!timer_delay(now,100));timer_dispatch(now);
+    assert(runs==3&&last==12&&timers.fired==3);
+    puts("PASS earlier rearm, no early fire, cancellation, exact and overdue dispatch");
+    now=950;runs=0;a.fire=change;
+    timer_at_ticks(950,&a);timer_at_ticks(950,&b);timer_at_ticks(950,&c);
+    timer_dispatch(now);
+    assert(runs==2&&order[0]==1&&order[1]==3&&timers.head==&a);
+    timer_dispatch(now);assert(runs==3&&order[2]==1&&!timers.head);
+    puts("PASS stable ties, ready cancellation, nonrecursive zero-delay rearm");
+    now=UINT64_MAX-2;runs=0;
+    assert(timer_after_ticks(3,&a)&&a.due==0);
+    assert(timer_after_ticks(4,&b)&&timer_after_ticks(2,&c));
+    assert(timer_delay(now,9)==2);
+    now=UINT64_MAX;timer_dispatch(now);
+    assert(runs==1&&order[0]==3&&timer_delay(now,9)==1);
+    now=0;timer_dispatch(now);assert(runs==2&&order[1]==1);
+    now=1;timer_dispatch(now);assert(runs==3&&order[2]==2);
+    assert(wake_in_seconds(1)&&armed==1+hz);
+    assert(wake_in_ms(1)&&armed==792131);
+    assert(wake_in_us(1)&&armed==794);
+    assert(wake_in_ns(10)&&armed==9);
+    assert(wake_in_ticks(2)&&armed==3);
+    assert(timer_at_ticks(4,&command_wake)&&wake_cancel()&&armed==4);
+    assert(wake_at_ticks(8)&&timer_cancel(&command_wake)&&armed==8);
+    now=7;timer_dispatch(now);assert(!timers.woke&&armed==8);
+    now=8;timer_dispatch(now);assert(timers.woke&&!timers.head);
+    puts("PASS tick-zero rollover, wake-only replacement and independent SSH timer");
+}

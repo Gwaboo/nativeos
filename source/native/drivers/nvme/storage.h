@@ -92,7 +92,7 @@ static int nv_ready(void *ctx){
     return (status&1)==ready;
 }
 static int wait_ready(UINT32 ready){
-    return engine_finish(nv_ready,&ready,NULL,ticks()+5*hz,hz/10000)==IO_DONE;
+    return engine_finish(nv_ready,&ready,NULL,ticks()+5*hz,ticks_us(100))==IO_DONE;
 }
 typedef struct {
     volatile UINT32 *entry;
@@ -155,15 +155,15 @@ static int submit_nv(enum Operation op,UINT64 lba,unsigned n){
     // same submission after a missed wake, never issue the command twice.
     for(unsigned i=0;q&&nv_irq_mode&&i<3;i++){
         UINT64 seen=nv_irqs,before=naps,now=ticks();
-        UINT64 watch=remaining(now,hz/100,end);
+        UINT64 watch=remaining(now,ticks_ms(10),end);
         result=engine_finish(nv_complete,&pending,NULL,now+watch,watch);
         nv_sleeps+=naps-before;
         if(seen!=nv_irqs)nv_timeouts=0;
-        else if(naps!=before&&ticks()-now>=hz/100&&++nv_timeouts>=3)nv_irq_mode=0;
+        else if(naps!=before&&ticks()-now>=ticks_ms(10)&&++nv_timeouts>=3)nv_irq_mode=0;
         if(result!=IO_TIMEOUT)break;
     }
     if(result==IO_PENDING||result==IO_TIMEOUT)
-        result=engine_finish(nv_complete,&pending,NULL,end,hz/50000);
+        result=engine_finish(nv_complete,&pending,NULL,end,ticks_us(20));
     if(result!=IO_DONE){nv.err=0x10000;return 0;}
     fence();
     UINT32 info=cq[3];

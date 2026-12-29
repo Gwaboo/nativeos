@@ -7,7 +7,7 @@ static void xaddr(volatile UINT8 *p,unsigned off,UINT64 val){
     xwr(p,off,val);xwr(p,off+4,val>>32);
 }
 static int xwait(volatile UINT8 *p,unsigned off,UINT32 mask,UINT32 want){
-    return register_wait(p+off,4,mask,want,hz,hz/10000);
+    return register_wait(p+off,4,mask,want,hz,ticks_us(100));
 }
 static void *xpage(unsigned n){
     UINT8 *p=(void *)(UINTN)pages_get(n,1);
@@ -74,11 +74,11 @@ static int xdrain(void *ctx){
 static unsigned xevent_limit(XHost *hc,UINT64 target,unsigned type,unsigned *slot,unsigned *residual,UINT64 limit){
     XCompletion c={hc,target,type,slot,residual};
     if(!target){xdrain(&c);return 0;}
-    int rc=engine_finish(xdrain,&c,hc,ticks()+limit,hc->mode?hz/1000:hz/50000);
+    int rc=engine_finish(xdrain,&c,hc,ticks()+limit,hc->mode?ticks_ms(1):ticks_us(20));
     return rc>0?(unsigned)rc:0;
 }
 static unsigned xevent(XHost *hc,UINT64 target,unsigned type,unsigned *slot,unsigned *residual){
-    return xevent_limit(hc,target,type,slot,residual,hz/2);
+    return xevent_limit(hc,target,type,slot,residual,ticks_ms(500));
 }
 static int xcommand(XHost *hc,unsigned flags,UINT64 input,unsigned *id){
     UINT64 p=xpush(&hc->command,input,0,flags);

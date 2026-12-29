@@ -29,7 +29,7 @@ static int ha_init(void){
     if(!mask){sound.status="No codec found";return 0;}
     hd.codec=(void *)(UINTN)pages_get((sizeof(HDCodec)+4095)/4096,0);
     if(!hd.codec)goto failed;
-    hd.deadline=ticks()+hz/4;
+    hd.deadline=ticks()+ticks_ms(250);
     int found=ha_discover(mask);
     hd.deadline=0;
     if(!found){sound.status="No supported analog path";hd.fault=1;return 0;}

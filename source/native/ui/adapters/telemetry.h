@@ -8,10 +8,10 @@ static void ui_metrics(void);
 static void desktop_start(void);
 static int desktop_charts(void);
 static void usb_panel(void);
-static uint64_t paint,chart_time,wait_ticks,busy_prev[4];
-static void sample_load(void){
-    uint64_t now=ticks(),elapsed=now-chart_time;
-    if(elapsed<hz/5)return;
+static uint64_t chart_time,wait_ticks,busy_prev[4];
+static void sample_load(NativeTimer *timer,uint64_t late){
+    uint64_t now=timer->due+late,elapsed=now-chart_time;
+    timer_set(now,now+ticks_ms(200),timer);
     chart_time=now;
     for(unsigned i=0;i<4;i++){
         uint64_t work=elapsed>wait_ticks?elapsed-wait_ticks:0;
@@ -55,11 +55,13 @@ static void ui_network(NetPhase phase,unsigned mbps){
     panel.phase=phase;panel.ip=ip;panel.mbps=mbps;
     desktop_draw();
 }
-static void ui_tick(void){
-    sample_load();
-    if(ticks()-paint>=hz){ui_update();paint=ticks();}
+static void sample_status(NativeTimer *timer,uint64_t late){
+    (void)late;
+    ui_update();
+    timer_after_seconds(1,timer);
 }
 static void ui_begin(void){
+    static NativeTimer chart={.fire=sample_load},stats={.fire=sample_status};
     chart_time=ticks();wait_ticks=0;
     for(unsigned i=1;i<4;i++){
         Worker w;
@@ -67,7 +69,8 @@ static void ui_begin(void){
         else panel.job[i]=4;
     }
     panel.ram[HISTORY-1]=ram_in_use();panel.ram_free=available;
-    paint=chart_time;
+    timer_set(chart_time,chart_time+ticks_ms(200),&chart);
+    timer_set(chart_time,chart_time+hz,&stats);
     ui_update();
 }
 #endif

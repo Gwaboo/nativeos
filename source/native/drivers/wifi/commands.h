@@ -51,7 +51,7 @@ static int iwl_receive(void *ctx){
 }
 static const UINT8 *iwl_next(UINT64 until){
     const UINT8 *packet=NULL;
-    if(until)engine_finish(iwl_receive,&packet,NULL,until,hz/200);
+    if(until)engine_finish(iwl_receive,&packet,NULL,until,ticks_ms(5));
     else iwl_receive(&packet);
     return packet;
 }
@@ -73,7 +73,7 @@ static const UINT8 *iwl_nvm(unsigned section,unsigned size){
     // Read offset zero from the NVM cache. The final chunk can be short.
     UINT8 request[8]={0,0,section,0,0,0,0,8};
     if(!iwl_post(0x88,request,sizeof request))return NULL;
-    UINT64 until=ticks()+hz/4;
+    UINT64 until=ticks()+ticks_ms(250);
     const UINT8 *p;
     while((p=iwl_next(until))){
         if(p[4]!=0x88||wifi.seq!=wifi.commands-1)continue;
@@ -122,7 +122,7 @@ static void iwl_calibrate(const IwlBundle *fw){
     if(!tx||!rx||!fw->calib[1]||!iwl_radio_on())return;
     wifi.status="Antenna setup failed";
     if(!iwl_post(0x98,(const UINT8 *)&tx,4))return;
-    UINT64 until=ticks()+hz/4;
+    UINT64 until=ticks()+ticks_ms(250);
     const UINT8 *p;
     while((p=iwl_next(until))){
         if(p[4]==0x98&&wifi.seq==wifi.commands-1)break;

@@ -90,7 +90,7 @@ static int sta_tx(unsigned type,const UINT8 *dest,const UINT8 *body,unsigned len
 }
 static void sta_exchange(void){
     WlanEntry *a=&sta.ap;
-    sta.attempt++;sta.deadline=ticks()+hz/2;
+    sta.attempt++;sta.deadline=ticks()+ticks_ms(500);
     if(sta.phase==STA_AUTH){
         wifi.status="Authenticating station";
         const UINT8 auth[6]={0,0,1};

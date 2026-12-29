@@ -47,8 +47,8 @@ static int ha_start(unsigned in){
     HA8(off)=hd.irq?0x1e:2;
     if(!ha_wait(off,2,2)){ha_stop(in);return 0;}
     if(in)sound.listening=1;
-    else{sound.playing=1;hd.end=ticks()+hz/4;}
-    hd.next=ticks()+hz/50;
+    else{sound.playing=1;hd.end=ticks()+ticks_ms(250);}
+    hd.next=ticks()+ticks_ms(20);
     return 1;
 }
 static int ha_live(unsigned in){return sound_active(in)&&!sound_usb(in);}
@@ -56,7 +56,7 @@ static void ha_service(void){
     if(!ha_live(0)&&!ha_live(1))return;
     UINT64 now=ticks();
     if(audio_irqs==hd.seen&&now<hd.next)return;
-    hd.seen=audio_irqs;hd.next=now+hz/50;
+    hd.seen=audio_irqs;hd.next=now+ticks_ms(20);
     for(unsigned in=0;in<2;in++){
         if(!ha_live(in))continue;
         unsigned off=ha_sd(in),status=HA8(off+3)&0x1c,pos=HA32(off+4);

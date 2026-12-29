@@ -6,40 +6,69 @@ static void vm_irq_check(void){
     if(!firmware_time(&t)||!interrupts_enabled())stop("VM runtime IRQ restore");
     // No HLT or explicit yield here. The timer must preempt foreground code.
     UINT64 before=clock_irqs,start=ticks();
-    uint64_t sample[13]={0};
-    if(lab_sample(2,sample,1)!=-1)stop("VM foreground timer request");
+    if(!wake_in_ms(3))stop("VM foreground timer request");
     while(clock_irqs==before&&ticks()-start<hz/10)__asm__ volatile("pause");
-    command_timer(0);
-    if(clock_irqs==before)stop("VM busy timer");
+    if(!wake_cancel()||clock_irqs==before)stop("VM busy timer");
     // The self IPI enters the same handler as a physical Ethernet MSI.
     // A higher-priority timer must nest before the device sends its EOI.
     UINT64 active=foreground_irqs;
     before=ether_irqs;
     vm_nest=1;
-    clock_arm(hz/200);
+    start=ordered_time();clock_until(start,start+ticks_ms(5));
     if(wide_apic)apic_write(0x3f0,VECTOR_ETHER);
     else apic_write(0x300,(1u<<18)|VECTOR_ETHER);
     start=ticks();
     while(ether_irqs==before&&ticks()-start<hz/10)__asm__ volatile("pause");
-    clock_arm(0);
+    clock_disarm();
     if(ether_irqs==before||vm_nest!=2||foreground_irqs==active)stop("VM nested timer");
     vm_nest=0;
     if(!device_pending||clock_sleep(ticks(),hz/10)||device_pending||!interrupts_enabled())
         stop("VM sleep lost IRQ");
     if(!clock_sleep(ticks(),hz/500)||!interrupts_enabled())stop("VM sleep wake");
 }
+static unsigned vm_fired;
+static void vm_timeout(NativeTimer *t,uint64_t late){
+    if(!interrupts_enabled()||tick_before(ordered_time(),t->due+late)||late>hz)
+        stop("VM early or masked callback");
+    vm_fired++;
+}
+static void vm_timer_check(void){
+    NativeTimer alarm={.fire=vm_timeout},cancelled={.fire=vm_timeout};
+    UINT64 slept=naps;
+    if(!timer_after_ns(10,&alarm)||vm_fired)stop("VM timer ran inline");
+    engine_wait(0,0);
+    engine_dispatch();
+    if(vm_fired!=1||naps!=slept)stop("VM short wait slept");
+
+    // An unrelated device IRQ must leave a future wake intact.
+    if(!timer_after_ms(20,&alarm)||!timer_after_us(500,&cancelled)||
+       !timer_cancel(&cancelled))stop("VM timer set or cancel");
+    UINT64 goal=alarm.due,before=ether_irqs;
+    if(wide_apic)apic_write(0x3f0,VECTOR_ETHER);
+    else apic_write(0x300,(1u<<18)|VECTOR_ETHER);
+    while(ether_irqs==before&&tick_before(ticks(),goal))__asm__ volatile("pause");
+    if(ether_irqs==before||alarm.due!=goal||vm_fired!=1)stop("VM early IRQ changed timer");
+    do{
+        engine_dispatch();
+        if(vm_fired==2)break;
+        engine_wait(goal,0);
+    }while(tick_before(ticks(),goal+hz/2));
+    if(vm_fired!=2||tick_before(ordered_time(),goal)||timer_cancel(&alarm))
+        stop("VM timer completion");
+}
 static int vm_core(unsigned k,unsigned op,uint64_t *v){
     uint64_t ticket[2]={0};
     int rc;
     while((rc=lab_core(k,op,v,ticket))==2){
         engine_dispatch();
-        engine_wait(command_due,0);
+        engine_wait(0,0);
     }
-    command_timer(0);
+    timer_cancel(&command_wake);
     return rc;
 }
 static void vm_check(void){
     vm_irq_check();
+    vm_timer_check();
     unsigned features=SIMD_SSE2;
     if(cpu_leaf(1,0).c&(1u<<28)){
         features|=SIMD_AVX;
@@ -108,9 +137,9 @@ static void vm_check(void){
         stop("VM telemetry failed");
     unsigned yields=0;
     while(lab_sample(2,sample,0)<0){
-        yields++;engine_dispatch();engine_wait(command_due,0);
+        yields++;engine_dispatch();engine_wait(0,0);
     }
-    if(!yields||!sample[2]||sample[5]<sample[3]||sample[2]+sample[11]!=1000||command_due)
+    if(!yields||!sample[2]||sample[5]<sample[3]||sample[2]+sample[11]!=1000||timer_cancel(&command_wake))
         stop("VM live timer sampling");
     UINT64 offline_end=ticks()+hz/2;
     while(ticks()<offline_end){engine_dispatch();engine_wait(offline_end,0);}
@@ -407,9 +436,9 @@ static void vm_check(void){
     if(!speed_post(31))stop("VM frequency post");
     int ack;
     while((ack=lab_speed_ack(target_state,&until_ack))==2){
-        engine_dispatch();engine_wait(command_due,0);
+        engine_dispatch();engine_wait(0,0);
     }
-    command_timer(0);
+    timer_cancel(&command_wake);
     if(ack!=1||target_state[2]!=4)stop("VM frequency completion");
     uint64_t result[9]={0};
     #define CHECKJOB(cond) do{if(!(cond)){ \

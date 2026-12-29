@@ -41,7 +41,7 @@ static void ether_events(void){
 // A queued descriptor or latched link event always wins over sleep.
 static UINT64 ether_delay(UINT64 delay){
     if(!(ring->r[rd].flags&OWN))return 0;
-    if(!msi_live)return delay>hz/10000?hz/10000:delay;
+    if(!msi_live)return delay>ticks_us(100)?ticks_us(100):delay;
     return (R16(0x3e)&0x23)||!(ring->r[rd].flags&OWN)?0:delay;
 }
 #endif

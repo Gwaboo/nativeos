@@ -42,7 +42,7 @@ static void power_action(int off){
     if(nv.stage==20){
         note("Closing NVMe");
         reg_set(0x14,reg_get(0x14)|(1u<<14));
-        (void)register_wait((void *)(UINTN)(nv.mmio+0x1c),4,12,8,5*hz,hz/1000);
+        (void)register_wait((void *)(UINTN)(nv.mmio+0x1c),4,12,8,5*hz,ticks_ms(1));
     }
     if(off){
         note("Powering off");

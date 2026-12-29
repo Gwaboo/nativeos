@@ -4,13 +4,14 @@
 #ifndef LAB_CLOCK_H
 #define LAB_CLOCK_H
 #include "../interrupts/vectors.h"
+#include "timer.h"
 typedef struct __attribute__((packed)){UINT16 limit;UINT64 base;} TablePtr;
 static UINT32 bsp_vectors[256][4] __attribute__((aligned(16)));
 static UINT32 ap_vectors[3][256][4] __attribute__((aligned(16)));
 static TablePtr native_table,firmware_table;
 volatile UINT32 device_pending,irq_waiting;
 volatile UINT64 foreground_irqs;
-static UINT64 command_due,naps,nap_ticks,empty_waits;
+static UINT64 naps,nap_ticks,empty_waits;
 extern void wifi_vector(void),audio_vector(void),usb_vector(void),nv_vector(void),clock_vector(void),ether_vector(void),other_vector(void),spurious_vector(void);
 volatile UINT64 wifi_irqs,audio_irqs,usb_irqs,nv_irqs,clock_irqs,ether_irqs,other_irqs;
 int irq_x2;
@@ -32,29 +33,14 @@ static void bsp_gate(unsigned i,UINT16 cs,void (*fn)(void)){
     set_gate(bsp_vectors[i],cs,address);
     bsp_vectors[i][2]=(UINT32)(address>>32);
 }
-static void clock_arm(UINT64 delta){
-    if(tsc_mode){
-        UINT64 when=delta?ordered_time()+delta:0;
-        __asm__ volatile("wrmsr"::"c"(0x6e0u),"a"((UINT32)when),"d"((UINT32)(when>>32)):"memory");
-    }else{
-        UINT64 n=delta*lapic_hz/hz;
-        apic_write(0x380,delta&&!n?1:(UINT32)n);
-    }
+static inline void clock_deadline(UINT64 when){
+    __asm__ volatile("wrmsr"::"c"(0x6e0u),"a"((UINT32)when),"d"((UINT32)(when>>32)):"memory");
 }
+#include "alarm.h"
 static int interrupts_enabled(void){
     UINT64 flags;
     __asm__ volatile("pushfq;popq %0":"=r"(flags)::"memory");
     return !!(flags&512);
-}
-// A command can become due while the executor is still servicing a frame.
-// Its absolute deadline is authoritative even if the timer is borrowed
-// for an earlier DMA watchdog or the client cancels the request.
-static void command_timer(UINT64 deadline){
-    if(deadline==command_due)return;
-    command_due=deadline;
-    if(!clock_ready)return;
-    UINT64 now=ticks();
-    clock_arm(deadline>now?deadline-now:0);
 }
 // The BSP owns its IDT throughout Native execution. Keep the original
 // firmware call environment for runtime services and restore IF on return.
@@ -77,18 +63,26 @@ static int firmware_time(EFI_TIME *t){
 static int clock_sleep(UINT64 start,UINT64 delay){
     int slept=0;
     __asm__ volatile("cli":::"memory");
-    UINT64 now=ticks(),elapsed=now-start;
-    if(!device_pending&&elapsed<delay){
-        UINT64 delta=delay-elapsed;
-        if(command_due>now&&command_due-now<delta)delta=command_due-now;
+    if(device_pending)goto out;
+    UINT64 now=ticks();
+    if(now-start>=delay)goto out;
+    UINT64 when=start+delay;
+    // A synchronous I/O owner can borrow the timer for a shorter wake.
+    // Expired callbacks wait for the next safe foreground dispatch.
+    if(timers.head&&tick_before(now,timers.head->due)&&tick_before(timers.head->due,when))
+        when=timers.head->due;
+    // Recheck after programming, with interrupts still masked.
+    if(!clock_armed(when))when=clock_until(now,when);
+    if(tick_before(ordered_time(),when)){
         irq_waiting=1;
-        clock_arm(delta);
         __asm__ volatile("sti;hlt;cli":::"memory");
         irq_waiting=0;
-        now=ticks();
-        clock_arm(command_due>now?command_due-now:0);
         slept=1;
     }
+    // An absolute TSC alarm survives an early device wake. A borrowed
+    // deadline or a calibrated countdown may still need restoration.
+    if(!tsc_mode||!timers.head||timers.head->due!=when)timer_rearm();
+out:
     device_pending=0;
     __asm__ volatile("sti":::"memory");
     return slept;
@@ -132,10 +126,10 @@ static void clock_setup(void){
     // Prove delivery with a bounded spin before ever using HLT.
     firmware_table=old;
     __asm__ volatile("lidt %0"::"m"(native_table):"memory");
-    UINT64 start=ticks();clock_arm(hz/500);
+    UINT64 start=ordered_time();clock_until(start,start+ticks_ms(2));
     __asm__ volatile("sti":::"memory");
-    while(!clock_irqs&&ticks()-start<hz/10)__asm__ volatile("pause");
-    clock_arm(0);
+    while(!clock_irqs&&ticks()-start<ticks_ms(100))__asm__ volatile("pause");
+    clock_disarm();
     if(!clock_irqs){
         __asm__ volatile("cli;lidt %0"::"m"(firmware_table):"memory");
         return;

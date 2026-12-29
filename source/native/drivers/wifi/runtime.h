@@ -20,7 +20,7 @@ static int iwl_runtime_cmd(unsigned code,const void *data,unsigned bytes){
         *(UINT16 *)(tfd+14)=(n-first)<<4;
     }
     fence();IW(0x460)=++wifi.commands;
-    UINT64 until=ticks()+hz/4;
+    UINT64 until=ticks()+ticks_ms(250);
     const UINT8 *p;
     while((p=iwl_next(until))){
         if(wifi.seq!=idx||p[4]!=(code&255))continue;

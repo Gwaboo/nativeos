@@ -47,7 +47,7 @@ static void wifi_probe(void){
     }
 }
 static int iwl_wait(unsigned reg,unsigned mask,unsigned value,unsigned ms){
-    return register_wait(wifi.regs+reg,4,mask,value,(hz/1000)*ms,hz/50000);
+    return register_wait(wifi.regs+reg,4,mask,value,ticks_ms(ms),ticks_us(20));
 }
 static void wifi_quiesce(void){
     if(!wifi.owned)return;
@@ -99,7 +99,7 @@ static int iwl_claim(void){
     return 1;
 }
 static void iwl_settle(void){
-    settle_for(hz/500000);
+    settle_for(ticks_us(2));
 }
 static int iwl_radio_on(void){
     wifi.control=IW(0x24);
@@ -175,7 +175,7 @@ static int iwl_chunk(unsigned address,const UINT8 *src,unsigned n){
     IW(0x19c8)=address;
     IW(0x1948)=(UINTN)(wifi.dma+4096);IW(0x194c)=n;
     IW(0x1e28)=0x101003;IW(0x1e20)=0x80100000;
-    if(engine_finish(iwl_dma_done,NULL,NULL,ticks()+hz/20,hz/500)!=IO_DONE)return 0;
+    if(engine_finish(iwl_dma_done,NULL,NULL,ticks()+ticks_ms(50),ticks_ms(2))!=IO_DONE)return 0;
     IW(8)=0x08000000;IW(16)=3;
     (void)IW(8); // flush acknowledgements before reusing the stage
     wifi.loaded+=n;return 1;
@@ -237,7 +237,7 @@ static __attribute__((cold)) int iwl_boot(const IwlBundle *fw){
     if(!iwl_radio_on())return 0;
     // Hold the MAC request until we finish reading INIT notifications.
     const UINT8 *p=NULL;
-    int rc=engine_finish(iwl_alive,&p,NULL,ticks()+2*hz,hz/200);
+    int rc=engine_finish(iwl_alive,&p,NULL,ticks()+2*hz,ticks_ms(5));
     if(rc==IO_DONE){
         unsigned len=iwl_le(p)&0x3fff;
         if(wifi.runtime){

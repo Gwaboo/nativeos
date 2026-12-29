@@ -9,7 +9,7 @@ static void network_loop(void){
         for(;;){engine_dispatch();engine_wait(0,0);}
     }
     UINT16 cmd=nic_prepare();
-    UINT64 settled=ticks()+hz*3/4,limit=settled+5*hz;
+    UINT64 settled=ticks()+ticks_ms(750),limit=settled+5*hz;
     usb_online();
     while(ticks()<limit){
         engine_dispatch();

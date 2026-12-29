@@ -1,6 +1,7 @@
 // Exercise the real readiness and protection code against a scripted disk.
 #include <assert.h>
 #include <stdint.h>
+#include "core/timers/units.h"
 #include <stdio.h>
 typedef uint8_t UINT8;
 typedef uint32_t UINT32;

@@ -27,8 +27,22 @@ static void completions(void){
     nv.mmio=0;
     puts("PASS shared NVMe completion, register match, fatal status and missing device");
 }
+static void worker_wake(void){
+    uint64_t until=0;
+    hz=1000000;
+    assert(await_worker(10,&until)==2&&until==100010&&command_wake.due==110);
+    assert(wake_at_ticks(85));
+    assert(await_worker(80,&until)==2&&command_wake.due==110);
+    assert(wake_cancel());
+    assert(await_worker(109,&until)==2&&command_wake.due==110);
+    assert(await_worker(110,&until)==2&&command_wake.due==210);
+    assert(await_worker(100000,&until)==2&&command_wake.due==until);
+    assert(await_worker(until,&until)==-2&&!timers.head);
+    puts("PASS early device wake preserves worker probe and original timeout");
+}
 int main(void){
     completions();
+    worker_wake();
     XHost hosts[2]={0};
     unsigned called=0;
     for(unsigned i=0;i<2;i++){

@@ -6,7 +6,7 @@ static UINT32 nic_key;
 // Extended MAC registers on the RTL8168H. No NVM or PHY writes.
 static unsigned chip,method;
 static int eri_ready(int reading){
-    return register_wait(&R32(0x74),4,1u<<31,(UINT32)reading<<31,hz/100,hz/10000);
+    return register_wait(&R32(0x74),4,1u<<31,(UINT32)reading<<31,ticks_ms(10),ticks_us(100));
 }
 static int eri_set(UINT32 at,UINT32 mask,UINT32 value){
     R32(0x70)=value;

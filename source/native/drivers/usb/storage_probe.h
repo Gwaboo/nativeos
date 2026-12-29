@@ -45,6 +45,6 @@ static int xcapacity(XSlot *s){
         return size!=512||xprotection(s);
     }
     if(rc<0||!bot_sense(s)||(s->sense>>8)==0x023a)return 0;
-    if(!s->retiring&&++s->probe_tries<8)s->probe_due=ticks()+hz/10;
+    if(!s->retiring&&++s->probe_tries<8)s->probe_due=ticks()+ticks_for(hz,100,1000);
     return 0;
 }

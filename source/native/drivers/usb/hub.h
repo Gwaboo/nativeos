@@ -21,7 +21,7 @@ static int xhub_bind(XSlot *s,UsbInterface f,unsigned cfg){
     for(unsigned j=1;j<=s->ports;j++)if(!xctrl(s,0x323,8,j,0))return 0;
     HubPort *ports=hub_ports(s);
     zero((UINT8*)ports,(s->ports+1)*sizeof(*ports));
-    ports[0].due=ticks()+(UINT64)delay*hz/1000;s->host->due=1;
+    ports[0].due=ticks()+ticks_ms(delay);s->host->due=1;
     return 1;
 }
 // External hub ports use USB class requests and a change bitmap. There is
@@ -59,7 +59,7 @@ static void hub_port(XSlot *h,unsigned j,UINT32 st){
     if(child)return;
     UINT64 now=ticks();
     if(p->phase==HUB_IDLE){
-        p->phase=HUB_DEBOUNCE;p->due=now+hz/10;
+        p->phase=HUB_DEBOUNCE;p->due=now+ticks_ms(100);
         return;
     }
     if(now<p->due&&p->phase!=HUB_RESET)return;
@@ -67,9 +67,9 @@ static void hub_port(XSlot *h,unsigned j,UINT32 st){
         if((st&18)!=2){
             if(now<p->due)return;
             if(++p->tries>=20){xrelease_address(hc);*p=(HubPort){0};return;}
-            p->due=now+hz/100;return;
+            p->due=now+ticks_ms(10);return;
         }
-        p->phase=HUB_RECOVER;p->due=now+hz/100;
+        p->phase=HUB_RECOVER;p->due=now+ticks_ms(10);
         return;
     }
     // USB devices share address zero from reset through Address Device.
@@ -83,7 +83,7 @@ static void hub_port(XSlot *h,unsigned j,UINT32 st){
         *p=(HubPort){0};
         if(xctrl(h,0x323,4,j,0)&&!h->retiring){
             hc->address_hub=h;hc->address_port=j;
-            p->phase=HUB_RESET;p->due=ticks()+hz/100;
+            p->phase=HUB_RESET;p->due=ticks()+ticks_ms(10);
         }
         return;
     }
