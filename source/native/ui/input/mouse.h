@@ -14,6 +14,18 @@ static void drag_event(int x,int y){
 
 enum { TASK_START_END=113, TASK_APPS_END=116+44*APPS };
 static int task_app(int x){return clamp_value((x-116)/44,0,APPS-1);}
+// Both borrowed input and normal dispatch must resolve the same target.
+static int popup_at(int x,int y){
+    if(!hit(x,y,desk.menu_x,desk.menu_y+6,POPUP_WIDTH,menu_items()*POPUP_STEP))return -1;
+    return (y-desk.menu_y-6)/POPUP_STEP;
+}
+static int window_at(int x,int y){
+    for(int i=APPS-1;i>=0;i--){
+        int id=desk.order[i];
+        if(shown(id)&&contains(desk.windows[id].b,x,y))return id;
+    }
+    return -1;
+}
 static void mouse_event(UiInput e){
     int x=e.x,y=e.y,edge=e.buttons&~desk.buttons;
     desk.buttons=e.buttons;
@@ -35,19 +47,15 @@ static void mouse_event(UiInput e){
                 return;
             }
         }
-        int in=hit(x,y,desk.menu_x,desk.menu_y+6,POPUP_WIDTH,menu_items()*POPUP_STEP);
-        if(in)desk.item=(y-desk.menu_y-6)/POPUP_STEP;
-        if(edge){if(in&&(edge&1))menu_choose();else desk.menu=0;}
+        int row=popup_at(x,y);
+        if(row>=0)desk.item=row;
+        if(edge){if(row>=0&&(edge&1))menu_choose();else desk.menu=0;}
         return;
     }
     if(e.wheel){
         // Scroll the topmost window under the pointer without stealing focus.
-        for(int i=APPS-1;i>=0;i--){
-            int id=desk.order[i];
-            if(shown(id)&&contains(desk.windows[id].b,x,y)){
-                app_wheel(id,e.wheel,x);break;
-            }
-        }
+        int id=window_at(x,y);
+        if(id>=0)app_wheel(id,e.wheel,x);
         return;
     }
     if((edge&24)&&foreground()==APP_FILES&&!files_modal()){
@@ -73,10 +81,9 @@ static void mouse_event(UiInput e){
         else if(right)popup(MENU_DESK,x+primary.x+primary.w-1600,y,0);
         return;
     }
-    for(int i=APPS-1;i>=0;i--){
-        int id=desk.order[i];
+    int id=window_at(x,y);
+    if(id>=0){
         Window *w=desk.windows+id;Bounds b=w->b;
-        if(!shown(id)||!hit(x,y,b.x,b.y,b.w,b.h))continue;
         focus_app(id);desk.owner=id;
         int xx=x-b.x,yy=y-b.y;
         if(yy<TITLE_H){
@@ -92,7 +99,5 @@ static void mouse_event(UiInput e){
         return;
     }
     if(right)popup(MENU_DESK,x,y,0);
-    else for(int i=0;i<desktop_entries();i++){
-        if(contains(icon_bounds(i),(x-primary.x)*3/4,(y-primary.y)*3/4)){desktop_open(i);return;}
-    }
+    else desktop_open(icon_at(primary,x,y));
 }

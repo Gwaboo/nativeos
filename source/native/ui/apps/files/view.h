@@ -3,10 +3,6 @@ enum { PAGE_PREV, PAGE_NEXT, FILE_BUTTONS };
 static const Button file_buttons[FILE_BUTTONS]={
     {-201,CONTENT_Y+6,98},{-98,CONTENT_Y+6,75}
 };
-static Scroll file_scroll(Bounds b){
-    if(browser.mode>FILE_VIEW)return (Scroll){0};
-    return scroll_rows(b,b.y+LIST_Y,row_height(),file_rows(),browser.mode==FILE_VIEW?browser.lines:browser.count,&browser.offset,0);
-}
 static int draw_files(Bounds b){
     Scroll scroll=file_scroll(b);
     int x=b.x+SIDE+15,y=b.y+CONTENT_Y,edge=b.x+b.w-18;

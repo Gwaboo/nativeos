@@ -30,6 +30,11 @@ static struct {
 static int file_rows(void){
     return clamp_value((desk.windows[APP_FILES].b.h-LIST_Y-36)/row_height(),1,FILE_PAGE);
 }
+static Scroll file_scroll(Bounds b){
+    if(browser.mode>FILE_VIEW)return (Scroll){0};
+    int count=browser.mode==FILE_VIEW?browser.lines:browser.count;
+    return scroll_rows(b,b.y+LIST_Y,row_height(),file_rows(),count,&browser.offset,0);
+}
 static void file_message(const char *s){copy_text(browser.status,sizeof browser.status,s);}
 static void file_list(void){
     unsigned h;
@@ -222,17 +227,13 @@ static void file_page(int step){
     }
 }
 static void file_step(int n){
-    int rows=file_rows();
-    if(browser.mode==FILE_VIEW){
-        browser.offset=clamp_value(browser.offset+n,0,browser.lines>rows?browser.lines-rows:0);return;
-    }
+    if(browser.mode==FILE_VIEW){file_scroll(desk.windows[APP_FILES].b);return;}
     if(!browser.count)return;
     // A zero step only re-clamps selection after resize. It must never page.
     if(n>0&&browser.sel+n>=browser.count&&browser.more){file_page(1);return;}
     if(n<0&&browser.sel+n<0&&browser.page){file_page(-1);browser.sel=browser.count?browser.count-1:0;}
     else browser.sel=clamp_value(browser.sel+n,0,browser.count-1);
-    if(browser.sel<browser.offset)browser.offset=browser.sel;
-    if(browser.sel>=browser.offset+rows)browser.offset=browser.sel-rows+1;
+    browser.offset=reveal_row(browser.offset,browser.sel,file_rows());
 }
 static void file_key(int k,int mods){
     if((mods&KEY_REPEAT)&&(k==HID_ENTER||k==HID_KP_ENTER||
@@ -247,14 +248,12 @@ static void file_key(int k,int mods){
     }
     if(k==HID_ESC&&browser.mode==FILE_LIST){win_action(APP_FILES,WIN_CLOSE);return;}
     if(k==HID_ESC||k==HID_BACKSPACE||((mods&MOD_ALT)&&k==HID_UP)){file_command(ACT_UP);return;}
+    if(browser.mode==FILE_VIEW){scroll_key(file_scroll(desk.windows[APP_FILES].b),k);return;}
     if(k==HID_UP||k==HID_DOWN){file_step(k==HID_DOWN?1:-1);return;}
     if(k==HID_HOME||k==HID_END){
-        if(browser.mode==FILE_VIEW)file_step(k==HID_HOME?-FILE_LINES:FILE_LINES);
-        else if(browser.count){browser.sel=k==HID_HOME?0:browser.count-1;file_step(0);}
+        if(browser.count){browser.sel=k==HID_HOME?0:browser.count-1;file_step(0);}
         return;
     }
-    if(browser.mode==FILE_VIEW&&(k==HID_PAGE_UP||k==HID_PAGE_DOWN)){file_step(k==HID_PAGE_UP?-file_rows():file_rows());return;}
-    if(browser.mode!=FILE_LIST)return;
     if(k==HID_ENTER||k==HID_KP_ENTER)file_command(ACT_OPEN);
     else if(k==HID_PAGE_UP||k==HID_PAGE_DOWN){
         int step=k==HID_PAGE_UP?-1:1;

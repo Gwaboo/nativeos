@@ -45,13 +45,17 @@ static Bounds device_area(Bounds b){
     return (Bounds){b.x+SIDE+10,b.y+CONTENT_Y+60,clamp_value(w/2,253,480),b.h-CONTENT_Y-96};
 }
 static Scroll device_scroll(Bounds b){return tree_scroll(&manager.tree,device_area(b));}
-static void device_children(Tree *t,unsigned root,unsigned parent,unsigned depth){
+static void device_usb(Tree *t,unsigned root,unsigned parent,unsigned depth){
     if(depth>USB_HOPS)return;
     for(unsigned i=0;i<manager.cached;i++){
         uint64_t key=manager.slot_key[i];unsigned route=key&0xfffff;
-        if((key>>20)!=root||!route||usb_parent(route)!=parent)continue;
+        // The initial lookup matches a controller. Below it the root
+        // includes the port, so identical routes on other ports stay separate.
+        if(!depth){
+            if((key>>28)!=root||route)continue;
+        }else if((key>>20)!=root||!route||usb_parent(route)!=parent)continue;
         tree_add(t,key,3+depth,1);manager.usb++;
-        device_children(t,root,route,depth+1);
+        device_usb(t,key>>20,route,depth+1);
     }
 }
 static void device_snapshot(void){
@@ -63,14 +67,6 @@ static void device_snapshot(void){
         if(manager.cached==HW_USB_LIMIT){manager.overflow++;continue;}
         manager.slot_index[manager.cached]=i;
         manager.slot_key[manager.cached++]=port_key(u);
-    }
-}
-static void device_usb(Tree *t,unsigned controller){
-    for(unsigned i=0;i<manager.cached;i++){
-        uint64_t key=manager.slot_key[i];
-        if((key>>28)!=controller||(key&0xfffff))continue;
-        tree_add(t,key,3,1);manager.usb++;
-        device_children(t,key>>20,0,1);
     }
 }
 // Rebuild the index only on first use and topology changes. Port paths are
@@ -99,7 +95,7 @@ static void device_refresh(void){
         }else for(unsigned i=0;i<total;i++){
             if(group[i]!=g)continue;
             tree_add(t,HW_PCI+i,2,1);
-            if(g==HW_USB)device_usb(t,i);
+            if(g==HW_USB)device_usb(t,i,0,0);
         }
         manager.counts[g]=t->count-start-1;
         if(!manager.counts[g]&&g!=HW_RAM)t->count--;

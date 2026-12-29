@@ -1,6 +1,7 @@
 // Bounded diagnostics and USB eject. No raw addresses accepted from the network.
 #include "reports/format.h"
 #include "reports/store.h"
+#include "reports/storage.h"
 #include "reports/dma.h"
 #include "reports/channels.h"
 static void bdf(Report *r,const Device *d){
@@ -100,6 +101,7 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
     }
     switch(code){
     case 68:return module_check(r);
+    case 69:case 70:storage_report(r,code==70);break;
     case 30:case 31:case 32:case 33:case 34:case 35:desktop_report(r,code-30);break;
     case 36:if(!latency_report(r))return -(int)r->n;break;
     case 37:if(!copy_report(r))return -(int)r->n;break;

@@ -60,41 +60,39 @@ static int system_base(EFI_LOADED_IMAGE *src,const UINT8 *efi,UINTN size,BaseSys
     return 1;
 }
 typedef struct {
-    BaseSystem base;
-    UINT32 generation[2];
+    BaseSystem base,bank[2];
     int active;
 } SystemBanks;
-static int system_record(EFI_FILE_HANDLE root,BaseSystem *base){
-    return system_read(root,SYSTEM_BASE,base,sizeof(*base))==1&&
-        eq(base->magic,system_magic,8)&&base->bytes>=512&&base->bytes<=SYSTEM_MAX;
-}
-static int system_header(EFI_FILE_HANDLE root,unsigned slot,UINT32 floor,BaseSystem *out){
-    SystemRelease release;
-    int r=system_read(root,system_sig[slot],&release,sizeof release);
-    if(r!=1)return r==BOOT_IO?-1:0;
-    if(!system_signed(&release)||release.release.generation<=floor)return 0;
-    *out=release.release;
-    return 1;
-}
-static int system_image(EFI_FILE_HANDLE root,unsigned slot,const BaseSystem *b,UINT8 *efi){
-    int r=system_read(root,system_efi[slot],efi,b->bytes);
-    if(r!=1)return r==BOOT_IO?-1:0;
-    return system_verify(b,efi,b->bytes);
-}
-static int system_scan(EFI_FILE_HANDLE root,UINT8 *efi,SystemBanks *out){
+// Boot reads the newest usable bank only. Update supplies a scratch buffer
+// and must check both banks, failing closed on I/O errors before any write.
+static UINT8 *system_scan(EFI_FILE_HANDLE root,SystemBanks *out,UINT8 *scratch){
     *out=(SystemBanks){.active=-1};
-    if(!system_record(root,&out->base))return 0;
-    UINT32 top=out->base.generation;
+    BaseSystem *base=&out->base,*bank=out->bank;
+    if(system_read(root,SYSTEM_BASE,base,sizeof *base)!=1||!eq(base->magic,system_magic,8)||
+       base->bytes<512||base->bytes>SYSTEM_MAX)return NULL;
     for(unsigned i=0;i<2;i++){
-        BaseSystem b;
-        int r=system_header(root,i,out->base.generation,&b);
-        if(r==1)r=system_image(root,i,&b,efi);
-        if(r<0)return 0;
-        if(!r)continue;
-        out->generation[i]=b.generation;
-        if(b.generation>top){top=b.generation;out->active=(int)i;}
+        SystemRelease release;
+        int r=system_read(root,system_sig[i],&release,sizeof release);
+        if(scratch&&r==BOOT_IO)return NULL;
+        if(r==1&&system_signed(&release)&&release.release.generation>base->generation)
+            bank[i]=release.release;
     }
-    return 1;
+    unsigned slot=bank[1].generation>bank[0].generation;
+    for(unsigned i=0;i<2&&bank[slot].generation;i++,slot^=1){
+        BaseSystem *b=bank+slot;
+        UINT8 *image=scratch?scratch:AllocatePool(b->bytes);
+        if(!image)return NULL;
+        int r=system_read(root,system_efi[slot],image,b->bytes);
+        if(r==1&&system_verify(b,image,b->bytes)){
+            if(out->active<0)out->active=(int)slot;
+            if(!scratch)return image;
+        }else{
+            if(!scratch)FreePool(image);
+            else if(r==BOOT_IO)return NULL;
+            *b=(BaseSystem){0};
+        }
+    }
+    return scratch;
 }
 // The parent always supplies the checked bytes to LoadImage. Do not reopen
 // by filename between verification and execution. Keep the volume device
@@ -108,24 +106,13 @@ static int system_child(const EFI_LOADED_IMAGE *src){
 static void system_boot(EFI_LOADED_IMAGE *src){
     EFI_FILE_HANDLE root=LibOpenRoot(src->DeviceHandle);
     if(!root)return;
-    // Read only the two small commitments on a normal boot. Allocate and
-    // hash the exact selected image once. Try the prior bank on corruption.
-    BaseSystem base,bank[2]={0};
-    if(!system_record(root,&base)){root->Close(root);return;}
-    for(unsigned i=0;i<2;i++)system_header(root,i,base.generation,bank+i);
-    unsigned slot=bank[1].generation>bank[0].generation;
-    UINT8 *efi=NULL;
-    for(unsigned i=0;i<2&&bank[slot].generation;i++,slot^=1){
-        efi=AllocatePool(bank[slot].bytes);
-        if(!efi)break;
-        if(system_image(root,slot,bank+slot,efi)==1)break;
-        FreePool(efi);
-        efi=NULL;
-    }
+    SystemBanks state;
+    UINT8 *efi=system_scan(root,&state,NULL);
     root->Close(root);
     if(!efi)return;
+    unsigned slot=state.active;
     EFI_HANDLE child=NULL;
-    EFI_STATUS status=setup_load(src->DeviceHandle,system_efi[slot],efi,bank[slot].bytes,&child);
+    EFI_STATUS status=setup_load(src->DeviceHandle,system_efi[slot],efi,state.bank[slot].bytes,&child);
     FreePool(efi);
     EFI_LOADED_IMAGE *loaded=NULL;
     if(!EFI_ERROR(status)&&child&&
@@ -133,7 +120,7 @@ static void system_boot(EFI_LOADED_IMAGE *src){
        loaded->DeviceHandle==src->DeviceHandle){
         loaded->LoadOptions=child_tag;
         loaded->LoadOptionsSize=sizeof child_tag;
-        Print(L"   Starting verified NativeOS generation %d\r\n",bank[slot].generation);
+        Print(L"   Starting verified NativeOS generation %d\r\n",state.bank[slot].generation);
         BS->StartImage(child,NULL,NULL);
     }else if(child)BS->UnloadImage(child);
     Print(L"   Update did not start. Using the original installation.\r\n");
@@ -174,38 +161,31 @@ static int system_target(EFI_FILE_HANDLE root,const InstallTarget *target,UINT8 
         eq((UINT8*)&profile,(const UINT8*)&target->profile,sizeof profile)&&
         system_directory(root,L"\\",top,3)&&system_directory(root,L"\\EFI",efi_dirs,3)&&
         system_directory(root,L"\\EFI\\BOOT",boot,1)&&
-        system_directory(root,L"\\EFI\\NativeOS",native,3)&&system_scan(root,efi,state)&&
+        system_directory(root,L"\\EFI\\NativeOS",native,3)&&system_scan(root,state,efi)&&
         system_read(root,BOOT_FILE,efi,state->base.bytes)==1&&system_verify(&state->base,efi,state->base.bytes);
 }
-// Discovery and commit use the same volume checks. The caller owns the
-// validated root, so writes never need to reopen a device by its handle.
-static EFI_FILE_HANDLE setup_volume(EFI_HANDLE device,InstallTarget *target,UINT8 *efi,SystemBanks *state){
-    if(!setup_partition(device,target))return NULL;
+// The selection binds the device and its verified banks together. A commit
+// must re-read the same snapshot, then write through that checked root.
+typedef struct { InstallTarget disk; SystemBanks state; } SetupVolume;
+static EFI_FILE_HANDLE setup_volume(EFI_HANDLE device,SetupVolume *out,UINT8 *efi,const SetupVolume *expected){
+    if(!setup_partition(device,&out->disk))return NULL;
     EFI_FILE_HANDLE root=LibOpenRoot(device);
     if(!root)return NULL;
     EFI_FILE_SYSTEM_INFO *info=LibFileSystemInfo(root);
     int ok=info&&!info->ReadOnly&&!StrCmp(info->VolumeLabel,L"NATIVEOS")&&
-           (state||info->FreeSpace>=16u*1024*1024);
+           (efi||info->FreeSpace>=16u*1024*1024);
     if(info)FreePool(info);
-    if(ok&&state)ok=system_target(root,target,efi,state);
+    if(ok&&efi)ok=system_target(root,&out->disk,efi,&out->state);
     else if(ok){
         // At an empty FAT root the first read must report end of directory.
         UINTN n=sizeof setup_buffer;
         ok=!EFI_ERROR(root->Read(root,&n,setup_buffer))&&!n;
     }
+    if(ok&&expected)ok=out->disk.media==expected->disk.media&&
+        eq((UINT8*)&out->disk.profile,(const UINT8*)&expected->disk.profile,sizeof out->disk.profile)&&
+        (!efi||eq((UINT8*)&out->state,(const UINT8*)&expected->state,sizeof out->state));
     if(!ok)root->Close(root);
     return ok?root:NULL;
-}
-static EFI_FILE_HANDLE setup_reopen(const InstallTarget *selected,UINT8 *efi,const SystemBanks *before){
-    InstallTarget fresh={0};
-    SystemBanks now;
-    EFI_FILE_HANDLE root=setup_volume(selected->device,&fresh,efi,before?&now:NULL);
-    if(!root)return NULL;
-    if(fresh.media==selected->media&&
-       eq((UINT8*)&fresh.profile,(const UINT8*)&selected->profile,sizeof fresh.profile)&&
-       (!before||eq((UINT8*)&now,(const UINT8*)before,sizeof now)))return root;
-    root->Close(root);
-    return NULL;
 }
 static int system_unlink(EFI_FILE_HANDLE root,CHAR16 *path,int optional){
     EFI_FILE_HANDLE file=NULL;
@@ -213,22 +193,23 @@ static int system_unlink(EFI_FILE_HANDLE root,CHAR16 *path,int optional){
     if(status==EFI_NOT_FOUND)return optional;
     return status==EFI_SUCCESS&&file->Delete(file)==EFI_SUCCESS;
 }
-static int system_commit(EFI_LOADED_IMAGE *src,const InstallTarget *selected,const SystemBanks *before,
-                         const SystemRelease *update,UINT8 *efi){
-    int rollback=!update;
-    int active=before->active;
-    if(rollback&&active<0)return 0;
-    EFI_FILE_HANDLE root=setup_reopen(selected,efi,before);
+static UINT32 system_current(const SystemBanks *s){
+    return s->active<0?s->base.generation:s->bank[s->active].generation;
+}
+static int system_commit(EFI_LOADED_IMAGE *src,const SetupVolume *selected,const SystemRelease *update,UINT8 *efi){
+    SetupVolume fresh;
+    int active=selected->state.active;
+    if(!update&&active<0)return 0;
+    EFI_FILE_HANDLE root=setup_volume(selected->disk.device,&fresh,efi,selected);
     if(!root)return 0;
     int ok;
-    if(rollback){
+    if(!update){
         // Withdraw just the newest commitment. Its image is inert without it.
         ok=system_unlink(root,system_sig[active],0);
     }else{
         unsigned slot=active==0?1:0;
         UINTN size;
-        ok=system_signed(update)&&update->release.generation>before->base.generation&&
-           update->release.generation>before->generation[0]&&update->release.generation>before->generation[1]&&
+        ok=system_signed(update)&&update->release.generation>system_current(&fresh.state)&&
            read_local(src,BOOT_FILE,efi,SYSTEM_MAX,&size)&&system_verify(&update->release,efi,size)&&
            setup_loadable(src,efi,size);
         EFI_FILE_SYSTEM_INFO *info=ok?LibFileSystemInfo(root):NULL;
@@ -238,42 +219,41 @@ static int system_commit(EFI_LOADED_IMAGE *src,const InstallTarget *selected,con
            write_new(root,system_sig[slot],update,sizeof(*update));
         if(info)FreePool(info);
     }
-    SystemBanks now;
-    EFI_BLOCK_IO *part=setup_io(selected->device,1);
-    ok=ok&&part&&part->Media->MediaId==selected->media&&!EFI_ERROR(part->FlushBlocks(part))&&
-        system_scan(root,efi,&now)&&
-        (rollback?(now.active!=active&&!now.generation[active]):
-                  (now.active>=0&&now.generation[now.active]==update->release.generation));
+    SystemBanks *now=&fresh.state;
+    EFI_BLOCK_IO *part=setup_io(fresh.disk.device,1);
+    ok=ok&&part&&part->Media->MediaId==fresh.disk.media&&!EFI_ERROR(part->FlushBlocks(part))&&
+        system_scan(root,now,efi)&&(update?now->active>=0&&system_current(now)==update->release.generation:
+                                    now->active!=active&&!now->bank[active].generation);
     root->Close(root);
     return ok;
 }
 enum { SETUP_TARGETS=9 };
 // Prepared installs require an empty volume. Updates and rollbacks retain
 // the bank snapshot for a second validation immediately before committing.
-static unsigned setup_targets(InstallTarget *targets,SystemBanks *states,UINT8 *efi,UINT32 generation){
+static unsigned setup_targets(SetupVolume *targets,UINT8 *efi,UINT32 generation){
     EFI_HANDLE *volumes=NULL;
     UINTN count=0;
     if(EFI_ERROR(BS->LocateHandleBuffer(ByProtocol,&FileSystemProtocol,NULL,&count,&volumes)))return 0;
     unsigned found=0;
     for(UINTN i=0;i<count&&found<SETUP_TARGETS;i++){
         if(volumes[i]==setup_source)continue;
-        InstallTarget *t=targets+found;
-        SystemBanks *s=states?states+found:NULL;
-        EFI_FILE_HANDLE root=setup_volume(volumes[i],t,efi,s);
+        EFI_FILE_HANDLE root=setup_volume(volumes[i],targets+found,efi,NULL);
         if(!root)continue;
         root->Close(root);
+        InstallTarget *t=&targets[found].disk;
         UINT32 from=0,to=generation;
-        if(s){
-            from=s->active<0?s->base.generation:s->generation[s->active];
+        if(efi){
+            const SystemBanks *s=&targets[found].state;
+            from=system_current(s);
             if(!to){
                 if(s->active<0)continue;
-                to=s->generation[1-s->active];
+                to=s->bank[1-s->active].generation;
                 if(!to)to=s->base.generation;
             }else if(to<=from)continue;
         }
         setup_note(L"   [%d]  ",++found);
         setup_identity(t);
-        if(states)setup_note(L"   partition %d   %d -> %d\r\n",t->profile.part,from,to);
+        if(efi)setup_note(L"   partition %d   %d -> %d\r\n",t->profile.part,from,to);
         else setup_note(L"   partition %d   %ld MiB\r\n",t->profile.part,t->profile.count/2048);
     }
     FreePool(volumes);
@@ -293,20 +273,19 @@ static void setup_system(EFI_LOADED_IMAGE *src,int rollback){
         }
         setup_note(L"   Verified release generation %d\r\n\r\n",update.release.generation);
     }
-    InstallTarget targets[SETUP_TARGETS]={0};
-    SystemBanks states[SETUP_TARGETS];
-    unsigned found=setup_targets(targets,states,efi,rollback?0:update.release.generation);
+    SetupVolume targets[SETUP_TARGETS];
+    unsigned found=setup_targets(targets,efi,rollback?0:update.release.generation);
     if(!found){setup_note(L"   No eligible installed release. No changes made.\r\n");goto done;}
     setup_note(L"\r\n   Select an installation by number. Esc cancels.\r\n");
     CHAR16 key=setup_key(0);
     if(key<'1'||key>'0'+found)goto cancel;
-    unsigned index=key-'1';
+    SetupVolume *selected=targets+(key-'1');
     setup_note(L"\r\n   NATIVEOS   %g\r\n"
-          L"   Your workspace and the original boot file stay in place.\r\n",targets[index].profile.guid);
+          L"   Your workspace and the original boot file stay in place.\r\n",selected->disk.profile.guid);
     if(!setup_confirm(rollback?L"ROLLBACK":L"UPDATE"))goto cancel;
     setup_note(L"\r\n   Checking the selected installation...\r\n");
     setup_panel();
-    if(system_commit(src,targets+index,states+index,rollback?NULL:&update,efi))
+    if(system_commit(src,selected,rollback?NULL:&update,efi))
         setup_note(L"   %s verified. Remove media and boot the selected drive.\r\n",rollback?L"Rollback":L"Update");
     else setup_note(L"   Verification failed. Check the installation before retrying.\r\n");
 done:

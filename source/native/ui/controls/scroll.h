@@ -29,16 +29,26 @@ static void scroll_to(Scroll s,int top){
     top=clamp_value(top,0,s.limit);
     *s.position=s.reverse?s.limit-top:top;
 }
-static int scroll_key(Scroll s,int key){
+// A list moves its selection. Text and previews move the viewport itself.
+static int row_key(int key,int at,int rows,int last){
     switch(key){
-    case HID_HOME:scroll_to(s,0);break;
-    case HID_END:scroll_to(s,s.limit);break;
-    case HID_PAGE_UP:scroll_to(s,s.top-s.rows);break;
-    case HID_PAGE_DOWN:scroll_to(s,s.top+s.rows);break;
-    case HID_UP:scroll_to(s,s.top-1);break;
-    case HID_DOWN:scroll_to(s,s.top+1);break;
-    default:return 0;
+    case HID_HOME:return 0;
+    case HID_END:return last;
+    case HID_PAGE_UP:at-=rows;break;
+    case HID_PAGE_DOWN:at+=rows;break;
+    case HID_UP:at--;break;
+    case HID_DOWN:at++;break;
+    default:return -1;
     }
+    return clamp_value(at,0,last);
+}
+static int reveal_row(int top,int row,int rows){
+    return clamp_value(top,row-rows+1,row);
+}
+static int scroll_key(Scroll s,int key){
+    int at=row_key(key,s.top,s.rows,s.limit);
+    if(at<0)return 0;
+    scroll_to(s,at);
     return 1;
 }
 static int scroll_press(Scroll s,int id,int x,int y){

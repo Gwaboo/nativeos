@@ -65,8 +65,7 @@ static CHAR16 *drive_format(SetupDrive *d,const DiskPart *e){
 static int drive_space(SetupDrive *d,const DiskPlan *p){
     unsigned parts=0,ids[DP_ENTRIES],rows=0;
     UINTN choices=0;
-    DiskPart e;
-    for(unsigned i=1;i<=DP_ENTRIES;i++)if(disk_part(p,i,&e))ids[parts++]=i;
+    for(unsigned i=0;i<DP_ENTRIES;i++)if(!dp_zero(p->before.part[i].type,16))ids[parts++]=i;
     for(;;){
         setup_title(L"Install   /   Partition layout");
         setup_note(L"   ");drive_label(d);
@@ -74,9 +73,9 @@ static int drive_space(SetupDrive *d,const DiskPlan *p){
         else setup_note(L"   GPT  %g\r\n",p->before.header[0]+56);
         setup_note(L"\r\n   Current partitions\r\n");
         for(unsigned i=rows;i<rows+DRIVE_PAGE&&i<parts;i++){
-            if(!disk_part(p,ids[i],&e))continue;
-            CHAR16 *type=drive_format(d,&e);
-            setup_note(L"   %d    %s     %ld MiB    Start LBA %ld\r\n",e.number,type,(e.last-e.first+1)/2048,e.first);
+            const DiskPart *e=p->before.part+ids[i];
+            setup_note(L"   %d    %s     %ld MiB    Start LBA %ld\r\n",ids[i]+1,
+                       drive_format(d,e),(e->last-e->first+1)/2048,e->first);
         }
         if(!parts)setup_note(L"   None\r\n");
         if(parts>DRIVE_PAGE)setup_note(L"   [T] More partitions\r\n");

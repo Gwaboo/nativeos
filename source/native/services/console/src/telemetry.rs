@@ -108,7 +108,7 @@ pub async fn frequency(request: u32, out: &mut Reply) -> fmt::Result {
     )
 }
 
-pub async fn answer(cmd: Command, out: &mut Reply) -> fmt::Result {
+pub async fn answer(cmd: Command<'_>, out: &mut Reply) -> fmt::Result {
     let mode = match cmd {
         Command::Cpu => 0,
         Command::Temp => 1,

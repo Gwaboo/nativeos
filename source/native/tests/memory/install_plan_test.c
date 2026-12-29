@@ -112,9 +112,10 @@ static void gap_test(void){
     assert(!disk_apply(&plan,&io)&&writes==4&&flushes>=5);
     assert(!memcmp(sector(2),review.after.entries,128));
     assert(!memcmp(sector(2)+256,review.after.entries+256,DP_TABLE*512-256));
-    DiskPart e;
-    assert(disk_part(&plan,2,&e)&&e.first==plan.first&&e.last+1==plan.first+DP_MIN);
-    assert(!memcmp(e.type,dp_esp,16)&&!memcmp(e.guid,pid,16));
+    const uint8_t *e=sector(2)+128;
+    assert(u64le(e+32)==plan.first&&u64le(e+40)+1==plan.first+DP_MIN);
+    assert(!memcmp(e,dp_esp,16)&&!memcmp(e+16,pid,16));
+    assert(!u64le(e+48)&&!memcmp(e+56,u"NativeOS",18)&&dp_zero(e+74,54));
     sector(1)[56]^=1;assert(disk_restore(&plan,&io)&&writes==4);
 }
 
@@ -178,9 +179,9 @@ static void resize_test(void){
     const uint64_t order[]={BASE+7,BASE+6,BASE+1,BASE,END,BLOCKS-1,2,1};
     assert(!disk_apply(&plan,&io)&&writes==8&&!memcmp(log_lba,order,sizeof order));
     assert(!disk_scan(&review,&io));
-    DiskPart e;
-    assert(disk_part(&review,1,&e)&&e.first==BASE&&e.last+1==plan.first);
-    assert(disk_part(&review,2,&e)&&e.first==plan.first&&e.last+1==END);
+    const DiskPart *e=review.before.part;
+    assert(!memcmp(e[0].type,dp_data,16)&&e[0].first==BASE&&e[0].last+1==plan.first);
+    assert(!memcmp(e[1].type,dp_esp,16)&&e[1].first==plan.first&&e[1].last+1==END);
     assert(u32le(b+32)==LENGTH-DP_MIN&&!memcmp(b,sector(BASE+6),1024));
     assert(u32le(b+512+488)==LENGTH-DP_MIN-DATA-2);
     assert(!memcmp(sector(BASE+DATA+1),"hello",5));

@@ -171,16 +171,19 @@ static const uint8_t *store_blob(const StoreBundle *b,unsigned i){
     for(unsigned j=0;j<i;j++)p+=b->m.app[j].bytes;
     return p;
 }
-// Normalize v2 in RAM only. Compact it again before any cache publication
-// so the signed, portable bytes on disk remain exactly as received.
+// Older catalogues and receipts both omit trailing manifest rows. Move
+// the signature and everything after it together, only in private RAM.
+static void store_expand(uint8_t *data,unsigned size,unsigned prefix){
+    unsigned full=offsetof(StoreManifest,signature);
+    __builtin_memmove(data+full,data+prefix,size-prefix);
+    zero(data+prefix,full-prefix);
+}
 typedef int StoreCheck(unsigned,const StoreEntry *,const uint8_t *);
 static int store_bundle_verify(StoreBundle *b,unsigned size,StoreCheck *validate){
     if(size<=336||size>sizeof *b)return 0;
     if(b->m.count==3){
         if(size>6512)return 0;
-        uint8_t *p=(uint8_t *)b;
-        for(unsigned n=size;n>272;n--)p[n-1+sizeof(StoreEntry)]=p[n-1];
-        zero(p+272,sizeof(StoreEntry));
+        store_expand((uint8_t *)b,size,272);
         size+=sizeof(StoreEntry);
     }
     if(size<sizeof b->m||!store_signed(&b->m))return 0;
@@ -278,9 +281,6 @@ static void store_path(char *path,unsigned i,unsigned v,int file){
     char *p=number(append_text(append_text(path,store_items[i].dir),"/v"),v);
     if(file)append_text(p,store_items[i].file);
 }
-static void store_record_path(char *path,unsigned i,unsigned slot){
-    number(append_text(append_text(path,store_items[i].dir),"/state."),slot);
-}
 static uint32_t store_crc(const StoreReceipt *r){
     return ~crc_feed(~0u,(const uint8_t *)r,offsetof(StoreReceipt,crc));
 }
@@ -301,18 +301,15 @@ static int store_legacy(const StoreManifest *m){
 }
 // Each receipt includes the signed manifest, so removing the USB drive or
 // expiring a catalogue cannot prevent a verified installed app from opening.
-static int store_record(const char *path,unsigned i,StoreReceipt *r){
+static int store_record(char *path,unsigned i,unsigned slot,StoreReceipt *r){
+    number(append_text(append_text(path,store_items[i].dir),"/state."),slot);
     int n=store_read(path,r,sizeof *r);
     if(n<=0)return n;
     if((n==280&&i<STORE_AUDIO)||(n==360&&i<STORE_FILTER)){
-        uint8_t old[360];
+        uint8_t *old=(uint8_t *)r;
         unsigned prefix=n-88;
-        cp(old,(const uint8_t *)r,n);
         if(~crc_feed(~0u,old,n-8)!=u32le(old+n-8)||u32le(old+12)!=(prefix-32)/80)return -1;
-        zero((uint8_t *)r,sizeof *r);
-        cp((uint8_t *)r,old,prefix);
-        cp(r->m.signature,old+prefix,64);
-        cp((uint8_t *)&r->sequence,old+prefix+64,24);
+        store_expand(old,n,prefix);
         r->crc=store_crc(r);
         n=sizeof *r;
     }
@@ -325,10 +322,7 @@ static void store_restore(unsigned i){
     StoreReceipt r[2];
     char path[96];
     int ok[2];
-    for(unsigned k=0;k<2;k++){
-        store_record_path(path,i,k);
-        ok[k]=store_record(path,i,r+k)==1;
-    }
+    for(unsigned k=0;k<2;k++)ok[k]=store_record(path,i,k,r+k)==1;
     if(ok[0]&&ok[1]&&r[0].sequence==r[1].sequence)return;
     unsigned k=ok[1]&&(!ok[0]||r[1].sequence>r[0].sequence);
     for(unsigned attempt=0;attempt<2;attempt++,k^=1){
@@ -401,9 +395,10 @@ static int store_receive(const uint8_t *bytes,unsigned size,int local){
     int old=store_folder(STORE_DIR)?store_read(path,&check,sizeof check):-1;
     int ok=old>=0&&(!old||(store_bundle_ok(&check,old)&&store_forward(&check.m,&candidate.m)));
     int compact=candidate.m.count==3;
+    // Restore the original signed layout before publishing a compact catalogue.
     if(compact){
         uint8_t *p=(uint8_t *)&candidate;
-        for(unsigned n=272;n<size;n++)p[n]=p[n+sizeof(StoreEntry)];
+        __builtin_memmove(p+272,p+offsetof(StoreManifest,signature),size-272);
     }
     ok=ok&&store_write(path,&candidate,size,old!=0)&&store_read(path,&check,sizeof check)==(int)size&&
        eq((const uint8_t *)&check,(const uint8_t *)&candidate,size)&&(!compact||store_bundle_ok(&candidate,size));
@@ -430,20 +425,16 @@ static int store_commit(unsigned i,int remove){
         if(!store_accepts(&next.m))return store_message("Older or conflicting release rejected.",0);
         if(store_installed(i)==next.m.app[i].version)return store_message("Already installed.",1);
     }
-    const StoreEntry *a=remove?s->receipt.m.app+i:next.m.app+i;
+    const StoreEntry item=next.m.app[i];
     char path[96],record[96];
     uint8_t check[STORE_OBJECT+1];
     if(!store_folder(STORE_DIR)||!store_folder(store_items[i].dir))return store_message("Cannot create app folder.",0);
     unsigned slot=s->receipt.sequence?(s->slot^1):s->slot;
     StoreReceipt prior;
-    if(s->receipt.sequence){
-        store_record_path(record,i,s->slot);
-        if(store_record(record,i,&prior)!=1||
-           !eq((const uint8_t *)&prior,(const uint8_t *)&s->receipt,sizeof prior))
-            return store_message("Installation changed. Restart and retry.",0);
-    }
-    store_record_path(record,i,slot);
-    int old=store_record(record,i,&prior);
+    if(s->receipt.sequence&&(store_record(record,i,s->slot,&prior)!=1||
+       !eq((const uint8_t *)&prior,(const uint8_t *)&s->receipt,sizeof prior)))
+        return store_message("Installation changed. Restart and retry.",0);
+    int old=store_record(record,i,slot,&prior);
     if(old==-1||(old==-2&&!s->receipt.sequence))
         return store_message("Receipt conflict. Check Workspace.",0);
     if(old==1&&prior.sequence>=next.sequence){
@@ -453,34 +444,32 @@ static int store_commit(unsigned i,int remove){
         if(remove)next.m=prior.m;
     }
     if(!remove){
-        store_path(path,i,a->version,0);
+        store_path(path,i,item.version,0);
         if(!store_folder(path))return store_message("Cannot create version folder.",0);
-        store_path(path,i,a->version,1);
+        store_path(path,i,item.version,1);
         int bytes=store_read(path,check,STORE_OBJECT);
         const uint8_t *payload=store_blob(&store_catalog,i);
-        if(!bytes&&store_write(path,payload,a->bytes,0))bytes=store_read(path,check,STORE_OBJECT);
-        if(bytes!=(int)a->bytes||!eq(check,payload,a->bytes)||!store_validate(i,a,check))
+        if(!bytes&&store_write(path,payload,item.bytes,0))bytes=store_read(path,check,STORE_OBJECT);
+        if(bytes!=(int)item.bytes||!eq(check,payload,item.bytes)||!store_validate(i,&item,check))
             return store_message("App write or verification failed.",0);
     }
     next.crc=store_crc(&next);
-    if(!store_write(record,&next,sizeof next,old!=0)||store_record(record,i,&prior)!=1||
+    if(!store_write(record,&next,sizeof next,old!=0)||store_record(record,i,slot,&prior)!=1||
        !eq((const uint8_t *)&prior,(const uint8_t *)&next,sizeof next))
         return store_message("Receipt not confirmed. Restart to recover.",0);
     uint8_t *data=store_items[i].data;
-    StoreEntry removed=*a;
     s->receipt=next;s->slot=slot;
     zero((uint8_t *)&s->damaged,sizeof s->damaged);
     if(remove){
-        a=&removed;
         if(i>=STORE_AUDIO)store_audio_sync();
         // Only remove the exact installed file, after the tombstone is durable.
         // Documents, edited copies, and other files in the folder are untouched.
-        store_path(path,i,a->version,1);
-        if(store_read(path,check,STORE_OBJECT)==(int)a->bytes&&eq(check,data,a->bytes))
+        store_path(path,i,item.version,1);
+        if(store_read(path,check,STORE_OBJECT)==(int)item.bytes&&eq(check,data,item.bytes))
             ws_change(13,path,NULL);
         return store_message("Removed. User files kept.",1);
     }
-    cp(data,check,a->bytes);data[a->bytes]=0;
+    cp(data,check,item.bytes);data[item.bytes]=0;
     if(i>=STORE_AUDIO){
         store_audio_sync();
         if(i==STORE_FILTER)return store_message("Filter installed. Activates on a matching audio output.",1);

@@ -4,15 +4,7 @@ static void window_command(int cmd){
     if(id<0)return;
     if(cmd<ACT_CLOSE){nav_open(cmd);return;}
     if(cmd==ACT_CLOSE){win_action(id,WIN_CLOSE);return;}
-    if(id==APP_CONSOLE){
-        switch(cmd){
-        case ACT_CLEAR:terminal_key(HID_L,MOD_CTRL);break;
-        case ACT_COPY:terminal_key(HID_C,MOD_CTRL);break;
-        case ACT_PASTE:terminal_key(HID_V,MOD_CTRL);break;
-        case ACT_SELECT:terminal_key(HID_A,MOD_CTRL);break;
-        }
-        return;
-    }
+    if(id==APP_CONSOLE&&cmd>=ACT_CTRL)terminal_key(cmd-ACT_CTRL,MOD_CTRL);
     if(id==APP_FILES)file_command(cmd);
 }
 static const MenuEntry simple_file[]={{"Close","Ctrl+W",ACT_CLOSE}};
@@ -41,8 +33,8 @@ static const MenuEntry system_view[]={
     {"Device Manager","",GO_SETTINGS+SEC_DEVICES},{"Monitor","F4",APP_MONITOR}
 };
 static const MenuEntry console_edit[]={
-    {"Copy","Ctrl+C",ACT_COPY},{"Paste","Ctrl+V",ACT_PASTE},
-    {"Select All","Ctrl+A",ACT_SELECT},{"Clear","Ctrl+L",ACT_CLEAR}
+    {"Copy","Ctrl+C",ACT_CTRL+HID_C},{"Paste","Ctrl+V",ACT_CTRL+HID_V},
+    {"Select All","Ctrl+A",ACT_CTRL+HID_A},{"Clear","Ctrl+L",ACT_CTRL+HID_L}
 };
 static const MenuEntry app_view[]={
     {"Home","F2",GO_HOME},{"Computer","F8",GO_COMPUTER},{"Monitor","F4",APP_MONITOR},

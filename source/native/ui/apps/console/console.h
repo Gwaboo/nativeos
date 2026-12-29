@@ -1,3 +1,4 @@
+#include "services/reports/commands.h"
 // Local command interpreter. Share board, CPU and mount services without
 // running an SSH client or giving boot-variable access to a local keyboard.
 static struct {
@@ -107,7 +108,7 @@ static void terminal_run(void){
 #endif
 #ifdef NATIVE_ELAPSED_HOST_H
     else if(same_text(s,"elapsed stats"))terminal_elapsed();
-    else if(same_text(s,"store")||begins(s,"store "))terminal_store(s[5]?s+6:"");
+    else if(begins(s,"store "))terminal_store(s+6);
 #endif
     else if(same_text(s,"ls")||begins(s,"ls ")){
         unsigned h,a[3];char name[257]={0};
@@ -150,19 +151,9 @@ static void terminal_run(void){
             append_text(number(append_text(p,"   /   Target "),desk.last_target)," MHz");
         terminal_line(v);
     }else{
-        if(begins(s,"dma ")){
-            static const char *const names[]={"reads ","desktop ","remote "};
-            for(unsigned i=0;i<3;i++){
-                const char *p=names[i],*n=s+4;
-                while(*p&&*p==*n){p++;n++;}
-                if(!*p&&*n>='0'&&*n<='3'&&!n[1]){terminal_report(56+4*i+(*n-'0'));return;}
-            }
-        }
-        static const char *const keys[]={"pci","mem","rtc","board","sensors","watchdog","sata","usb","audio","wifi","wifi verify","wifi init","audio test","audio pins","wifi scan","gpu","dma"};
-        static const unsigned codes[]={1,3,5,6,7,8,9,10,43,44,45,46,47,49,50,53,55};
-        _Static_assert(sizeof keys/sizeof keys[0]==sizeof codes/sizeof codes[0],"diagnostic keys");
-        for(unsigned i=0;i<sizeof keys/sizeof keys[0];i++)if(same_text(s,keys[i])){terminal_report(codes[i]);return;}
-        terminal_line("Unknown command. Type help.");
+        unsigned code=lab_board_command(s,str_count(s),1);
+        if(code)terminal_report(code);
+        else terminal_line("Unknown command. Type help.");
     }
 }
 static Scroll console_scroll(Bounds b){

@@ -1,0 +1,61 @@
+// One spelling and report ID across the local Console and SSH. Local
+// commands are opt-in. SSH still checks the authenticated role separately.
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+unsigned lab_board_command(const char *s,size_t n,int local){
+    static const struct {uint8_t code,local;char name[17];} reports[]={
+        {1,1,"pci"},
+        {2,0,"pci bars"},
+        {3,1,"mem"},
+        {4,0,"mem test"},
+        {5,1,"rtc"},
+        {6,1,"board"},
+        {7,1,"sensors"},
+        {8,1,"watchdog"},
+        {9,1,"sata"},
+        {10,1,"usb"},
+        {11,0,"usb start"},
+        {30,0,"desktop"},
+        {31,0,"desktop files"},
+        {32,0,"desktop console"},
+        {33,0,"desktop monitor"},
+        {34,0,"desktop settings"},
+        {35,0,"desktop show"},
+        {36,0,"mem latency"},
+        {37,0,"mem copy"},
+        {38,0,"simd"},
+        {39,0,"desktop about"},
+        {40,0,"desktop computer"},
+        {41,0,"desktop notepad"},
+        {42,0,"desktop devices"},
+        {43,1,"audio"},
+        {44,1,"wifi"},
+        {45,1,"wifi verify"},
+        {46,1,"wifi init"},
+        {47,1,"audio test"},
+        {48,0,"desktop sound"},
+        {49,1,"audio pins"},
+        {50,1,"wifi scan"},
+        {51,0,"desktop wifi"},
+        {52,0,"io test"},
+        {53,1,"gpu"},
+        {54,0,"desktop display"},
+        {55,1,"dma"},
+        {68,0,"driver check"},
+        {69,0,"nvme"},
+        {70,0,"fs"},
+    };
+    static const char dma[][13]={"dma reads ","dma desktop ","dma remote "};
+    if(!n||n>=sizeof reports[0].name)return 0;
+    for(size_t k=0;k<n;k++)if(!s[k])return 0;
+    for(unsigned i=0;i<sizeof reports/sizeof *reports;i++){
+        const char *name=reports[i].name;
+        if((!local||reports[i].local)&&!name[n]&&!__builtin_memcmp(s,name,n))
+            return reports[i].code;
+    }
+    if(s[n-1]>='0'&&s[n-1]<='3'&&n<=sizeof dma[0])
+        for(unsigned i=0;i<sizeof dma/sizeof *dma;i++)
+            if(!dma[i][n-1]&&!__builtin_memcmp(s,dma[i],n-1))return 56+4*i+s[n-1]-'0';
+    return 0;
+}

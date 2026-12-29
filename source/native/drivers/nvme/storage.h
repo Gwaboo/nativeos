@@ -24,7 +24,6 @@ static int lab_enabled;
 static int esp_enabled;
 
 // Stage 20 means the boot volume passed validation on either controller.
-// This profile is also the return value of lab_storage for the console.
 enum { STORAGE_REFERENCE, STORAGE_NVME, STORAGE_AHCI, STORAGE_LIVE };
 static inline unsigned storage_profile(void){
 #ifdef NATIVE_PORTABLE
@@ -612,15 +611,5 @@ static __attribute__((cold)) void storage_start(void){
     }
     if(!check && !ws_mount())lab_enabled=0;
 #endif
-}
-// Only fixed non-sensitive fields cross into the SSH console.
-unsigned lab_storage(UINT32 *s){
-    const BootDisk *d=&nv.vol.disk;
-    s[0]=nv.stage;s[1]=nv.err;s[2]=nv.id;s[3]=nv.ns;s[4]=d->bytes;
-    s[5]=(UINT32)d->blocks;s[6]=d->blocks>>32;s[7]=nv.read_count;
-    s[8]=d->part;s[9]=(UINT32)d->count;s[10]=nv.vol.spc;
-    for(unsigned i=0;i<3;i++)s[11+i]=nv.vol.bytes[i];
-    s[14]=nv.vol.native_crc;s[15]=nv.pci;
-    return storage_profile();
 }
 #endif

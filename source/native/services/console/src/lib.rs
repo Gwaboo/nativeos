@@ -65,11 +65,11 @@ use zssh::{
 
 unsafe extern "C" {
     fn device_turn();
-    fn volume_space(index: u32, total: *mut u64, available: *mut u64) -> i32;
     fn lab_time() -> u64;
     // -1 means the lease or link ended. Each poll consumes at most one packet.
     fn lab_wait(tcp_us: u64);
     fn lab_wifi_select(name:*const u8,size:usize)->i32;
+    fn lab_board_command(s: *const u8, n: usize, local: i32) -> u32;
     fn lab_board_cancel(code: u32);
     fn lab_board(code: u32, dst: *mut u8, cap: u32) -> i32;
     fn lab_irqs(data: *mut u64) -> u32;
@@ -80,7 +80,6 @@ unsafe extern "C" {
     fn lab_release();
     fn lab_tx() -> *mut u8;
     fn lab_send(n: usize);
-    fn lab_storage(dst: *mut u32) -> u32;
     fn lab_stats(dst: *mut u32);
     fn lab_display(event: u32);
     fn lab_poweroff();
@@ -202,9 +201,9 @@ impl Write for Stream<'_, '_> {
 enum Power { Off, Reboot }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Command {
+enum Command<'a> {
     WifiJoin,
-    SelectWifi([u8;32],usize),
+    SelectWifi(&'a [u8]),
     Board(u32),
     Store(u8, u8),
     Cpu,
@@ -217,32 +216,25 @@ enum Command {
     Irq,
     Status,
     Net,
-    Nvme,
-    Fs,
     Identify,
     Clear,
     Help,
     Exit,
     NoReset,
     Power(Power),
-    Boot([u8; 512], usize),
-    Files([u8; 512], usize),
+    Boot(&'a [u8]),
+    Files(&'a [u8]),
     Unknown,
 }
-fn parse(s: &str) -> Command {
+fn parse(s: &str) -> Command<'_> {
     match s.trim() {
         t if t == "store" || t.starts_with("store ") => store::parse(&t[5..]),
         "reboot" if unsafe { lab_can_reboot() } == 0 => Command::NoReset,
         "poweroff" => Command::Power(Power::Off),
         "reboot" => Command::Power(Power::Reboot),
-        t if t.len() <= 512
-            && matches!(t.split(' ').next(), Some("boot" | "ls" | "cat" | "write" | "save")) =>
-        {
-            let mut bytes = [0; 512];
-            bytes[..t.len()].copy_from_slice(t.as_bytes());
-            let command = if t.starts_with("boot") { Command::Boot } else { Command::Files };
-            command(bytes, t.len())
-        }
+        t if t == "boot" || t.starts_with("boot ") => Command::Boot(t.as_bytes()),
+        t if matches!(t.split(' ').next(), Some("ls" | "cat" | "write" | "save")) =>
+            Command::Files(t.as_bytes()),
         "cores" => Command::Core(4, 0),
         t if t == "core" || t.starts_with("core ") => cores::parse(t),
         "freq" => Command::Freq(0),
@@ -258,50 +250,10 @@ fn parse(s: &str) -> Command {
         "cpu" => Command::Cpu,
         "limits" => Command::Limits,
         "temp" => Command::Temp,
-        "audio" => Command::Board(43),
-        "audio pins" => Command::Board(49),
-        "audio test" => Command::Board(47),
-        "desktop sound" => Command::Board(48),
-        "desktop wifi" => Command::Board(51),
         t if t.starts_with("wifi select ") && (13..=44).contains(&t.len()) => {
-            let mut name = [0;32];
-            name[..t.len()-12].copy_from_slice(&t.as_bytes()[12..]);
-            Command::SelectWifi(name,t.len()-12)
+            Command::SelectWifi(&t.as_bytes()[12..])
         }
-        "wifi" => Command::Board(44),
         "wifi join" => Command::WifiJoin,
-        "wifi verify" => Command::Board(45),
-        "wifi init" => Command::Board(46),
-        "wifi scan" => Command::Board(50),
-        "pci" => Command::Board(1),
-        "pci bars" => Command::Board(2),
-        "mem" => Command::Board(3),
-        "mem test" => Command::Board(4),
-        "mem latency" => Command::Board(36),
-        "mem copy" => Command::Board(37),
-        "simd" => Command::Board(38),
-        "io test" => Command::Board(52),
-        "driver check" => Command::Board(68),
-        "dma" => Command::Board(55),
-        t if t.starts_with("dma ") => {
-            let Some((name, core)) = t.rsplit_once(' ') else { return Command::Unknown };
-            let base = match name {
-                "dma reads" => 56,
-                "dma desktop" => 60,
-                "dma remote" => 64,
-                _ => return Command::Unknown,
-            };
-            match core.as_bytes() {
-                [n @ b'0'..=b'3'] => Command::Board(base + u32::from(*n - b'0')),
-                _ => Command::Unknown,
-            }
-        }
-        "rtc" => Command::Board(5),
-        "sensors" => Command::Board(7),
-        "watchdog" => Command::Board(8),
-        "sata" => Command::Board(9),
-        "usb" => Command::Board(10),
-        "usb start" => Command::Board(11),
         t if t.starts_with("eject ") || t.starts_with("check ") => {
             let (op, mount) = t.split_once(' ').unwrap();
             let index = match mount.as_bytes() {
@@ -312,31 +264,19 @@ fn parse(s: &str) -> Command {
             let base = if op == "eject" { 12 } else { 20 };
             Command::Board(base + index)
         }
-        "desktop" => Command::Board(30),
-        "gpu" => Command::Board(53),
-        "desktop display" => Command::Board(54),
-        "desktop devices" => Command::Board(42),
-        "desktop notepad" => Command::Board(41),
-        "desktop computer" => Command::Board(40),
-        "desktop files" => Command::Board(31),
-        "desktop console" => Command::Board(32),
-        "desktop monitor" => Command::Board(33),
-        "desktop settings" => Command::Board(34),
-        "desktop about" => Command::Board(39),
-        "desktop show" => Command::Board(35),
-        "board" => Command::Board(6),
         "irq" | "clocks" => Command::Irq,
         "jitter" => Command::Jitter,
         "irq latency" => Command::IrqLatency,
         "status" => Command::Status,
         "net" => Command::Net,
-        "nvme" => Command::Nvme,
-        "fs" => Command::Fs,
         "identify" => Command::Identify,
         "clear" => Command::Clear,
         "help" => Command::Help,
         "exit" | "quit" => Command::Exit,
-        _ => Command::Unknown,
+        t => match unsafe { lab_board_command(t.as_ptr(), t.len(), 0) } {
+            0 => Command::Unknown,
+            code => Command::Board(code),
+        },
     }
 }
 struct Session<'a, 'b> {
@@ -371,9 +311,15 @@ impl<'a, 'b> Behavior for Session<'a, 'b> {
     fn allow_shell(&self) -> bool {
         true
     }
-    type Command = Command;
-    fn parse_command(&mut self, c: &str) -> Command {
-        parse(c)
+    // ZSSH owns an exec request until the channel opens. Keep only the
+    // bounded input there. Parsed arguments borrow it for a single reply.
+    type Command = ([u8; 512], usize);
+    fn parse_command(&mut self, c: &str) -> Self::Command {
+        let mut line = [0; 512];
+        let bytes = c.trim().as_bytes();
+        if bytes.len() > line.len() { return (line, 0); }
+        line[..bytes.len()].copy_from_slice(bytes);
+        (line, bytes.len())
     }
 }
 
@@ -399,112 +345,6 @@ impl fmt::Write for Reply {
         Ok(())
     }
 }
-fn storage_reply(out: &mut Reply, cmd: Command) -> fmt::Result {
-    // Boot profile from drivers/nvme/storage.h. Both disk types use stage 20.
-    const REFERENCE: u32 = 0;
-    const AHCI: u32 = 2;
-    const LIVE: u32 = 3;
-    let mut a = [0u32; 16];
-    let profile = unsafe { lab_storage(a.as_mut_ptr()) };
-    let phase = a[0] as usize;
-    if cmd == Command::Nvme {
-        match profile {
-            AHCI => return out.write_str("Boot storage uses SATA (AHCI). See sata.\r\n"),
-            LIVE => return out.write_str("Live workspace runs in RAM.\r\n"),
-            _ => (),
-        }
-    }
-    if cmd == Command::Fs {
-        for (i, label) in ["Workspace", "EFI"].iter().enumerate() {
-            let (mut total, mut free) = (0u64, 0u64);
-            if unsafe { volume_space(i as u32, &mut total, &mut free) } != 0 {
-                writeln!(out, "{label} | {free} bytes free / {total} bytes usable\r")?;
-            }
-        }
-        let access = if files::ready() { "read/write" } else { "offline" };
-        if profile == LIVE {
-            return writeln!(out, "Live RAM | /workspace | {access}\r");
-        }
-        let disk = if profile == AHCI { "SATA (AHCI)" } else { "NVMe" };
-        writeln!(out, "{disk} | /workspace | {access}\r")?;
-    }
-    let names = [
-        "not probed",
-        "PCI path",
-        "storage device path",
-        "PCI class or BAR",
-        "DMA allocation",
-        "boot device identity",
-        "PCI resource",
-        "capabilities",
-        "controller disable",
-        "controller enable",
-        "controller identify",
-        "namespace identify",
-        "completion queue",
-        "submission queue",
-        "GPT",
-        "FAT32 BPB",
-        "lab directory",
-        "Menu.efi",
-        "Native.efi",
-        "Motion.bin",
-        "OK",
-    ];
-    if phase != 20 {
-        writeln!(
-            out,
-            "Boot check stopped at {} (stage {}, code {:x})\r",
-            if profile == AHCI && (7..=13).contains(&phase) {
-                "SATA initialization"
-            } else {
-                names.get(phase).copied().unwrap_or("unknown")
-            },
-            phase,
-            a[1]
-        )?;
-    }
-    if cmd == Command::Nvme {
-        if phase < 6 {
-            return Ok(());
-        }
-        let bytes = (a[5] as u64 | ((a[6] as u64) << 32)) * a[4] as u64;
-        write!(
-            out,
-            "NVMe {:04x}:{:04x} | PCI {:02x}:{:02x}.{} | NS {}\r\n",
-            a[2] & 65535,
-            a[2] >> 16,
-            (a[15] >> 16) & 255,
-            (a[15] >> 11) & 31,
-            (a[15] >> 8) & 7,
-            a[3]
-        )?;
-        if phase >= 12 {
-            write!(
-                out,
-                "{} bytes | {} B sectors | {} reads at boot\r\n",
-                bytes, a[4], a[7]
-            )?;
-        }
-    } else if phase == 20 {
-        let mib = (a[9] as u64 * a[4] as u64) >> 20;
-        if profile != REFERENCE {
-            return writeln!(out, "GPT #{} | FAT32 {mib} MiB\r", a[8]);
-        }
-        write!(
-            out,
-            "GPT #{} | FAT32 {mib} MiB | {} B clusters | read-only boot check\r\n",
-            a[8], a[4] * a[10]
-        )?;
-        write!(
-            out,
-            "Menu.efi   {} bytes\r\nNative.efi {} bytes CRC32 {:08x}\r\nMotion.bin {} bytes\r\n",
-            a[11], a[12], a[14], a[13]
-        )?;
-    }
-    Ok(())
-}
-
 fn interrupt_report(out: &mut Reply) -> fmt::Result {
     let mut a = [0u64; 19];
     let late_timer = match unsafe { lab_irqs(a.as_mut_ptr()) } {
@@ -586,7 +426,7 @@ async fn board_reply(code: u32, out: &mut Reply, runnable: &core::cell::Cell<boo
     out.finish_report(n);
 }
 
-fn stats_reply(cmd: Command, out: &mut Reply) -> fmt::Result {
+fn stats_reply(cmd: Command<'_>, out: &mut Reply) -> fmt::Result {
     let mut s = [0u32; 16];
     unsafe { lab_stats(s.as_mut_ptr()) };
     let ip = Ipv4Address::from(s[0].to_be_bytes());
@@ -597,38 +437,31 @@ fn stats_reply(cmd: Command, out: &mut Reply) -> fmt::Result {
     }
 }
 
-async fn answer(cmd: Command, runnable: &core::cell::Cell<bool>) -> Reply {
-    let mut out = Reply {
-        bytes: [0; 8192],
-        status: 0,
-        len: 0,
-    };
+async fn answer(cmd: Command<'_>, runnable: &core::cell::Cell<bool>, out: &mut Reply) {
     let _=match cmd{
-  Command::Nvme|Command::Fs=>storage_reply(&mut out,cmd),
   Command::WifiJoin=>out.write_str("Use the encrypted provisioning channel.\r\n"),
-  Command::SelectWifi(name,n)=>{
-    if unsafe { offload(|| lab_wifi_select(name.as_ptr(),n)) }.await!=0 {out.write_str("Checking selected WPA2 network. Use wifi for status.\r\n")}
+  Command::SelectWifi(name)=>{
+    if unsafe { offload(|| lab_wifi_select(name.as_ptr(),name.len())) }.await!=0 {out.write_str("Checking selected WPA2 network. Use wifi for status.\r\n")}
     else {out.status=1;out.write_str("Radio busy or unavailable.\r\n")}
   },
-  Command::Board(code)=>{board_reply(code,&mut out,runnable).await;Ok(())},
-  Command::Store(index,op)=>{store::answer(index,op,&mut out).await;Ok(())},
-  Command::Irq=>interrupt_report(&mut out),
-  Command::Core(id,op)=>cores::answer(id,op,&mut out).await,
-  Command::Freq(mhz)=>telemetry::frequency(mhz,&mut out).await,
-  Command::Cpu|Command::Temp|Command::Limits|Command::Jitter|Command::IrqLatency=>telemetry::answer(cmd,&mut out).await,
-  Command::Status|Command::Net=>stats_reply(cmd,&mut out),
+  Command::Board(code)=>{board_reply(code,out,runnable).await;Ok(())},
+  Command::Store(index,op)=>{store::answer(index,op,out).await;Ok(())},
+  Command::Irq=>interrupt_report(out),
+  Command::Core(id,op)=>cores::answer(id,op,out).await,
+  Command::Freq(mhz)=>telemetry::frequency(mhz,out).await,
+  Command::Cpu|Command::Temp|Command::Limits|Command::Jitter|Command::IrqLatency=>telemetry::answer(cmd,out).await,
+  Command::Status|Command::Net=>stats_reply(cmd,out),
   Command::Identify=>{display(2);out.write_str("Identification banner on the local display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
   Command::Help=>out.write_str("store    list | refresh | install/update/remove NAME   See store list for names\r\ngpu      Connected monitors and hardware scanout\r\ndesktop  Display state or display, files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\ndriver check    Test bundled read-only PCI drivers\r\nio test  One second of paired read-only NVMe and USB checks\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Boot clock plus elapsed time\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Active clock and target where supported\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\nirq latency    Timer IRQ to foreground while awake, 100 ms\r\njitter   100 ms live timer lateness and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\ndma      NVMe queues | dma reads N (both), desktop N or remote N (0..3)\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart the computer\r\npoweroff Shut down\r\nidentify Show a banner on the local display\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
-  Command::Boot(b,n)=>unsafe { offload(|| boot::answer(&b[..n],&mut out)) }.await,
-  Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out,runnable).await{out.status=1;}Ok(())},
+  Command::Boot(b)=>unsafe { offload(|| boot::answer(b,out)) }.await,
+  Command::Files(b)=>{if !files::cli(b,out,runnable).await{out.status=1;}Ok(())},
   Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},
   Command::Power(Power::Off)=>out.write_str("Powering off.\r\n"),
   Command::Power(Power::Reboot)=>out.write_str("Restarting NativeOS.\r\n"),
   Command::Unknown=>out.write_str("Unknown command. Type help.\r\n"),
   Command::Exit=>out.write_str("Goodbye.\r\n")
  };
-    out
 }
 
 async fn serve<'a, 'b>(
@@ -648,75 +481,66 @@ async fn serve<'a, 'b>(
         display(1);
     }
     let runnable = &slot.runnable;
-    match channel.request() {
+    let (mut input, mut used, shell) = match channel.request() {
         Request::Sftp if observer => {
             channel.write_all_stderr(READ_ONLY).await?;
-            channel.exit(1).await
+            return channel.exit(1).await;
         }
-        Request::Sftp => files::run(channel, runnable).await,
-        Request::Exec(Command::WifiJoin) if !observer => {
-            // Binary stdin only. Never put credentials in shell text or argv.
+        Request::Sftp => return files::run(channel, runnable).await,
+        Request::Exec((line, n)) => (line, n, false),
+        Request::Shell => {
+            if observer { channel.write_all_stdout(READ_ONLY).await?; }
+            channel.write_all_stdout(concat!("NativeOS ", native_version!(), " | type help\r\n").as_bytes()).await?;
+            ([0; 512], 0, true)
+        }
+    };
+    loop {
+        if shell {
+            channel.write_all_stdout(b"lab> ").await?;
+            used = 0;
+            let mut overflow = false;
+            // Return each byte of transport credit before writing a reply.
+            let mut byte = [0; 1];
+            loop {
+                if channel.read_exact_stdin(&mut byte).await? == 0 { return channel.exit(0).await; }
+                match byte[0] {
+                    b'\n' | b'\r' if used == 0 && !overflow => continue,
+                    b'\n' | b'\r' => break,
+                    8 | 127 => used = used.saturating_sub(1),
+                    b @ 32..=126 if used < input.len() => { input[used] = b; used += 1; }
+                    _ => overflow = true,
+                }
+            }
+            if overflow { used = 0; }
+        }
+        let cmd = parse(core::str::from_utf8(&input[..used]).unwrap_or(""));
+        if observer && !observable(cmd) {
+            if shell { channel.write_all_stdout(READ_ONLY).await?; continue; }
+            channel.write_all_stderr(READ_ONLY).await?;
+            return channel.exit(1).await;
+        }
+        if !shell && cmd == Command::WifiJoin {
+            // Provisioning uses binary stdin exclusively.
             let mut b = zeroize::Zeroizing::new([0u8;65]);
             let ok = channel.read_exact_stdin(&mut *b).await? == b.len()
                 && unsafe { offload(|| wifi::join(&b)) }.await;
             drop(b);
-            channel.exit(if ok {0} else {1}).await
+            return channel.exit(if ok {0} else {1}).await;
         }
-        Request::Exec(cmd) => {
-            if observer && !observable(cmd) {
-                channel.write_all_stderr(READ_ONLY).await?;
-                return channel.exit(1).await;
-            }
-            if let Command::Power(action) = cmd { power.set(Some(action)); }
-            let reply = answer(cmd, runnable).await;
-            channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
-            channel.exit(if cmd == Command::Unknown { 127 } else { reply.status }).await
+        if let (false, Command::Power(action)) = (shell, cmd) { power.set(Some(action)); }
+        let mut reply = Reply { bytes: [0; 8192], status: 0, len: 0 };
+        answer(cmd, runnable, &mut reply).await;
+        channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
+        if !shell {
+            return channel.exit(if cmd == Command::Unknown { 127 } else { reply.status }).await;
         }
-        Request::Shell => {
-            if observer {
-                channel.write_all_stdout(READ_ONLY).await?;
-            }
-            channel
-                .write_all_stdout(concat!("NativeOS ", native_version!(), " | type help\r\nlab> ").as_bytes())
-                .await?;
-            let mut input = [0u8; 512];
-            let mut used = 0;
-            let mut overflow = false;
-            // Return each byte of transport credit before writing a reply.
-            let mut byte = [0u8; 1];
-            while channel.read_exact_stdin(&mut byte).await? != 0 {
-                match byte[0] {
-                    b'\n' | b'\r' if used == 0 && !overflow => continue,
-                    b'\n' | b'\r' => {
-                        let cmd = if overflow { Command::Unknown }
-                            else { parse(core::str::from_utf8(&input[..used]).unwrap_or("")) };
-                        used = 0;
-                        overflow = false;
-                        if observer && !observable(cmd) {
-                            channel.write_all_stdout(READ_ONLY).await?;
-                        } else {
-                            let reply = answer(cmd, runnable).await;
-                            channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
-                            if let Command::Power(action) = cmd { power.set(Some(action)); }
-                            if cmd == Command::Exit || power.get().is_some() { break; }
-                        }
-                        channel.write_all_stdout(b"lab> ").await?;
-                    }
-                    8 | 127 => used = used.saturating_sub(1),
-                    b @ 32..=126 if used < input.len() => {
-                        input[used] = b;
-                        used += 1;
-                    }
-                    _ => overflow = true,
-                }
-            }
-            channel.exit(0).await
-        }
+        if let Command::Power(action) = cmd { power.set(Some(action)); }
+        if cmd == Command::Exit || power.get().is_some() { return channel.exit(0).await; }
     }
 }
 
 const READ_ONLY: &[u8] = b"Primary console busy. Read only: status, net, irq, help, exit.\r\n";
-fn observable(cmd: Command) -> bool {
+fn observable(cmd: Command<'_>) -> bool {
     matches!(cmd, Command::Status | Command::Net | Command::Irq | Command::Help | Command::Exit)
 }
 

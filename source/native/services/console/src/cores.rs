@@ -2,7 +2,7 @@ use super::*;
 unsafe extern "C" {
     fn lab_core(id: u32, op: u32, data: *mut u64, ticket: *mut u64) -> i32;
 }
-pub fn parse(s: &str) -> Command {
+pub fn parse(s: &str) -> Command<'static> {
     let mut parts = s.split_ascii_whitespace();
     parts.next();
     let id = match parts.next() {

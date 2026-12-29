@@ -12,8 +12,8 @@ static unsigned usb_present[USB_MOUNTS],usb_ready[USB_MOUNTS];
 #include "usb_volume.h"
 #include "ntfs/api.h"
 void slice_fault(unsigned i){slice_fail(media+i);}
-static const char *const usb_name[USB_MOUNTS]={
-    "/usb","/usb2","/usb3","/usb4","/usb5","/usb6","/usb7","/usb8"
+static const char volume_name[FF_VOLUMES][11]={
+    "/workspace","/efi","/usb","/usb2","/usb3","/usb4","/usb5","/usb6","/usb7","/usb8"
 };
 #ifdef NATIVE_PORTABLE
 #include "../boot/disk/target.h"
@@ -42,22 +42,19 @@ DRESULT disk_ioctl(BYTE p,BYTE cmd,void *b){
     if(p>=2&&p<FF_VOLUMES&&cmd==CTRL_SYNC)return slice_sync(p-2)?RES_OK:RES_ERROR;
     return p<=1&&cmd==CTRL_SYNC?RES_OK:RES_PARERR; // synchronous FUA writes
 }
-DRESULT disk_read(BYTE p,BYTE *b,LBA_t s,UINT n){
+static DRESULT disk_io(BYTE p,int write,BYTE *b,LBA_t s,UINT n){
 #ifdef NATIVE_PORTABLE
-    if(!p&&format_target)return format_io(0,b,s,n);
+    if(!p&&format_target)return format_io(write,b,s,n);
 #endif
-    if(p>=2&&p<FF_VOLUMES)return slice_io(p-2,0,s,n,b)?RES_OK:RES_ERROR;
-    return (p==0?lab_blocks(0,s,n,b):p==1?esp_blocks(0,s,n,b):0)?RES_OK:RES_ERROR;
+    if(p<2)return (p?esp_blocks(write,s,n,b):lab_blocks(write,s,n,b))?RES_OK:RES_ERROR;
+    if(write&&(p>=FF_VOLUMES||!usb_writable(p-2)||media[p-2].nt))return RES_WRPRT;
+    return slice_io(p-2,write,s,n,b)?RES_OK:RES_ERROR;
+}
+DRESULT disk_read(BYTE p,BYTE *b,LBA_t s,UINT n){
+    return disk_io(p,0,b,s,n);
 }
 DRESULT disk_write(BYTE p,const BYTE *b,LBA_t s,UINT n){
-#ifdef NATIVE_PORTABLE
-    if(!p&&format_target)return format_io(1,(BYTE*)b,s,n);
-#endif
-    if(p>=2){
-        if(p>=FF_VOLUMES||!usb_writable(p-2)||media[p-2].nt)return RES_WRPRT;
-        return slice_io(p-2,1,s,n,(BYTE*)b)?RES_OK:RES_ERROR;
-    }
-    return (p==0?lab_blocks(1,s,n,(BYTE*)b):p==1?esp_blocks(1,s,n,(BYTE*)b):0)?RES_OK:RES_ERROR;
+    return disk_io(p,1,(BYTE*)b,s,n);
 }
 // ASCII subset of the code page, including long names.
 WCHAR ff_oem2uni(WCHAR c,WORD cp){(void)cp;return c<128?c:0;}
@@ -77,6 +74,7 @@ static Client desktop,remote;
 static unsigned changes[FF_VOLUMES];
 unsigned ws_revision(unsigned vol){return vol<FF_VOLUMES?changes[vol]:0;}
 static unsigned ready,efi_ready,serial;
+static int mounted(unsigned p){return p>=2?usb_ready[p-2]:p?efi_ready:ready;}
 static int using_volume(const Client *u,unsigned p){
     return (u->fh&&u->fp==p)||(u->dh&&!u->rootdir&&u->dp==p);
 }
@@ -220,52 +218,41 @@ static void end_handles(Client *u){
 int ws_remote_active(void){return remote.fh||remote.dh||audit;}
 void ws_remote_end(void){ws_audit_cancel();end_handles(&remote);}
 void ws_end(void){end_handles(&desktop);ws_remote_end();}
-// Resolve only /workspace, /efi and /usb. Never interpret client drive prefixes.
+// Match the complete first component. Only /workspace retains its name
+// on disk. Missing roots have distinct stat errors from invalid paths.
 static int resolve(const char *s,char *dst){
-    if(!s||s[0]!='/')return 0;
-    unsigned n=0;
-    while(s[n]&&n<512)n++;
-    if(n>=512)return 0;
-    for(unsigned i=0;i<n;i++){
+    if(!s||s[0]!='/')return 3;
+    unsigned first=0,start=1;
+    for(unsigned i=1;;i++){
+        if(i==512)return 3;
         unsigned c=(unsigned char)s[i];
-        if(c<32||c>126||c==':'||c=='\\')return 0;
-        if(c=='/'&&s[i+1]=='.'&&(!s[i+2]||s[i+2]=='/'||
-           (s[i+2]=='.'&&(!s[i+3]||s[i+3]=='/'))))return 0;
-    }
-    const char *tail;
-    if(n>=10&&!memcmp(s,"/workspace",10)&&(!s[10]||s[10]=='/')){
-        if(!ready)return 0;
-        dst[0]='0';dst[1]=':';tail=s;
-    }else if(n>=4&&!memcmp(s,"/efi",4)&&(!s[4]||s[4]=='/')){
-        if(!efi_ready)return 0;
-        dst[0]='1';dst[1]=':';tail=s+4;
-    }else{
-        unsigned i=0;
-        for(;i<USB_MOUNTS;i++){
-            unsigned k=i?5:4;
-            if(usb_ready[i]&&n>=k&&!memcmp(s,usb_name[i],k)&&(!s[k]||s[k]=='/')){
-                dst[0]='2'+i;dst[1]=':';tail=s+k;break;
-            }
+        if(c&&c!='/'){
+            if(c<32||c>126||c==':'||c=='\\')return 3;
+            continue;
         }
-        if(i==USB_MOUNTS)return 0;
+        if(!first)first=i;
+        if(s[start]=='.'&&(i==start+1||(i==start+2&&s[start+1]=='.')))return 3;
+        if(!c)break;
+        start=i+1;
     }
-    unsigned i=2;
-    if(!*tail)dst[i++]='/';
-    while(*tail)dst[i++]=*tail++;
-    dst[i]=0;
-    return 1;
-}
-static int mount_root(const char *s){
-    for(unsigned i=0;i<USB_MOUNTS;i++)if(!strcmp(s,usb_name[i]))return 1;
-    return !strcmp(s,"/")||!strcmp(s,"/workspace")||!strcmp(s,"/efi");
+    if(first>=sizeof *volume_name)return 3;
+    for(unsigned p=0;p<FF_VOLUMES;p++){
+        if(volume_name[p][first]||memcmp(s,volume_name[p],first))continue;
+        if(!mounted(p))return s[first]?3:p>=2?2:4;
+        dst[0]='0'+p;dst[1]=':';
+        strcpy(dst+2,p==0?s:s[first]?s+first:"/");
+        return 0;
+    }
+    return 3;
 }
 static int open_handle(Client *u,const char *s,unsigned flags,unsigned *out){
     char path[520];
+    if(!s)return 3;
     if(!strcmp(s,"/")){
         if(flags!=64||u->dh)return 3;
         u->rootdir=1;u->root_index=0;*out=u->dh=next();return 0;
     }
-    if(!resolve(s,path))return 3;
+    if(resolve(s,path))return 3;
     unsigned p=path[0]-'0';
     VOLUME_LIVE(p,4);
     if(readonly(p)&&flags!=64&&flags!=1)return 3;
@@ -273,30 +260,27 @@ static int open_handle(Client *u,const char *s,unsigned flags,unsigned *out){
     // libntfs keeps one file and directory cursor per volume. FatFs
     // provides its own object locks including aliases and case variants.
     if(is_nt(p)&&using_volume(u==&desktop?&remote:&desktop,p))return 4;
-    if(flags==64){
-        if(u->dh)return 4;
-        u->dp=p;
-        int r=is_nt(u->dp)?nt_open(p-2,path+2,flags):code(f_opendir(&u->dir,path));
-        if(!r)*out=u->dh=next();
-        return r;
+    int dir=flags==64;
+    if(dir?u->dh:u->fh||!strcmp(s,volume_name[p]))return 4;
+    if(!dir&&(!(flags&3)||flags&~63||((flags&60)&&!(flags&2))||
+       ((flags&32)&&!(flags&8))))return 8;
+    int r;
+    if(is_nt(p))r=nt_open(p-2,path+2,flags);
+    else if(dir)r=code(f_opendir(&u->dir,path));
+    else{
+        BYTE mode=flags&3;
+        if(flags&32)mode|=FA_CREATE_NEW;
+        else if(flags&8)mode|=(flags&16)?FA_CREATE_ALWAYS:FA_OPEN_ALWAYS;
+        r=code(f_open(&u->file,path,mode));
+        if(!r&&(flags&16)&&!(flags&8)){
+            r=code(f_truncate(&u->file));
+            if(r)f_close(&u->file);
+        }
     }
-    if(u->fh||mount_root(s))return 4;
-    if(!(flags&3)||flags&~63||((flags&60)&&!(flags&2))||
-       ((flags&32)&&!(flags&8)))return 8;
-    u->fp=p;
-    if(is_nt(p)){
-        int r=nt_open(p-2,path+2,flags);
-        if(!r){u->access_mode=flags;*out=u->fh=next();}
-        return r;
-    }
-    BYTE mode=flags&3;
-    if(flags&32)mode|=FA_CREATE_NEW;
-    else if(flags&8)mode|=(flags&16)?FA_CREATE_ALWAYS:FA_OPEN_ALWAYS;
-    FRESULT r=f_open(&u->file,path,mode);
-    if(r)return code(r);
-    if((flags&16)&&!(flags&8)&&(r=f_truncate(&u->file))){f_close(&u->file);return code(r);}
-    u->access_mode=flags;
-    *out=u->fh=next();
+    if(r)return r;
+    *out=next();
+    if(dir){u->dp=p;u->dh=*out;}
+    else{u->fp=p;u->fh=*out;u->access_mode=flags;}
     return 0;
 }
 // Keep the final document check, staging and rename in one transaction.
@@ -377,10 +361,15 @@ static void attrs(FILINFO *f,unsigned *a){
     a[1]=f->fattrib&AM_DIR?0040755:0100644;
     if(f->fattrib&AM_RDO)a[1]&=~0222u;
 }
+static int directory_attrs(unsigned p,unsigned *a){
+    a[0]=0;
+    a[1]=readonly(p)?0040555:0040755;
+    return 0;
+}
 static int stat_handle(Client *u,const char *s,unsigned h,unsigned *a){
     a[2]=0;
     if(h){
-        if(h==u->dh&&u->rootdir){a[0]=0;a[1]=0040755;return 0;}
+        if(h==u->dh&&u->rootdir)return directory_attrs(0,a);
         if(h!=u->fh&&h!=u->dh)return 4;
         VOLUME_LIVE(h==u->fh?u->fp:u->dp,4);
         if(h==u->fh&&is_nt(u->fp)){
@@ -389,23 +378,19 @@ static int stat_handle(Client *u,const char *s,unsigned h,unsigned *a){
             return r;
         }
         if(h==u->fh){a[0]=(unsigned)f_size(&u->file);a[2]=(unsigned)(f_size(&u->file)>>32);a[1]=readonly(u->fp)?0100444:0100644;return 0;}
-        if(h==u->dh){a[0]=0;a[1]=!u->rootdir&&readonly(u->dp)?0040555:0040755;return 0;}
+        if(h==u->dh)return directory_attrs(u->dp,a);
         return 4;
     }
     if(!s)return 3;
-    for(unsigned i=0;i<USB_MOUNTS;i++)if(!strcmp(s,usb_name[i])){
-        a[0]=0;a[1]=usb_writable(i)?0040755:0040555;return usb_ready[i]?0:2;
-    }
-    if(mount_root(s)){
-        if((!strcmp(s,"/workspace")&&!ready)||(!strcmp(s,"/efi")&&!efi_ready))return 4;
-        a[0]=0;a[1]=0040755;return 0;
-    }
+    if(!strcmp(s,"/"))return directory_attrs(0,a);
     char path[520];
-    if(!resolve(s,path))return 3;
+    int r=resolve(s,path);
+    if(r)return r;
     FILINFO f;
     unsigned p=path[0]-'0';
+    if(!strcmp(s,volume_name[p]))return directory_attrs(p,a);
     VOLUME_LIVE(p,4);
-    int r=is_nt(p)?nt_stat(p-2,path+2,a):code(f_stat(path,&f));
+    r=is_nt(p)?nt_stat(p-2,path+2,a):code(f_stat(path,&f));
     if(!r){if(!is_nt(p))attrs(&f,a);if(readonly(p))a[1]&=~0222u;}
     return r;
 }
@@ -417,12 +402,9 @@ static int list_next(Client *u,unsigned h,char *name,unsigned *a){
     if(u->rootdir){
         while(u->root_index<FF_VOLUMES){
             unsigned i=u->root_index++;
-            if(i>=2){
-                if(!usb_ready[i-2])continue;
-                strcpy(name,usb_name[i-2]+1);a[0]=0;a[1]=readonly(i)?0040555:0040755;return 0;
-            }
-            if(i?!efi_ready:!ready)continue;
-            strcpy(name,i?"efi":"workspace");a[0]=0;a[1]=0040755;return 0;
+            if(!mounted(i))continue;
+            strcpy(name,volume_name[i]+1);
+            return directory_attrs(i,a);
         }
         return 1;
     }
@@ -496,12 +478,13 @@ int ws_page(unsigned h,unsigned page,int save){
 }
 int ws_change(unsigned op,const char *s,const char *to){
     char path[520],dest[520];
-    if(!resolve(s,path)||mount_root(s))return 3;
+    if(resolve(s,path))return 3;
     unsigned p=path[0]-'0';
+    if(!strcmp(s,volume_name[p]))return 3;
     VOLUME_LIVE(p,4);
     if(readonly(p))return 3;
     if(auditing(p)||(is_nt(p)&&volume_busy(p)))return 4;
-    if(op==18&&(!to||!resolve(to,dest)||mount_root(to)||dest[0]!=path[0]))return 3;
+    if(op==18&&(resolve(to,dest)||dest[0]!=path[0]||!strcmp(to,volume_name[p])))return 3;
     changes[p]++;
     if(is_nt(p))return nt_change(p-2,op,path+2,op==18?dest+2:NULL);
     if(op==14)return code(f_mkdir(path));
@@ -516,7 +499,7 @@ void ws_disable(void){ready=efi_ready=0;}
 
 // Telemetry never goes to disk or borrows a live filesystem window.
 int volume_space(unsigned index,uint64_t *total,uint64_t *available){
-    if(index>=FF_VOLUMES||!(index>=2?usb_ready[index-2]:index?efi_ready:ready))return 0;
+    if(index>=FF_VOLUMES||!mounted(index))return 0;
     SpaceSnapshot *s=snapshot+index;
     if(!volume_gate[index].holder)space_refresh(index);
     if(!s->total)return 0;

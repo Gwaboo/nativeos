@@ -28,7 +28,7 @@ unsafe extern "C" {
     fn lab_store(index: u32, op: u32, dst: *mut u8, cap: u32) -> i32;
 }
 
-pub(super) fn parse(args: &str) -> Command {
+pub(super) fn parse(args: &str) -> Command<'static> {
     let mut index = 0;
     match unsafe { lab_store_parse(args.as_ptr(), args.len(), &mut index) } {
         op @ 0..=3 => Command::Store(index, op as u8),

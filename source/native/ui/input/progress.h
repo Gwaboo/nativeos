@@ -10,8 +10,11 @@ static int local_choice(int row){
     int cmd=menu_entry(row).command;
     if(desk.menu==MENU_START)return local_launch(cmd);
     if(desk.menu==MENU_WINDOW)return cmd!=WIN_CLOSE||desk.owner!=APP_SETTINGS;
-    if(desk.menu==MENU_BAR&&active_popup.choose==note_command)
-        return cmd>=NOTE_CMD_CUT&&cmd<=NOTE_CMD_HELP;
+    if(desk.menu==MENU_BAR&&active_popup.choose==note_command){
+        if(cmd<ACT_CTRL)return cmd==NOTE_CMD_DELETE||cmd==NOTE_CMD_HELP;
+        int key=cmd-ACT_CTRL;
+        return key==HID_X||key==HID_C||key==HID_V||key==HID_A||key==HID_EQUAL||key==HID_MINUS||key==HID_0;
+    }
     return 0;
 }
 static int local_key(int k,int mods){
@@ -49,8 +52,8 @@ static int local_mouse(UiInput e){
     if(!edge&&!e.wheel)return !desk.dispatching||!desk.drag;
     if(desk.dispatching||sound.listening||power_dialog.request)return 0;
     if(desk.menu){
-        if(!(edge&1)||!hit(x,y,desk.menu_x,desk.menu_y+6,POPUP_WIDTH,menu_items()*POPUP_STEP))return 1;
-        return local_choice((y-desk.menu_y-6)/POPUP_STEP);
+        int row=popup_at(x,y);
+        return !(edge&1)||row<0||local_choice(row);
     }
     if(edge&24)return 0; // File history buttons.
     Bounds primary=desktop_area();
@@ -59,10 +62,9 @@ static int local_mouse(UiInput e){
         if(x<TASK_START_END)return 1;
         return x<TASK_APPS_END&&local_launch(task_app(x));
     }
-    for(int i=APPS-1;i>=0;i--){
-        int id=desk.order[i];
+    int id=window_at(x,y);
+    if(id>=0){
         Bounds b=desk.windows[id].b;
-        if(!shown(id)||!contains(b,x,y))continue;
         if(e.wheel)return id!=APP_SETTINGS;
         if(y<b.y+TITLE_H)return id!=APP_SETTINGS||x<b.x+b.w-44;
         if(edge&2)return 1;
@@ -70,9 +72,8 @@ static int local_mouse(UiInput e){
         return id==APP_MONITOR||id==APP_CONSOLE||(id==APP_NOTEPAD&&!pad.prompt);
     }
     if(edge&2)return 1;
-    for(int i=0;i<desktop_entries();i++)
-        if(contains(icon_bounds(i),(x-primary.x)*3/4,(y-primary.y)*3/4))return i>APP_FILES&&i<DESKTOP_ICONS;
-    return 1;
+    int i=icon_at(primary,x,y);
+    return i<0||(i>APP_FILES&&i<DESKTOP_ICONS);
 }
 static int local_input(UiInput e){
     return e.key?local_key(e.key,e.mods):local_mouse(e);

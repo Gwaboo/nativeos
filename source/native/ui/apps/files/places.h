@@ -87,13 +87,19 @@ static void display_path(char *out,const char *path){
     else if(under_path(path,"/efi"))append_text(append_text(out,"EFI System"),path+4);
     else copy_text(out,PATH_CAP,path);
 }
-static int desktop_rows(void){
-    return clamp_value(((desktop_area().h*3/4)-4)/82,1,32);
-}
+enum { ICON_LEFT=7,ICON_TOP=15,ICON_DX=94,ICON_DY=82,ICON_W=82,ICON_H=65 };
+static int desktop_rows(Bounds area){return clamp_value((area.h*3/4-4)/ICON_DY,1,32);}
 static int desktop_entries(void){return DESKTOP_ICONS+folder.count;}
 static Bounds icon_bounds(int id){
-    int rows=desktop_rows();
-    return (Bounds){7+94*(id/rows),15+82*(id%rows),82,65};
+    int rows=desktop_rows(desktop_area());
+    return (Bounds){ICON_LEFT+ICON_DX*(id/rows),ICON_TOP+ICON_DY*(id%rows),ICON_W,ICON_H};
+}
+static int icon_at(Bounds area,int x,int y){
+    x=(x-area.x)*3/4-ICON_LEFT;
+    y=(y-area.y)*3/4-ICON_TOP;
+    if(x<0||y<0||x%ICON_DX>=ICON_W||y%ICON_DY>=ICON_H)return -1;
+    int rows=desktop_rows(area),row=y/ICON_DY,id=x/ICON_DX*rows+row;
+    return row<rows&&id<desktop_entries()?id:-1;
 }
 static int file_read_link(const char *path,char *dst){
     unsigned h,n=0;

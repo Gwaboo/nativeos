@@ -1,22 +1,20 @@
 enum {
-    NOTE_CMD_NEW,NOTE_CMD_OPEN,NOTE_CMD_SAVE,NOTE_CMD_SAVE_AS,NOTE_CMD_EXIT,
-    NOTE_CMD_CUT,NOTE_CMD_COPY,NOTE_CMD_PASTE,NOTE_CMD_DELETE,NOTE_CMD_SELECT,
-    NOTE_CMD_ZOOM_IN,NOTE_CMD_ZOOM_OUT,NOTE_CMD_ZOOM_RESET,NOTE_CMD_HELP,NOTE_CMD_ABOUT,
+    NOTE_CMD_SAVE_AS,NOTE_CMD_EXIT,NOTE_CMD_DELETE,NOTE_CMD_HELP,NOTE_CMD_ABOUT,
     NOTE_CMD_RUN,NOTE_CMD_GUIDE,NOTE_CMD_TINY,NOTE_CMD_X64,NOTE_CMD_BUILD
 };
 static const MenuEntry note_file_menu[]={
-    {"New","Ctrl+N",NOTE_CMD_NEW},{"Open...","Ctrl+O",NOTE_CMD_OPEN},
-    {"Save","Ctrl+S",NOTE_CMD_SAVE},{"Save As...","Ctrl+Shift+S",NOTE_CMD_SAVE_AS},
+    {"New","Ctrl+N",ACT_CTRL+HID_N},{"Open...","Ctrl+O",ACT_CTRL+HID_O},
+    {"Save","Ctrl+S",ACT_CTRL+HID_S},{"Save As...","Ctrl+Shift+S",NOTE_CMD_SAVE_AS},
     {"Exit","Alt+F4",NOTE_CMD_EXIT}
 };
 static const MenuEntry note_edit_menu[]={
-    {"Cut","Ctrl+X",NOTE_CMD_CUT},{"Copy","Ctrl+C",NOTE_CMD_COPY},
-    {"Paste","Ctrl+V",NOTE_CMD_PASTE},{"Delete","Del",NOTE_CMD_DELETE},
-    {"Select All","Ctrl+A",NOTE_CMD_SELECT}
+    {"Cut","Ctrl+X",ACT_CTRL+HID_X},{"Copy","Ctrl+C",ACT_CTRL+HID_C},
+    {"Paste","Ctrl+V",ACT_CTRL+HID_V},{"Delete","Del",NOTE_CMD_DELETE},
+    {"Select All","Ctrl+A",ACT_CTRL+HID_A}
 };
 static const MenuEntry note_view_menu[]={
-    {"Zoom In","Ctrl++",NOTE_CMD_ZOOM_IN},{"Zoom Out","Ctrl+-",NOTE_CMD_ZOOM_OUT},
-    {"Reset Zoom","Ctrl+0",NOTE_CMD_ZOOM_RESET}
+    {"Zoom In","Ctrl++",ACT_CTRL+HID_EQUAL},{"Zoom Out","Ctrl+-",ACT_CTRL+HID_MINUS},
+    {"Reset Zoom","Ctrl+0",ACT_CTRL+HID_0}
 };
 static const MenuEntry note_run_menu[]={
     {"Run C subset","F5",NOTE_CMD_RUN},
@@ -38,6 +36,7 @@ static const MenuGroup note_groups[]={
     MENU_GROUP("Help",HID_H,58,note_help_menu)
 };
 static void note_command(int command){
+    if(command>=ACT_CTRL){note_key(command-ACT_CTRL,MOD_CTRL);return;}
 #ifdef NATIVE_STORE_COMPILER_H
     if(!tiny_installed&&(command==NOTE_CMD_TINY||command==NOTE_CMD_X64||command==NOTE_CMD_BUILD)){
         note_status("Install TinyCC from Store.");
@@ -45,15 +44,9 @@ static void note_command(int command){
     }
 #endif
     switch(command){
-    case NOTE_CMD_EXIT:win_action(APP_NOTEPAD,WIN_CLOSE);break;
-    case NOTE_CMD_CUT:note_key(HID_X,MOD_CTRL);break;
-    case NOTE_CMD_COPY:note_key(HID_C,MOD_CTRL);break;
-    case NOTE_CMD_PASTE:note_key(HID_V,MOD_CTRL);break;
+    case NOTE_CMD_SAVE_AS:note_write(1);break;
     case NOTE_CMD_DELETE:note_key(HID_DELETE,0);break;
-    case NOTE_CMD_SELECT:note_key(HID_A,MOD_CTRL);break;
-    case NOTE_CMD_ZOOM_IN:note_zoom(2);break;
-    case NOTE_CMD_ZOOM_OUT:note_zoom(-2);break;
-    case NOTE_CMD_ZOOM_RESET:note_zoom(0);break;
+    case NOTE_CMD_EXIT:win_action(APP_NOTEPAD,WIN_CLOSE);break;
     case NOTE_CMD_RUN:note_run();break;
 #ifdef NATIVE_TINYCC
     case NOTE_CMD_TINY:note_tiny_run(NOTE_RV64);break;
@@ -65,7 +58,6 @@ static void note_command(int command){
     case NOTE_CMD_GUIDE:pad.prompt=NOTE_C_GUIDE;break;
     case NOTE_CMD_HELP:pad.prompt=NOTE_HELP;break;
     case NOTE_CMD_ABOUT:nav_open(GO_SETTINGS+SEC_ABOUT);break;
-    default:note_action(command);break;
     }
 }
 static const MenuBar note_menus=MENU_MODEL(note_groups,note_command);

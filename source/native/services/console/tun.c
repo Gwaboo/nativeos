@@ -241,14 +241,32 @@ static int lab_dma(unsigned op,uint64_t *v){
  for(unsigned k=0;k<4;k++){v[4+k]=k+1;v[8+k]=12+k;v[12+k]=4294967296ULL+k;}
  return rc;
 }
+// Fixed boot volume for the real production report formatter.
+#include "../../filesystem/volume.h"
+enum { STORAGE_REFERENCE, STORAGE_NVME, STORAGE_AHCI, STORAGE_LIVE };
+static const struct {uint32_t stage,err,id,ns,pci,read_count;Volume vol;} nv={
+    .stage=20,.id=0x503015b7,.ns=1,.pci=0x80010000,.read_count=830,
+    .vol={.disk={.bytes=512,.blocks=1953525168,.part=1,.count=532480},.spc=1,
+          .bytes={526646,268928,40157796},.native_crc=0xdd76d266}
+};
+static unsigned storage_profile(void){return STORAGE_REFERENCE;}
+static int storage_nvme(void){return 1;}
+static const char *storage_name(void){return "NVMe";}
+#include "../reports/commands.h"
 #include "../reports/format.h"
 #include "../reports/store.h"
+#include "../reports/storage.h"
 #include "../reports/dma.h"
 #undef DEC
 #undef HEX
 #undef SAY
 #undef ENDL
 int lab_board(unsigned code,unsigned char *out,unsigned cap){
+ if(code==69||code==70){
+    Report r={out,0,cap};
+    storage_report(&r,code==70);
+    return r.n;
+ }
  if(code>=55&&code<=67){
     Report r={out,0,cap};
     return dma_report(&r,code-55);
@@ -332,13 +350,6 @@ void lab_send(size_t len){
  assert(write(fd,tx+14,len)==(ssize_t)len);
 }
 void lab_stats(uint32_t *s){s[0]=0xc0000202;s[2]=1920;s[3]=1080;s[4]=1000;s[11]=3100;}
-unsigned lab_storage(uint32_t *s){
- // Fixture results only. The VM exercises actual NVMe and FAT code.
- s[0]=20;s[2]=0x503015b7;s[3]=1;s[4]=512;s[5]=1953525168;s[7]=830;
- s[8]=1;s[9]=532480;s[10]=1;s[11]=526646;s[12]=268928;s[13]=40157796;
- s[14]=0xdd76d266;s[15]=0x80010000;
- return 0; // Reference profile.
-}
 void lab_display(uint32_t id){if(id>=2)fprintf(stderr,"display %u\n",id);}
 void lab_fault(void){abort();}
 int main(void){

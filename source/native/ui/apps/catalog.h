@@ -8,7 +8,7 @@ static int window_min_h(int id){return timer_window(id)?238:WIN_MIN_H;}
 enum { SEC_SYSTEM,SEC_DISPLAY,SEC_NETWORK,SEC_STORAGE,SEC_CPU,SEC_USB,SEC_SOUND,SEC_WIFI,SEC_DEVICES,SEC_ABOUT,SECTIONS };
 
 enum { ACT_CLOSE=100, ACT_OPEN, ACT_CREATE, ACT_RENAME, ACT_DELETE, ACT_PATH, ACT_SHORTCUT,
-       ACT_REFRESH, ACT_UP, ACT_BACK, ACT_FORWARD, ACT_CLEAR, ACT_COPY, ACT_PASTE, ACT_SELECT };
+       ACT_REFRESH, ACT_UP, ACT_BACK, ACT_FORWARD, ACT_CTRL=256 };
 
 // Explicit destinations may share an app instance. Opening an app ID alone
 // restores that window without resetting its page.

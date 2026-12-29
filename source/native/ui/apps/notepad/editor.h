@@ -12,18 +12,9 @@ static Scroll note_scroll(Bounds b){
     if(pad.prompt)return (Scroll){0};
     return scroll_rows(b,b.y+NOTE_TOP,NOTE_STEP,note_rows(b),1+note_row(str_count(pad.text)),&pad.offset,0);
 }
-static void note_visible(void){
-    int row=note_row(pad.caret.pos),rows=note_rows(desk.windows[APP_NOTEPAD].b);
-    if(pad.offset>row)pad.offset=row;
-    if(pad.offset+rows<=row)pad.offset=row-rows+1;
-}
-static void note_action(int a){
-    switch(a){
-    case 0:if(pad.dirty)pad.prompt=NOTE_NEW;else note_reset();break;
-    case 1:if(pad.dirty)note_status("Save this document first.");else nav_open(GO_HOME);break;
-    case 2:if(*pad.path)note_save(pad.path);else note_save_as();break;
-    case 3:note_save_as();break;
-    }
+static void note_write(int save_as){
+    if(save_as||!*pad.path)note_save_as();
+    else note_save(pad.path);
 }
 static void note_confirm(void){
     int op=pad.prompt;
@@ -45,7 +36,7 @@ static void note_key(int k,int mods){
     int ctrl=mods&MOD_CTRL,shift=mods&MOD_SHIFT;
     if(pad.prompt){
         if(mods&KEY_REPEAT)return;
-        if(ctrl&&k==HID_S&&pad.prompt<NOTE_HELP&&pad.prompt!=NOTE_SAVE){pad.prompt=0;note_action(2);return;}
+        if(ctrl&&k==HID_S&&pad.prompt<NOTE_HELP&&pad.prompt!=NOTE_SAVE){pad.prompt=0;note_write(0);return;}
         if(k==HID_ESC){pad.prompt=0;pad.status[0]=0;}
         else if(k==HID_ENTER||k==HID_KP_ENTER)note_confirm();
         else if(pad.prompt==NOTE_SAVE)line_edit(&pad.filename,pad.name,PATH_CAP,k,mods);
@@ -55,9 +46,9 @@ static void note_key(int k,int mods){
     if(ctrl&&(k==HID_EQUAL||k==HID_KP_PLUS)){note_zoom(2);return;}
     if(ctrl&&(k==HID_MINUS||k==HID_KP_MINUS)){note_zoom(-2);return;}
     if(ctrl&&k==HID_0){note_zoom(0);return;}
-    if(ctrl&&k==HID_N){note_action(0);return;}
-    if(ctrl&&k==HID_O){note_action(1);return;}
-    if(ctrl&&k==HID_S){note_action(shift?3:2);return;}
+    if(ctrl&&k==HID_N){if(pad.dirty)pad.prompt=NOTE_NEW;else note_reset();return;}
+    if(ctrl&&k==HID_O){if(pad.dirty)note_status("Save this document first.");else nav_open(GO_HOME);return;}
+    if(ctrl&&k==HID_S){note_write(shift);return;}
     unsigned p=pad.caret.pos;
     if(k==HID_HOME||k==HID_END||k==HID_UP||k==HID_DOWN||k==HID_PAGE_UP||k==HID_PAGE_DOWN){
         if(k==HID_HOME)p=ctrl?0:note_start(p);
@@ -84,7 +75,7 @@ static void note_key(int k,int mods){
         }
         if(str_count(pad.text)==NOTE_CAP)note_status("8 KiB limit");
     }
-    note_visible();
+    pad.offset=reveal_row(pad.offset,note_row(pad.caret.pos),note_rows(desk.windows[APP_NOTEPAD].b));
 }
 static unsigned note_at_row(int row){
     unsigned p=0;

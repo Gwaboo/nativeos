@@ -54,14 +54,14 @@ static const char *disk_select(DiskPlan *p,const DiskIO *io,unsigned index,uint6
     if(!id||!guid||dp_zero(id,16)||dp_zero(guid,16)||same_bytes(id,guid,16))
         return "Invalid disk or partition ID.";
     for(unsigned i=0;i<DP_ENTRIES;i++)
-        if(same_bytes(p->before.entries+i*128+16,guid,16))return "Duplicate partition ID.";
+        if(same_bytes(p->before.part[i].guid,guid,16))return "Duplicate partition ID.";
     if(!dp_map_same(p,io,&p->before))return "Partition map changed. Refresh and select again.";
     if(p->blank&&!dp_blank(p,io))return "Disk is unreadable or contains data. No changes made.";
     DiskFat f;
     uint64_t start=gap->first,base=0,count=0;
     if(gap->shrink){
-        const uint8_t *e=p->before.entries+(gap->shrink-1)*128;
-        base=u64le(e+32);count=u64le(e+40)+1-base;
+        const DiskPart *e=&p->before.part[gap->shrink-1];
+        base=e->first;count=e->last+1-base;
         start=dp_down(base+count)-sectors;
         if(!dp_fat(p,io,base,count,&f)||dp_crc(&f,sizeof f)!=gap->proof||
            start<base+dp_minimum(&f))return "FAT32 allocation changed. Refresh and select again.";
@@ -74,12 +74,12 @@ static const char *disk_select(DiskPlan *p,const DiskIO *io,unsigned index,uint6
     if(p->shrink){
         p->original=f;
         dp_reduce(p);
-        dp_put64(p->after.entries+(p->shrink-1)*128+40,start-1);
+        p->after.part[p->shrink-1].last=start-1;
     }
-    uint8_t *e=p->after.entries+(p->part-1)*128;
-    __builtin_memcpy(e,dp_esp,16);__builtin_memcpy(e+16,guid,16);
-    dp_put64(e+32,p->first);dp_put64(e+40,p->first+p->count-1);
-    for(unsigned i=0;i<8;i++)e[56+i*2]=(uint8_t)"NativeOS"[i];
+    DiskPart *e=&p->after.part[p->part-1];
+    *e=(DiskPart){.first=start,.last=start+sectors-1,.name=u"NativeOS"};
+    __builtin_memcpy(e->type,dp_esp,16);
+    __builtin_memcpy(e->guid,guid,16);
     uint32_t crc=dp_crc(p->after.entries,sizeof p->after.entries);
     for(unsigned i=0;i<2;i++){
         uint8_t *h=p->after.header[i];

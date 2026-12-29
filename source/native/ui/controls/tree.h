@@ -33,8 +33,7 @@ static Scroll tree_scroll(Tree *t,Bounds area){
 }
 static void tree_reveal(Tree *t,Bounds area){
     Scroll s=tree_scroll(t,area);
-    if(t->selected<s.top)scroll_to(s,t->selected);
-    if(t->selected>=s.top+s.rows)scroll_to(s,t->selected-s.rows+1);
+    t->offset=reveal_row(s.top,t->selected,s.rows);
 }
 // Restore expansion, selection and viewport by key after model changes.
 // A deliberate scroll away from the selected item should survive a refresh.
@@ -72,13 +71,11 @@ static int tree_key(Tree *t,Bounds area,int key){
         else if(branch)t->selected++;
         break;
     case HID_ENTER:case HID_KP_ENTER:case HID_SPACE:tree_toggle(t,area);break;
-    case HID_HOME:t->selected=0;break;
-    case HID_END:t->selected=t->visible-1;break;
-    case HID_UP:t->selected--;break;
-    case HID_DOWN:t->selected++;break;
-    case HID_PAGE_UP:t->selected-=area.h/TREE_PITCH;break;
-    case HID_PAGE_DOWN:t->selected+=area.h/TREE_PITCH;break;
-    default:return 0;
+    default:{
+        int at=row_key(key,t->selected,area.h/TREE_PITCH,t->visible-1);
+        if(at<0)return 0;
+        t->selected=at;
+    }
     }
     t->selected=clamp_value(t->selected,0,t->visible-1);
     tree_reveal(t,area);return 1;

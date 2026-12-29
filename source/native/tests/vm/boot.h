@@ -1111,7 +1111,12 @@ static void vm_check(void){
     CHECKJOB(speed_pages[2][AP_TIMER_COUNT/4]>=2);
     if(turbo_state!=TURBO_SKIPPED)stop("Unexpected VM Turbo change");
     const char *ht="0123456789abcdef";
-    UINT32 info[16]={0};lab_storage(info);
+    // The VM trace is a fixed fixture format, independent of the SSH text report.
+    const BootDisk *disk=&nv.vol.disk;
+    const UINT32 info[]={nv.stage,nv.err,nv.id,nv.ns,disk->bytes,(UINT32)disk->blocks,
+        disk->blocks>>32,nv.read_count,disk->part,(UINT32)disk->count,nv.vol.spc,
+        nv.vol.bytes[0],nv.vol.bytes[1],nv.vol.bytes[2],nv.vol.native_crc,nv.pci};
+    _Static_assert(sizeof info==16*sizeof(UINT32),"VM storage trace");
     // Refuse a live file without ejecting media, then close the remaining
     // USB disk and the real emulated NVMe controller on the desktop task.
     if(ws_open("/efi/EFI/NVTest.txt",1,&h)||!power_request(2)||power_request(1))

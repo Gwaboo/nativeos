@@ -102,15 +102,16 @@ static void install_free(InstallMedia *m){
     if(m->app)FreePool(m->app);
     if(m->wall)FreePool(m->wall);
 }
-static int install_copy(EFI_LOADED_IMAGE *src,const InstallTarget *selected){
+static int install_copy(EFI_LOADED_IMAGE *src,const SetupVolume *selected){
     InstallMedia media={0};
-    EFI_FILE_HANDLE root=install_load(src,&media)?setup_reopen(selected,NULL,NULL):NULL;
+    SetupVolume fresh;
+    EFI_FILE_HANDLE root=install_load(src,&media)?setup_volume(selected->disk.device,&fresh,NULL,selected):NULL;
     // Publish the bootable file last. No raw sector writes, partition edits,
     // BootOrder changes, replacement of pre-existing files or copied keys.
     int ok=root&&write_new(root,L"\\workspace",NULL,0)&&
        write_new(root,L"\\EFI",NULL,0)&&write_new(root,L"\\EFI\\NativeOS",NULL,0)&&
        write_new(root,L"\\EFI\\BOOT",NULL,0)&&
-       write_new(root,PROFILE_FILE,&selected->profile,sizeof(selected->profile))&&
+       write_new(root,PROFILE_FILE,&fresh.disk.profile,sizeof fresh.disk.profile)&&
        write_new(root,SYSTEM_BASE,&media.base,sizeof media.base)&&
        (!media.wall||write_new(root,PLATFORM_WALLPAPER,media.wall,INSTALL_WALL_BYTES))&&
        (!seed_size||write_new(root,L"\\workspace\\native.cat",seed_data,seed_size))&&
@@ -129,8 +130,8 @@ static int setup_install(EFI_LOADED_IMAGE *src){
         setup_pause();
         return 0;
     }
-    InstallTarget targets[SETUP_TARGETS]={0};
-    unsigned found=setup_targets(targets,NULL,NULL,0);
+    SetupVolume targets[SETUP_TARGETS];
+    unsigned found=setup_targets(targets,NULL,0);
     if(!found){
         setup_note(L"   No eligible target. No changes made.\r\n\r\n"
               L"   Prepared volumes need an empty FAT32 ESP labelled NATIVEOS.\r\n");
@@ -139,10 +140,10 @@ static int setup_install(EFI_LOADED_IMAGE *src){
     CHAR16 key=setup_key(0);
     if(key=='D')return drive_install(src);
     if(key<'1'||key>'0'+found)return 0;
-    InstallTarget *t=targets+(key-'1');
+    SetupVolume *t=targets+(key-'1');
     setup_note(L"\r\n   Target %c   NATIVEOS    %g\r\n"
           L"   Create EFI\\BOOT\\BOOTX64.EFI, EFI\\NativeOS and workspace.\r\n"
-          L"   Existing partitions and boot order stay unchanged.\r\n",key,t->profile.guid);
+          L"   Existing partitions and boot order stay unchanged.\r\n",key,t->disk.profile.guid);
     if(!setup_confirm(L"INSTALL"))return 0;
     setup_title(L"Install   /   Save");
     setup_note(L"\r\n   Copying and verifying...\r\n");
@@ -152,7 +153,7 @@ static int setup_install(EFI_LOADED_IMAGE *src){
         setup_pause();
         return 0;
     }
-    setup_complete(&t->profile);
+    setup_complete(&t->disk.profile);
     return 1;
 }
 static EFI_STATUS setup_menu(EFI_LOADED_IMAGE *src,EFI_HANDLE win){

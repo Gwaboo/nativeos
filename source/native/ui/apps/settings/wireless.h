@@ -11,15 +11,12 @@ static int wireless_key(int key,int mods){
     }
     if(!wlan.count)return 0;
     Scroll s=wireless_scroll(settings_body(desk.windows[APP_SETTINGS].b));
-    if(key==HID_UP||key==HID_DOWN||key==HID_PAGE_UP||key==HID_PAGE_DOWN){
-        int step=key==HID_UP||key==HID_DOWN?1:s.rows;
-        int i=(int)wlan.selected+(key==HID_UP||key==HID_PAGE_UP?-step:step);
-        i=clamp_value(i,0,wlan.count-1);wlan.selected=i;
-        if(i<s.top)scroll_to(s,i);
-        if(i>=s.top+s.rows)scroll_to(s,i-s.rows+1);
-        return 1;
-    }
-    return 0;
+    if(key==HID_HOME||key==HID_END)return 0; // Navigate Settings sections.
+    int i=row_key(key,wlan.selected,s.rows,wlan.count-1);
+    if(i<0)return 0;
+    wlan.selected=i;
+    wlan.top=reveal_row(s.top,i,s.rows);
+    return 1;
 }
 static void wireless_click(Bounds b,int x,int y){
     if(contains(button_rect(b,scan_button),x,y)){wifi_load(WIFI_UI_SCAN);return;}

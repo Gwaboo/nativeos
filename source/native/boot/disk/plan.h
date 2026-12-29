@@ -15,9 +15,11 @@ typedef struct {
 } DiskIO;
 typedef struct {
     uint8_t type[16],guid[16];
-    uint64_t first,last;
-    unsigned number;
+    uint64_t first,last,attributes;
+    uint16_t name[36];
 } DiskPart;
+_Static_assert(__BYTE_ORDER__==__ORDER_LITTLE_ENDIAN__&&sizeof(DiskPart)==128&&
+               offsetof(DiskPart,first)==32&&offsetof(DiskPart,name)==56,"GPT entry layout");
 typedef struct {
     uint64_t first,count;
     unsigned shrink;           // Existing partition number, 0 for a gap.
@@ -25,7 +27,8 @@ typedef struct {
 } DiskGap;
 enum { DP_ALIGN=2048, DP_MIN=131072, DP_ENTRIES=128, DP_TABLE=32, DP_BATCH=128 };
 typedef struct {
-    uint8_t mbr[512],header[2][512],entries[DP_TABLE*512];
+    uint8_t mbr[512],header[2][512];
+    union { uint8_t entries[DP_TABLE*512]; DiskPart part[DP_ENTRIES]; };
 } DiskMap;
 typedef struct {
     uint8_t boot[2][512],info[2][512];
@@ -60,15 +63,6 @@ static int dp_read(const DiskIO *io,uint64_t lba,unsigned n,uint8_t *b){
 }
 static int dp_same(DiskPlan *p,const DiskIO *io,uint64_t lba,unsigned n,const uint8_t *b){
     return dp_read(io,lba,n,p->scratch)&&same_bytes(p->scratch,b,n*512);
-}
-static inline int disk_part(const DiskPlan *p,unsigned number,DiskPart *out){
-    if(!p||!out||!number||number>DP_ENTRIES)return 0;
-    const DiskMap *map=p->phase==DP_SAVED?&p->after:&p->before;
-    const uint8_t *e=map->entries+(number-1)*128;
-    if(dp_zero(e,16))return 0;
-    __builtin_memcpy(out->type,e,16);__builtin_memcpy(out->guid,e+16,16);
-    out->number=number;out->first=u64le(e+32);out->last=u64le(e+40);
-    return 1;
 }
 // UEFI 2.10 §5.3. A hybrid MBR, orphaned entry data or disagreeing GPT
 // copies require recovery outside this installer. Never guess which wins.
@@ -115,37 +109,37 @@ static const char *disk_scan(DiskPlan *p,const DiskIO *io){
         unsigned used=0;
         uint64_t lo=u64le(m->header[0]+40),hi=u64le(m->header[0]+48);
         for(unsigned i=0;i<DP_ENTRIES;i++){
-            const uint8_t *e=m->entries+i*128;
-            if(dp_zero(e,16)){
-                if(!dp_zero(e+16,112))return "Unallocated GPT entry contains metadata.";
+            const DiskPart *e=m->part+i;
+            if(dp_zero(e->type,16)){
+                if(!dp_zero((const uint8_t *)e,sizeof *e))return "Unallocated GPT entry contains metadata.";
                 if(!p->part)p->part=i+1;
                 continue;
             }
-            uint64_t a=u64le(e+32),b=u64le(e+40);
-            if(a<lo||b>hi||a>b||dp_zero(e+16,16)||same_bytes(e+16,m->header[0]+56,16))
+            uint64_t a=e->first,b=e->last;
+            if(a<lo||b>hi||a>b||dp_zero(e->guid,16)||same_bytes(e->guid,m->header[0]+56,16))
                 return "Invalid GPT partition range or identity.";
             for(unsigned j=0;j<used;j++){
-                const uint8_t *v=m->entries+order[j]*128;
-                if(same_bytes(v+16,e+16,16))return "Duplicate GPT partition identity.";
-                if(a<=u64le(v+40)&&b>=u64le(v+32))return "Overlapping GPT partitions.";
+                const DiskPart *v=m->part+order[j];
+                if(same_bytes(v->guid,e->guid,16))return "Duplicate GPT partition identity.";
+                if(a<=v->last&&b>=v->first)return "Overlapping GPT partitions.";
             }
             unsigned j=used++;
-            while(j&&u64le(m->entries+order[j-1]*128+32)>a){order[j]=order[j-1];j--;}
+            while(j&&m->part[order[j-1]].first>a){order[j]=order[j-1];j--;}
             order[j]=(uint8_t)i;
         }
         if(p->part){
             uint64_t next=lo;
             for(unsigned j=0;j<used;j++){
-                const uint8_t *e=m->entries+order[j]*128;
-                dp_add(p,next,u64le(e+32),0,0);
-                next=u64le(e+40)+1;
+                const DiskPart *e=m->part+order[j];
+                dp_add(p,next,e->first,0,0);
+                next=e->last+1;
             }
             dp_add(p,next,hi+1,0,0);
             // Show existing free extents before any plan that needs a resize.
             for(unsigned j=0;j<used;j++){
-                const uint8_t *e=m->entries+order[j]*128;
-                if(!same_bytes(e,dp_data,16)||u64le(e+48))continue;
-                uint64_t first=u64le(e+32),end=u64le(e+40)+1;
+                const DiskPart *e=m->part+order[j];
+                if(!same_bytes(e->type,dp_data,16)||e->attributes)continue;
+                uint64_t first=e->first,end=e->last+1;
                 if(end-first<2*DP_MIN||end-first>UINT32_MAX)continue;
                 DiskFat f;
                 if(!dp_fat(p,io,first,end-first,&f))continue;
