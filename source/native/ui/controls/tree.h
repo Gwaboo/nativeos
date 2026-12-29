@@ -1,7 +1,10 @@
 // Preorder rows with stable application keys. Only visible indices scroll.
 // Text and properties stay with the application, never in the control.
 enum { TREE_CAP=424,TREE_PITCH=24,TREE_INDENT=18 };
-typedef struct {uint64_t key;unsigned char depth,open;} TreeNode;
+// Keys use at most 56 bits. A refresh keeps the old tree on the stack
+// while the new one is built, so each node occupies one machine word.
+typedef struct {uint64_t key:56,depth:7,open:1;} TreeNode;
+_Static_assert(sizeof(TreeNode)==8,"tree node layout");
 typedef struct {
     TreeNode nodes[TREE_CAP];
     uint16_t rows[TREE_CAP];
@@ -70,7 +73,7 @@ static int tree_key(Tree *t,Bounds area,int key){
         if(branch&&!n->open)tree_toggle(t,area);
         else if(branch)t->selected++;
         break;
-    case HID_ENTER:case HID_KP_ENTER:case HID_SPACE:tree_toggle(t,area);break;
+    case HID_ENTER:case HID_SPACE:tree_toggle(t,area);break;
     default:{
         int at=row_key(key,t->selected,area.h/TREE_PITCH,t->visible-1);
         if(at<0)return 0;

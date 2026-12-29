@@ -42,6 +42,16 @@ static int row_key(int key,int at,int rows,int last){
     }
     return clamp_value(at,0,last);
 }
+// Start, desktop icons and Settings wrap from the last item to the first.
+static int cycle_row(int *pos,int count,int key,int mods){
+    if(key==HID_HOME)*pos=0;
+    else if(key==HID_END)*pos=count-1;
+    else if(key==HID_UP||key==HID_DOWN||key==HID_TAB){
+        int back=key==HID_UP||(key==HID_TAB&&(mods&MOD_SHIFT));
+        *pos=*pos<0?(back?count-1:0):(*pos+(back?count-1:1))%count;
+    }else return 0;
+    return 1;
+}
 static int reveal_row(int top,int row,int rows){
     return clamp_value(top,row-rows+1,row);
 }

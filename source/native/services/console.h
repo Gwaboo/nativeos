@@ -30,12 +30,6 @@ static int new_seed(UINT64 seed[4]){
     for(unsigned i=0;i<4;i++)((volatile UINT64 *)seed)[i]=0;
     return 0;
 }
-void lab_stats(UINT32 *s){
-    s[0]=wired.addr;s[1]=cpu_leaf(1,0).b>>24;s[2]=screen.width;s[3]=screen.height;
-    s[4]=link_mbps();s[5]=acks;
-    s[6]=frames;s[7]=sent;s[8]=dropped;s[9]=overflows;s[10]=icmp_out;s[11]=panel.mhz;
-    s[12]=dma_coherent;s[13]=swaps;s[14]=flush_lines;s[15]=tx_busy;
-}
 void lab_display(UINT32 event){
     if(event<2)panel.ssh=event+1;
     if(event==2||event==3)panel.identify=event==2;

@@ -9,11 +9,13 @@ static const unsigned char *elapsed_payload(unsigned version,unsigned *length){
 }
 // The reviewed distribution pin permits the same release on a different
 // host compiler. Signing a catalogue grants no authority to add code pins.
-static inline int elapsed_matches(unsigned version,const unsigned char *bytes,unsigned length){
+static inline const unsigned char *elapsed_pin(unsigned version,const unsigned char *bytes,unsigned length){
     unsigned n;
     const unsigned char *pin=elapsed_payload(version,&n);
     if(!pin||!bytes)return 0;
-    if(n==length&&!__builtin_memcmp(bytes,pin,n))return 1;
-    return version==2&&length==sizeof elapsed_release_v2&&!__builtin_memcmp(bytes,elapsed_release_v2,length);
+    if(n==length&&!__builtin_memcmp(bytes,pin,n))return pin;
+    if(version==2&&length==sizeof elapsed_release_v2&&
+       !__builtin_memcmp(bytes,elapsed_release_v2,length))return elapsed_release_v2;
+    return 0;
 }
 #endif

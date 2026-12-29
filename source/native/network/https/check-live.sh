@@ -5,7 +5,9 @@ cd "$(dirname "$0")/../.."
 d=${BUILD_DIR:-build/portable}
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-gcc -O2 -I. -Wno-deprecated-declarations tests/network/web_live.c boot/stack.S \
+gcc -O2 -I. -Wall -Wextra -Werror tests/network/tls_lifetime.c "$d/https.o" "$d/libbearssl.a" -o "$tmp/lifetime"
+"$tmp/lifetime"
+gcc -O2 -I. -I"$d" -Wno-deprecated-declarations tests/network/web_live.c boot/stack.S \
     filesystem/workspace.c filesystem/fatfs/ff.c "$d/nt.o" \
     "${CARGO_TARGET_DIR:-build/cargo}/release/liblabconsole.a" "$d/https.o" "$d/libbearssl.a" \
     $(pkg-config --cflags --libs slirp) -o "$tmp/web"

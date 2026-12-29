@@ -86,7 +86,7 @@ static void store_key(int key,int mods){
     if(mods&(KEY_REPEAT|MOD_SHORTCUT))return;
     if(key==HID_UP)store_selected=(store_selected+STORE_ROWS-1)%STORE_ROWS;
     if(key==HID_DOWN||key==HID_TAB)store_selected=(store_selected+1)%STORE_ROWS;
-    if(key==HID_ENTER||key==HID_KP_ENTER)store_choose(store_selected,0);
+    if(key==HID_ENTER)store_choose(store_selected,0);
     if(key==HID_I)store_choose(store_selected,1);
     if(key==HID_DELETE)store_choose(store_selected,2);
     if(key==HID_R)store_choose(0,3);

@@ -10,8 +10,7 @@ unsafe extern "C" {
     fn lab_web_start() -> u32;
     fn lab_web_route(target: u32, port: u16) -> i32;
     fn lab_web_finish(failure: u32);
-    fn nt_walltime() -> u64;
-    fn native_tls_begin(seed: *const u8, now: u64) -> i32;
+    fn native_tls_begin(seed: *const u8) -> i32;
     fn native_tls_io(ptr: *mut *mut u8, len: *mut u32) -> i32;
     fn native_tls_ack(op: i32, count: u32);
 }
@@ -144,7 +143,7 @@ impl Client {
                 }
                 let mut entropy = [0u8; 32];
                 rng.fill_bytes(&mut entropy);
-                let ready = unsafe { native_tls_begin(entropy.as_ptr(), nt_walltime()) };
+                let ready = unsafe { native_tls_begin(entropy.as_ptr()) };
                 entropy.zeroize();
                 if ready != 1 {
                     return Err(4);

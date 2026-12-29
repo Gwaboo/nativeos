@@ -83,7 +83,7 @@ static const char *disk_select(DiskPlan *p,const DiskIO *io,unsigned index,uint6
     uint32_t crc=dp_crc(p->after.entries,sizeof p->after.entries);
     for(unsigned i=0;i<2;i++){
         uint8_t *h=p->after.header[i];
-        dp_put32(h+88,crc);dp_put32(h+16,dp_header_crc(h));
+        dp_put32(h+88,crc);dp_put32(h+16,gpt_checksum(h,92));
     }
     if(!dp_check_headers(&p->after,p->blocks))return "Invalid proposed GPT.";
     p->seal=dp_seal(p);p->phase=DP_SELECTED;
@@ -104,7 +104,7 @@ static unsigned dp_edits(DiskPlan *p,DiskEdit *edits){
             edits[n++]=(DiskEdit){base,1,o->boot[i],v->boot[i]};
         }
     }
-    // UEFI §5.3.2. Write and verify the backup before touching the primary.
+    // UEFI Â§5.3.2. Write and verify the backup before touching the primary.
     const DiskMap *a=&p->before,*b=&p->after;
     for(unsigned j=0;j<2;j++){
         unsigned i=1-j;

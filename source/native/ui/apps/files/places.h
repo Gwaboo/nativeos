@@ -3,7 +3,8 @@
 #define DESKTOP_PATH HOME_PATH "/Desktop"
 #define TRASH_PATH HOME_PATH "/Trash"
 static const char *const mounts[]={HOME_PATH,"/efi","/usb","/usb2","/usb3","/usb4","/usb5","/usb6","/usb7","/usb8"};
-static const char *const personal[]={"Desktop","Documents","Downloads","Music","Pictures","Videos","Trash"};
+static const char *const personal[]={DESKTOP_PATH,HOME_PATH "/Documents",HOME_PATH "/Downloads",
+    HOME_PATH "/Music",HOME_PATH "/Pictures",HOME_PATH "/Videos",TRASH_PATH};
 enum { MOUNTS=sizeof mounts/sizeof mounts[0], PERSONAL=sizeof personal/sizeof personal[0],
        DRIVE_STEP=90,DESK_FILES=16 };
 typedef struct {
@@ -28,7 +29,7 @@ static int mount_id(const char *s){
     for(int i=0;i<MOUNTS;i++)if(under_path(s,mounts[i]))return i;
     return -1;
 }
-static int computer(void){return same_text(browser.path,"/");}
+static int computer(void){return same_text(file_path(),"/");}
 static int row_height(void){return computer()?DRIVE_STEP:32;}
 // The virtual roots and volume_space both read cached metadata, even
 // while another client owns the volume. Never open a directory here.
@@ -42,14 +43,8 @@ static DriveView drive_view(unsigned i){
     }
     return d;
 }
-static void personal_path(char *p,int i){
-    append_text(append_text(p,HOME_PATH "/"),personal[i]);
-}
 static int standard_place(const char *s){
-    char path[64];
-    for(int i=0;i<PERSONAL;i++){
-        personal_path(path,i);if(same_text(s,path))return 1;
-    }
+    for(int i=0;i<PERSONAL;i++)if(same_text(s,personal[i]))return 1;
     return 0;
 }
 static int next_item(unsigned h,Item *item){
@@ -75,9 +70,8 @@ static void places_start(void){
     refresh_devices();
     if(!file_devices[0].rw||!ws_idle())return;
     for(int i=0;i<PERSONAL;i++){
-        char path[64];unsigned a[3];
-        personal_path(path,i);
-        if(ws_stat(path,0,a)==2)ws_change(14,path,NULL);
+        unsigned a[3];
+        if(ws_stat(personal[i],0,a)==2)ws_change(14,personal[i],NULL);
     }
     refresh_desktop();
 }
@@ -102,13 +96,12 @@ static int icon_at(Bounds area,int x,int y){
     return row<rows&&id<desktop_entries()?id:-1;
 }
 static int file_read_link(const char *path,char *dst){
-    unsigned h,n=0;
-    if(!ws_idle()||ws_open(path,1,&h))return 0;
-    int r=ws_io(h,0,0,(uint8_t *)dst,PATH_CAP,&n);
-    if(ws_close(h)||r>1||!n||n>=PATH_CAP)return 0;
+    if(!ws_idle())return 0;
+    int n=file_transfer(path,1,dst,PATH_CAP);
+    if(n<=0||n==PATH_CAP)return 0;
     while(n&&(dst[n-1]=='\r'||dst[n-1]=='\n'))n--;
     dst[n]=0;
-    for(unsigned i=0;i<n;i++)if(dst[i]<32||dst[i]>126)return 0;
+    for(int i=0;i<n;i++)if(dst[i]<32||dst[i]>126)return 0;
     return under_path(dst,HOME_PATH);
 }
 static int is_shortcut(const char *name){

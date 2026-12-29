@@ -16,7 +16,6 @@ static inline unsigned simd_mask(unsigned leaf1,unsigned leaf7,uint64_t xcr0){
     return SIMD_SSE2|SIMD_AVX|((leaf7&32)?SIMD_AVX2:0)|((leaf1&4096)?SIMD_FMA:0);
 }
 void simd_setup(Simd *out);
-void worker_enter(uint8_t *page);
 unsigned worker_step(uint8_t *page);
 void copy_select(unsigned features);
 #endif

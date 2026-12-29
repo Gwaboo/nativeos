@@ -6,7 +6,8 @@ static struct {
     int prompt,offset,dirty,crlf,conflict,source,executable;
     unsigned revision;
 } pad;
-static char note_io[NOTE_CAP+1];
+// Files previews and Notepad transfers finish on the same desktop task.
+static char document_buffer[NOTE_CAP+1];
 static void note_status(const char *s){copy_text(pad.status,sizeof pad.status,s);}
 static void note_reset(void){
     pad.text[0]=pad.saved[0]=pad.path[0]=pad.status[0]=0;
@@ -24,24 +25,23 @@ static int text_name(const char *s){
            same_text(type,"h")||same_text(type,"log")||same_text(type,"ini")||same_text(type,"napp");
 }
 static int note_read(const char *path){
-    unsigned a[3],h,n=0;
+    unsigned a[3];
     if(!ws_idle()||ws_stat(path,0,a)||a[2]||a[0]>NOTE_CAP||(a[1]&0170000)!=0100000||
-       ws_open(path,1,&h))return 0;
-    int r=ws_io(h,0,0,(uint8_t *)note_io,NOTE_CAP,&n);
-    if(ws_close(h)||r>1||n!=a[0])return 0;
+       file_transfer(path,1,document_buffer,NOTE_CAP)!=(int)a[0])return 0;
+    unsigned n=a[0];
     for(unsigned i=0;i<n;i++){
-        unsigned char c=note_io[i];
-        if(c=='\r'&&i+1<n&&note_io[i+1]=='\n')continue;
+        unsigned char c=document_buffer[i];
+        if(c=='\r'&&i+1<n&&document_buffer[i+1]=='\n')continue;
         if(c!='\n'&&c!='\t'&&(c<32||c>126))return 0;
     }
-    note_io[n]=0;return 1;
+    document_buffer[n]=0;return 1;
 }
 // Recheck only after a writer closes or a name changes, and again at
 // commit. A revision is an invalidation hint, not proof of a conflict.
 static void note_check(void){
     if(!*pad.path||pad.revision==ws_revision(0)||!ws_idle())return;
     pad.revision=ws_revision(0);
-    int mismatch=!note_read(pad.path)||!same_text(note_io,pad.saved);
+    int mismatch=!note_read(pad.path)||!same_text(document_buffer,pad.saved);
     if(mismatch!=pad.conflict){pad.conflict=mismatch;desk.dirty=1;}
 }
 static int note_open(const char *path){
@@ -51,9 +51,9 @@ static int note_open(const char *path){
     }
     if(!note_read(path))return 0;
     note_reset();
-    copy_text(pad.path,PATH_CAP,path);copy_text(pad.saved,sizeof pad.saved,note_io);
+    copy_text(pad.path,PATH_CAP,path);copy_text(pad.saved,sizeof pad.saved,document_buffer);
     char *p=pad.text;
-    for(const char *s=note_io;*s;s++){
+    for(const char *s=document_buffer;*s;s++){
         if(*s=='\r')pad.crlf=1;else *p++=*s;
     }
     *p=0;nav_open(APP_NOTEPAD);return 1;
@@ -93,16 +93,17 @@ static inline int nx64_path(const char *p){return p&&nx64_name(p)&&note_home_pat
 // Write a new sibling first, reject stale documents, then swap by rename.
 // Neither temporary name can replace an existing file.
 static int note_publish(const char *dst,uint8_t *data,unsigned len,int replace){
-    unsigned h,n=0,a[3];
+    unsigned a[3];
     if(!replace&&ws_stat(dst,0,a)!=2){note_status("Name unavailable. Choose another name.");return 0;}
     char tmp[PATH_CAP],old[PATH_CAP];
     append_text(append_text(tmp,dst),".new");
     append_text(append_text(old,dst),".prev");
-    if((replace&&ws_stat(old,0,a)!=2)||ws_open(tmp,2|8|32,&h)){
-        note_status("Could not stage save. Check the folder and free space.");return 0;
+    int r=replace&&ws_stat(old,0,a)!=2?FILE_NO_HANDLE:file_transfer(tmp,2|8|32,data,len);
+    if(r<0){
+        note_status(r==FILE_NO_HANDLE?"Could not stage save. Check the folder and free space.":
+                                      "Write failed. Original retained. Check .new file.");
+        return 0;
     }
-    int r=ws_io(h,1,0,data,len,&n);
-    if(ws_close(h)||r||n!=len){note_status("Write failed. Original retained. Check .new file.");return 0;}
     if(replace&&ws_change(18,dst,old)){
         note_status("Original retained. New text is in .new.");return 0;
     }
@@ -120,36 +121,24 @@ static void note_commit(const char *dst){
     int replace=*pad.path&&same_text(dst,pad.path);
     if(!note_path(dst)){note_status("Choose a text document under Home.");return;}
     if(!ws_idle()){note_status("Storage busy. Try again.");return;}
-    if(replace&&(!note_read(dst)||!same_text(note_io,pad.saved))){
+    if(replace&&(!note_read(dst)||!same_text(document_buffer,pad.saved))){
         note_status("File changed on disk. Use Save as.");return;
     }
     for(const char *s=pad.text;*s;s++){
         unsigned add=pad.crlf&&*s=='\n'?2:1;
         if(len+add>NOTE_CAP){note_status("File exceeds 8 KiB. Shorten it before saving.");return;}
-        if(add==2)note_io[len++]='\r';
-        note_io[len++]=*s;
+        if(add==2)document_buffer[len++]='\r';
+        document_buffer[len++]=*s;
     }
-    note_io[len]=0;
-    if(!note_publish(dst,(uint8_t *)note_io,len,replace))return;
-    copy_text(pad.saved,sizeof pad.saved,note_io);
+    document_buffer[len]=0;
+    if(!note_publish(dst,(uint8_t *)document_buffer,len,replace))return;
+    copy_text(pad.saved,sizeof pad.saved,document_buffer);
     if(!replace)copy_text(pad.path,PATH_CAP,dst);
     pad.dirty=pad.prompt=pad.conflict=0;pad.revision=ws_revision(0);
 }
-static void note_save_begin(void){
-#if !__STDC_HOSTED__
-    extern void ws_save_begin(void);
-    ws_save_begin();
-#endif
-}
-static void note_save_end(void){
-#if !__STDC_HOSTED__
-    extern void ws_save_end(void);
-    ws_save_end();
-#endif
-}
 static void note_save(const char *dst){
-    note_save_begin();
+    ws_save_begin();
     note_commit(dst);
-    note_save_end();
+    ws_save_end();
     if(!pad.dirty&&!pad.prompt&&shown(APP_FILES)&&browser.mode==FILE_LIST)file_list();
 }

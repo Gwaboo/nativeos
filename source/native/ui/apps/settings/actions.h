@@ -110,7 +110,7 @@ static void settings_key(int key,int mods){
     if(key==HID_ESC){win_action(APP_SETTINGS,WIN_CLOSE);return;}
     if(desk.section==SEC_DEVICES&&!(mods&(MOD_ALT|MOD_CTRL))){
         if(key==HID_S&&!(mods&(KEY_REPEAT|MOD_SHORTCUT))){store_focus(device_package());return;}
-        if((mods&KEY_REPEAT)&&(key==HID_SPACE||key==HID_ENTER||key==HID_KP_ENTER))return;
+        if((mods&KEY_REPEAT)&&(key==HID_SPACE||key==HID_ENTER))return;
         if(tree_key(&manager.tree,device_area(desk.windows[APP_SETTINGS].b),key))return;
     }
     if(desk.section==SEC_ABOUT&&!(mods&(MOD_ALT|MOD_CTRL))){
@@ -122,12 +122,10 @@ static void settings_key(int key,int mods){
         if(scroll_key(about_scroll(b),key)){about.next=0;return;}
     }
     if(desk.section==SEC_WIFI&&!(mods&(MOD_ALT|MOD_CTRL))&&wireless_key(key,mods))return;
-    if(key==HID_HOME)select_section(SEC_SYSTEM);
-    else if(key==HID_END)select_section(SECTIONS-1);
-    else if(key==HID_DOWN||key==HID_UP||key==HID_TAB||key==HID_PAGE_UP||key==HID_PAGE_DOWN){
-        int back=key==HID_UP||key==HID_PAGE_UP||(key==HID_TAB&&(mods&MOD_SHIFT));
-        select_section((desk.section+(back?SECTIONS-1:1))%SECTIONS);
-    }else if((mods&MOD_ALT)&&(key==HID_LEFT||key==HID_RIGHT))settings_history(key==HID_RIGHT);
+    int section=desk.section;
+    int row_keycode=key==HID_PAGE_UP?HID_UP:key==HID_PAGE_DOWN?HID_DOWN:key;
+    if(cycle_row(&section,SECTIONS,row_keycode,mods))select_section(section);
+    else if((mods&MOD_ALT)&&(key==HID_LEFT||key==HID_RIGHT))settings_history(key==HID_RIGHT);
     else if(desk.section==SEC_DISPLAY){
         display_key(key,mods);
         if(key==HID_A)settings_action(WALL_ALPINE);
@@ -135,7 +133,7 @@ static void settings_key(int key,int mods){
         if(key==HID_C)settings_action(TOGGLE_CLOCK);
         if(key==HID_B&&!(mods&(KEY_REPEAT|MOD_SHORTCUT)))settings_action(SCREEN_SAVER);
     }else if(desk.section==SEC_SOUND)sound_key(key,mods);
-    else if(key==HID_ENTER||key==HID_KP_ENTER){
+    else if(key==HID_ENTER){
         if(desk.section==SEC_SYSTEM||desk.section==SEC_CPU)settings_action(OPEN_MONITOR);
         if(desk.section==SEC_STORAGE)settings_action(OPEN_FILES);
     }else if(UI_FREQ_CONTROL&&desk.section==SEC_CPU){

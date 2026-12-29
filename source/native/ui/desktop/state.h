@@ -50,22 +50,21 @@ static struct {
 
 static int clamp_value(int a,int lo,int hi){return a<lo?lo:a>hi?hi:a;}
 static int hit(int x,int y,int a,int b,int w,int h){return x>=a&&x<a+w&&y>=b&&y<b+h;}
-static int same_text(const char *a,const char *b){
-    while(*a&&*a==*b){a++;b++;}return *a==*b;
-}
+static int same_text(const char *a,const char *b){return !__builtin_strcmp(a,b);}
 static int begins(const char *s,const char *p){
     while(*p&&*p==*s){p++;s++;}return !*p;
 }
-static unsigned str_count(const char *s){unsigned n=0;while(s[n])n++;return n;}
+static unsigned str_count(const char *s){return __builtin_strlen(s);}
 static char *copy_text(char *dst,unsigned cap,const char *s){
     if(!cap)return dst;
     while(*s&&--cap)*dst++=*s++;
     *dst=0;return dst;
 }
-static void ui_ip(char *s){
+static char *ui_ip(char *s){
     static const char *const phase[]={"Starting","No link","DHCP offer","DHCP request","DHCP retry","","No adapter"};
-    if(panel.phase!=NET_ONLINE){append_text(s,phase[panel.phase]);return;}
+    if(panel.phase!=NET_ONLINE)return append_text(s,phase[panel.phase]);
     for(int i=3;i>=0;i--){s=number(s,(panel.ip>>(8*i))&255);if(i)*s++='.';}
+    return s;
 }
 static int shown(int i){
     return i>=0&&i<APPS&&desk.windows[i].visible&&!desk.windows[i].minimized;

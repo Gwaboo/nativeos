@@ -255,7 +255,7 @@ static void display_key(int key,int mods){
     if(mods&KEY_REPEAT)return;
     if(key==HID_V||key==HID_H)mode_step(key==HID_H,(mods&MOD_SHIFT)?-1:1);
     if(key==HID_M)display_primary();
-    if(key==HID_ENTER||key==HID_KP_ENTER){
+    if(key==HID_ENTER){
         if(mode_pending())mode_apply();
         else display_primary();
     }

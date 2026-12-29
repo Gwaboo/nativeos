@@ -37,6 +37,9 @@ int main(void){
     match=0;assert(start_turbo(1)==TURBO_SKIPPED);match=1;
     wrong_sku=1;assert(start_turbo(1)==TURBO_SKIPPED);wrong_sku=0;
     assert(!writes&&!reads);
+    assert(!speed_request(SPEED_NONE,31,1));
+    assert(!speed_request(SPEED_MOCK,32,1));
+    assert(speed_request(SPEED_MOCK,31,1)==31&&!reads);
     request=0x100000c00ULL;
     turbo_state=start_turbo(1);
     assert(turbo_state==TURBO_ENABLED&&value==0x850889&&writes==1);
@@ -56,6 +59,8 @@ int main(void){
         assert(lab_frequency(n,state)&&state[0]==n);
         assert((request&~0xff00ULL)==(n==800?0x500000005ULL:0x400000005ULL));
     }
+    assert(speed_request(SPEED_LEGACY,8,1)==8&&request==0x500000805ULL);
+    assert(speed_request(SPEED_LEGACY,31,1)==31&&request==0x400001f05ULL);
     speed_caps=0x080c191f;
     hwp_value=0x40080000000ULL;
     for(unsigned n=800;n<=3100;n+=100){
@@ -63,7 +68,9 @@ int main(void){
         assert(hwp_value==(0x80000000u|((n/100)*0x10101u)));
     }
     assert(!lab_frequency(3200,state));
+    assert(speed_request(SPEED_HWP,9,1)==9&&hwp_value==0x80090909);
     blocked=1;
+    assert(!speed_request(SPEED_LEGACY,8,1)&&!speed_request(SPEED_HWP,25,1));
     assert(!lab_frequency(1500,state));
     speed_caps=0;
     assert(!lab_frequency(1500,state));

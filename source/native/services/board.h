@@ -1,5 +1,11 @@
 // Bounded diagnostics and USB eject. No raw addresses accepted from the network.
+// Keep report formatting compact. Measurement kernels retain -O3.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#endif
 #include "reports/format.h"
+#include "reports/monitor.h"
 #include "reports/store.h"
 #include "reports/storage.h"
 #include "reports/dma.h"
@@ -47,7 +53,6 @@ static int memory_check(void){
     if(b)pages_put(b);
     return ok&&before==available;
 }
-#include "core/timers/calendar.h"
 static void rtc_report(Report *r){
     EFI_TIME t;
     if(!wall_calendar(ticks(),&t)){SAY("RTC unavailable\r\n");return;}
@@ -81,6 +86,9 @@ static void board_report(Report *r){
 #include "reports/desktop.h"
 #include "reports/gpu.h"
 #include "reports/usb.h"
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
 #include "reports/latency.h"
 #include "reports/io_test.h"
 #include "reports/copy_bench.h"

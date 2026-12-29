@@ -19,12 +19,29 @@ static int device_msix_target(volatile UINT32 *entry,unsigned id,UINT16 vector){
     entry[0]=address;entry[1]=0;entry[2]=vector;
     return entry[0]==address&&!entry[1]&&entry[2]==vector;
 }
+// Conventional MSI has different data offsets for 32- and 64-bit targets.
+static void msi_unmask(UINT32 key,unsigned at,unsigned control){
+    unsigned mask=at+((control&128)?16:12);
+    if(control&256)pci_write32(key,mask,pci_read(key,mask)&~1u);
+}
+static int msi_install(UINT32 key,unsigned at,unsigned control,unsigned id,UINT16 vector,int unmask){
+    if(control&1)return 0;
+    unsigned data=at+((control&128)?12:8);
+    UINT32 address=0xfee00000u|(id<<12);
+    pci_write32(key,at+4,address);
+    if(control&128)pci_write32(key,at+8,0);
+    pci_write16(key,data,vector);
+    if(unmask)msi_unmask(key,at,control);
+    if(pci_read(key,at+4)!=address||(pci_read(key,data)&65535)!=vector)return 0;
+    pci_write16(key,at+2,(control&~0x70u)|1);
+    return (pci_read(key,at)>>16)&1;
+}
 // Install a single MSI or MSI-X entry zero while the device is quiescent.
 // The caller enables interrupts at the source after its rings are ready.
 static int device_vector(Device *d,UINT16 vector){
     unsigned id=cpu_leaf(1,0).b>>24;
     if(!d||id>=255||(pci_read(d->key,4)&6)!=6)return 0;
-    UINT32 key=d->key,address=0xfee00000u|(id<<12);
+    UINT32 key=d->key;
     unsigned x=d->msix,m=d->msi;
     if((x&&(pci_read(key,x)>>31))||(m&&(pci_read(key,m)&0x10000)))return 0;
     if(x&&x<=0xf4){
@@ -40,22 +57,11 @@ static int device_vector(Device *d,UINT16 vector){
         }
     }
     if(!m||m>0xe8)return 0;
-    unsigned c=pci_read(key,m)>>16,data=m+((c&128)?12:8);
-    pci_write32(key,m+4,address);
-    if(c&128)pci_write32(key,m+8,0);
-    pci_write16(key,data,vector);
-
-    if(pci_read(key,m+4)!=address||(pci_read(key,data)&65535)!=vector)return 0;
-    pci_write16(key,m+2,(c&~0x70u)|1);
-    return (pci_read(key,m)>>16)&1;
+    return msi_install(key,m,pci_read(key,m)>>16,id,vector,0);
 }
 static void unmask_device_vector(Device *d,unsigned mode){
     if(mode==2){
         volatile UINT32 *entry=device_msix_slot(d,0);
         if(entry){entry[3]=0;(void)entry[3];}
-    }else{
-        unsigned c=pci_read(d->key,d->msi)>>16;
-        unsigned mask=d->msi+((c&128)?16:12);
-        if(c&256)pci_write32(d->key,mask,pci_read(d->key,mask)&~1u);
-    }
+    }else msi_unmask(d->key,d->msi,pci_read(d->key,d->msi)>>16);
 }

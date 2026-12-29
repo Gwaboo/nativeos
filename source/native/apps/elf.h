@@ -2,11 +2,8 @@
 // compiled Elapsed objects. No general linking, imports or relocations.
 #ifndef NATIVE_ELAPSED_ELF_H
 #define NATIVE_ELAPSED_ELF_H
-#include <elf.h>
 #include "../design/native.h"
-#include "pins.h"
 enum { APP_PAGE=4096, APP_STATE=16 };
-_Static_assert(sizeof(Elf64_Ehdr)==64&&sizeof(Elf64_Shdr)==64&&sizeof(Elf64_Sym)==24,"ELF64");
 typedef struct {
     _Alignas(16) NativeAppInfo info;
     unsigned text,length;
@@ -15,6 +12,11 @@ static int app_compatible(const NativeAppInfo *m){
     return m->bytes==sizeof *m&&m->major==N_APP_MAJOR&&m->min_minor<=N_APP_MINOR&&
         !(m->required&~(uint64_t)(N_TEXT|N_ALARM))&&!m->reserved&&m->state_bytes<=APP_STATE;
 }
+// Parse each immutable object on the build host. The startup image needs
+// only the verified descriptor and an exact match against the complete pin.
+#if defined(APP_PIN_BUILD)||defined(APP_PIN_TEST)
+#include <elf.h>
+_Static_assert(sizeof(Elf64_Ehdr)==64&&sizeof(Elf64_Shdr)==64&&sizeof(Elf64_Sym)==24,"ELF64");
 static int app_string(const uint8_t *bytes,const Elf64_Shdr *strings,unsigned at,const char *s){
     while(at<strings->sh_size){
         if(bytes[strings->sh_offset+at++]!=(uint8_t)*s)return 0;
@@ -79,15 +81,23 @@ static int app_parse(const uint8_t *bytes,unsigned length,AppImage *out){
     *out=(AppImage){info,(unsigned)s[1].sh_offset,(unsigned)s[1].sh_size};
     return 1;
 }
+#endif
+#ifndef APP_PIN_BUILD
+#include "pins.h"
 // Copy only after the complete, host-owned file matches a pinned version.
 // No storage address or mutable package record survives this operation.
 static int app_load(const uint8_t *bytes,unsigned n,unsigned version,uint8_t *page,AppImage *image){
-    if(n>APP_PAGE||!page||((uintptr_t)page&(APP_PAGE-1))||!elapsed_matches(version,bytes,n))return 0;
-    if(!app_parse(bytes,n,image))return 0;
-    __builtin_memcpy(page,bytes+image->text,image->length);
+    if(n>APP_PAGE||!page||((uintptr_t)page&(APP_PAGE-1)))return 0;
+    const uint8_t *pin=elapsed_pin(version,bytes,n);
+    if(!pin)return 0;
+    *image=pin==elapsed_v1?(AppImage)ELAPSED_ONE:
+           pin==elapsed_v2?(AppImage)ELAPSED_TWO:(AppImage)ELAPSED_RELEASE;
+    if(!app_compatible(&image->info)||!image->length||image->text>=n||image->length>n-image->text)return 0;
+    __builtin_memcpy(page,pin+image->text,image->length);
     // Serialise instruction fetch when reusing a previously executed slot.
     unsigned leaf=0;
     __asm__ volatile("cpuid":"+a"(leaf)::"rbx","rcx","rdx","memory");
     return 1;
 }
+#endif
 #endif

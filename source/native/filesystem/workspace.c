@@ -113,12 +113,7 @@ int ws_mount(void){
         if(f_mkdir("/workspace")!=FR_OK)return 0;
         const uint8_t *catalogue;
         unsigned n=portable_seed(&catalogue);
-        if(n){
-            FIL file;UINT done=0;
-            if(f_open(&file,"/workspace/native.cat",FA_CREATE_NEW|FA_WRITE)!=FR_OK)return 0;
-            FRESULT r=f_write(&file,catalogue,n,&done);
-            if(f_close(&file)!=FR_OK||r!=FR_OK||done!=n)return 0;
-        }
+        if(n&&!install_file(&(InstallFile){"/workspace/native.cat",catalogue,n},0,NULL))return 0;
     }
     ready=f_stat("/workspace",&f)==FR_OK&&(f.fattrib&AM_DIR);
 #else

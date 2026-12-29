@@ -5,12 +5,12 @@ static void note_zoom(int delta){note_size=delta?clamp_value(note_size+delta,16,
 static unsigned note_start(unsigned p){while(p&&pad.text[p-1]!='\n')p--;return p;}
 static unsigned note_end(unsigned p){while(pad.text[p]&&pad.text[p]!='\n')p++;return p;}
 static int note_row(unsigned p){
-    int r=0;for(unsigned i=0;i<p;i++)r+=pad.text[i]=='\n';return r;
+    int r=0;for(unsigned i=0;i<p&&pad.text[i];i++)r+=pad.text[i]=='\n';return r;
 }
 static int note_rows(Bounds b){return clamp_value((b.h-NOTE_TOP-32)/NOTE_STEP,1,NOTE_ROWS);}
 static Scroll note_scroll(Bounds b){
     if(pad.prompt)return (Scroll){0};
-    return scroll_rows(b,b.y+NOTE_TOP,NOTE_STEP,note_rows(b),1+note_row(str_count(pad.text)),&pad.offset,0);
+    return scroll_rows(b,b.y+NOTE_TOP,NOTE_STEP,note_rows(b),1+note_row(NOTE_CAP),&pad.offset,0);
 }
 static void note_write(int save_as){
     if(save_as||!*pad.path)note_save_as();
@@ -38,7 +38,7 @@ static void note_key(int k,int mods){
         if(mods&KEY_REPEAT)return;
         if(ctrl&&k==HID_S&&pad.prompt<NOTE_HELP&&pad.prompt!=NOTE_SAVE){pad.prompt=0;note_write(0);return;}
         if(k==HID_ESC){pad.prompt=0;pad.status[0]=0;}
-        else if(k==HID_ENTER||k==HID_KP_ENTER)note_confirm();
+        else if(k==HID_ENTER)note_confirm();
         else if(pad.prompt==NOTE_SAVE)line_edit(&pad.filename,pad.name,PATH_CAP,k,mods);
         return;
     }
@@ -68,12 +68,12 @@ static void note_key(int k,int mods){
     }else{
         unsigned n=str_count(pad.text);
         char old=pad.text[p];
-        line_edit(&pad.caret,pad.text,sizeof pad.text,k,mods);
-        if(n!=str_count(pad.text)||old!=pad.text[p]||(!ctrl&&p!=pad.caret.pos&&k!=HID_LEFT&&k!=HID_RIGHT)||
+        unsigned length=line_edit(&pad.caret,pad.text,sizeof pad.text,k,mods);
+        if(n!=length||old!=pad.text[p]||(!ctrl&&p!=pad.caret.pos&&k!=HID_LEFT&&k!=HID_RIGHT)||
            (ctrl&&k==HID_V)||(shift&&k==HID_INSERT)){
             pad.dirty=1;pad.status[0]=0;
         }
-        if(str_count(pad.text)==NOTE_CAP)note_status("8 KiB limit");
+        if(length==NOTE_CAP)note_status("8 KiB limit");
     }
     pad.offset=reveal_row(pad.offset,note_row(pad.caret.pos),note_rows(desk.windows[APP_NOTEPAD].b));
 }
@@ -165,8 +165,8 @@ static int draw_note(Bounds b){
     label(b.x+15,b.y+b.h-10,b.x+b.w-190,15,warn?WARM:DESK_DIM,warn?"File changed on disk. Use Save as.":*pad.status?pad.status:*pad.path?pad.path:"Plain text");
     label(b.x+b.w-178,b.y+b.h-10,b.x+b.w-20,15,DESK_DIM,pos);
     if(!pad.prompt)return 1;
-    Bounds d=window_dialog(b);begin_layer();
-    box(d.x-1,d.y-1,d.w+2,d.h+2,DESK_EDGE);box(d.x,d.y,d.w,d.h,DESK_BAR);
+    begin_layer();
+    Bounds d=dialog_frame(b);
     if(pad.prompt==NOTE_C_RESULT||pad.prompt==NOTE_C_GUIDE){
         note_result_dialog(d);return 1;
     }
@@ -179,12 +179,9 @@ static int draw_note(Bounds b){
     }
     int save=pad.prompt==NOTE_SAVE;
     label(d.x+18,d.y+33,d.x+d.w-14,19,FG,save?(pad.executable?"Build new x86-64 file":"Save as"):"Discard unsaved changes?");
-    if(save){
-        box(d.x+18,d.y+53,504,36,BG);
-        draw_edit(pad.filename,pad.name,d.x+26,d.y+78,d.x+515,17,1);
-    }else label(d.x+18,d.y+72,d.x+512,17,DESK_DIM,"Esc to cancel. Ctrl+S saves your document.");
-    paint_button(d,dialog_buttons[DIALOG_CANCEL],"Cancel",!save);
-    paint_button(d,dialog_buttons[DIALOG_APPLY],save?(pad.executable?"Build":"Save"):"Discard",save);
+    if(save)dialog_field(d,pad.filename,pad.name,1);
+    else label(d.x+18,d.y+72,d.x+512,17,DESK_DIM,"Esc to cancel. Ctrl+S saves your document.");
+    dialog_actions(d,save?(pad.executable?"Build":"Save"):"Discard",save);
     return 1;
 }
 static int note_modal(void){return pad.prompt!=0;}

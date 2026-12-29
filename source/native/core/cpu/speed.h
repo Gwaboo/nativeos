@@ -122,22 +122,28 @@ static int worker_mapping(void){
     }
     UINT64 low=pages_get(1,1);
     if(!low)return 0;
-    const unsigned stack_pages=3;
-    UINT64 stacks=pages_get(3*stack_pages,0);
+    // Reserve each worker's three stack pages and a private IDT above
+    // its stack. No interrupt tables are stored in the EFI for idle slots.
+    enum { STACK_PAGES=3, WORKER_PAGES=STACK_PAGES+1 };
+    UINT64 stacks=pages_get(3*WORKER_PAGES,0);
     if(!stacks){pages_put(low);return 0;}
     cp((UINT8 *)(UINTN)low,(const UINT8 *)(UINTN)root,4096);
-    UINT32 nx=cpu_counter(0xc0000080)&0x800;
+    UINT32 nx=cpu_counter(0xc0000080)&0x800,bsp=cpu_leaf(1,0).b>>24;
     for(unsigned i=0;i<3;i++){
         volatile UINT32 *p=speed_pages[i];
         p[AP_PML4/4]=(UINT32)low;
         p[AP_NX/4]=nx;
         p[AP_FAR64/4]=(UINT32)(UINTN)p+AP_ENTRY64;
         p[(AP_FAR64+4)/4]=24;
-        UINT64 top=stacks+(i+1)*stack_pages*4096;
-        UINT64 entry=(UINTN)worker_enter,step=(UINTN)worker_step;
+        UINT64 top=stacks+(WORKER_PAGES*i+STACK_PAGES)*4096;
+        UINT64 entry=(UINTN)worker_enter,step=(UINTN)worker_step,request=(UINTN)speed_request;
         cp((UINT8 *)p+AP_STACK,(UINT8 *)&top,8);
         cp((UINT8 *)p+AP_ENTER,(UINT8 *)&entry,8);
         cp((UINT8 *)p+AP_STEP,(UINT8 *)&step,8);
+        cp((UINT8 *)p+AP_REQUEST,(UINT8 *)&request,8);
+        p[AP_BSP_ID/4]=bsp;
+        p[AP_TIMER_MODE/4]=tsc_mode?2:1;
+        p[AP_LAPIC_HZ/4]=lapic_hz;
     }
     return 1;
 }
@@ -150,12 +156,9 @@ static int workers_ticking(void *ctx){
 }
 static __attribute__((cold)) void speed_init(int test){
     if(!clock_ready||!speed_pages[2])return;
-    int control=!test&&(perf_result&255)==PERF_REQUEST&&(perf_result>>24)&&
-                (turbo_state==TURBO_ENABLED||turbo_state==TURBO_ALREADY);
+    int control=!test&&speed_allowed();
     if(!worker_mapping())return;
-    worker_clocks();
-    // Mode 0 is frequency-neutral. Only the VM uses mode 3 for mock replies.
-    for(unsigned i=0;i<3;i++)speed_pages[i][AP_SPEED_MODE/4]=test?3:control;
+    for(unsigned i=0;i<3;i++)speed_pages[i][AP_SPEED_MODE/4]=test?SPEED_MOCK:control;
     if(!speed_all(control||test?31:0)||
        io_probe(workers_ticking,NULL,NULL,ticks()+ticks_ms(100),ticks_ms(1))!=IO_DONE)return;
     speed_ready=1;
@@ -165,7 +168,7 @@ static __attribute__((cold)) void speed_init(int test){
     __asm__ volatile("wrmsr"::"c"(0x770),"a"(1),"d"(0):"memory");
     if(!(cpu_counter(0x770)&1))return;
     speed_caps=(UINT32)cpu_counter(0x771);
-    for(unsigned i=0;i<3;i++)speed_pages[i][AP_SPEED_MODE/4]=2;
+    for(unsigned i=0;i<3;i++)speed_pages[i][AP_SPEED_MODE/4]=SPEED_HWP;
     UINT32 state[4]={0};
     apply_frequency(3100,state);
 }

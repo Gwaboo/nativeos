@@ -124,7 +124,7 @@ static void terminal_run(void){
             terminal_line("Native " NATIVE_VERSION "   /   Bare metal   /   Boot services exited");
             append_text(number(append_text(v,"Uptime "),desk.up)," s");terminal_line(v);
         }
-        ui_ip(v);p=append_text(v+str_count(v),"   ");p=number(p,panel.mbps);
+        p=number(append_text(ui_ip(v),"   "),panel.mbps);
         p=append_text(p," Mbps   RX ");p=number(p,desk.rx);number(append_text(p,"   TX "),desk.tx);terminal_line(v);
     }else if(same_text(s,"fs")){
         for(int i=0;i<4;i++)if(panel.total[i]){
@@ -165,7 +165,7 @@ static int terminal_close(void){
 }
 static void terminal_key(int k,int mods){
     if(k==HID_ESC&&!term.input[0]){win_action(APP_CONSOLE,WIN_CLOSE);return;}
-    if(k==HID_ENTER||k==HID_KP_ENTER)terminal_run();
+    if(k==HID_ENTER)terminal_run();
     else if(k==HID_UP||k==HID_DOWN||k==HID_ESC){
         copy_text(term.input,sizeof term.input,k==HID_UP?term.previous:"");edit_reset(&term.editor,term.input,0);
     }

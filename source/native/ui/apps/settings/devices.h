@@ -3,15 +3,15 @@
 enum { HW_ROOT=1,HW_CPU,HW_RAM,HW_DISPLAY,HW_NET,HW_STORAGE,HW_USB,HW_SOUND,HW_SYSTEM,
        HW_CORE=32,HW_DIMM=64,HW_PCI=128,HW_PORT=256 };
 enum {HW_MONITORS=HW_SYSTEM+1};
-#define HW_MONITOR_KEY (1ULL<<62)
+#define HW_MONITOR_KEY (1ULL<<40)
+_Static_assert(HW_PCI_LIMIT<=4096,"port key fits below monitor keys");
 _Static_assert(TREE_CAP>=HW_PCI_LIMIT+HW_USB_LIMIT+MODULE_LIMIT+4+HW_MONITORS+DISPLAY_MAX,"hardware tree");
 static const char *const device_groups[]={"","Computer","Processors","Memory","Display adapters",
     "Network adapters","Storage controllers","USB controllers","Audio","System devices"};
 static struct {
     Tree tree;
     unsigned media,outputs,usb,counts[HW_SYSTEM+1],cached,overflow;
-    uint64_t slot_key[HW_USB_LIMIT];
-    uint16_t slot_index[HW_USB_LIMIT];
+    struct {uint64_t key:40,index:24;} slot[HW_USB_LIMIT];
 } manager;
 static const UiMonitor *device_monitor(uint64_t key){
     for(unsigned i=0;i<displays.count;i++)
@@ -34,8 +34,8 @@ static uint64_t port_key(UsbInfo u){return ((uint64_t)u.controller<<28)|(u.port<
 // Look up just the requested slot. Verify its path again before display
 // in case a device disappeared between the USB event and the next UI tick.
 static UsbInfo port_info(uint64_t key){
-    for(unsigned i=0;i<manager.cached;i++)if(manager.slot_key[i]==key){
-        UsbInfo u=hw_usb(manager.slot_index[i]);
+    for(unsigned i=0;i<manager.cached;i++)if(manager.slot[i].key==key){
+        UsbInfo u=hw_usb(manager.slot[i].index);
         if(u.port&&port_key(u)==key)return u;
     }
     return (UsbInfo){0};
@@ -48,7 +48,7 @@ static Scroll device_scroll(Bounds b){return tree_scroll(&manager.tree,device_ar
 static void device_usb(Tree *t,unsigned root,unsigned parent,unsigned depth){
     if(depth>USB_HOPS)return;
     for(unsigned i=0;i<manager.cached;i++){
-        uint64_t key=manager.slot_key[i];unsigned route=key&0xfffff;
+        uint64_t key=manager.slot[i].key;unsigned route=key&0xfffff;
         // The initial lookup matches a controller. Below it the root
         // includes the port, so identical routes on other ports stay separate.
         if(!depth){
@@ -65,8 +65,8 @@ static void device_snapshot(void){
         UsbInfo u=hw_usb(i);
         if(!u.port)continue;
         if(manager.cached==HW_USB_LIMIT){manager.overflow++;continue;}
-        manager.slot_index[manager.cached]=i;
-        manager.slot_key[manager.cached++]=port_key(u);
+        manager.slot[manager.cached].index=i;
+        manager.slot[manager.cached++].key=port_key(u);
     }
 }
 // Rebuild the index only on first use and topology changes. Port paths are
@@ -80,10 +80,7 @@ static void device_refresh(void){
     unsigned char group[HW_PCI_LIMIT];
     unsigned total=hw_pci_count();
     device_snapshot();
-    for(unsigned i=0;i<total;i++){
-        PciInfo p=hw_pci(i);
-        group[i]=hardware_group(p.cls);
-    }
+    for(unsigned i=0;i<total;i++)group[i]=hardware_group(hw_pci(i).cls);
     tree_add(t,HW_ROOT,0,1);
     for(int g=HW_CPU;g<=HW_SYSTEM;g++){
         int start=t->count;

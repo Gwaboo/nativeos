@@ -72,7 +72,7 @@ static void publish(void){
     uint32_t crc=dp_crc(m->entries,sizeof m->entries);
     for(unsigned i=0;i<2;i++){
         uint8_t *h=m->header[i];
-        dp_put32(h+88,crc);dp_put32(h+16,dp_header_crc(h));
+        dp_put32(h+88,crc);dp_put32(h+16,gpt_checksum(h,92));
         memcpy(sector(i?BLOCKS-1:1),h,512);
         memcpy(sector(i?END:2),m->entries,sizeof m->entries);
     }

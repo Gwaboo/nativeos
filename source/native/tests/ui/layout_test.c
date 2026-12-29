@@ -31,6 +31,16 @@ static void nav_press(const NavPane *pane,Bounds b,int action){
     assert(nav_click(pane,b,r.x+r.w/2,r.y+r.h/2));
 }
 static void check_navigation(Bounds b){
+    for(int i=0;i<2*FILE_HISTORY;i++){
+        char path[32];number(append_text(path,"/workspace/dir"),i);
+        file_go(path);
+    }
+    for(int i=0;i<FILE_HISTORY;i++)file_history(-1);
+    assert(!files_enabled(NAV_BACK)&&same_text(file_path(),"/workspace/dir8"));
+    file_history(1);file_go("/workspace/new/");
+    assert(!files_enabled(NAV_NEXT)&&same_text(file_path(),"/workspace/new"));
+    file_history(-1);assert(same_text(file_path(),"/workspace/dir9"));
+
     Bounds field=nav_field(b);
     assert(field.x==b.x+SIDE&&field.w>0&&field.y>b.y+APP_TOP);
     assert(field.y+field.h<b.y+CONTENT_Y);
@@ -53,7 +63,7 @@ static void check_navigation(Bounds b){
     nav_press(&files_nav,b,NAV_UP); // Disabled Up must preserve forward history.
     assert(files_enabled(NAV_NEXT));
     nav_press(&files_nav,b,NAV_NEXT);
-    assert(same_text(browser.path,HOME_PATH)&&!files_enabled(NAV_NEXT));
+    assert(same_text(file_path(),HOME_PATH)&&!files_enabled(NAV_NEXT));
     nav_press(&files_nav,b,NAV_UP);assert(computer());
     browser.count=0;nav_press(&files_nav,b,NAV_ACTION);assert(browser.count==3);
     nav_press(&files_nav,b,NAV_PATH);assert(browser.mode==FILE_PATH);

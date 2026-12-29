@@ -98,18 +98,13 @@ static int link_changed(void){return link_status(RTL_INTR_STATUS());}
 static int nic_snooped(void){
     if(!policy.root||!dma_region(ring,sizeof(*ring))||pci_read(nic_key,0)!=RTL_ID||
        chip!=RTL_XID||(pci_read(nic_key,4)&0x100004)!=0x100000)return 0;
-    unsigned off=pci_read(nic_key,0x34)&255;
-    for(unsigned i=0;i<48&&off>=64&&off<=0xf4&&!(off&3);i++){
-        UINT32 cap=pci_read(nic_key,off);
-        if((cap&255)==0x10){
-            UINT16 ctl=pci_read(nic_key,off+8);
-            if(ctl==0xffff)return 0;
-            if(ctl&0x800)pci_write16(nic_key,off+8,ctl&~0x800u);
-            return !(pci_read(nic_key,off+8)&0x800);
-        }
-        off=(cap>>8)&255;
-    }
-    return 0;
+    PciCaps c=pci_caps(nic_key);
+    if(!c.complete||!c.express||c.express>0xf4)return 0;
+    unsigned off=c.express+8;
+    UINT16 ctl=pci_read(nic_key,off);
+    if(ctl==0xffff)return 0;
+    if(ctl&0x800)pci_write16(nic_key,off,ctl&~0x800u);
+    return !(pci_read(nic_key,off)&0x800);
 }
 static __attribute__((cold)) void nic_enable(UINT16 cmd){
     ring_cancel();

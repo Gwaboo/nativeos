@@ -97,9 +97,6 @@ static int nav_click(const NavPane *pane,Bounds b,int x,int y){
     }
     if(x>=b.x+SIDE)return 0;
     int i=side_at(b,x,y,SIDE_STEP,nav_rows(pane,b));
-    if(i>=0){
-        int selected=0;char name[NAV_TITLE];
-        if(pane->row(i,name,&selected))pane->select(i);
-    }
+    if(i>=0)pane->select(i);
     return 1;
 }

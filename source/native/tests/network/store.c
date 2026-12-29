@@ -140,7 +140,7 @@ int main(void){
     assert(store_action(0,1)&&store_installed(0)==1);
     unsigned len;
     const uint8_t *bytes=store_payload(0,&len);
-    assert(len==sizeof elapsed_v1&&eq(bytes,elapsed_v1,len));
+    assert(bytes==elapsed_v1&&len==sizeof elapsed_v1);
     assert(store_action(1,1));
     bytes=store_payload(1,&len);
     NativeCResult result;
@@ -157,6 +157,8 @@ int main(void){
     now=0;assert(!store_action(0,3));now=2000;assert(!store_action(0,3));now=1200;
     short_write=1;assert(!store_action(0,3)&&store_available(0)==1);
     assert(store_action(0,3)&&store_available(0)==2&&store_installed(0)==1);
+    assert(store_payload(0,&len)==elapsed_v1&&store_active[0].available==elapsed_v2);
+    assert(store_payload(1,&len)==bytes&&bytes!=store_active[1].available);
     assert(!unlink("usb/native.cat"));
     store_init();
     assert(store_available(0)==2&&store_installed(0)==1);
@@ -170,7 +172,7 @@ int main(void){
     assert(store_action(0,1)&&store_installed(0)==2);
     assert(!access("workspace/.native-apps/elapsed/state.1.stage.0",F_OK));
     bytes=store_payload(0,&len);
-    assert(len==sizeof elapsed_v2&&eq(bytes,elapsed_v2,len));
+    assert(bytes==elapsed_v2&&len==sizeof elapsed_v2);
     select_file("downgrade.cat","usb/native.cat");
     assert(!store_action(0,3)&&store_available(0)==2);
     select_file("reissued.cat","usb/native.cat");

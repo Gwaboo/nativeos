@@ -138,7 +138,7 @@ int main(int argc,char **argv){
     assert(!desk.menu&&foreground()==-1);
     report(&kb,128,7);report(&kb,0,0);assert(!desk.menu&&foreground()==APP_FILES);
     printf("PASS left/right GUI taps, held and repeated reports, mixed modifiers, Win+D and launcher Enter\n");
-    assert(same_text(browser.path,HOME_PATH));snap("Files");
+    assert(same_text(file_path(),HOME_PATH));snap("Files");
     key(HID_F8,0);assert(computer()&&browser.count==3);snap("Computer");
     key(40,0);key(81,0);key(81,0);key(81,0);key(40,0);assert(browser.mode==FILE_VIEW);
     key(41,0);key(63,0);assert(!desktop_charts());snap("Settings");
@@ -160,13 +160,13 @@ int main(int argc,char **argv){
     assert(abs(f->b.w-start.w-17)<=1&&abs(f->b.h-start.h-20)<=1);
     key(66,0);assert(foreground()==-1);click(138,task_y+17);assert(foreground()==APP_FILES);
     key(67,0);assert(f->full);key(67,0);assert(!f->full);
-    file_go("/");key(40,0);assert(same_text(browser.path,"/workspace"));
-    key(80,0);assert(same_text(browser.path,"/"));key(79,0);assert(same_text(browser.path,"/workspace"));
+    file_go("/");key(40,0);assert(same_text(file_path(),"/workspace"));
+    key(80,0);assert(same_text(file_path(),"/"));key(79,0);assert(same_text(file_path(),"/workspace"));
     key(17,1);key(27,0);key(40,0);assert(same_text(browser.status,"Change saved"));
     key(76,0);assert(browser.mode==FILE_REMOVE);key(41,0);assert(browser.mode==FILE_LIST);
     file_go("/efi");key(17,1);assert(browser.mode==FILE_LIST);
     opened=1;file_list();assert(browser.count==0&&opened==1);opened=0;
-    media++;desktop_tick();assert(same_text(browser.path,"/efi"));
+    media++;desktop_tick();assert(same_text(file_path(),"/efi"));
     key(60,0);key(11,0);key(8,0);key(15,0);key(19,0);key(40,0);
     assert(same_text(term.previous,"help"));snap("Console");
     key(61,0);key(62,0);key(63,0);assert(foreground()==APP_SETTINGS);
@@ -209,9 +209,9 @@ int main(int argc,char **argv){
         key(HID_ESC,0);assert(!desk.menu&&foreground()==i);
     }
     nav_request(7);assert(computer()&&foreground()==APP_FILES);
-    nav_request(1);assert(same_text(browser.path,HOME_PATH));
+    nav_request(1);assert(same_text(file_path(),HOME_PATH));
     file_go(DESKTOP_PATH);win_action(APP_FILES,WIN_MINIMIZE);nav_open(APP_FILES);
-    assert(same_text(browser.path,DESKTOP_PATH));
+    assert(same_text(file_path(),DESKTOP_PATH));
     nav_request(8);assert(foreground()==APP_NOTEPAD);
     puts("PASS shared menu bar, window caption, Alt mnemonics, keyboard traversal, pointer switching and commands");
     note_reset();
@@ -236,7 +236,7 @@ int main(int argc,char **argv){
     browser.count=16;browser.mode=FILE_LIST;
     for(int i=0;i<16;i++)memset(browser.items[i].name,'i',255),browser.items[i].name[255]=0;
     for(int i=0;i<APPS;i++)desk.windows[i].b=(Bounds){1,1,desktop_width-2,task_y-3};
-    memset(browser.path,'i',PATH_CAP-1);browser.path[PATH_CAP-1]=0;
+    memset(file_path(),'i',PATH_CAP-1);file_path()[PATH_CAP-1]=0;
     memset(term.input,'i',73);term.input[73]=0;
     panel.points=61;popup(MENU_START,7,task_y,0);desktop_draw();assert(panel_valid);
     for(int i=0;i<FILE_LINES;i++)memset(browser.preview[i],'i',72),browser.preview[i][72]=0;

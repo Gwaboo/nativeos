@@ -6,9 +6,7 @@
 #include <time.h>
 #include <errno.h>
 #include <stdarg.h>
-extern void *nt_pages(unsigned);
-extern void nt_release(void *);
-extern uint64_t nt_walltime(void);
+#include "../../core/host.h"
 typedef struct Chunk { size_t size; struct Chunk *next; } Chunk;
 enum { PAGES=2048 };
 typedef struct {Chunk *base,*head;} Heap;
@@ -16,7 +14,7 @@ static Heap heaps[8],*heap;
 int nt_heap(unsigned id){
     heap=heaps+id;
     if(!heap->base){
-        heap->base=nt_pages(PAGES);
+        heap->base=native_pages(PAGES);
         if(!heap->base)return 0;
         heap->head=heap->base;
         *heap->head=(Chunk){PAGES*4096-sizeof(Chunk),0};
@@ -24,7 +22,7 @@ int nt_heap(unsigned id){
     return 1;
 }
 void nt_drop(unsigned id){
-    if(heaps[id].base)nt_release(heaps[id].base);
+    if(heaps[id].base)native_release(heaps[id].base);
     heaps[id]=(Heap){0};
     heap=NULL;
 }
@@ -81,7 +79,7 @@ int n_strncmp(const char *a,const char *b,size_t n){
     return 0;
 }
 int n_time(int unused,struct timespec *ts){
-    (void)unused;ts->tv_sec=nt_walltime();ts->tv_nsec=0;return 0;
+    (void)unused;ts->tv_sec=native_walltime();ts->tv_nsec=0;return 0;
 }
 int n_ffs(int x){return __builtin_ffs(x);}
 unsigned n_major(uint64_t dev){return ((dev>>8)&4095)|((dev>>32)&0xfffff000);}

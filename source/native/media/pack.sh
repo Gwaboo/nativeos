@@ -30,8 +30,18 @@ if [[ -n ${NATIVE_SB_KEY:-} || -n ${NATIVE_SB_CERT:-} ]]; then
 fi
 img="$tmp/esp.img"
 mkdir "$tmp/iso"
-truncate -s 24M "$img"
-mkfs.fat --invariant -F16 -n NATIVELIVE "$img" >/dev/null
+# Size the shared USB/optical partition from the actual release. With 1 KiB
+# clusters, 5 MiB keeps even a wallpaper-free image above the FAT16 minimum.
+# Allow 256 KiB for both FATs, directories, the catalogue and update record.
+wall=${NATIVE_WALLPAPER:-build/Alpine.bgrx}
+payload=$(stat -c %s "$out/native.efi")
+if [[ -f "$wall" ]]; then
+    [[ $(stat -c %s "$wall") == 8294400 ]]
+    payload=$((payload+8294400))
+fi
+mib=$(((payload+262144+1048575)/1048576))
+truncate -s "$((mib<5?5:mib))M" "$img"
+mkfs.fat --invariant -F16 -s 2 -n NATIVELIVE "$img" >/dev/null
 mmd -i "$img" ::EFI ::EFI/BOOT ::EFI/NativeOS
 mcopy -i "$img" "$out/native.efi" ::EFI/BOOT/BOOTX64.EFI
 if [[ -n ${NATIVE_UPDATE_MANIFEST:-} ]]; then
@@ -41,11 +51,7 @@ fi
 mcopy -i "$img" packages/seed/native.cat ::EFI/NativeOS/Native.cat
 printf NATIVE21 > "$tmp/Live.txt"
 mcopy -i "$img" "$tmp/Live.txt" ::EFI/NativeOS/
-wall=${NATIVE_WALLPAPER:-build/Alpine.bgrx}
-if [[ -f "$wall" ]]; then
-    [[ $(stat -c %s "$wall") == 8294400 ]]
-    mcopy -i "$img" "$wall" ::EFI/NativeOS/Alpine.bgrx
-fi
+if [[ -f "$wall" ]]; then mcopy -i "$img" "$wall" ::EFI/NativeOS/Alpine.bgrx; fi
 fsck.fat -n "$img"
 cp media/README.md "$tmp/iso/README.TXT"
 cp media/updates.md "$tmp/iso/updates.md"

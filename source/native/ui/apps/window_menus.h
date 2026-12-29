@@ -57,8 +57,8 @@ static const MenuBar console_menus=MENU_MODEL(console_groups,window_command);
 enum { FILES_BROWSE, FILES_HOME, FILES_EXTERNAL, FILES_TRASH };
 static int files_context_kind(void){
     if(computer()||!data_folder()||browser.mode!=FILE_LIST)return FILES_BROWSE;
-    if(same_text(browser.path,TRASH_PATH))return FILES_TRASH;
-    return under_path(browser.path,HOME_PATH)?FILES_HOME:FILES_EXTERNAL;
+    if(same_text(file_path(),TRASH_PATH))return FILES_TRASH;
+    return under_path(file_path(),HOME_PATH)?FILES_HOME:FILES_EXTERNAL;
 }
 #define POPUP(rows,fn) (Popup){rows,sizeof(rows)/sizeof(rows[0]),fn}
 #define ITEM(text,cmd) {text,"",cmd}

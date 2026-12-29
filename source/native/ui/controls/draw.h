@@ -11,7 +11,8 @@ static void str(int x,int y,int sz,int fg,const char*s){
     label(x,y,1599,sz,fg,s);
 }
 static void stroke(int x,int y,int a,int b,int w,unsigned c){
-    int n=(a>x?a-x:x-a)+(b>y?b-y:y-b);
+    int wide=a>x?a-x:x-a,tall=b>y?b-y:y-b;
+    int n=wide==tall?wide:wide+tall;
     if(!n){box(x,y,w,w,c);return;}
     for(int i=0;i<=n;i++)box(x+i*(a-x)/n-w/2,y+i*(b-y)/n-w/2,w,w,c);
 }

@@ -151,7 +151,7 @@ static void check_nx64(void){
     // Simulate a selected row. Enter alone or repeated Enter cannot run it.
     desk.windows[APP_FILES].visible=1;nav_open(APP_FILES);
     browser.count=1;browser.sel=0;browser.revision=revision;browser.media=media;
-    strcpy(browser.path,HOME_PATH);strcpy(browser.items[0].name,"Local app.nx64");
+    strcpy(file_path(),HOME_PATH);strcpy(browser.items[0].name,"Local app.nx64");
     key_event(HID_ENTER,0);assert(files_modal()&&browser.cancel);
     key_event(HID_ENTER,0);assert(!files_modal()&&calls==2);
     key_event(HID_ENTER,0);key_event(HID_TAB,0);key_event(HID_ENTER,KEY_REPEAT);

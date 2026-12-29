@@ -10,6 +10,7 @@ mod store;
 mod web;
 use offload::offload;
 mod telemetry;
+use telemetry::Reading;
 mod wifi;
 
 /// Hash before the timer engine and device dispatcher start.
@@ -72,7 +73,6 @@ unsafe extern "C" {
     fn lab_board_command(s: *const u8, n: usize, local: i32) -> u32;
     fn lab_board_cancel(code: u32);
     fn lab_board(code: u32, dst: *mut u8, cap: u32) -> i32;
-    fn lab_irqs(data: *mut u64) -> u32;
     fn lab_listen();
     fn lab_service(resume: i32) -> i32;
     fn lab_transport(step: Option<unsafe extern "C" fn(*mut ()) -> u64>, arg: *mut ());
@@ -80,7 +80,6 @@ unsafe extern "C" {
     fn lab_release();
     fn lab_tx() -> *mut u8;
     fn lab_send(n: usize);
-    fn lab_stats(dst: *mut u32);
     fn lab_display(event: u32);
     fn lab_poweroff();
     fn lab_reboot();
@@ -206,16 +205,9 @@ enum Command<'a> {
     SelectWifi(&'a [u8]),
     Board(u32),
     Store(u8, u8),
-    Cpu,
+    Read(Reading),
     Freq(u32),
     Core(u8, u8),
-    Temp,
-    Limits,
-    Jitter,
-    IrqLatency,
-    Irq,
-    Status,
-    Net,
     Identify,
     Clear,
     Help,
@@ -247,9 +239,9 @@ fn parse(s: &str) -> Command<'_> {
                 && n % 100 == 0;
             Command::Freq(if ok { n } else { u32::MAX })
         }
-        "cpu" => Command::Cpu,
-        "limits" => Command::Limits,
-        "temp" => Command::Temp,
+        "cpu" => Command::Read(Reading::Cpu),
+        "limits" => Command::Read(Reading::Limits),
+        "temp" => Command::Read(Reading::Temp),
         t if t.starts_with("wifi select ") && (13..=44).contains(&t.len()) => {
             Command::SelectWifi(&t.as_bytes()[12..])
         }
@@ -264,11 +256,11 @@ fn parse(s: &str) -> Command<'_> {
             let base = if op == "eject" { 12 } else { 20 };
             Command::Board(base + index)
         }
-        "irq" | "clocks" => Command::Irq,
-        "jitter" => Command::Jitter,
-        "irq latency" => Command::IrqLatency,
-        "status" => Command::Status,
-        "net" => Command::Net,
+        "irq" | "clocks" => Command::Read(Reading::Irq),
+        "jitter" => Command::Read(Reading::Jitter),
+        "irq latency" => Command::Read(Reading::IrqLatency),
+        "status" => Command::Read(Reading::Status),
+        "net" => Command::Read(Reading::Net),
         "identify" => Command::Identify,
         "clear" => Command::Clear,
         "help" => Command::Help,
@@ -345,55 +337,6 @@ impl fmt::Write for Reply {
         Ok(())
     }
 }
-fn interrupt_report(out: &mut Reply) -> fmt::Result {
-    let mut a = [0u64; 19];
-    let late_timer = match unsafe { lab_irqs(a.as_mut_ptr()) } {
-        0 => "none",
-        1 => "load chart",
-        2 => "status refresh",
-        3 => "I/O test",
-        _ => "other",
-    };
-    let mode = match a[0] {
-        2 => "TSC deadline",
-        1 => "APIC countdown",
-        _ => "unavailable",
-    };
-    writeln!(out, "TSC {} Hz | one-shot timers {mode}\r", a[1])?;
-    writeln!(
-        out,
-        "Timer IRQs | core 0 {} | core 1 {} | core 2 {} | core 3 {}\r",
-        a[2], a[3], a[4], a[5]
-    )?;
-    writeln!(
-        out,
-        "RTL8168H {} | network IRQs {} | other {} | setup {}/4\r",
-        if a[8] == 4 { "MSI" } else { "polling" },
-        a[6],
-        a[7],
-        a[8]
-    )?;
-    writeln!(out, "xHCI USB IRQs {} | worker reply IRQs {}\r", a[12], a[18])?;
-    if a[1] != 0 {
-        writeln!(
-            out,
-            "Timer callbacks {} | late last {} ticks ({} ns) | max {} ticks ({} ns) | max callback {late_timer}\r",
-            a[15], a[16], telemetry::ns(a[16], a[1]), a[17], telemetry::ns(a[17], a[1])
-        )?;
-    }
-    writeln!(
-        out,
-        "Core 0 foreground IRQs {} | device and worker interrupts while active {}\r",
-        if a[13] != 0 { "enabled" } else { "disabled" },
-        a[14]
-    )?;
-    writeln!(
-        out,
-        "Core 0 always awake | IRQ waits {} | idle {} ms | fallback waits {}\r",
-        a[9], a[10], a[11]
-    )
-}
-
 // A batch parks for one turn. Keep the foreground runnable until it resumes.
 async fn yield_turn(runnable: &core::cell::Cell<bool>) {
     poll_fn(|_| {
@@ -426,17 +369,6 @@ async fn board_reply(code: u32, out: &mut Reply, runnable: &core::cell::Cell<boo
     out.finish_report(n);
 }
 
-fn stats_reply(cmd: Command<'_>, out: &mut Reply) -> fmt::Result {
-    let mut s = [0u32; 16];
-    unsafe { lab_stats(s.as_mut_ptr()) };
-    let ip = Ipv4Address::from(s[0].to_be_bytes());
-    if cmd == Command::Status {
-        write!(out,"NativeOS {} | UEFI boot services exited\r\nConsole on boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\nDesktop | core 0 active clock {}\r\n",native_version!(),s[1],unsafe{lab_time()}/1000,s[2],s[3],ip,telemetry::mhz(s[11] as u64))
-    } else {
-        write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\nDMA {} | RX/TX swaps {} | lines flushed {} | TX busy {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10],if s[12]!=0{"coherent"}else{"explicit sync"},s[13],s[14],s[15])
-    }
-}
-
 async fn answer(cmd: Command<'_>, runnable: &core::cell::Cell<bool>, out: &mut Reply) {
     let _=match cmd{
   Command::WifiJoin=>out.write_str("Use the encrypted provisioning channel.\r\n"),
@@ -446,11 +378,8 @@ async fn answer(cmd: Command<'_>, runnable: &core::cell::Cell<bool>, out: &mut R
   },
   Command::Board(code)=>{board_reply(code,out,runnable).await;Ok(())},
   Command::Store(index,op)=>{store::answer(index,op,out).await;Ok(())},
-  Command::Irq=>interrupt_report(out),
   Command::Core(id,op)=>cores::answer(id,op,out).await,
-  Command::Freq(mhz)=>telemetry::frequency(mhz,out).await,
-  Command::Cpu|Command::Temp|Command::Limits|Command::Jitter|Command::IrqLatency=>telemetry::answer(cmd,out).await,
-  Command::Status|Command::Net=>stats_reply(cmd,out),
+  Command::Read(_)|Command::Freq(_)=>telemetry::answer(cmd,out).await,
   Command::Identify=>{display(2);out.write_str("Identification banner on the local display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
   Command::Help=>out.write_str("store    list | refresh | install/update/remove NAME   See store list for names\r\ngpu      Connected monitors and hardware scanout\r\ndesktop  Display state or display, files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\ndriver check    Test bundled read-only PCI drivers\r\nio test  One second of paired read-only NVMe and USB checks\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Boot clock plus elapsed time\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Active clock and target where supported\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\nirq latency    Timer IRQ to foreground while awake, 100 ms\r\njitter   100 ms live timer lateness and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\ndma      NVMe queues | dma reads N (both), desktop N or remote N (0..3)\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart the computer\r\npoweroff Shut down\r\nidentify Show a banner on the local display\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
@@ -541,7 +470,7 @@ async fn serve<'a, 'b>(
 
 const READ_ONLY: &[u8] = b"Primary console busy. Read only: status, net, irq, help, exit.\r\n";
 fn observable(cmd: Command<'_>) -> bool {
-    matches!(cmd, Command::Status | Command::Net | Command::Irq | Command::Help | Command::Exit)
+    matches!(cmd, Command::Read(Reading::Status | Reading::Net | Reading::Irq) | Command::Help | Command::Exit)
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]

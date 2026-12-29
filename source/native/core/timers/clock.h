@@ -8,7 +8,6 @@
 #include "../cpu/page.h"
 typedef struct __attribute__((packed)){UINT16 limit;UINT64 base;} TablePtr;
 static UINT32 bsp_vectors[256][4] __attribute__((aligned(16)));
-static UINT32 ap_vectors[3][256][4] __attribute__((aligned(16)));
 static TablePtr native_table,firmware_table;
 volatile UINT32 device_pending,irq_waiting;
 volatile UINT64 irq_stamp;
@@ -23,18 +22,20 @@ static UINT32 lapic_hz;
 static UINT32 apic_read(unsigned reg){
     return wide_apic?(UINT32)cpu_counter(0x800+reg/16):local_apic[reg/4];
 }
-static void apic_write(unsigned reg,UINT32 val){
-    if(wide_apic)__asm__ volatile("wrmsr"::"c"(0x800+reg/16),"a"(val),"d"(0):"memory");
+static inline void local_write(unsigned x2,unsigned reg,UINT32 val){
+    if(x2)__asm__ volatile("wrmsr"::"c"(0x800+reg/16),"a"(val),"d"(0):"memory");
     else local_apic[reg/4]=val;
+}
+static void apic_write(unsigned reg,UINT32 val){
+    local_write(wide_apic,reg,val);
 }
 static void set_gate(UINT32 *gate,UINT16 cs,UINT64 addr){
     gate[0]=(UINT32)cs<<16|(UINT16)addr;
     gate[1]=((UINT32)addr&0xffff0000u)|0x8e00;
+    gate[2]=(UINT32)(addr>>32);gate[3]=0;
 }
 static void bsp_gate(unsigned i,UINT16 cs,void (*fn)(void)){
-    UINT64 address=(UINTN)fn;
-    set_gate(bsp_vectors[i],cs,address);
-    bsp_vectors[i][2]=(UINT32)(address>>32);
+    set_gate(bsp_vectors[i],cs,(UINTN)fn);
 }
 static inline void clock_deadline(UINT64 when){
     __asm__ volatile("wrmsr"::"c"(0x6e0u),"a"((UINT32)when),"d"((UINT32)(when>>32)):"memory");
@@ -172,23 +173,32 @@ static void clock_prepare(void){
     turn_budget=ticks_ns(8000);
     clock_ready=1;
 }
-static void worker_clocks(void){
-    UINT32 bsp=cpu_leaf(1,0).b>>24;
-    // APs enter the 64-bit code segment (selector 24) before LIDT.
-    for(unsigned k=0;k<3;k++){
-        volatile UINT32 *p=speed_pages[k];
-        UINT32 base=(UINT32)(UINTN)p;
-        for(unsigned j=32;j<256;j++)
-            set_gate(ap_vectors[k][j],24,base+AP_EOI_STUB);
-        set_gate(ap_vectors[k][VECTOR_CLOCK],24,base+AP_CLOCK_STUB);
-        set_gate(ap_vectors[k][VECTOR_QUEUE],24,base+AP_QUEUE_STUB);
-        set_gate(ap_vectors[k][VECTOR_SPURIOUS],24,base+AP_SPURIOUS_STUB);
-        TablePtr idtr={sizeof(ap_vectors[k])-1,(UINTN)ap_vectors[k]};
-        _Static_assert(AP_IDTR+sizeof idtr<=AP_ENTER,"worker IDTR overlap");
-        cp((UINT8 *)p+AP_IDTR,(UINT8 *)&idtr,sizeof(idtr));
-        p[AP_BSP_ID/4]=bsp;
-        p[AP_TIMER_MODE/4]=tsc_mode?2:1;
-        p[AP_LAPIC_HZ/4]=lapic_hz;
-    }
+// Each AP runs this once on its own stack in long mode. Interrupt stubs
+// stay inside the SIPI page so RIP addresses its private counters.
+static unsigned worker_enter(UINT8 *page){
+    simd_setup((Simd *)(page+JOB_SIMD));
+    UINT32 (*gates)[4]=(void *)(UINTN)*(UINT64 *)(page+AP_STACK);
+    _Static_assert(sizeof bsp_vectors==4096,"one page per IDT");
+    zero((UINT8 *)gates,32*16);
+    for(unsigned j=32;j<256;j++)set_gate(gates[j],24,(UINTN)page+AP_EOI_STUB);
+    set_gate(gates[VECTOR_CLOCK],24,(UINTN)page+AP_CLOCK_STUB);
+    set_gate(gates[VECTOR_QUEUE],24,(UINTN)page+AP_QUEUE_STUB);
+    set_gate(gates[VECTOR_SPURIOUS],24,(UINTN)page+AP_SPURIOUS_STUB);
+    TablePtr idtr={sizeof bsp_vectors-1,(UINTN)gates};
+    __asm__ volatile("lidt %0"::"m"(idtr):"memory");
+    unsigned x2=cpu_counter(0x1b)&0x400;
+    *(UINT32 *)(page+AP_X2APIC)=x2;
+    local_write(x2,0x80,0xd0);
+    local_write(x2,0xf0,0x100|VECTOR_SPURIOUS);
+    local_write(x2,0x3e0,3);
+    local_write(x2,0x320,VECTOR_CLOCK|(tsc_mode?0x40000:0));
+    fence();
+    if(tsc_mode)clock_deadline(ticks()+(hz>>10));
+    else local_write(x2,0x380,lapic_hz>>10);
+    __asm__ volatile("sti":::"memory");
+    if(!(cpu_leaf(1,0).c&8))return UINT32_MAX;
+    CpuId monitor=cpu_leaf(5,0);
+    if((monitor.a&65535)<AP_MONITOR_BYTES)return UINT32_MAX;
+    return (monitor.d&0xf000)?0x20:0;
 }
 #endif

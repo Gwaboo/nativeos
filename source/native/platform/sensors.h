@@ -1,7 +1,7 @@
 // Read only. Leave thermal limits, sensor enable and watchdog policy to firmware.
 static void sensors_report(Report *r){
-    uint64_t v[12]={0};UINT8 brand[48];
-    if(lab_telemetry(1,v,brand)){
+    uint64_t v[3]={0};
+    if(cpu_temperature(v,1)){
         for(unsigned i=1;i<=2;i++)if((v[i]>>31)&&(v[0]>=((v[i]>>16)&127))){
             SAY(i==1?"CPU core 0 ":"CPU package ");DEC(v[0]-((v[i]>>16)&127));SAY(" C | ");
         }

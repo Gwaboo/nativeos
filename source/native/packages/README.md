@@ -122,7 +122,11 @@ bits and cycles. NCATv2 omits the fourth row and has a 272-byte signed header.
 * `elapsed` contains up to 4,096 bytes of x86-64 object code. The device requires
   a byte-for-byte match to the appropriate built-in object or the reviewed v2
   pin in `packages/seed/elapsed_pin.h`. The packer always uses that v2 pin.
-  A new executable needs independent approval, new pins and a new image.
+  The build checks ELF sections, symbols and ABI for each pin. The Store
+  keeps separate references for the installed and available versions. At
+  launch Native checks the complete pin, ABI and code bounds, then copies
+  the approved instructions into a private page. A new executable needs
+  independent approval, new pins and a new image.
 * `counter` contains up to 2,048 bytes of C source for the bounded evaluator.
 * `alc255` is exactly 32 bytes. The record starts with `NHA255v1`, then four
   little-endian 32-bit IDs for Intel HDA `a2f08086`, class `04030000`, Dell

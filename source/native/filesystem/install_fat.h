@@ -1,5 +1,5 @@
-// All I/O here precedes ExitBootServices. Unmount and clear the temporary
-// volume even on errors, before the normal desktop can open drive 0.
+// Use the same checked write for the temporary installer volume and the
+// Live RAM seed. Only readback needs scratch memory.
 static int install_file(const InstallFile *v,int verify,BYTE *scratch){
     FIL f;
     if(f_open(&f,v->path,verify?FA_READ:FA_CREATE_NEW|FA_WRITE)!=FR_OK)return 0;

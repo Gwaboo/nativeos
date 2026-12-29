@@ -16,6 +16,7 @@ typedef struct {
     uint16_t kind,arg;
     uint32_t ink;
 } DrawOp;
+_Static_assert(sizeof(DrawOp)==16,"draw command must have no padding");
 typedef struct { Damage bounds; unsigned first,count; } Layer;
 typedef struct {
     int x,floor,first,last;
@@ -93,8 +94,7 @@ static int layer_matches(const SceneList *a,const SceneList *b,unsigned i){
     if(u->count!=v->count)return 0;
     for(unsigned j=0;j<u->count;j++){
         const DrawOp *p=a->ops+u->first+j,*q=b->ops+v->first+j;
-        if(p->kind!=q->kind||p->arg!=q->arg||p->ink!=q->ink||
-           p->x!=q->x||p->y!=q->y||p->w!=q->w||p->h!=q->h)return 0;
+        if(__builtin_memcmp(p,q,sizeof *p))return 0;
         if(p->kind==TRACE){
             const Plot *s=a->plots+p->arg,*t=b->plots+q->arg;
             if(s->view.x!=t->view.x||s->view.y!=t->view.y||s->view.w!=t->view.w||s->view.h!=t->view.h||

@@ -76,7 +76,10 @@ static const char *settings_warning;
 #include "drivers/iommu/vtd.h"
 #include "drivers/audio/hda.h"
 #include "drivers/wifi/iwl8265.h"
-#include "filesystem/ntfs/native.h"
+#include "core/host.h"
+void *native_pages(unsigned n){return (void*)(UINTN)pages_get(n,0);}
+void native_release(void *p){pages_put((UINTN)p);}
+#include "core/timers/calendar.h"
 #include "apps/pins.h"
 #include "dev/cc.h"
 #include "packages/store.h"

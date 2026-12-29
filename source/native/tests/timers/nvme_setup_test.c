@@ -106,7 +106,27 @@ static int mock_read(uint32_t rel,unsigned count,uint8_t *buf){
     assert(rel==42&&count==1&&nv.reserved==4&&!nv_power_idle());
     buf[0]=42;return 1;
 }
+static void check_msi(void){
+    for(unsigned wide=0;wide<2;wide++){
+        fixture();
+        device.msix=0;device.msi=64;
+        unsigned data=wide?19:18,c=256|(wide<<7)|0x70;
+        config[16]=5|(c<<16);config[18]=UINT32_MAX;
+        config[data]=0xaaaa1234;config[data+1]=UINT32_MAX;
+        assert(device_vector(&device,VECTOR_NV)==1&&config[17]==0xfee00000);
+        assert(!wide||!config[18]);
+        assert(config[data]==(0xaaaa0000|VECTOR_NV)&&config[data+1]==UINT32_MAX);
+        assert((config[16]>>16)==((c&~0x70u)|1));
+        assert(!device_vector(&device,VECTOR_NV));
+        unmask_device_vector(&device,1);
+        assert(config[data+1]==UINT32_MAX-1);
+        config[16]=5|(c<<16);config[data+1]=3;
+        assert(msi_install(device.key,64,c,3,VECTOR_ETHER,1));
+        assert(config[17]==0xfee03000&&config[data]==(0xaaaa0000|VECTOR_ETHER)&&config[data+1]==2);
+    }
+}
 int main(void){
+    check_msi();
     fixture();begin();
     UINT32 (*sq)[16]=nv.dma->q[0].sq;
     assert((sq[0][0]&255)==9&&sq[0][10]==7&&sq[0][11]==0x30003&&!sq[0][6]&&!sq[0][7]);

@@ -17,7 +17,7 @@
 #define AP_FAR64         0x238
 #define AP_PAT           0x240
 #define AP_STACK         0x248
-#define AP_IDTR          0x250
+#define AP_REQUEST       0x250
 #define AP_ENTER         0x260
 #define AP_STEP          0x268
 #define AP_QUEUE_PTR     0x270
@@ -43,9 +43,9 @@
 #define JOB_PRIVATE      (JOB_REPLY+CACHE_LINE)
 
 #define AP_ENTRY64       0x400
-#define AP_CLOCK_STUB    0x800
-#define AP_EOI_STUB      0x810
-#define AP_SPURIOUS_STUB 0x850
-#define AP_QUEUE_STUB    0x860
+#define AP_CLOCK_STUB    0x540
+#define AP_EOI_STUB      0x550
+#define AP_SPURIOUS_STUB 0x590
+#define AP_QUEUE_STUB    0x5a0
 #define AP_CODE_LIMIT    0xb00
 #endif

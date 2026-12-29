@@ -41,8 +41,11 @@ gcc -c boot/stack.S -o "$D/stack.o"
 name=native
 gcc "${profile[@]}" -I. -I"$D" -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -ffreestanding -fpic -fshort-wchar \
   -fno-stack-protector -fno-stack-check -mno-red-zone -maccumulate-outgoing-args \
-  -Wall -Wextra -Werror -O3 -g -c "$name.c" -o "$D/$name.o"
-ld -nostdlib -znocombreloc -T "$L/elf_x86_64_efi.lds" -shared -Bsymbolic \
+  -Wall -Wextra -Werror -O3 -fdata-sections -g -c "$name.c" -o "$D/$name.o"
+# The ELF is a link intermediate. Nothing imports from the EFI image.
+# Keep local names in the debug file and drop the unused export table.
+echo '{ local: *; };' > "$D/private.map"
+ld --version-script="$D/private.map" -nostdlib -znocombreloc -T "$L/elf_x86_64_efi.lds" -shared -Bsymbolic \
   --gc-sections --no-undefined --wrap=memcpy "$L/crt0-efi-x86_64.o" "$D/$name.o" "$D/runtime.o" "$D/stack.o" "$D/speed.o" "$D/worker.o" "$D/simd.o" "$D/irq.o" "$D/ff.o" "$D/workspace.o" "$D/nt.o" "$CARGO_TARGET_DIR/release/liblabconsole.a" "$D/https.o" "$D/libbearssl.a" -L"$L" -lefi -lgnuefi -o "$D/$name.so"
 # Keep the full symbols in native.so for debugging, outside the boot image.
 objcopy --strip-all -j .text -j .sdata -j .data -j .dynamic -j .dynsym -j .rel -j .rela -j .reloc \

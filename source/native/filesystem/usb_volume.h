@@ -6,14 +6,7 @@ extern int usb_store(unsigned,uint32_t,unsigned,const uint8_t*);
 extern int usb_flush(unsigned);
 typedef struct {uint32_t base,count; unsigned rw,dirty,failed,nt,flags;} Slice;
 static Slice media[USB_MOUNTS];
-static uint32_t le32u(const uint8_t *b){
-    return b[0]|b[1]<<8|b[2]<<16|(uint32_t)b[3]<<24;
-}
-static uint64_t le64u(const uint8_t *b){return le32u(b)|((uint64_t)le32u(b+4)<<32);}
-static uint32_t part_crc(uint32_t v,const uint8_t *p,unsigned n){
-    while(n--){v^=*p++;for(unsigned k=0;k<8;k++)v=(v>>1)^((0-(v&1))&0xedb88320u);}
-    return v;
-}
+#include "disk.h"
 static int select_slice(unsigned i,uint32_t start,uint32_t size){
     uint8_t b[512];
     if(!size||!usb_blocks(i,start,1,b)||b[510]!=85||b[511]!=170)return 0;
@@ -21,19 +14,19 @@ static int select_slice(unsigned i,uint32_t start,uint32_t size){
     uint64_t sectors;
     unsigned safe=1;
     if(ex){
-        sectors=le64u(b+72);
+        sectors=u64le(b+72);
         if(b[108]!=9||b[109]>16)return 0;
         safe=!(b[106]&0x0e)&&b[110]==1;
     }else{
         if(b[11]||b[12]!=2||!b[13])return 0;
         if(nt){
-            sectors=le64u(b+40);
+            sectors=u64le(b+40);
             if(!sectors||sectors>size)return 0;
             if(sectors<size)sectors++; // NTFS normally excludes the backup VBR
         }else{
             if((b[13]&(b[13]-1))||!b[16]||b[16]>2||(!b[14]&&!b[15]))return 0;
             sectors=b[19]|b[20]<<8;
-            if(!sectors)sectors=le32u(b+32);
+            if(!sectors)sectors=u32le(b+32);
         }
     }
     if(!sectors||sectors>size)return 0;
@@ -44,28 +37,27 @@ static int slice_find(unsigned i){
     uint32_t cap=usb_capacity(i),lo[128],hi[128],n=0,candidate=0;
     uint8_t b[512];
     if(!cap||!usb_blocks(i,0,1,b)||b[510]!=85||b[511]!=170)return 0;
-    if(b[450]==0xee&&le32u(b+454)==1){
-        if(!usb_blocks(i,1,1,b)||memcmp(b,"EFI PART",8)||le64u(b+24)!=1||
-           le64u(b+32)!=cap-1||le64u(b+72)!=2||le32u(b+84)!=128)return 0;
-        unsigned len=le32u(b+12),entries=le32u(b+80),crc=le32u(b+16),table=le32u(b+88);
-        uint64_t first=le64u(b+40),last=le64u(b+48);
-        memset(b+16,0,4);
-        if(len<92||len>512||~part_crc(~0u,b,len)!=crc||!entries||entries>128||
+    if(b[450]==0xee&&u32le(b+454)==1){
+        if(!usb_blocks(i,1,1,b)||memcmp(b,"EFI PART",8)||u64le(b+24)!=1||
+           u64le(b+32)!=cap-1||u64le(b+72)!=2||u32le(b+84)!=128)return 0;
+        unsigned len=u32le(b+12),entries=u32le(b+80),crc=u32le(b+16),table=u32le(b+88);
+        uint64_t first=u64le(b+40),last=u64le(b+48);
+        if(len<92||len>512||gpt_checksum(b,len)!=crc||!entries||entries>128||
            first<2+(entries+3)/4||first>last||last+(entries+3)/4>=cap-1||last>=cap)return 0;
         crc=~0u;
         for(unsigned j=0;j<entries;j++){
             if(!(j%4)){
                 if(!usb_blocks(i,2+j/4,1,b))return 0;
-                crc=part_crc(crc,b,entries-j>=4?512:128*(entries-j));
+                crc=crc_feed(crc,b,entries-j>=4?512:128*(entries-j));
             }
             uint8_t *p=b+128*(j%4);
-            if(!le64u(p)&&!le64u(p+8))continue;
-            uint64_t a=le64u(p+32),z=le64u(p+40);
+            if(!u64le(p)&&!u64le(p+8))continue;
+            uint64_t a=u64le(p+32),z=u64le(p+40);
             if(a<first||z<a||z>last)return 0;
             lo[n]=a;hi[n]=z;
             // Microsoft Basic Data only. Honor hidden, read-only and no-automount.
-            if(!candidate&&le64u(p)==UINT64_C(0x4433b9e5ebd0a0a2)&&
-               le64u(p+8)==UINT64_C(0xc79926b7b668c087)&&!(p[55]&0xd0))candidate=n+1;
+            if(!candidate&&u64le(p)==UINT64_C(0x4433b9e5ebd0a0a2)&&
+               u64le(p+8)==UINT64_C(0xc79926b7b668c087)&&!(p[55]&0xd0))candidate=n+1;
             n++;
         }
         if(~crc!=table)return 0;
@@ -77,7 +69,7 @@ static int slice_find(unsigned i){
             uint8_t *p=b+446+16*j;
             unsigned t=p[4];
             if(!t)continue;
-            uint32_t a=le32u(p+8),sz=le32u(p+12);
+            uint32_t a=u32le(p+8),sz=u32le(p+12);
             if(!a||a>=cap||!sz||sz>cap-a||(p[0]&127)||t==0xee)return 0;
             lo[n]=a;hi[n]=a+sz-1;
             if(!candidate&&(t==1||t==4||t==6||t==7||t==11||t==12||t==14))candidate=n+1;

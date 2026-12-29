@@ -12,21 +12,23 @@ static int px(int n){int w=dx(n)-viewport.x,h=dy(n)-viewport.y;return w<h?w:h;}
 static void box(int x,int y,int w,int h,uint32_t c){
     emit_op(dx(x),dy(y),dx(x+w)-dx(x),dy(y+h)-dy(y),FILL,0,display_color(c));
 }
+static inline const Glyph *glyph_face(unsigned glyph,int em){
+    return glyphs+glyph+(em>=11&&em<=14?(em-10)*96:0);
+}
 static void label(int x,int y,int end,int size,uint32_t c,const char *text){
     int base=dy(y),em=px(size),limit=dx(end),pen=dx(x)*64;
     if(em<=0||em>511){recording->failed=1;return;}
     for(;*text;text++){
         unsigned ch=(unsigned char)*text;
         unsigned glyph=ch==176?95:ch>=32&&ch<=126?ch-32:31;
+        const Glyph *g=glyph_face(glyph,em);
         if(em>=11&&em<=14){
-            const Glyph *small=&glyphs[(em-10)*96+glyph];
-            int left=(pen+32)/64+small->left;
-            if(left+small->w>limit)break;
-            emit_op(left,base+small->top,small->w,small->h,LETTER,(em<<7)|glyph,display_color(c));
-            pen+=small->advance;
+            int left=(pen+32)/64+g->left;
+            if(left+g->w>limit)break;
+            emit_op(left,base+g->top,g->w,g->h,LETTER,(em<<7)|glyph,display_color(c));
+            pen+=g->advance;
             continue;
         }
-        const Glyph *g=&glyphs[glyph];
         int xx=(pen+g->left*em+32)/64,yy=base+(g->top*em-32)/64;
         int w=(g->w*em+63)/64,h=(g->h*em+63)/64;
         if(em<48){
@@ -44,10 +46,9 @@ static unsigned alpha(const Glyph *g,int x,int y){
         coverage[g->at+y*g->w+x]:0;
 }
 static void letter_span(const DrawOp *op,int x,int y,int n,uint32_t *dst){
-    const Glyph *g=&glyphs[op->arg&127];
     int em=op->arg>>7;
+    const Glyph *g=glyph_face(op->arg&127,em);
     if(em>=11&&em<=14){
-        g+=(em-10)*96;
         const unsigned char *row=coverage+g->at+(y-op->y)*g->w+(x-op->x);
         for(int i=0;i<n;i++)if(row[i])dst[i]=tint(dst[i],op->ink,row[i]);
         return;

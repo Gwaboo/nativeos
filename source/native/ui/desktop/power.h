@@ -25,7 +25,7 @@ static void power_confirm(void){
 static void power_key(int key,int mods){
     if(mods&KEY_REPEAT)return;
     if(key==HID_ESC||key==HID_LEFT_GUI||key==HID_RIGHT_GUI)power_prompt(POWER_NONE);
-    else if(key==HID_ENTER||key==HID_KP_ENTER||key==HID_SPACE)power_confirm();
+    else if(key==HID_ENTER||key==HID_SPACE)power_confirm();
     else if(!power_dialog.error){
         if(key==HID_TAB)power_dialog.apply^=1;
         if(key==HID_LEFT||key==HID_RIGHT)power_dialog.apply=key==HID_RIGHT;

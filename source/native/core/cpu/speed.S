@@ -88,85 +88,20 @@ speed_start:
     movl %esi,%r12d
     movq AP_STACK(%r12),%rsp
     movq %r12,%rdi
+    # Setup returns the MONITOR hint, or -1 for IPI + HLT.
     call *AP_ENTER(%r12)
-    movq %r12,%rsi
-    call .Lclock_init
+    movl %eax,%r13d
     xorl %r15d,%r15d
-    movl $1,%eax
-    cpuid
-    # R13D = MWAIT hint or -1 (IPI + HLT without MONITOR).
-    movl $-1,%r13d
-    test $8,%ecx
-    jz .Lapply
-    movl $5,%eax
-    xorl %ecx,%ecx
-    cpuid
-    # MONITOR must cover the entire mailbox through AP_QUEUE_REQ.
-    movzwl %ax,%eax
-    cmpl $AP_MONITOR_BYTES,%eax
-    jb .Lapply
-    xorl %r13d,%r13d
-    testl $0xf000,%edx
-    jz .Lapply
-    movl $0x20,%r13d
 .Lapply:
-    movl AP_SPEED(%rsi),%ebp
-    movl %ebp,%ebx
-    andl $255,%ebx
-    # Only the two verified hardware modes may touch performance MSRs.
-    # The VM fixture uses mode 3 to exercise mailbox delivery alone.
-    cmpl $8,%ebx
-    jb .Lunconfirmed
-    cmpl $31,%ebx
-    ja .Lunconfirmed
-    movl AP_SPEED_MODE(%rsi),%edi
-    cmpl $3,%edi
-    je .Lack
-    cmpl $1,%edi
-    je .Llegacy
-    cmpl $2,%edi
-    jne .Lunconfirmed
-    # Speed Shift on this package. Set min, max and desired to one level,
-    # leave the energy preference and activity window unchanged.
-    movl $0x774,%ecx
-    rdmsr
-    andl $0xff000000,%eax
-    andl $0xfffffbff,%edx
-    imull $0x10101,%ebx,%ebx
-    orl %ebx,%eax
-    wrmsr
-    rdmsr
-    andl $0xffffff,%eax
-    cmpl %ebx,%eax
-    jne .Lunconfirmed
-    movzbl %al,%ebx
-    jmp .Lack
-.Llegacy:
-    movl $0x199,%ecx
-    rdmsr
-    andl $0xffff00ff,%eax
-    andl $0xfffffffe,%edx
-    cmpl $8,%ebx
-    jne .Lturbo
-    orl $1,%edx
-.Lturbo:
-    shll $8,%ebx
-    orl %ebx,%eax
-    movl %edx,%edi
-    wrmsr
-    rdmsr
-    xorl %edi,%edx
-    testb $1,%dl
-    jne .Lunconfirmed
-    movzbl %ah,%ebx
-    cmpb %bl,%bpl
-    je .Lack
-.Lunconfirmed:
-    # Acknowledge receipt with no confirmed ratio. Outstanding I/O and
-    # local timers must still run if a frequency request was rejected.
-    xorl %ebx,%ebx
-.Lack:
-    movl %ebx,AP_RATIO(%rsi)
+    # Preserve the exact version across the call even if a new request
+    # arrives. Zero means the requested ratio could not be confirmed.
+    movl AP_SPEED(%r12),%ebp
+    movl AP_SPEED_MODE(%r12),%edi
+    movzbl %bpl,%esi
+    movl $1,%edx
+    call *AP_REQUEST(%r12)
+    movq %r12,%rsi
+    movl %eax,AP_RATIO(%rsi)
     movl %r13d,AP_HINT(%rsi)
     movl %ebp,AP_ACK(%rsi)
     movl AP_QUEUE_DONE(%rsi),%ebx

@@ -1,29 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-tmp=$(mktemp -d)
-trap 'if [ -n "${srv:-}" ]; then kill "$srv" 2>/dev/null || true; fi; rm -rf -- "$tmp"' EXIT
-bash ../../filesystem/ntfs/build.sh "$tmp/nt.o"
-gcc -Wall -O2 -DCHECK_DIRECTORY_BATCH -Wl,--wrap=ws_remote_next,--wrap=ws_remote_io tun.c ../../boot/stack.S "$tmp/nt.o" ../../filesystem/workspace.c ../../filesystem/fatfs/ff.c "${CARGO_TARGET_DIR:-../../build/cargo}/release/liblabconsole.a" -o "$tmp/server"
-cd "$tmp"
-for key in host good other; do ssh-keygen -q -t ed25519 -f "$key" -N ''; done
-python3 - <<'PY'
-import base64, pathlib
-def get(s):
- n=int.from_bytes(s[:4],'big');return s[4:4+n],s[4+n:]
-k=base64.b64decode(b''.join(open("host","rb").readlines()[1:-1]))
-assert k.startswith(b'openssh-key-v1\0')
-k=k[15:]
-for _ in range(3): _,k=get(k)
-_,k=get(k[4:]);v,_=get(k)
-v=v[8:]
-for _ in range(2): _,v=get(v)
-raw,_=get(v)
-user=base64.b64decode(open("good.pub").read().split()[1])[-32:]
-assert len(raw)==64 and len(user)==32
-pathlib.Path("keys").write_bytes(raw[:32]+user)
-PY
-echo "[192.0.2.2]:2222 $(cat host.pub)" > hosts
+source ./fixture.sh -DCHECK_DIRECTORY_BATCH -Wl,--wrap=ws_remote_next,--wrap=ws_remote_io
 truncate -s 2G data.img
 truncate -s 260M esp.img
 mkfs.fat -F32 -s32 -n LABDATA data.img >/dev/null
@@ -84,14 +62,7 @@ sha256sum protected.img dirty.img >usb.hash
 export LAB_TEST_DIRTY="$PWD/dirty.img" LAB_TEST_FAIL="$PWD/fail.img"
 export LAB_TEST_NT="$PWD/nt.img" LAB_TEST_EX="$PWD/ex.img" LAB_TEST_PROTECTED="$PWD/protected.img"
 export LAB_TEST_USB="$PWD/one.img" LAB_TEST_USB2="$PWD/two.img"
-./server < keys &
-srv=$!
-for i in $(seq 1 40);do test -d /sys/class/net/labtun && break; sleep .05;done
-ip addr add 192.0.2.1/24 dev labtun
-ip link set labtun up
-client(){
- timeout 10 ssh -F /dev/null -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=hosts -p 2222 "$@"
-}
+start_server
 client -i good lab@192.0.2.2 status | grep 'NativeOS .*UEFI boot services exited'
 # Throttle the primary so an independent SSH status call must complete
 # in the middle of a real download. Gate on file progress, not a fixed delay.

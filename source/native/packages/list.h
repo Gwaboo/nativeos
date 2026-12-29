@@ -21,11 +21,12 @@ typedef struct {
     unsigned cap,services,dependencies;
 } StoreItem;
 // Keep protocol order, storage limits, paths and menu labels together.
-// Every signed payload has one buffer with a spare terminator.
+// Reserve separate installed and available copies for variable data.
+// Code is already pinned in the image and needs neither copy.
 #define PACKAGE(id,title,file,size,services,deps) \
-    {id,title,STORE_DIR "/" id,"/" file,(uint8_t[(size)+1]){0},size,services,deps}
+    {id,title,STORE_DIR "/" id,"/" file,(uint8_t[2*((size)+1)]){0},size,services,deps}
 static const StoreItem store_items[]={
-    PACKAGE("elapsed","Elapsed","elapsed.o",STORE_OBJECT,3,0),
+    {"elapsed","Elapsed",STORE_DIR "/elapsed","/elapsed.o",NULL,STORE_OBJECT,3,0},
     PACKAGE("counter","Counter","counter.c",STORE_SOURCE,0,0),
     PACKAGE("alc255","Dell ALC255 audio profile","preview.dat",32,0,0),
     PACKAGE("hdafilter","HDA preview filter","preview.haf",64,4,1u<<STORE_AUDIO),

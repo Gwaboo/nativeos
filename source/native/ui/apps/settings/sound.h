@@ -45,7 +45,7 @@ static void sound_key(int key,int mods){
         if(!i&&!(mods&KEY_REPEAT))sound_action(SOUND_PREVIEW,0,0);
     }else if(!(mods&KEY_REPEAT)){
         if(key==HID_M)sound_action(SOUND_MUTE,i,0);
-        if(key==HID_ENTER||key==HID_KP_ENTER)sound_action(SOUND_SELECT,i,0);
+        if(key==HID_ENTER)sound_action(SOUND_SELECT,i,0);
         if(key==HID_SPACE&&!i)sound_action(SOUND_PREVIEW,0,0);
     }
 }

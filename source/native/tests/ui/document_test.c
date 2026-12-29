@@ -31,6 +31,7 @@ int ws_idle(void){return !opened;}
 int ws_open(const char *s,unsigned flags,unsigned *h){
     assert(!opened);record=lookup(s);
     if(flags==42){
+        if(strstr(s,".new"))assert(save_active);
         if(record)return 3;
         record=create(s,0);writes_to_disk++;
     }
@@ -62,6 +63,7 @@ int ws_change(unsigned op,const char *s,const char *dst){
 int ws_io(unsigned h,int wr,uint64_t pos,uint8_t *b,unsigned n,unsigned *done){
     assert(h==opened&&!pos);
     if(wr){
+        if(strstr(record->path,".new"))assert(save_active);
         if(fail_write)return 4;
         memcpy(record->data,b,n);record->data[n]=0;record->n=n;
     }else{
@@ -103,10 +105,10 @@ int main(void){
     fail_write=1;note_save(p);fail_write=0;assert(pad.dirty&&same_text(lookup(p)->data,"old"));
     note_reset();file_go(HOME_PATH "/Documents");assert(browser.count==2);
     file_prompt(FILE_REMOVE);outside_edit(p,"new");file_apply();assert(lookup(p)&&begins(browser.status,"Drive contents changed"));
-    file_list();file_shortcut();refresh_desktop();assert(folder.count==2);
+    file_list();file_command(ACT_SHORTCUT);refresh_desktop();assert(folder.count==2);
     desktop_open(DESKTOP_ICONS+1);assert(same_text(pad.text,"new"));
     file_list();file_prompt(FILE_REMOVE);file_apply();assert(!lookup(p)&&lookup(TRASH_PATH "/a.c"));
-    file_go(TRASH_PATH);move_home();assert(lookup(HOME_PATH "/a.c"));
+    file_go(TRASH_PATH);file_command(ACT_SHORTCUT);assert(lookup(HOME_PATH "/a.c"));
     assert(!opened);
 #ifdef NATIVE_TINYCC
     note_reset();

@@ -5,7 +5,7 @@ static Scroll wireless_scroll(Bounds b){
     return scroll_rows(b,b.y+44,32,wireless_rows(b),wlan.count,&wlan.top,0);
 }
 static int wireless_key(int key,int mods){
-    if(key==HID_ENTER||key==HID_KP_ENTER||key==HID_R){
+    if(key==HID_ENTER||key==HID_R){
         if(!(mods&KEY_REPEAT))wifi_load(WIFI_UI_SCAN);
         return 1;
     }

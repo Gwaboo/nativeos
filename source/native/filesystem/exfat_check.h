@@ -1,8 +1,8 @@
 // A read-only audit owns one USB mount while the SSH future is pending.
 // The sole temporary allocation holds the cursor, directory path and a RAM
 // copy of the allocation bitmap. Never report orphans after a partial walk.
-extern void *nt_pages(unsigned);
-extern void nt_release(void *);
+#include "disk.h"
+#include "../core/host.h"
 typedef struct {
     uint64_t bytes;
     uint32_t cluster,left,sector,child;
@@ -22,7 +22,7 @@ static int auditing(unsigned p){
     return audit&&!audit->removed&&audit->disk+2==p;
 }
 void ws_audit_cancel(void){
-    if(audit){nt_release(audit);audit=NULL;}
+    if(audit){native_release(audit);audit=NULL;}
 }
 static int audit_read(Audit *a,uint32_t lba,uint8_t *buf){
     return ++a->reads<=65536&&slice_io(a->disk,0,lba,1,buf);
@@ -34,7 +34,7 @@ static int audit_link(Audit *a,unsigned c,unsigned *next){
         if(!audit_read(a,s,a->fat))return 0;
         a->fat_sector=s;
     }
-    *next=le32u(a->fat+4*(c%128));
+    *next=u32le(a->fat+4*(c%128));
     return 1;
 }
 static int audit_push(Audit *a,unsigned c,uint64_t bytes,unsigned contiguous,int dir){
@@ -54,19 +54,19 @@ static int audit_entry(Audit *a,AuditNode *f,const uint8_t *p){
         if(!(*p&128)||*p==0x83||*p==0xa0)return 1;
         if(*p==0x81||*p==0x82){
             unsigned kind=*p&3;
-            uint64_t bytes=le64u(p+24);
+            uint64_t bytes=u64le(p+24);
             if(a->level||(a->system&kind)||!bytes)return 0;
             if(kind==1&&(p[1]||bytes!=(a->bits+7)/8))return 0;
             a->system|=kind;
-            return audit_push(a,le32u(p+20),bytes,0,0);
+            return audit_push(a,u32le(p+20),bytes,0,0);
         }
         if(*p!=0x85||p[1]<2||p[1]>18)return 0;
         f->remaining=1+p[1];f->stream=0;f->subdir=p[4]&16;
-        f->expected=le32u(p)>>16;f->sum=0;
+        f->expected=u32le(p)>>16;f->sum=0;
     }else if(!f->stream){
         if(p[0]!=0xc0||!(p[1]&1)||!p[3]||f->remaining!=1+(p[3]+14u)/15||
-           le64u(p+8)>le64u(p+24))return 0;
-        f->child=le32u(p+20);f->bytes=le64u(p+24);f->stream=p[1];
+           u64le(p+8)>u64le(p+24))return 0;
+        f->child=u32le(p+20);f->bytes=u64le(p+24);f->stream=p[1];
     }else if(*p!=0xc1)return 0;
     for(unsigned b=0;b<32;b++){
         if(*p==0x85&&(b==2||b==3))continue;
@@ -117,7 +117,7 @@ static int audit_begin(unsigned i){
     FATFS *v=usb_fs+i;
     if(v->fs_type!=FS_EXFAT||!v->csize||v->n_fatent<3||v->n_fatent>134217730||v->wflag)return 0;
     unsigned bits=v->n_fatent-2,sectors=(bits+4095)/4096;
-    Audit *a=nt_pages((sizeof(*a)+sectors*512+4095)/4096);
+    Audit *a=native_pages((sizeof(*a)+sectors*512+4095)/4096);
     if(!a)return 0;
     memset(a,0,sizeof(*a));
     a->fs=v;a->disk=i;a->bits=bits;a->sectors=sectors;

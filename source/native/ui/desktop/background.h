@@ -137,10 +137,7 @@ static void desktop_icon(int k){
         dot(x,y,11,apps[APP_SETTINGS].color);dot(x,y,7,TRAY_BG);dot(x,y,4,apps[APP_SETTINGS].color);
     }
     int advance=0;
-    for(const char *c=title;*c;c++){
-        unsigned v=(unsigned char)*c;
-        advance+=glyphs[v>=32&&v<127?v-32:31].advance;
-    }
+    for(const char *c=title;*c;c++)advance+=edit_advance(*c,1);
     int left=clamp_value(x-(advance*14+64)/128,ib.x,x);
     label(left+1,y+33,ib.x+83,14,0x16112e,title);
     label(left,y+32,ib.x+82,14,0xffffff,title);

@@ -6,9 +6,6 @@
 
 static uint64_t hz,now;
 static uint64_t ticks(void){return now;}
-static UINTN pages_get(unsigned n,int dma){(void)n;(void)dma;assert(0);return 0;}
-static void pages_put(UINTN p){(void)p;assert(0);}
-#include "filesystem/ntfs/native.h"
 #include "core/timers/calendar.h"
 
 static void expect(unsigned y,unsigned m,unsigned d,unsigned h,unsigned min,unsigned s){
@@ -42,7 +39,7 @@ int main(void){
             }
         }
     }
-    assert(nt_walltime()==UINT64_C(253402300800)&&!wall_calendar(now,&t));
+    assert(native_walltime()==UINT64_C(253402300800)&&!wall_calendar(now,&t));
     now--;
     expect(9999,12,31,23,59,59);
     puts("PASS RTC Gregorian conversion for every day from 1970 through 9999 and upper bound");

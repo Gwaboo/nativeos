@@ -1,5 +1,5 @@
 // Ubuntu Medium, Canonical Ltd. See ../../menu/ubuntu-font-licence.txt.
-typedef struct {unsigned at; int left,top,w,h,advance;} Glyph;
+typedef struct {unsigned at; signed char left,top,w,h; short advance;} Glyph;
 static const Glyph glyphs[]={
 {0,0,0,15,0,15},
 {0,0,-45,18,46,18},

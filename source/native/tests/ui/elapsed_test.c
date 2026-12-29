@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <string.h>
 #include <sys/mman.h>
+#define APP_PIN_TEST
 #include "apps/elf.h"
 typedef uint32_t UINT32;
 typedef uint64_t UINT64;
@@ -64,7 +65,8 @@ static void object_tests(void){
     for(unsigned v=1;v<=2;v++){
         unsigned n;
         const uint8_t *p=elapsed_payload(v,&n);
-        assert(n<=APP_PAGE&&app_parse(p,n,&image));
+        AppImage expected;
+        assert(n<=APP_PAGE&&app_parse(p,n,&expected));
         assert(!app_load(p,n,v^3,page,&image)&&!app_load(p,n,v,page+1,&image));
         assert(!app_load(p,n,0,page,&image)&&!app_load(p,n+1,v,page,&image));
         memcpy(source,p,n);
@@ -77,6 +79,8 @@ static void object_tests(void){
         }
         for(unsigned i=0;i<APP_PAGE;i++)assert(page[i]==0x3c);
         assert(app_load(source,n,v,page,&image));
+        assert(image.text==expected.text&&image.length==expected.length);
+        assert(!memcmp(&image.info,&expected.info,sizeof image.info));
         assert(!memcmp(page,p+image.text,image.length));
         Elf64_Ehdr h;Elf64_Shdr s[9];
         memcpy(&h,p,sizeof h);memcpy(s,p+h.e_shoff,sizeof s);

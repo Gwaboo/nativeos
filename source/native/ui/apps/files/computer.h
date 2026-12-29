@@ -9,31 +9,29 @@ static void drive_name(char *s,int i){
     else number(append_text(s,"USB Drive "),i-1);
 }
 // Painting and opening a sidebar row must resolve the same mount.
-static const char *sidebar_target(int row,char *path,char *title){
-    if(row<0)return NULL;
-    if(row==PLACE_HOME){append_text(title,"Home");return HOME_PATH;}
-    if(row<PLACE_PC){
-        append_text(title,personal[row-PLACE_FIRST]);
-        personal_path(path,row-PLACE_FIRST);return path;
+static const char *sidebar_target(int row,char *title){
+    if(row<0||row==PLACE_NET)return NULL;
+    if(row>=PLACE_USB){
+        int i=usb_at(row-PLACE_USB);
+        if(i<0)return NULL;
+        if(title)drive_name(title,i);
+        return mounts[i];
     }
-    if(row==PLACE_PC){append_text(title,"Computer");return "/";}
-    if(row==PLACE_NET){append_text(title,"Network");return NULL;}
-    int i=usb_at(row-PLACE_USB);
-    if(i<0)return NULL;
-    drive_name(title,i);return mounts[i];
+    const char *path=row==PLACE_HOME?HOME_PATH:row==PLACE_PC?"/":personal[row-PLACE_FIRST];
+    if(title)append_text(title,row==PLACE_HOME?"Home":row==PLACE_PC?"Computer":path+sizeof HOME_PATH);
+    return path;
 }
 static void sidebar_open(int row){
-    char path[64],title[NAV_TITLE];
-    const char *target=sidebar_target(row,path,title);
+    const char *target=sidebar_target(row,NULL);
     if(target)file_go(target);
     else if(row==PLACE_NET)nav_open(GO_SETTINGS+SEC_NETWORK);
 }
-static void files_location(char *s){display_path(s,browser.path);}
+static void files_location(char *s){display_path(s,file_path());}
 static int files_row(int row,char *title,int *selected){
-    char path[64];
-    const char *target=sidebar_target(row,path,title);
-    *selected=target&&same_text(target,browser.path);
-    return target||row==PLACE_NET;
+    if(row==PLACE_NET){append_text(title,"Network");return 1;}
+    const char *target=sidebar_target(row,title);
+    *selected=target&&same_text(target,file_path());
+    return target!=NULL;
 }
 static void files_button(int action){
     static const int commands[]={
@@ -70,15 +68,14 @@ static int drive_rows(Bounds b,int x,int y,int edge){
     }
     for(int row=body_row;row<file_rows()&&row+browser.offset<browser.count;row++){
         int idx=row+browser.offset,top=b.y+LIST_Y+row*DRIVE_STEP;
-        char path[PATH_CAP],name[48],s[90];
-        append_text(append_text(path,"/"),browser.items[idx].name);
-        int i=mount_id(path);if(i<0)continue;
+        char name[48],s[90];
+        int i=browser.items[idx].volume;
         if(idx==browser.sel)box(x-3,top,edge-x-6,85,DESK_SEL);
         drive_icon(x+12,top+21,i>=2);
         int a=x+70,r=edge-20;
         drive_name(name,i);
         label(a,top+24,a+124,19,FG,name);
-        label(a+129,top+24,r-96,15,DESK_DIM,path);
+        label(a+129,top+24,r-96,15,DESK_DIM,mounts[i]);
         int rw=file_devices[i].rw;
         label(r-92,top+24,r,15,rw?GREEN:WARM,rw?"Read / write":"Read only");
         uint64_t total=file_devices[i].total,avail=file_devices[i].available;
@@ -102,31 +99,33 @@ static int drive_rows(Bounds b,int x,int y,int edge){
     }
     return 1;
 }
-static void file_shortcut(void){
+static void file_send_home_or_desktop(void){
     char src[PATH_CAP],dst[PATH_CAP];
-    if(!browser.count||browser.sel>=browser.count||!under_path(browser.path,HOME_PATH)||
-       !ws_idle()||!file_join(src,browser.items[browser.sel].name))return;
+    if((unsigned)browser.sel>=(unsigned)browser.count||!under_path(file_path(),HOME_PATH)||!ws_idle())return;
     if(browser.revision!=ws_revision(0)){file_message("Drive contents changed. Refresh first.");return;}
     Item *f=browser.items+browser.sel;
+    if(!file_join(src,f->name))return;
+    if(same_text(file_path(),TRASH_PATH)){
+        unsigned a[3];
+        append_text(append_text(dst,HOME_PATH "/"),f->name);
+        if(ws_stat(dst,0,a)!=2||ws_change(18,src,dst)){
+            file_message("Cannot move to Home. Check for a matching name.");return;
+        }
+        file_list();file_message("Moved to Home");return;
+    }
     if(!f->dir&&is_shortcut(f->name)){file_message("This item is already a shortcut.");return;}
     if(str_count(f->name)>250){file_message("Shortcut name too long.");return;}
     append_text(append_text(append_text(dst,DESKTOP_PATH "/"),f->name),".link");
-    unsigned h,n=0,len=str_count(src);
-    if(ws_open(dst,2|8|32,&h)){file_message("Cannot create shortcut. Check Desktop for a duplicate.");return;}
-    int r=ws_io(h,1,0,(uint8_t*)src,len,&n);
-    if(ws_close(h)||r||n!=len){file_message("Shortcut write failed.");return;}
+    int r=file_transfer(dst,2|8|32,src,str_count(src));
+    if(r<0){file_message(r==FILE_NO_HANDLE?"Cannot create shortcut. Check Desktop for a duplicate.":"Shortcut write failed.");return;}
     file_list();file_message("Shortcut created on the desktop");
 }
 static void go_target(const char *path){
     unsigned a[3];
     if(!ws_idle()||ws_stat(path,0,a)){file_message("Target unavailable.");return;}
     if((a[1]&0170000)==0040000){file_go(path);return;}
-    char parent[PATH_CAP];copy_text(parent,sizeof parent,path);
-    unsigned n=str_count(path);
-    while(n&&path[n-1]!='/')n--;
+    unsigned n=file_parent(path);
     if(!n)return;
-    parent[n-1]=0;
-    file_go(parent);
     // Open by exact name, including items past the first page.
     for(int page=0;page<16;page++){
         for(int i=0;i<browser.count;i++)if(same_text(browser.items[i].name,path+n)){
@@ -152,18 +151,6 @@ static void desktop_open(int id){
         go_target(dst);
     }else go_target(path);
 }
-static void move_home(void){
-    char src[PATH_CAP],dst[PATH_CAP];unsigned a[3];
-    if(!same_text(browser.path,TRASH_PATH)||!browser.count||!ws_idle()||browser.sel>=browser.count)return;
-    if(browser.revision!=ws_revision(0)){file_message("Drive contents changed. Refresh first.");return;}
-    const char *name=browser.items[browser.sel].name;
-    if(!file_join(src,name))return;
-    append_text(append_text(dst,HOME_PATH "/"),name);
-    if(ws_stat(dst,0,a)!=2||ws_change(18,src,dst)){
-        file_message("Cannot move to Home. Check for a matching name.");return;
-    }
-    file_list();file_message("Moved to Home");
-}
 // Context menu, keyboard, toolbar and menu bar all execute these commands.
 static void file_command(int cmd){
     switch(cmd){
@@ -172,10 +159,7 @@ static void file_command(int cmd){
     case ACT_RENAME:file_prompt(FILE_RENAME);break;
     case ACT_DELETE:file_prompt(FILE_REMOVE);break;
     case ACT_PATH:file_prompt(FILE_PATH);break;
-    case ACT_SHORTCUT:
-        if(same_text(browser.path,TRASH_PATH))move_home();
-        else file_shortcut();
-        break;
+    case ACT_SHORTCUT:file_send_home_or_desktop();break;
     case ACT_REFRESH:file_list();break;
     case ACT_UP:file_up();break;
     case ACT_BACK:case ACT_FORWARD:file_history(cmd==ACT_FORWARD?1:-1);break;

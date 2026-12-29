@@ -14,6 +14,9 @@ static void ui_locks(unsigned n){leds=n;}
 #include "drivers/usb/keyboard.h"
 #include "ui/desktop/desktop.h"
 #include "hardware_fixture.h"
+static int save_active;
+void ws_save_begin(void){assert(!save_active&&!desk.borrowed);save_active=1;}
+void ws_save_end(void){assert(save_active);save_active=0;}
 static int previews;
 static void sound_action(unsigned action,unsigned input,unsigned value){
     assert(!desk.borrowed);

@@ -257,10 +257,6 @@ static const char *storage_name(void){return "NVMe";}
 #include "../reports/store.h"
 #include "../reports/storage.h"
 #include "../reports/dma.h"
-#undef DEC
-#undef HEX
-#undef SAY
-#undef ENDL
 int lab_board(unsigned code,unsigned char *out,unsigned cap){
  if(code==69||code==70){
     Report r={out,0,cap};
@@ -349,7 +345,6 @@ void lab_send(size_t len){
  assert(eq(tx,hop,4)&&eq(tx+4,tx+36,2));
  assert(write(fd,tx+14,len)==(ssize_t)len);
 }
-void lab_stats(uint32_t *s){s[0]=0xc0000202;s[2]=1920;s[3]=1080;s[4]=1000;s[11]=3100;}
 void lab_display(uint32_t id){if(id>=2)fprintf(stderr,"display %u\n",id);}
 void lab_fault(void){abort();}
 int main(void){
@@ -382,15 +377,15 @@ static int test_blocks(const char *env,int wr,uint32_t rel,unsigned count,uint8_
  if(ok&&wr)ok=fsync(d)==0;
  close(d);return ok;
 }
-void *nt_pages(unsigned n){return malloc(n*4096);}
-void nt_release(void *p){free(p);}
-uint64_t nt_walltime(void){return time(NULL);}
+void *native_pages(unsigned n){return malloc(n*4096);}
+void native_release(void *p){free(p);}
+uint64_t native_walltime(void){return time(NULL);}
 #ifndef WEB_TUN
 // These tests exercise the two inbound sessions without an outbound request.
 unsigned lab_web_start(void){return 0;}
 int lab_web_route(uint32_t target,uint16_t port){(void)target;(void)port;abort();}
 void lab_web_finish(unsigned failure){(void)failure;abort();}
-int native_tls_begin(const uint8_t *seed,uint64_t utc){(void)seed;(void)utc;abort();}
+int native_tls_begin(const uint8_t *seed){(void)seed;abort();}
 int native_tls_io(uint8_t **ptr,unsigned *size){(void)ptr;(void)size;abort();}
 void native_tls_ack(int op,unsigned n){(void)op;(void)n;abort();}
 #endif
@@ -488,3 +483,19 @@ int lab_sample(unsigned mode,uint64_t *v,int first){
  v[12]=mode==3?10000:100000;
  return mode==3?100:997;
 }
+
+// Feed the production formatter the same deterministic desktop and NIC state.
+#include "version.h"
+static const struct { unsigned width,height; } screen={1920,1080};
+static const struct { unsigned mhz; } panel={3100};
+static const unsigned monitor_mhz=2800;
+static unsigned link_mbps(void){return 1000;}
+static unsigned acks,icmp_out,frames,sent,dropped,overflows,dma_coherent,swaps,flush_lines,tx_busy;
+static struct {unsigned b;} boot_cpu;
+#define cpu_leaf(a,b) boot_cpu
+#include "../reports/monitor.h"
+#undef cpu_leaf
+#undef SAY
+#undef DEC
+#undef HEX
+#undef ENDL

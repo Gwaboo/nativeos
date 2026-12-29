@@ -70,6 +70,3 @@ void simd_setup(Simd *out){
         if(out->cycles[k]<best){best=out->cycles[k];out->selected=k;}
     }
 }
-void worker_enter(uint8_t *page){
-    simd_setup((Simd *)(page+JOB_SIMD));
-}

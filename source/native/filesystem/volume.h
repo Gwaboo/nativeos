@@ -18,20 +18,7 @@ typedef struct {
     uint32_t bytes[3],native_crc;
 } Volume;
 
-static uint16_t u16le(const uint8_t *s){return (uint16_t)(s[0]|s[1]<<8);}
-static uint32_t u32le(const uint8_t *s){return u16le(s)|((uint32_t)u16le(s+2)<<16);}
-static uint64_t u64le(const uint8_t *s){return u32le(s)|((uint64_t)u32le(s+4)<<32);}
-static int same_bytes(const uint8_t *x,const uint8_t *y,unsigned n){
-    for(unsigned i=0;i<n;i++)if(x[i]!=y[i])return 0;
-    return 1;
-}
-static uint32_t crc_feed(uint32_t crc,const uint8_t *p,unsigned n){
-    while(n--){
-        crc^=*p++;
-        for(int i=0;i<8;i++)crc=(crc>>1)^((0u-(crc&1))&0xedb88320u);
-    }
-    return crc;
-}
+#include "disk.h"
 static int gpt_target(const BootDisk *d,const uint8_t *p){
     static const uint8_t esp[16]={0x28,0x73,0x2a,0xc1,0x1f,0xf8,0xd2,0x11,
                                  0xba,0x4b,0x00,0xa0,0xc9,0x3e,0xc9,0x3b};
@@ -46,14 +33,12 @@ static int gpt_boot(const BootDisk *d){
        u64le(p+24)!=1||u64le(p+32)!=d->blocks-1)return 0;
     uint32_t h=u32le(p+12),n=u32le(p+80),size=u32le(p+84),want=u32le(p+88);
     if(h<92||h>d->bytes||n<d->part||n>1024||size!=128)return 0;
-    uint8_t zeros[4]={0};
-    uint32_t crc=crc_feed(crc_feed(~0u,p,16),zeros,4);
-    if(~crc_feed(crc,p+20,h-20)!=u32le(p+16))return 0;
+    if(gpt_checksum(p,h)!=u32le(p+16))return 0;
     uint64_t start=u64le(p+72),lo=u64le(p+40),hi=u64le(p+48);
     uint32_t len=n*size,ns=(len+d->bytes-1)/d->bytes;
     if(start<2||lo<start||lo-start<ns||hi>=d->blocks-1||
        d->first<lo||d->first+d->count-1>hi)return 0;
-    crc=~0u;
+    uint32_t crc=~0u;
     unsigned off=(d->part-1)*size;
     for(unsigned i=0;i<ns;i++){
         p=d->read_one(start+i);

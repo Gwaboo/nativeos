@@ -56,13 +56,18 @@ static struct {
     SampleWindow window;
     Gaps late;
     uint32_t smi;
-    int supported;
 } timed_sample;
+// Capability checks belong to the boot CPU. Sample only changing counters
+// on subsequent turns, without serializing the desktop with CPUID.
+static struct {
+    CpuId vendor,cpu,power;
+    int supported;
+} monitor_cpu;
 #include "turbo.h"
 static uint32_t monitor_mhz;
 static PackagePower package_power;
-static void cpu_report(uint64_t *v,uint8_t *brand,CpuId vendor,CpuId cpu,
-                       CpuId power,int supported){
+static void cpu_report(uint64_t *v,uint8_t *brand){
+    CpuId vendor=monitor_cpu.vendor,cpu=monitor_cpu.cpu,power=monitor_cpu.power;
     uint32_t ext=cpu_leaf(0x80000000,0).a;
     if(ext>=0x80000004)cpu_brand(brand);
     v[9]=turbo_state;
@@ -80,7 +85,7 @@ static void cpu_report(uint64_t *v,uint8_t *brand,CpuId vendor,CpuId cpu,
     }
     v[6]=hz;
     v[7]=ext>=0x80000007 && (cpu_leaf(0x80000007,0).d&(1u<<8));
-    if(supported&&(power.c&1))v[8]=monitor_mhz;
+    if(monitor_cpu.supported&&(power.c&1))v[8]=monitor_mhz;
 }
 // A connection can close while a measurement future is suspended.
 void lab_sample_cancel(void){
@@ -108,15 +113,13 @@ static int sample_pending(uint64_t now){
 // The caller retains and zero-initializes all thirteen result words.
 int lab_sample(unsigned mode,uint64_t *v,int first){
     if(first){
-        CpuId vendor=cpu_leaf(0,0),cpu=cpu_leaf(1,0);
-        if(mode<2||mode>4||!(cpu.d&16)||hz<1000000||hz>TSC_MAX_HZ)return 0;
-        timed_sample.supported=dell_skylake(vendor,cpu);
-        if(mode==3&&(!timed_sample.supported||vendor.a<6||!(cpu_leaf(6,0).a&1)))return 0;
+        if(mode<2||mode>4||!(monitor_cpu.cpu.d&16)||hz<1000000||hz>TSC_MAX_HZ)return 0;
+        if(mode==3&&(!monitor_cpu.supported||!(monitor_cpu.power.a&1)))return 0;
         // Mode 4 reuses the jitter scratch space for paired IRQ timestamps.
         if(mode!=3){
             if(mode==4)irq_measure_start();
             else gap_reset(&timed_sample.late,hz);
-            if(timed_sample.supported)timed_sample.smi=cpu_counter(0x34);
+            if(monitor_cpu.supported)timed_sample.smi=cpu_counter(0x34);
         }
         timed_sample.window=sample_window(ordered_time(),hz,mode==3?100:GAP_SAMPLES);
         return sample_pending(timed_sample.window.start);
@@ -143,8 +146,8 @@ int lab_sample(unsigned mode,uint64_t *v,int first){
     v[12]=(now-w->start)*1000000/hz;
     if(mode!=3){
         Gaps *g=&timed_sample.late;
-        v[9]=timed_sample.supported;
-        if(timed_sample.supported)v[10]=(uint32_t)(cpu_counter(0x34)-timed_sample.smi);
+        v[9]=monitor_cpu.supported;
+        if(monitor_cpu.supported)v[10]=(uint32_t)(cpu_counter(0x34)-timed_sample.smi);
         v[0]=hz;v[1]=now-w->start;
         irq_measure_finish(v+2);
         if(mode==2){v[6]=g->us1;v[7]=g->us10;v[8]=g->us100;}
@@ -155,33 +158,34 @@ int lab_sample(unsigned mode,uint64_t *v,int first){
     }
     return w->count;
 }
-// Mode 0=CPU, 1=DTS. Timed samples use lab_sample above.
+// Package telemetry is optional. The dashboard only needs core 0.
+static int cpu_temperature(uint64_t *v,int package){
+    if(!monitor_cpu.supported||!(monitor_cpu.power.a&1))return 0;
+    v[0]=(cpu_counter(0x1a2)>>16)&255;
+    v[1]=(uint32_t)cpu_counter(0x19c);
+    if(package&&(monitor_cpu.power.a&(1u<<6)))v[2]=(uint32_t)cpu_counter(0x1b1);
+    return v[0]&&v[0]<=127;
+}
 int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *brand){
-    CpuId vendor=cpu_leaf(0,0),cpu=cpu_leaf(1,0),power={0};
-    if(vendor.a>=6)power=cpu_leaf(6,0);
-    int supported=dell_skylake(vendor,cpu);
-    if(mode==0)cpu_report(v,brand,vendor,cpu,power,supported);
-    else if(mode==1){
-        if(!supported||!(power.a&1))return 0;
-        v[0]=(cpu_counter(0x1a2)>>16)&255;
-        v[1]=(uint32_t)cpu_counter(0x19c);
-        if(power.a&(1u<<6))v[2]=(uint32_t)cpu_counter(0x1b1);
-        if(!v[0]||v[0]>127)return 0;
-    }else return 0;
+    if(mode)return mode==1&&cpu_temperature(v,1);
+    cpu_report(v,brand);
     return 1;
 }
-
 // The desktop consumes the same validated samples as the console.
 // Start before worker setup so the first sample includes real startup work.
 static ActiveClock previous_clock;
 static uint32_t clock_ref;
 static void cpu_monitor_start(void){
     CpuId vendor=cpu_leaf(0,0);
+    monitor_cpu.vendor=vendor;
+    monitor_cpu.cpu=cpu_leaf(1,0);
+    monitor_cpu.power=vendor.a>=6?cpu_leaf(6,0):(CpuId){0};
+    monitor_cpu.supported=dell_skylake(vendor,monitor_cpu.cpu);
     clock_ref=0;
-    if(!dell_skylake(vendor,cpu_leaf(1,0)))return;
+    if(!monitor_cpu.supported)return;
     package_power=(PackagePower){.energy=(uint32_t)cpu_counter(0x611),
         .shift=(cpu_counter(0x606)>>8)&31,.time=ticks()};
-    if(vendor.a>=6&&(cpu_leaf(6,0).c&1)){
+    if(monitor_cpu.power.c&1){
         clock_ref=reference_mhz(vendor.a>=0x16?cpu_leaf(0x16,0).a&65535:0);
         previous_clock=active_sample();
     }
@@ -194,10 +198,9 @@ static void cpu_monitor_sample(uint32_t *mhz,uint32_t *temperature){
         *mhz=monitor_mhz=active_mhz(previous_clock,now,clock_ref);
         previous_clock=now;
     }
-    uint64_t v[12]={0};
-    uint8_t brand[48]={0};
+    uint64_t v[2];
     *temperature=0;
-    if(lab_telemetry(1,v,brand)&&(v[1]&(1u<<31))){
+    if(cpu_temperature(v,0)&&(v[1]&(1u<<31))){
         unsigned margin=(v[1]>>16)&127;
         if(margin<v[0])*temperature=v[0]-margin;
     }

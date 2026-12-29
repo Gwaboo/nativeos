@@ -62,25 +62,19 @@ static void pci_discover(void){
                 d=&devices[device_count++];d->key=key;
             }
             if(d->id!=id)d->assigned=0;
-            if(d->id!=id)zero((UINT8*)d->length,sizeof d->length);
             d->id=id;d->class_rev=pci_read(key,8);
             if((hdr&127)==1)buses[(pci_read(key,24)>>8)&255]=1;
             if(!(hdr&127)){
                 for(unsigned j=0;j<6;j++){
                     UINT32 raw=pci_read(key,16+j*4);
                     if(raw!=d->bar[j])d->assigned=0;
-                    if(raw!=d->bar[j])zero((UINT8*)d->length,sizeof d->length);
                     d->bar[j]=raw;
                 }
             }
+            if(!d->assigned)zero((UINT8 *)d->length,sizeof d->length);
             if(pci_read(key,4)&0x100000){
-                unsigned off=pci_read(key,0x34)&255;
-                for(unsigned i=0;i<48&&off>=64&&off<=252&&!(off&3);i++){
-                    UINT32 c=pci_read(key,off);
-                    if((c&255)==5)d->msi=off;
-                    if((c&255)==17)d->msix=off;
-                    off=(c>>8)&255;
-                }
+                PciCaps c=pci_caps(key);
+                d->msi=c.msi;d->msix=c.msix;
             }
         }
     }

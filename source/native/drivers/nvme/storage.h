@@ -559,9 +559,7 @@ static __attribute__((cold)) void storage_start(void){
        !cache_dma(nv.dma,sizeof(*nv.dma)))return;
     UINT16 cmd=pci_read(nv.pci,4);
     if((cmd&6)!=6){
-        // PCI config address still points to this controller's command word.
-        cmd|=6;
-        __asm__ volatile("outw %w0,%w1"::"a"(cmd),"d"(0xcfc):"memory");
+        pci_write16(nv.pci,4,cmd|6);
         if((pci_read(nv.pci,4)&6)!=6)return;
     }
     nv.stage=7;

@@ -21,11 +21,11 @@ static void note_tiny_run(int mode){
     else{
         TinyImage im=tiny_x64(pad.text,str_count(pad.text),&note_result,guest,turn);
         if(im.file&&mode==NOTE_BUILD){
-            note_save_begin();
+            ws_save_begin();
             if(!ws_idle())note_status("Storage busy. Try again.");
             else if(note_publish(pad.name,im.file,im.length,0))
                 note_status("Built .nx64. Use app run or driver load in Console.");
-            note_save_end();
+            ws_save_end();
             if(shown(APP_FILES)&&browser.mode==FILE_LIST)file_list();
         }
 #ifdef NATIVE_X64_HOST

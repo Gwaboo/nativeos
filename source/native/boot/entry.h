@@ -1,6 +1,14 @@
 #include "clock_calibration.h"
 #ifdef NATIVE_PORTABLE
+// Prefer compact code for the one-time installer and release menus.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#endif
 #include "install.h"
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
 #endif
 EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     InitializeLib(image,sys);

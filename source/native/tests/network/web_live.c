@@ -63,8 +63,8 @@ void lab_wait(uint64_t us){
 unsigned lab_web_start(void){return asked++?0:wired.route.dns;}
 void lab_web_finish(unsigned status){
     finished=1;fail=status;
+    native_tls_clear();
     if(!status){
-        native_tls_clear();
         assert(web_complete(&web_response));
         unsigned n=web_response.length;
         assert(fwrite(web_response.raw+web_response.offset,1,n,stdout)==n);

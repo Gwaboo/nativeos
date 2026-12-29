@@ -66,7 +66,8 @@ static const char *note_title(char *title){
     for(const char *s=name;*s;s++)if(*s=='/')name=s+1;
     char *p=title;
     if(pad.dirty)*p++='*';
-    if(str_count(name)>45){p=append_text(p,"...");name+=str_count(name)-42;}
+    unsigned len=str_count(name);
+    if(len>45){p=append_text(p,"...");name+=len-42;}
     append_text(append_text(p,name)," - Notepad");
     return title;
 }

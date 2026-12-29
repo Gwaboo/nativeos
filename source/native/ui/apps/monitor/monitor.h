@@ -9,7 +9,7 @@ static void memory_trace(const Panel *p,uint8_t *data){
     }
     uint64_t pad=hi-lo<30?(33-(hi-lo))/2:(hi-lo)/6+1;
     lo=lo>pad?lo-pad:0;hi+=pad;
-    for(unsigned i=0;i<HISTORY;i++)data[i]=i<first?0:(unsigned)((p->ram[i]-lo)*100/(hi-lo));
+    for(unsigned i=first;i<HISTORY;i++)data[i]=(unsigned)((p->ram[i]-lo)*100/(hi-lo));
 }
 static int draw_monitor(Bounds b){
     int x=b.x+30,y=b.y+APP_TOP+42,w=b.w-60;

@@ -1,5 +1,6 @@
 // Return zero when a key did not invalidate the scene.
 static int key_event(int key,int mods){
+    if(key==HID_KP_ENTER)key=HID_ENTER;
     if(power_dialog.request){power_key(key,mods);return 1;}
     int id=foreground();
     if(key==HID_F11){
@@ -39,11 +40,8 @@ static int key_event(int key,int mods){
     if(desk.menu==MENU_BAR&&((mods&MOD_CTRL)||((mods&MOD_ALT)&&(key==HID_F4||key==HID_TAB))))desk.menu=0;
     if(desk.menu){
         if(key==HID_ESC)desk.menu=0;
-        if(key==HID_HOME)desk.item=0;
-        if(key==HID_END)desk.item=menu_items()-1;
-        if(key==HID_DOWN||key==HID_UP||key==HID_TAB)
-            desk.item=(desk.item+menu_items()+((key==HID_UP||(key==HID_TAB&&(mods&MOD_SHIFT)))?-1:1))%menu_items();
-        if(key==HID_ENTER||key==HID_KP_ENTER)menu_choose();
+        else cycle_row(&desk.item,menu_items(),key,mods);
+        if(key==HID_ENTER)menu_choose();
         return 1;
     }
     if(key==HID_F1){panel.identify=1;return 1;}
@@ -62,13 +60,8 @@ static int key_event(int key,int mods){
     if(nav_shortcut(key))return 1;
     if(id<0){
         int old=desk.icon;
-        if(key==HID_HOME)desk.icon=0;
-        if(key==HID_END)desk.icon=desktop_entries()-1;
-        if(key==HID_RIGHT||key==HID_LEFT||key==HID_DOWN||key==HID_UP||key==HID_TAB){
-            int back=key==HID_LEFT||key==HID_UP||(key==HID_TAB&&(mods&MOD_SHIFT));
-            desk.icon=desk.icon<0?(back?desktop_entries()-1:0):(desk.icon+desktop_entries()+(back?-1:1))%desktop_entries();
-        }
-        if((key==HID_ENTER||key==HID_KP_ENTER||key==HID_SPACE)&&desk.icon>=0){
+        cycle_row(&desk.icon,desktop_entries(),key==HID_LEFT?HID_UP:key==HID_RIGHT?HID_DOWN:key,mods);
+        if((key==HID_ENTER||key==HID_SPACE)&&desk.icon>=0){
             desktop_open(desk.icon);return 1;
         }
         if(key==HID_ESC)desk.icon=-1;

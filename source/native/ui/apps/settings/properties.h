@@ -83,8 +83,7 @@ static void device_properties(Bounds b,uint64_t key){
         int active=d.status==DEVICE_LINK||d.status==DEVICE_READY||d.status==DEVICE_RUNNING;
         device_prop(b,0,"Status",device_pci_status(d.status),active?GREEN:d.status?WARM:FG);
         if(d.generation&&d.driver){
-            copy_text(v,64,d.driver);
-            number(append_text(v+str_count(v),"   #"),d.generation);
+            number(append_text(copy_text(v,64,d.driver),"   #"),d.generation);
             device_prop(b,1,"Driver",v,FG);
         }else device_prop(b,1,"Driver",d.driver?d.driver:"No Native driver",d.driver?FG:DESK_DIM);
         hw_pair(v,d.id,d.id>>16);device_prop(b,2,"Vendor / Device",v,FG);

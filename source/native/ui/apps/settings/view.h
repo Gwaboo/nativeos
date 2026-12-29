@@ -33,7 +33,7 @@ static int draw_settings(Bounds b){
         prop(x,y,end,"Computer",PLATFORM_MODEL);
         prop(x,y+40,end,"Version","Native " NATIVE_VERSION "   /   Bare metal");
         prop(x,y+80,end,"Processor",PLATFORM_PROCESSOR);
-        append_text(decimal(v,(unsigned)((panel.ram[60]*100+128)/256))," MiB");
+        append_text(decimal(v,(unsigned)((panel.ram[HISTORY-1]*100+128)/256))," MiB");
         prop(x,y+120,end,"Native RAM",v);
         capacity(v,panel.ram_free*4096,0);
         prop(x,y+160,end,"Free RAM",v);

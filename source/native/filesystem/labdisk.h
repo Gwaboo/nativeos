@@ -17,11 +17,10 @@ static int lab_layout(const BootDisk *d){
            u64le(p+24)!=hdr||u64le(p+32)!=(copy?1:d->blocks-1)||
            u64le(p+40)>LAB_FIRST||u64le(p+48)<LAB_FIRST+LAB_COUNT-1||
            u64le(p+72)!=table||u32le(p+80)!=128||u32le(p+84)!=128)return 0;
-        uint32_t crc=crc_feed(crc_feed(~0u,p,16),zero_guid,4);
-        if(~crc_feed(crc,p+20,72)!=u32le(p+16))return 0;
+        if(gpt_checksum(p,92)!=u32le(p+16))return 0;
         if(!copy)want=u32le(p+88);
         if(want!=u32le(p+88))return 0;
-        crc=~0u;
+        uint32_t crc=~0u;
         for(unsigned i=0;i<32;i++){
             p=d->read_one(table+i);
             if(!p)return 0;
