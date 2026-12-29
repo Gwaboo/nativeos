@@ -29,6 +29,8 @@ truncate -s 260M esp.img
 mkfs.fat -F32 -s32 -n LABDATA data.img >/dev/null
 mkfs.fat -F32 -s1 esp.img >/dev/null
 mmd -i data.img ::workspace ::workspace/tests ::workspace/batch
+head -c 131072 /dev/urandom >traffic.bin
+mcopy -i data.img traffic.bin ::workspace/tests/traffic.bin
 # The first entries are valid FAT names outside Native's ASCII subset.
 mkdir entries
 for i in {01..24}; do touch "entries/!BAD$i.TXT"; done
@@ -91,6 +93,39 @@ client(){
  timeout 10 ssh -F /dev/null -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=hosts -p 2222 "$@"
 }
 client -i good lab@192.0.2.2 status | grep 'OptiPlex'
+# Throttle the primary so an independent SSH status call must complete
+# in the middle of a real download. Gate on file progress, not a fixed delay.
+mkfifo commands
+exec 9<>commands
+transfer(){
+ timeout 30 sftp -q -F /dev/null -b - -i good -o BatchMode=yes -o IdentitiesOnly=yes "$@" \
+  -o StrictHostKeyChecking=yes -o UserKnownHostsFile=hosts -P 2222 lab@192.0.2.2
+}
+transfer -B 4096 -R 2 -l 256 <commands >primary.log &
+primary=$!
+printf 'put one.txt /workspace/tests/held.txt\nget /workspace/tests/traffic.bin during.bin\n' >&9
+for i in {1..250};do
+ test -s during.bin && break
+ sleep .02
+done
+test -s during.bin
+client -i good lab@192.0.2.2 status | grep 'OptiPlex'
+test "$(stat -c%s during.bin)" -lt "$(stat -c%s traffic.bin)"
+client -i good lab@192.0.2.2 net | grep 'RTL8168H'
+if client -i other lab@192.0.2.2 status 2>denied;then exit 1;fi
+grep -i 'Permission denied' denied
+if client -i good lab@192.0.2.2 'write /workspace/tests/held.txt blocked' 2>busy;then exit 1;fi
+grep -q 'Primary console busy' busy
+if printf 'ls /\nbye\n' | transfer >second.log 2>&1;then exit 1;fi
+printf 'reboot\nstatus\nexit\n' | client -i good lab@192.0.2.2 >observer
+grep -q 'Read only' observer
+grep -q 'OptiPlex' observer
+printf 'get /workspace/tests/held.txt after.txt\nrm /workspace/tests/held.txt\nrm /workspace/tests/traffic.bin\nbye\n' >&9
+wait "$primary"
+exec 9>&-
+cmp one.txt after.txt
+cmp traffic.bin during.bin
+echo 'PASS simultaneous SFTP and SSH observers, separate authentication, write and reboot isolation'
 client -i good lab@192.0.2.2 'simd' | grep 'SIMD fixture'
 client -i good lab@192.0.2.2 'mem copy' | grep 'Copy fixture'
 client -i good lab@192.0.2.2 'mem latency' | grep 'Latency fixture'

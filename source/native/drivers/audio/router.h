@@ -5,12 +5,12 @@ static int sound_stop(unsigned in){
     XSlot *usb=sound_usb(in);
     return usb?ua_stop(usb,in):ha_stop(in);
 }
-static void sound_action(unsigned action,unsigned in,unsigned value){
+static void sound_change(unsigned action,unsigned in,unsigned value){
     if(action==SOUND_CLOSE){
         sound_stop(1);sound.channels[1].muted=1;return;
     }
     if(in>1)return;
-    if(!hd.started&&hd.dev&&!hd.fault)ha_init();
+    if(!hd.started&&hd.dev&&!hd.fault)ha_initialize();
     SoundChannel *c=&sound.channels[in];
     if(!c->count)return;
     if(action==SOUND_OPEN){
@@ -22,12 +22,14 @@ static void sound_action(unsigned action,unsigned in,unsigned value){
         if(!in){if(!sound_stop(0))goto failed;return;}
     }
     if(action==SOUND_MUTE)c->muted=!c->muted;
-    if(!sound_stop(in))goto failed;
+    if(!sound_stop(in)||!c->count)goto failed;
     if(action==SOUND_SELECT){
         c->selected=(c->selected+1)%c->count;
         sound.status=sound_usb(in)?"USB audio   /   48 kHz PCM":"HD Audio   /   48 kHz stereo";
     }
     if(!c->muted&&c->level&&(in||action==SOUND_PREVIEW)){
+        // Do not start DMA unless its completion can retire asynchronously.
+        if(!task_prepare(&audio_task,IO_STACK_PAGES))goto failed;
         XSlot *usb=sound_usb(in);
         if(!(usb?ua_start(usb,in):ha_start(in)))goto failed;
     }
@@ -36,8 +38,18 @@ failed:
     if(in)c->muted=1;
     sound.status="Audio stream unavailable";
 }
-static void audio_service(void){
-    ha_service();
+static void sound_action(unsigned action,unsigned in,unsigned value){
+    io_lock(&audio_control);
+    if(!audio_closing)sound_change(action,in,value);
+    io_unlock(&audio_control);
+}
+// Completion drops RUN immediately. The route and endpoint teardown can
+// then park without delaying the dispatcher or a different controller.
+static void audio_retire(void){
+    io_lock(&audio_control);
+    if(audio_closing)goto done;
+    if(hd.stopping&1)ha_stop(0);
+    if(hd.stopping&2)ha_stop(1);
     for(unsigned in=0;in<2;in++){
         XSlot *s=sound_usb(in);
         if(!s||!sound_active(in)||s->retiring)continue;
@@ -49,8 +61,11 @@ static void audio_service(void){
             if(in)sound.channels[1].muted=1;
         }
     }
+done:
+    io_unlock(&audio_control);
 }
 static UINT64 audio_delay(UINT64 now,UINT64 delay){
+    if(audio_busy())return delay;
     if(hd.stopping)return 0;
     if(ha_active())delay=ha_delay(now,delay);
     for(unsigned in=0;in<2;in++){
@@ -62,7 +77,16 @@ static UINT64 audio_delay(UINT64 now,UINT64 delay){
     }
     return delay;
 }
+static void audio_service(void){
+    if(!(sound.playing||sound.listening)||audio_busy())return;
+    UINT64 now=ticks();
+    if(ha_active())ha_progress(now);
+    if(!audio_delay(now,1))task_start(&audio_task,&hd,audio_retire);
+}
 static void audio_quiesce(void){
+    audio_closing=1;
+    io_lock(&audio_control);
     for(unsigned in=0;in<2;in++)if(sound_usb(in))sound_stop(in);
     ha_quiesce();
+    io_unlock(&audio_control);
 }

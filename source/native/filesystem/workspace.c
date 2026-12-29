@@ -1,5 +1,5 @@
-// Core 0 serializes filesystem calls. Independent desktop and SSH handles
-// can remain open across turns. Neither client reenters FatFs or libntfs.
+// Each volume has one active filesystem call. Independent volumes may
+// progress on other stacks. libntfs also owns one global allocator context.
 #include <stdint.h>
 #include <string.h>
 #include "fatfs/ff.h"
@@ -43,6 +43,7 @@ DWORD ff_wtoupper(DWORD c){return c>='a'&&c<='z'?c-32:c;}
 static FATFS fs,efi_fs,usb_fs[USB_MOUNTS];
 static int readonly(unsigned p){return p>=2&&!usb_writable(p-2);}
 static int is_nt(unsigned p){return p>=2&&media[p-2].nt;}
+#include "ownership.h"
 _Static_assert(FF_FS_LOCK>=4,"FatFs must lock both clients' file and directory handles");
 typedef struct {
     FIL file;
@@ -81,12 +82,17 @@ int ws_mount(void){
         !memcmp(label,"LABDATA",8) && f_stat("/workspace",&f)==FR_OK && (f.fattrib&AM_DIR);
     efi_ready=f_mount(&efi_fs,"1:",1)==FR_OK && efi_fs.fs_type==FS_FAT32 &&
         !efi_fs.volbase && f_stat("1:/EFI/OptiPlexLab/Native.efi",&f)==FR_OK;
+    if(ready)space_prime(0);
+    if(efi_ready)space_prime(1);
     return ready;
 }
 // Called only outside FatFs operations. Invalidate handles before a new
 // stick can reuse that path. Other mounted filesystems remain available.
 void ws_usb_remove(unsigned i){
     if(i>=USB_MOUNTS)return;
+    VOLUME_HOLD(i+2);
+    mount_generation[i+2]++;
+    snapshot[i+2]=(SpaceSnapshot){0};
     if(usb_present[i])changes[i+2]++;
     if(auditing(i+2))audit->removed=1;
     invalidate(&desktop,i+2);
@@ -99,18 +105,25 @@ void ws_usb_remove(unsigned i){
 }
 int ws_usb_mount(unsigned i){
     if(i>=USB_MOUNTS)return 0;
+    VOLUME_HOLD(i+2);
     ws_usb_remove(i);
     char drive[]={'2'+i,':',0};
     usb_present[i]=1;
     if(slice_find(i)){
-        if(media[i].nt)usb_ready[i]=nt_mount(i,media[i].count,&media[i].rw);
+        if(media[i].nt){
+            HOLD_MUTEX(allocator,&nt_context);
+            usb_ready[i]=nt_mount(i,media[i].count,&media[i].rw);
+        }
         else usb_ready[i]=f_mount(usb_fs+i,drive,1)==FR_OK&&!usb_fs[i].volbase;
     }
     if(!usb_ready[i])ws_usb_remove(i);
+    else space_prime(i+2);
     return usb_ready[i];
 }
 int ws_usb_eject(unsigned i){
-    if(i>=USB_MOUNTS||!usb_ready[i]||volume_busy(i+2)||auditing(i+2))return 0;
+    if(i>=USB_MOUNTS)return 0;
+    VOLUME_LIVE(i+2,0);
+    if(!usb_ready[i]||volume_busy(i+2)||auditing(i+2))return 0;
     if(!slice_sync(i))return 0;
     if(media[i].nt){
         int ok=nt_unmount(i);
@@ -123,12 +136,18 @@ int ws_usb_eject(unsigned i){
 int ws_ready(void){return ready;}
 // Local callers check their own slots. Shutdown must check both.
 int ws_idle(void){return !desktop.fh&&!desktop.dh;}
-int ws_all_idle(void){return ws_idle()&&!remote.fh&&!remote.dh&&!audit;}
+int ws_all_idle(void){
+    for(unsigned i=0;i<FF_VOLUMES;i++)if(volume_gate[i].holder)return 0;
+    return ws_idle()&&!remote.fh&&!remote.dh&&!audit;
+}
 static int close_handle(Client *u,unsigned h){
     if(!h)return 4;
+    unsigned volume=h==u->dh?u->dp:u->fp;
+    if(h==u->dh&&u->rootdir){u->dh=u->rootdir=0;return 0;}
+    if(h!=u->dh&&h!=u->fh)return 4;
+    VOLUME_LIVE(volume,4);
     if(h==u->dh){
         u->dh=0;
-        if(u->rootdir){u->rootdir=0;return 0;}
         return is_nt(u->dp)?nt_close(u->dp-2,1):code(f_closedir(&u->dir));
     }
     if(h!=u->fh)return 4;
@@ -146,6 +165,7 @@ static void end_handles(Client *u){
     if(u->fh)close_handle(u,u->fh);
     if(u->dh)close_handle(u,u->dh);
 }
+int ws_remote_active(void){return remote.fh||remote.dh||audit;}
 void ws_remote_end(void){ws_audit_cancel();end_handles(&remote);}
 void ws_end(void){end_handles(&desktop);ws_remote_end();}
 // Resolve only /workspace, /efi and /usb. Never interpret client drive prefixes.
@@ -195,6 +215,7 @@ static int open_handle(Client *u,const char *s,unsigned flags,unsigned *out){
     }
     if(!resolve(s,path))return 3;
     unsigned p=path[0]-'0';
+    VOLUME_LIVE(p,4);
     if(readonly(p)&&flags!=64&&flags!=1)return 3;
     if(auditing(p))return 4;
     // libntfs keeps one file and directory cursor per volume. FatFs
@@ -226,16 +247,17 @@ static int open_handle(Client *u,const char *s,unsigned flags,unsigned *out){
     *out=u->fh=next();
     return 0;
 }
+// Keep the final document check, staging and rename in one transaction.
+void ws_save_begin(void){FS_LOCK(volume_gate);}
+void ws_save_end(void){FS_UNLOCK(volume_gate);}
 int ws_open(const char *s,unsigned flags,unsigned *out){return open_handle(&desktop,s,flags,out);}
 int ws_remote_open(const char *s,unsigned flags,unsigned *out){return open_handle(&remote,s,flags,out);}
-// Check the entire remaining range before issuing a partial operation.
-// In particular, never write the prefix of a FAT32 request crossing 4 GiB.
-static int transfer(Client *u,unsigned h,int write,uint64_t pos,uint8_t *b,unsigned n,unsigned *done){
-    *done=0;
-    if(!h||h!=u->fh||!(u->access_mode&(write?2:1)))return 3;
-    if(write&&readonly(u->fp))return 3;
-    unsigned part=u==&remote&&n>32768?32768:n;
-    if(is_nt(u->fp))return nt_io(u->fp-2,write,pos,b,n,part,done);
+// An open read-only FAT32 file has a stable chain under FF_FS_LOCK.
+// Give each reader its own FAT sector window when the volume is clean.
+// Only seek/read use the private view. Close and metadata still use the
+// mounted volume. A nested Notepad commit keeps its outer lock.
+_Static_assert(!FF_FS_TINY&&FF_FS_LOCK>=5,"independent read windows require file locks");
+static int file_bytes(Client *u,int write,uint64_t pos,uint8_t *b,unsigned n,unsigned part,unsigned *done){
     if(write&&(u->access_mode&4))pos=f_size(&u->file);
     if(!write && pos>=f_size(&u->file))return 1;
     // No sparse writes or exposure of uninitialized clusters.
@@ -257,6 +279,41 @@ static int transfer(Client *u,unsigned h,int write,uint64_t pos,uint8_t *b,unsig
     if(f_write(&u->file,b,part,done)||*done!=part)return 4;
     return 0;
 }
+// Check the entire remaining range before issuing a partial operation.
+// In particular, never write the prefix of a FAT32 request crossing 4 GiB.
+static int transfer(Client *u,unsigned h,int write,uint64_t pos,uint8_t *b,unsigned n,unsigned *done){
+    *done=0;
+    if(!h||h!=u->fh||!(u->access_mode&(write?2:1)))return 3;
+    VOLUME_LIVE(u->fp,4);
+    if(h!=u->fh)return 4;
+    if(write&&readonly(u->fp))return 3;
+    unsigned part=u==&remote&&n>32768?32768:n;
+    if(is_nt(u->fp))return nt_io(u->fp-2,write,pos,b,n,part,done);
+    if(u->fp!=0||u->access_mode!=1||fs.wflag)
+        return file_bytes(u,write,pos,b,n,part,done);
+    FATFS view;
+    memcpy(&view,&fs,offsetof(FATFS,win));
+    view.winsect=(LBA_t)-1;
+    view.lfnbuf=NULL;view.dirbuf=NULL;
+    u->file.obj.fs=&view;
+    drop_mutex(&window);
+    window=NULL;
+    int result=file_bytes(u,0,pos,b,n,part,done);
+    u->file.obj.fs=&fs;
+    return result;
+}
+// Use a dedicated file handle. The firmware read can share the two NVMe
+// read groups with another open file and never displaces a user cursor.
+int ws_read_firmware(unsigned char *dst,unsigned len){
+    if(!ready)return 2;
+    Client reader={0};
+    unsigned h=0,n=0;
+    int r=open_handle(&reader,"/workspace/firmware/iwlwifi-8265-36.ucode",1,&h);
+    if(r)return r;
+    int ok=f_size(&reader.file)==len&&
+           !transfer(&reader,h,0,0,dst,len,&n)&&n==len;
+    return !close_handle(&reader,h)&&ok?0:1;
+}
 int ws_io(unsigned h,int write,uint64_t pos,uint8_t *b,unsigned n,unsigned *done){
     return transfer(&desktop,h,write,pos,b,n,done);
 }
@@ -271,6 +328,9 @@ static void attrs(FILINFO *f,unsigned *a){
 static int stat_handle(Client *u,const char *s,unsigned h,unsigned *a){
     a[2]=0;
     if(h){
+        if(h==u->dh&&u->rootdir){a[0]=0;a[1]=0040755;return 0;}
+        if(h!=u->fh&&h!=u->dh)return 4;
+        VOLUME_LIVE(h==u->fh?u->fp:u->dp,4);
         if(h==u->fh&&is_nt(u->fp)){
             int r=nt_stat(u->fp-2,NULL,a);
             if(!r&&readonly(u->fp))a[1]&=~0222u;
@@ -292,6 +352,7 @@ static int stat_handle(Client *u,const char *s,unsigned h,unsigned *a){
     if(!resolve(s,path))return 3;
     FILINFO f;
     unsigned p=path[0]-'0';
+    VOLUME_LIVE(p,4);
     int r=is_nt(p)?nt_stat(p-2,path+2,a):code(f_stat(path,&f));
     if(!r){if(!is_nt(p))attrs(&f,a);if(readonly(p))a[1]&=~0222u;}
     return r;
@@ -313,6 +374,8 @@ static int list_next(Client *u,unsigned h,char *name,unsigned *a){
         }
         return 1;
     }
+    VOLUME_LIVE(u->dp,4);
+    if(h!=u->dh)return 4;
     FILINFO f;
     if(is_nt(u->dp)){
         int r=nt_next(u->dp-2,name,a);
@@ -356,6 +419,8 @@ int ws_page(unsigned h,unsigned page,int save){
     static PageMark pages[8];
     if(!page||!h||h!=desktop.dh||desktop.rootdir)return 0;
     unsigned p=desktop.dp;
+    VOLUME_LIVE(p,0);
+    if(h!=desktop.dh)return 0;
     if((remote.fh&&remote.fp==p&&(remote.access_mode&2))||
        (desktop.fh&&desktop.fp==p&&(desktop.access_mode&2)))return 0;
     PageMark *m=pages+(page%8);
@@ -381,6 +446,7 @@ int ws_change(unsigned op,const char *s,const char *to){
     char path[520],dest[520];
     if(!resolve(s,path)||mount_root(s))return 3;
     unsigned p=path[0]-'0';
+    VOLUME_LIVE(p,4);
     if(readonly(p))return 3;
     if(auditing(p)||(is_nt(p)&&volume_busy(p)))return 4;
     if(op==18&&(!to||!resolve(to,dest)||mount_root(to)||dest[0]!=path[0]))return 3;
@@ -396,18 +462,13 @@ int ws_change(unsigned op,const char *s,const char *to){
 }
 void ws_disable(void){ready=efi_ready=0;}
 
-// Return usable FAT32 bytes, excluding filesystem overhead. FatFs tracks
-// allocation changes in memory after the first successful free-space query.
+// Telemetry never goes to disk or borrows a live filesystem window.
 int volume_space(unsigned index,uint64_t *total,uint64_t *available){
-    FATFS *vol;
-    DWORD count;
     if(index>=FF_VOLUMES||!(index>=2?usb_ready[index-2]:index?efi_ready:ready))return 0;
-    if(is_nt(index))return nt_space(index-2,total,available);
-    char drive[]={'0'+index,':',0};
-    if(f_getfree(drive,&count,&vol)!=FR_OK||!vol||
-       vol->n_fatent<2||count>vol->n_fatent-2)return 0;
-    *total=(uint64_t)(vol->n_fatent-2)*vol->csize*512;
-    *available=(uint64_t)count*vol->csize*512;
+    SpaceSnapshot *s=snapshot+index;
+    if(!volume_gate[index].holder)space_refresh(index);
+    if(!s->total)return 0;
+    *total=s->total;*available=s->free;
     return 1;
 }
 

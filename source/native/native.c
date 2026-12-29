@@ -53,17 +53,9 @@ static void fence(void){__asm__ volatile("mfence":::"memory");}
 #ifdef NATIVE_VM_TEST
 #include "tests/vm/boot.h"
 #endif
-static void run(void) __attribute__((noreturn));
-static void run(void){
-    simd_setup(&boot_simd);
-    copy_select(boot_simd.verified);
-    network_epoch=ticks();
-    clock_begin();
-    wifi_probe();
-    audio_probe();
-    ui_first_frame();
-    io_start();
-    clock_prepare();
+// Startup uses the same resumable stack as later local file actions.
+// USB ownership and the Ethernet PHY can progress during NVMe validation.
+static void boot_devices(void){
     storage_start();
     turbo_state=start_turbo(platform_power_allowed(nv.stage,nv.id));
     cpu_monitor_start();
@@ -78,7 +70,25 @@ static void run(void){
     places_start();
     ui_begin();
     bench_turn=benchmark_turn;
+    boot_loading=0;
+}
+static void run(void) __attribute__((noreturn));
+static void run(void){
+    simd_setup(&boot_simd);
+    copy_select(boot_simd.verified);
+    network_epoch=ticks();
+    clock_begin();
+    wifi_probe();
+    audio_probe();
+    ui_first_frame();
+    io_start();
+    clock_prepare();
+    if(!task_start_pages(&desktop_job,&desktop_job,boot_devices,32))boot_devices();
 #ifdef NATIVE_VM_TEST
+    while(boot_loading){
+        engine_dispatch();
+        if(boot_loading)engine_wait(0,0);
+    }
     vm_check();
 #endif
     live_frames=1;

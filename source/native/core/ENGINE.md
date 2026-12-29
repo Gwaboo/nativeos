@@ -122,8 +122,8 @@ signals core 0. A reader validates both sequence reads and the command identity.
 One job may be live on a worker. Busy submissions return busy. Stop supersedes
 a job. A reply wake can be lost or coalesced, so the caller keeps the original
 100 ms timeout and checks the reply before declaring failure. Until the first
-worker interrupt, a 100 µs timer checks progress. If the reader sees a partially
-published snapshot it also retries after 100 µs. A later check never postpones
+worker interrupt, a 100 Âµs timer checks progress. If the reader sees a partially
+published snapshot it also retries after 100 Âµs. A later check never postpones
 an earlier wake. The SSH command `irq` reports worker reply interrupts separately
 from per-core timer interrupts. Lateness counters currently cover core 0.
 
@@ -145,13 +145,13 @@ from per-core timer interrupts. Lateness counters currently cover core 0.
    timeout. Never reissue an operation to check progress. Keep driver probes
    free of recursive calls to the desktop, transport client or filesystem.
 
-The NVMe reference path leases a group of up to four 4 KiB data pages for
+The NVMe driver leases two independent groups of up to four 4 KiB pages for
 contiguous workspace reads. One submission doorbell publishes the group.
 Match the queue, phase and command ID for each completion, including across
 wraparound. A command error still requires draining its siblings. A missing
 or invalid completion quarantines the group. Writes, boot reads and EFI
 partition access retain one command at a time. A 10 ms interrupt watchdog
-bounds each of the first three waits. Recovery checks the queue at 20 µs
+bounds each of the first three waits. Recovery checks the queue at 20 Âµs
 intervals within a two-second deadline. A completion at the boundary wins.
 
 ## DMA transactions
@@ -197,7 +197,7 @@ tick. Compare median, p99, maximum, skipped periods, underruns and timeouts agai
 the same workload. A host benchmark with simulated registers cannot establish
 a physical interrupt bound.
 
-The SSH command `irq latency` requests 100 µs timer intervals for 100 ms.
+The SSH command `irq latency` requests 100 Âµs timer intervals for 100 ms.
 It reports the median, p99 and maximum in TSC ticks and nanoseconds. During
 `io test` the same probe runs alongside NVMe, USB and desktop work. Both use
 up to 1,000 qualifying interrupts and share the existing jitter buffer.
@@ -228,18 +228,25 @@ visits every linked record once and folds the individual wake deadlines
 into the next alarm. A completion requests one immediate recheck so that
 an earlier consumer can observe it before core 0 waits.
 
-Use `io_take` only to join a request. If the result is pending, the joining
-caller assumes exclusive responsibility for probing and retiring it.
-The [paired read](../services/reports/io_test.h) uses this path to consume
-the NVMe completion during a USB transfer, including on USB failure.
+A resumable caller can queue a child. The dispatcher links new records after
+the current pass and requests an immediate turn. The [paired read](../services/reports/io_test.h)
+validates the NVMe signature before its DMA group becomes available again.
+The parent waits for both devices even on USB failure. A waiter never
+unlinks another live record from a traversal.
 
-Control routines that keep local variables across waits can use a
-[resumable stack](task.h). The desktop closes the firmware file before
-submitting Wi-Fi verification, initialization and scanning. One reusable
-32 KiB stack is allocated on first use. The radio retains its RX ring
-during command waits. Its stack can yield to the main loop or to a parked
-filesystem call. The initial file read and explicit console requests
-still use the foreground ABI. Timer callbacks cannot park or submit work.
+[Resumable stacks](task.h) preserve local variables across DMA, register,
+timer and mutex waits. A FIFO handoff transfers ownership before waking
+a waiter. Only the owning task can reenter a lock. Desktop startup and
+file actions reuse one stack. The primary SSH connection has a separate
+stack. Each xHCI controller owns a startup and topology task. Radio and
+audio operations serialize access to their own hardware. Timer callbacks
+cannot park or submit work.
+
+Two authenticated console connections can progress in the same TCP
+executor. The first authenticated channel owns the device commands and
+file APIs. The second can read status and counters. A disconnect retains
+the pinned buffers until the active callback returns. An interrupted
+transfer can still leave a partial file. Verify its contents after reconnect.
 
 ## How a pending foreground call resumes
 
@@ -262,13 +269,13 @@ independent control tasks yield to their own task record.
 | --- | --- | --- |
 | Timer queues | Up to eight due callbacks per turn on each CPU | Measure interrupt and dispatch latency on the physical Dell |
 | Workers | Explicit core selection, local alarms and reply interrupts | A missing reply still needs a bounded timeout |
-| NVMe | Up to four workspace read commands can complete out of order | One group holds the lease until retirement |
+| NVMe | Two groups of up to four reads can complete out of order | An ordered writer or EFI request needs exclusive access |
 | USB | Drain up to 32 events per host per pass. Rotate one topology action across hosts, slots and ports | One action can include multiple serial control transfers. Only confirmed Disable Slot releases pages |
-| HD Audio | Check timers every 256 generated frames or 256 captured samples | Route changes return to foreground control |
+| HD Audio | Check timers every 256 generated frames or 256 captured samples | The codec and stream teardown share one ownership lock |
 | Wi-Fi | Desktop scan verification yields every 256 bytes, DMA preparation every 4 KiB | One owner consumes radio replies |
-| Ethernet | Service the next TCP deadline and ready packets. Enable TX interrupts while waiting for a descriptor | A missing TX wake or NIC without MSI gets a 100 µs retry |
+| Ethernet | Service the next TCP deadline and ready packets. Enable TX interrupts while waiting for a descriptor | A missing TX wake or NIC without MSI gets a 100 Âµs retry |
 | Desktop | Handle up to eight safe events in order and draw one frame from cached state | An action needing a device, file or command at the head of the queue defers later input |
-| Files | Limit SFTP transfers to 32 KiB per turn and FAT seeks to 128 clusters per step. Give other work a turn after eight listing steps | A single filesystem call owns the stack until it returns |
+| Files | Limit SFTP transfers to 32 KiB per turn and FAT seeks to 128 clusters per step. Give other work a turn after eight listing steps | Metadata changes share a volume window and NTFS uses one allocator |
 | Read-only checks | Return to the SSH executor after a paired NVMe/USB read or a bounded exFAT audit step | The audit pins one mount and aborts on removal |
 
 Continuous ready traffic also needs a service turn. Native reuses the NVMe
@@ -312,7 +319,7 @@ so polling for UI changes no longer traverses all hosts. Before drawing or
 resuming a frame, the desktop snapshots the interrupt counters and checks
 the earliest queued deadline. A deadline that already passed defers the
 slice. The renderer checks for interrupts between construction steps, including
-each icon, window frame and window body. During presentation it checks after
+each icon, window frame and application row or chart. During presentation it checks after
 each strip of up to 256 pixels and at the end of a row. On a change it saves
 the region, row and column, returns to the dispatcher and later resumes the
 same two immutable scene lists. New invalidations carry over to the next frame.
@@ -323,8 +330,10 @@ still run in a single pass. An unfinished desktop frame keeps the dispatcher run
 
 ## Remaining limits
 
-A parked call keeps its stack and its device buffers. Another filesystem or
-control operation must wait for it to return. Operations that stay in CPU code
+A parked call retains its stack and device buffers. Work that needs the
+same lock or device waits in order. Firmware time queries, boot variable
+access and final shutdown remain synchronous inside firmware. Interrupts
+are restored between calls. Operations that stay in CPU code
 between checkpoints run cooperatively. If the first interrupt has not arrived,
 core 0 checks for it for up to 100 ms. Without a verified alarm the engine
 returns to event dispatch after each `PAUSE`. Hardware

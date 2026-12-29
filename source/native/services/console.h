@@ -7,6 +7,7 @@ static inline UINT64 renewal_tick(UINT64 start,UINT32 seconds){
     return start+(duration>INT64_MAX?INT64_MAX:duration);
 }
 static int session_ended;
+static int boot_loading=1;
 #include "drivers/ethernet/events.h"
 // Retain every successful word. An empty entropy pool yields immediately.
 typedef struct {UINT64 *words;unsigned used;} SeedRequest;
@@ -38,7 +39,7 @@ void lab_stats(UINT32 *s){
 void lab_display(UINT32 event){
     if(event<2)panel.ssh=event+1;
     if(event==2||event==3)panel.identify=event==2;
-    desktop_draw();
+    paint_charts=1;
 }
 void lab_fault(void) __attribute__((noreturn));
 void lab_fault(void){stop("Console stopped. Power cycle for Windows.");}
@@ -97,7 +98,10 @@ static void online_loop(void){
     lease_due=renewal_tick(ticks(),lease);
     session_ended=0;
     ui_network(NET_ONLINE,link_mbps());
-    if(provisioned && stack_top && new_seed(seed)){
+    // A fast DHCP server can reply before disk validation and worker
+    // startup finish. Continue servicing packets until commands are safe.
+    while(boot_loading&&lab_read(NULL)>=0)lab_wait(200000);
+    if(!session_ended&&provisioned&&stack_top&&new_seed(seed)){
         on_stack(addr,console_keys,seed,stack_top);
         for(int i=0;i<4;i++)((volatile UINT64 *)seed)[i]=0;
     }
@@ -109,6 +113,6 @@ static void online_loop(void){
     quiet_until=phy_due=lease_due=0;
     timer_cancel(&command_wake);
     lab_listen(); // Forget the return hop, including on a lost link.
-    extern void ws_end(void);
-    ws_end();
+    extern void ws_remote_end(void);
+    ws_remote_end();
 }

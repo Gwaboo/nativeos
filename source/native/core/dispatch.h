@@ -1,13 +1,14 @@
 // The radio owns its RX ring until its entire command sequence finishes.
 // No stack or time read is needed when the radio is offline.
 static void radio_turn(UINT64 now,int foreground){
-    if(!wifi.scanning||radio_task.run||radio_closing||wifi_delay(now,1)||io_busy(&wifi))return;
+    if(!wifi.scanning||radio_busy()||wifi_delay(now,1)||io_busy(&wifi))return;
     if(!task_start(&radio_task,&wifi,wifi_service))
         wifi_drain(now,foreground);
 }
 static inline UINT64 radio_window(UINT64 now,UINT64 delay){
-    return radio_task.run||radio_closing?delay:wifi_delay(now,delay);
+    return radio_busy()?delay:wifi_delay(now,delay);
 }
+#include "clients.h"
 // Driver bindings for the boot CPU.
 static int engine_dispatch(void){
     // A wake-only timer has no callback to rearm it. Give its owner
@@ -16,12 +17,13 @@ static int engine_dispatch(void){
     unsigned was_awake=timers.woke;
     int dispatched=timer_dispatch(ticks());
     if(dispatched==TIMER_WOKE)return 1;
-    if(wifi.scanning)radio_turn(ticks(),1);
+    if(wifi.scanning&&!power_pending)radio_turn(ticks(),1);
     if(io_work){
         Engine turn={ticks(),0};
         io_advance(&turn);
         if(!was_awake&&timers.woke)return 1;
     }
+    if(power_pending){power_service();return 0;}
     audio_service();
     if(!was_awake&&timers.woke)return 1;
     usb_service();
@@ -35,7 +37,7 @@ static int engine_dispatch(void){
         paint_charts=0;
         desk.dirty=1;
     }
-    desktop_tick();
+    desktop_service();
     if(!was_awake&&timers.woke)return 1;
     // A callback may have become due ahead of the waiting command during
     // a device turn. Keep the limit of one callback batch per dispatch.
@@ -53,7 +55,8 @@ static UINT64 device_delay(UINT64 now,UINT64 delay,int reserve){
 }
 static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
     if(timers.woke){timers.woke=0;return 0;}
-    if(painting||desk.head!=desk.tail||refresh_status||paint_charts)return 0;
+    if(remote_call.ready)return 0;
+    if(!power_pending&&(painting||refresh_status||paint_charts||(!desktop_job.run&&desk.head!=desk.tail)))return 0;
     Engine e={now,timer_delay(now,hz)};
     engine_due(&e,until);
     engine_due(&e,lease_due);
@@ -178,6 +181,7 @@ static void engine_progress(Engine *e,void *owner,unsigned backlog){
 // Benchmarks do not hold any storage or device locks. Service the
 // desktop too, outside timed work. Limit redraw checks to once per ms.
 static void benchmark_turn(void){
+    if(executing){task_yield(NULL);return;}
     static UINT64 next;
     UINT64 now=ticks();
     if(next&&tick_before(now,next)){

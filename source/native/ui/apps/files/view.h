@@ -7,15 +7,16 @@ static Scroll file_scroll(Bounds b){
     if(browser.mode>FILE_VIEW)return (Scroll){0};
     return scroll_rows(b,b.y+LIST_Y,row_height(),file_rows(),browser.mode==FILE_VIEW?browser.lines:browser.count,&browser.offset,0);
 }
-static void draw_files(Bounds b){
+static int draw_files(Bounds b){
     Scroll scroll=file_scroll(b);
     int x=b.x+SIDE+15,y=b.y+CONTENT_Y,edge=b.x+b.w-18;
-    begin_layer();
+    if(!body_row)begin_layer();
     int home=computer();
-    if(home)drive_rows(b,x,y,edge);
-    else if(browser.mode==FILE_VIEW){
+    if(home){
+        if(!drive_rows(b,x,y,edge))return 0;
+    }else if(!body_row&&browser.mode==FILE_VIEW){
         label(x,y+28,edge,19,DESK_ACCENT,browser.items[browser.sel].name);
-    }else{
+    }else if(!body_row){
         label(x+35,y+25,edge-205,16,DESK_DIM,"Name");
         if(browser.page||browser.more){
             paint_button(b,file_buttons[PAGE_PREV],"Previous",browser.page>0);
@@ -27,10 +28,12 @@ static void draw_files(Bounds b){
         box(x,y+34,edge-x,1,DESK_EDGE);
     }
     int rows=file_rows();
-    for(int j=0;!home&&j<rows;j++){
+    for(int j=body_row;!home&&j<rows;j++){
         int idx=j+browser.offset,yy=b.y+LIST_Y+j*32;
         if(browser.mode==FILE_VIEW){
-            if(idx<browser.lines)label(x,yy+21,edge-10,16,FG,browser.preview[idx]);
+            if(idx>=browser.lines)break;
+            label(x,yy+21,edge-10,16,FG,browser.preview[idx]);
+            if(body_pause(j+1))return 0;
             continue;
         }
         if(idx>=browser.count)break;
@@ -50,6 +53,7 @@ static void draw_files(Bounds b){
             else capacity(val,f->size,f->size<(1ULL<<30));
             label(edge-112,yy+21,edge-6,15,DESK_DIM,val);
         }
+        if(body_pause(j+1))return 0;
     }
     scroll_draw(scroll);
     statusbar(b,browser.status);
@@ -65,6 +69,7 @@ static void draw_files(Bounds b){
         paint_button(dialog,dialog_buttons[DIALOG_CANCEL],"Cancel",browser.cancel);
         paint_button(dialog,dialog_buttons[DIALOG_APPLY],browser.mode==FILE_REMOVE?(trash?"Move":"Delete"):"OK",!browser.cancel);
     }
+    return 1;
 }
 
 static void file_click(Bounds b,int x,int y,int right){

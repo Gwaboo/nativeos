@@ -19,10 +19,19 @@ static void io_test_cancel(void){
     io_test.alarm.fire=NULL;
     irq_wait_mode=IRQ_IDLE;
 }
+// Validate before releasing the DMA lease to a different reader.
+static int paired_sector(void *ctx,Engine *e){
+    int rc=nv_step(ctx,e);
+    return rc==IO_DONE&&u16le(nv.dma->data+510)!=0xaa55?IO_FAILED:rc;
+}
+static int paired_join(void *ctx,Engine *e){
+    (void)e;
+    return ((IoWork *)ctx)->result;
+}
 // Return zero between pairs, a signed report length on completion or error.
 static int io_test_report(Report *r){
     if(!io_test.alarm.fire){
-        if(!clock_ready||nv.stage!=20||nv_io.lease.state!=DMA_FREE||!usb_disk[0]){
+        if(!clock_ready||nv.stage!=20||!nv_queue_idle()||!usb_disk[0]){
             SAY("Requires timer, idle NVMe and mounted /usb.\r\n");return -(int)r->n;
         }
         if(!usb_blocks(0,0,1,io_test.ref)){
@@ -47,12 +56,10 @@ static int io_test_report(Report *r){
             // Match the NVMe completion even when USB is the slower drive.
             // This frame owns both records until the join, including on unplug.
             IoWork read;
-            int queued=io_submit(&read,nv_step,&ticket,&nv);
+            int queued=io_submit(&read,paired_sector,&ticket,&nv);
             int usb_ok=usb_blocks(0,0,1,sector);
-            int rc=queued?io_take(&read):IO_PENDING;
-            if(!rc)rc=io_await(nv_step,&ticket,&nv,hz);
-            if(rc==IO_DONE&&usb_ok&&
-               u16le(nv.dma->data+510)==0xaa55&&eq(io_test.ref,sector,sizeof sector)){
+            int rc=queued?io_await(paired_join,&read,NULL,hz):io_await(paired_sector,&ticket,&nv,hz);
+            if(rc==IO_DONE&&usb_ok&&eq(io_test.ref,sector,sizeof sector)){
                 io_test.good++;
                 return 0;
             }

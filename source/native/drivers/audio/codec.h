@@ -17,7 +17,7 @@ static struct {
     HDCodec *codec;
     UINT8 *dma;
     UINT64 deadline,end,seen,next;
-    unsigned irq,fault,stream[2],started,complete,captures,stopping;
+    unsigned irq,fault,stream[2],started,complete,captures,stopping,verbs;
 } hd;
 #define HA8(off) (*(volatile UINT8 *)(hd.regs+(off)))
 #define HA16(off) (*(volatile UINT16 *)(hd.regs+(off)))
@@ -33,6 +33,9 @@ static UINT32 ha_cmd(unsigned node,unsigned payload){
     HA16(0x68)=1;
     if(!ha_wait(0x68,3,2)){hd.fault=1;return 0;}
     UINT32 response=HA32(0x64);HA16(0x68)=2;
+    // A fast codec can complete the whole discovery without parking.
+    // Issue bounded batches, always releasing the response slot first.
+    io_batch(&hd,++hd.verbs);
     return response;
 }
 static UINT32 ha_param(unsigned n,unsigned p){return ha_cmd(n,0xf0000|p);}

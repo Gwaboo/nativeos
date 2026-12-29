@@ -63,10 +63,12 @@ static void drive_icon(int x,int y,int usb){
         box(x+31,y+26,4,2,GREEN);
     }
 }
-static void drive_rows(Bounds b,int x,int y,int edge){
-    label(x,y+27,edge,20,FG,"Devices and drives");
-    box(x,y+34,edge-x,1,DESK_EDGE);
-    for(int row=0;row<file_rows()&&row+browser.offset<browser.count;row++){
+static int drive_rows(Bounds b,int x,int y,int edge){
+    if(!body_row){
+        label(x,y+27,edge,20,FG,"Devices and drives");
+        box(x,y+34,edge-x,1,DESK_EDGE);
+    }
+    for(int row=body_row;row<file_rows()&&row+browser.offset<browser.count;row++){
         int idx=row+browser.offset,top=b.y+LIST_Y+row*DRIVE_STEP;
         char path[PATH_CAP],name[48],s[90];
         append_text(append_text(path,"/"),browser.items[idx].name);
@@ -89,7 +91,9 @@ static void drive_rows(Bounds b,int x,int y,int edge){
         }else append_text(s,"Capacity unavailable");
         label(a,top+67,r-80,16,DESK_DIM,s);
         label(r-92,top+67,r,15,DESK_DIM,i>=2?"USB":"NVMe");
+        if(body_pause(row+1))return 0;
     }
+    return 1;
 }
 static void file_shortcut(void){
     char src[PATH_CAP],dst[PATH_CAP];

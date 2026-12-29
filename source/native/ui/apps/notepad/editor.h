@@ -1,4 +1,4 @@
-enum { NOTE_TOP=APP_TOP+8,NOTE_STEP=26 };
+enum { NOTE_TOP=APP_TOP+8,NOTE_STEP=26,NOTE_ROWS=32 };
 static int note_size=18;
 static void note_zoom(int delta){note_size=delta?clamp_value(note_size+delta,16,22):18;}
 static unsigned note_start(unsigned p){while(p&&pad.text[p-1]!='\n')p--;return p;}
@@ -6,7 +6,7 @@ static unsigned note_end(unsigned p){while(pad.text[p]&&pad.text[p]!='\n')p++;re
 static int note_row(unsigned p){
     int r=0;for(unsigned i=0;i<p;i++)r+=pad.text[i]=='\n';return r;
 }
-static int note_rows(Bounds b){return clamp_value((b.h-NOTE_TOP-32)/NOTE_STEP,1,32);}
+static int note_rows(Bounds b){return clamp_value((b.h-NOTE_TOP-32)/NOTE_STEP,1,NOTE_ROWS);}
 static Scroll note_scroll(Bounds b){
     if(pad.prompt)return (Scroll){0};
     return scroll_rows(b,b.y+NOTE_TOP,NOTE_STEP,note_rows(b),1+note_row(str_count(pad.text)),&pad.offset,0);
@@ -111,13 +111,32 @@ static void note_click(Bounds b,int x,int y){
     }
     pad.caret.pos=pad.caret.anchor=p;
 }
-static void draw_note(Bounds b){
-    begin_layer();
-    Scroll s=note_scroll(b);
-    unsigned start=note_at_row(pad.offset);
+static int draw_note(Bounds b){
+    // Count lines and locate the caret in one pass. Retain one page of
+    // starts plus its end, including earlier lines if scroll_rows clamps.
+    enum { SLOTS=NOTE_ROWS+1 };
+    static struct {unsigned at,last,row,origin;uint16_t start[SLOTS];} scan;
+    int rows=note_rows(b);
+    if(!body_row){
+        begin_layer();
+        scan.at=scan.last=scan.row=scan.origin=scan.start[0]=0;
+    }
+    if(body_row<=1)while(pad.text[scan.at]){
+        unsigned i=scan.at++;
+        if(pad.text[i]=='\n'){
+            scan.last++;
+            if(scan.last<=(unsigned)(pad.offset+rows))scan.start[scan.last%SLOTS]=i+1;
+            if(i<pad.caret.pos){scan.row=scan.last;scan.origin=i+1;}
+        }
+        if(!(scan.at&255)&&body_pause(1))return 0;
+    }
+    Scroll s=pad.prompt?(Scroll){0}:scroll_rows(b,b.y+NOTE_TOP,NOTE_STEP,rows,1+scan.last,&pad.offset,0);
     int active=foreground()==APP_NOTEPAD&&!pad.prompt;
-    for(int i=0;i<note_rows(b);i++){
-        unsigned end=note_end(start),left=note_left(start,end,b);
+    for(int i=body_row>1?body_row-2:0;i<rows;i++){
+        unsigned line=pad.offset+i;
+        unsigned start=line<=scan.last?scan.start[line%SLOTS]:scan.at;
+        unsigned end=line<scan.last?scan.start[(line+1)%SLOTS]-1u:scan.at;
+        unsigned left=note_left(start,end,b);
         char text[97];unsigned n=0;
         while(left+n<end&&n<96){char c=pad.text[left+n];text[n++]=c=='\t'?' ':c;}
         text[n]=0;
@@ -134,17 +153,17 @@ static void draw_note(Bounds b){
             advance+=edit_advance(text[j],em);
         }
         label(x,y,b.x+b.w-34,note_size,FG,text);
-        if(!pad.text[end])break;
-        start=end+1;
+        if(line>=scan.last)break;
+        if(body_pause(i+3))return 0;
     }
     scroll_draw(s);
     char pos[60];
-    char *v=number(append_text(pos,"Ln "),1+note_row(pad.caret.pos));
-    number(append_text(v,"   Col "),1+pad.caret.pos-note_start(pad.caret.pos));
+    char *v=number(append_text(pos,"Ln "),1+scan.row);
+    number(append_text(v,"   Col "),1+pad.caret.pos-scan.origin);
     int warn=pad.conflict&&!pad.prompt;
     label(b.x+15,b.y+b.h-10,b.x+b.w-190,15,warn?WARM:DESK_DIM,warn?"File changed on disk. Use Save as.":*pad.status?pad.status:*pad.path?pad.path:"Plain text");
     label(b.x+b.w-178,b.y+b.h-10,b.x+b.w-20,15,DESK_DIM,pos);
-    if(!pad.prompt)return;
+    if(!pad.prompt)return 1;
     Bounds d=window_dialog(b);begin_layer();
     box(d.x-1,d.y-1,d.w+2,d.h+2,DESK_EDGE);box(d.x,d.y,d.w,d.h,DESK_BAR);
     if(pad.prompt==NOTE_HELP){
@@ -152,7 +171,7 @@ static void draw_note(Bounds b){
         label(d.x+18,d.y+61,d.x+510,16,DESK_DIM,"Alt+F   File       Alt+E   Edit       Alt+V   View       Alt+H   Help");
         label(d.x+18,d.y+87,d.x+510,16,DESK_DIM,"Ctrl+N   New       Ctrl+O   Open       Ctrl+S   Save");
         label(d.x+18,d.y+127,d.x+391,16,DESK_DIM,"Ctrl+Shift+S   Save As       Ctrl+W   Close");
-        paint_button(d,dialog_buttons[DIALOG_APPLY],"OK",1);return;
+        paint_button(d,dialog_buttons[DIALOG_APPLY],"OK",1);return 1;
     }
     int save=pad.prompt==NOTE_SAVE;
     label(d.x+18,d.y+33,d.x+d.w-14,19,FG,save?"Save as":"Discard unsaved changes?");
@@ -162,6 +181,7 @@ static void draw_note(Bounds b){
     }else label(d.x+18,d.y+72,d.x+512,17,DESK_DIM,"Esc to cancel. Ctrl+S saves your document.");
     paint_button(d,dialog_buttons[DIALOG_CANCEL],"Cancel",!save);
     paint_button(d,dialog_buttons[DIALOG_APPLY],save?"Save":"Discard",save);
+    return 1;
 }
 static int note_modal(void){return pad.prompt!=0;}
 static int note_close(void){

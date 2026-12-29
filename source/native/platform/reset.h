@@ -37,6 +37,8 @@ static void audio_quiesce(void);
 static void usb_quiesce(void);
 static void desktop_quiesce(void);
 static int radio_stop(void);
+// Only the foreground may replace the running desktop and shut down DMA.
+static unsigned power_pending;
 static void power_action(int off){
     if(!off&&!reset_value)return;
     if(!radio_stop())return;
@@ -63,5 +65,5 @@ static void power_action(int off){
     ws_disable();
 }
 
-void lab_reboot(void){power_action(0);}
-void lab_poweroff(void){power_action(1);}
+void lab_reboot(void){power_pending=1;}
+void lab_poweroff(void){power_pending=2;}

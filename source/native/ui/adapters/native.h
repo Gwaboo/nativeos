@@ -6,8 +6,8 @@ static const char *ui_power(int off){
     if(off&&(!RT||!RT->ResetSystem))return "Shutdown is unavailable on this platform.";
     for(unsigned i=0;i<X_MOUNTS;i++)if(usb_disk[i]&&!usb_eject(i))
         return "USB storage could not be flushed. Power action cancelled.";
-    power_action(off);
-    return "Power action failed. Power cycle the computer.";
+    power_pending=off?2:1;
+    return NULL;
 }
 
 extern int lab_board(unsigned,unsigned char *,unsigned);

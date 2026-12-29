@@ -27,17 +27,19 @@ static void wireless_click(Bounds b,int x,int y){
     unsigned row=wireless_scroll(b).top+(y-b.y-44)/32;
     if(row<wlan.count)wlan.selected=row;
 }
-static void draw_wireless(Bounds b){
+static int draw_wireless(Bounds b){
     int end=b.x+b.w;
-    label(b.x,b.y+20,end-120,17,FG,ui_wifi_status());
-    paint_button(b,scan_button,"Scan",0);
+    if(!body_row){
+        label(b.x,b.y+20,end-120,17,FG,ui_wifi_status());
+        paint_button(b,scan_button,"Scan",0);
+    }
     if(!wlan.count){
-        label(b.x,b.y+76,end,17,DESK_DIM,"No networks listed");return;
+        label(b.x,b.y+76,end,17,DESK_DIM,"No networks listed");return 1;
     }
     Scroll scroll=wireless_scroll(b);
     unsigned first=scroll.top;
     if(scroll.limit)end-=26;
-    for(unsigned r=0;r<wireless_rows(b)&&first+r<wlan.count;r++){
+    for(unsigned r=body_row;r<wireless_rows(b)&&first+r<wlan.count;r++){
         unsigned i=first+r;
         WlanEntry *a=wlan.list+i;
         int y=b.y+44+32*r;
@@ -47,6 +49,8 @@ static void draw_wireless(Bounds b){
         number(append_text(channel,"Ch "),a->channel);
         label(end-176,y+21,end-98,16,DESK_DIM,channel);
         label(end-92,y+21,end,16,DESK_DIM,a->privacy?"Protected":"Open");
+        if(body_pause(r+1))return 0;
     }
     scroll_draw(scroll);
+    return 1;
 }

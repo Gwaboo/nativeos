@@ -11,20 +11,21 @@ static void memory_trace(const Panel *p,uint8_t *data){
     lo=lo>pad?lo-pad:0;hi+=pad;
     for(unsigned i=0;i<HISTORY;i++)data[i]=i<first?0:(unsigned)((p->ram[i]-lo)*100/(hi-lo));
 }
-static void draw_monitor(Bounds b){
+static int draw_monitor(Bounds b){
     int x=b.x+30,y=b.y+APP_TOP+42,w=b.w-60;
     char v[56];
-    label(x,y,x+290,25,FG,"Activity");
-    // Keep changing values out of the window and fixed grid layers.
-    begin_layer();
-    append_text(decimal(v,(panel.mhz+5)/10)," GHz");
-    label(x+w-260,y,x+w-130,22,BLUE,panel.mhz?v:"--");
-    append_text(number(v,panel.temperature)," \260C");
-    label(x+w-110,y,x+w,22,WARM,panel.temperature?v:"--");
+    if(!body_row){
+        label(x,y,x+290,25,FG,"Activity");
+        // Keep changing values out of the window and fixed grid layers.
+        begin_layer();
+        append_text(decimal(v,(panel.mhz+5)/10)," GHz");
+        label(x+w-260,y,x+w-130,22,BLUE,panel.mhz?v:"--");
+        append_text(number(v,panel.temperature)," \260C");
+        label(x+w-110,y,x+w,22,WARM,panel.temperature?v:"--");
+    }
     int step=(b.h-152-MENU_BAR_H)/5;
     uint8_t ram[HISTORY];
-    if(panel.points)memory_trace(&panel,ram);
-    for(int k=0;k<5;k++){
+    for(int k=body_row;k<5;k++){
         begin_layer();
         int bottom=y+step*(k+1);
         if(k==4)append_text(v,"RAM");
@@ -40,6 +41,7 @@ static void draw_monitor(Bounds b){
         box(base,bottom-height/2,span,1,0x1d2b40);
         begin_layer();
         if((k==4||panel.job[k]!=4)&&panel.points){
+            if(k==4)memory_trace(&panel,ram);
             const uint8_t *data=k==4?ram:panel.trace[k];
             int left=dx(base),extent=dx(base+span)-left;
             viewport=(Damage){left,0,extent*1600/((HISTORY-1)*PLOT_STEP),desktop_view.h};
@@ -50,7 +52,9 @@ static void draw_monitor(Bounds b){
         }else append_text(v,"Offline");
         begin_layer();
         label(base+span+13,bottom-20,x+w,k==4?16:20,c,v);
+        if(body_pause(k+1))return 0;
     }
     append_text(capacity(append_text(v,"Last 12 s   /   RAM auto scale   /   "),panel.ram_free*4096,0)," free");
     statusbar(b,v);
+    return 1;
 }

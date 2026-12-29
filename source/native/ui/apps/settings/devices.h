@@ -144,20 +144,23 @@ static unsigned device_label(uint64_t key,char *out,unsigned cap){
     copy_text(out,cap,buf);return color;
 }
 #include "properties.h"
-static void draw_devices(Bounds b){
+static int draw_devices(Bounds b){
     int x=b.x+SIDE+18,y=b.y+CONTENT_Y,end=b.x+b.w-18;
     Bounds area=device_area(b);
-    char summary[60];
-    char *p=number(summary,hw_pci_count());
-    p=number(append_text(p," PCI   /   "),manager.usb);append_text(p," USB");
-    label(x,y+36,end-165,23,FG,"Device Manager");
-    label(end-142,y+35,end,16,DESK_DIM,summary);
-    box(x,y+49,end-x,1,DESK_EDGE);
-    begin_layer();
-    tree_draw(&manager.tree,area,device_label);
+    if(!body_row){
+        char summary[60];
+        char *p=number(summary,hw_pci_count());
+        p=number(append_text(p," PCI   /   "),manager.usb);append_text(p," USB");
+        label(x,y+36,end-165,23,FG,"Device Manager");
+        label(end-142,y+35,end,16,DESK_DIM,summary);
+        box(x,y+49,end-x,1,DESK_EDGE);
+        begin_layer();
+    }
+    if(!tree_draw(&manager.tree,area,device_label))return 0;
     int split=area.x+area.w;
     emit_op(dx(split),dy(area.y),clamp_value(px(1),1,4),dy(area.y+area.h)-dy(area.y),FILL,0,display_color(DESK_EDGE));
     begin_layer();
     device_properties((Bounds){split+18,area.y,end-split-18,area.h},tree_value(&manager.tree));
     statusbar(b,manager.overflow?"USB display limit reached (255 devices)":"Up / Down  Select     Left / Right  Fold or expand     Tab  Settings");
+    return 1;
 }

@@ -7,7 +7,7 @@ Native is a freestanding x86-64 EFI application. The boot menu and Windows loade
 1. [Boot](boot/entry.h) prepares the framebuffer, memory, processor information and console credentials while firmware services are available.
 2. After leaving UEFI boot services, [run](native.c) paints the first desktop frame, starts storage, sets up the CPUs and enters the network loop.
 3. [Network startup](network/dhcp.h) starts USB while the Realtek PHY settles. With no supported NIC, the desktop and local USB service continue offline. With a NIC but no cable, Native waits for a link. DHCP retries use deadlines so the desktop can keep drawing.
-4. A matching ACK enables the IP services. [The console bridge](services/console.h) runs one client at a time. After a link loss, reconnect with the same key once the desktop shows an address and port again. Check the file after an interrupted transfer.
+4. A matching ACK enables the IP services. The [console bridge](services/console.h) supports one full session and a concurrent read-only SSH connection for `status`, `net`, `irq`, `help` and `exit`. Each connection authenticates separately. After a link loss, reconnect with the same key once the desktop shows an address and port again. Check the file after an interrupted transfer.
 
 ## Source map
 
@@ -41,7 +41,7 @@ The [execution design](core/ENGINE.md) defines ownership, work limits, wakeups a
 
 The [VM harness](tests/vm/boot.h) checks timer delivery during active execution, restoration after a firmware time read, a timer nested inside a simulated Ethernet interrupt, and the pending-work check before waiting. Only the instrumented VM handler extends the test window. The VM has no physical Realtek controller.
 
-The SSH commands `jitter` and `limits` return to the executor between observations. An absolute 100 µs schedule skips missed periods. The [sample window](core/timers/sample.h) tracks deadlines and the [percentile calculation](core/timers/gap.h) keeps full-width TSC differences. Clock requests and worker jobs publish once and return on acknowledgement or timeout. RAM benchmarks service the desktop and network between timed batches.
+The SSH commands `jitter` and `limits` return to the executor between observations. An absolute 100 Âµs schedule skips missed periods. The [sample window](core/timers/sample.h) tracks deadlines and the [percentile calculation](core/timers/gap.h) keeps full-width TSC differences. Clock requests and worker jobs publish once and return on acknowledgement or timeout. RAM benchmarks service the desktop and network between timed batches.
 
 The [engine](core/engine.h) uses two 64-bit values per pass, the current timestamp and the time until the next deadline. The [dispatcher](core/dispatch.h) combines the earliest queued timer with USB, audio, Wi-Fi, DHCP, TCP and lease deadlines on core 0. Each worker has a local timer and uses the same [queue implementation](core/timers/queue.h). A turn takes up to eight due timers. Remaining due work keeps the CPU runnable.
 
@@ -77,13 +77,13 @@ See the [queue tests](tests/timers/timer_test.c), [register access tests](tests/
 
 A scheduled operation saves its state and returns. A later pass checks it when its deadline arrives or its device signals completion. An early wake alone cannot complete the operation. The [engine tests](tests/timers/deadlines_test.c) cover independent probes, cancellation, wraparound and completion at the deadline.
 
-[NVMe](drivers/nvme/storage.h) submits up to four contiguous 4 KiB workspace reads with one doorbell. Its [DMA lease](core/dma.h) protects all four pages until verified retirement. A timeout or malformed completion quarantines the group. Writes and EFI access remain serial. USB rotates hot-plug work across controllers, handling one topology action per turn.
+Native 20.24 runs storage startup and local file actions on a reusable 128 KiB stack. The primary [SSH and SFTP session](services/console/src/offload.rs) gets a separate 128 KiB stack on first use. [Pending work](core/ENGINE.md#independent-device-work) can yield at an I/O request and resume after its interrupt, timeout or lock handoff. CPU selection stays explicit.
 
-The [I/O helpers](core/io.h) return immediately on a ready probe. A pending request switches to the [event loop](core/reactor.h) on one shared 32 KiB stack. The caller retains its buffers. Each pass checks the request and due timers. Independent USB rings, borrowed TCP transport and eligible audio and radio work can progress. A ready USB batch or pending interrupt keeps the dispatcher running. The [assembly switch](boot/stack.S) resumes the caller on completion or timeout.
+[NVMe](drivers/nvme/storage.h) can overlap two workspace reads. Each group submits up to four 4 KiB pages with one doorbell. The two groups use 32 KiB of data pages in total. [DMA leases](core/dma.h) protect the buffers until retirement. A failed completion can quarantine a group. Writes and EFI access wait in order for exclusive use.
 
-Native 20.23 gives [independent requests](core/ENGINE.md#independent-device-work) their own completion records. A desktop Wi-Fi scan releases the file handle before verification and radio setup continue on a reusable 32 KiB stack. The four NVMe pages cost 12 KiB more than the previous single page. CPU selection remains explicit.
+The [filesystem](filesystem/ownership.h) serializes changes per volume. Clean, read-only workspace files can use separate FAT windows. The desktop, radio and console have independent handles. The NTFS allocator and each volume's file cursor stay protected. Media replacement invalidates queued requests. Notepad holds the workspace through its final conflict check and rename. SFTP yields between 32 KiB chunks and during long directory scans.
 
-The filesystem bridge still parks one foreground caller. During a wait the [desktop](ui/input/progress.h) can process menus, local edits, window motion and charts from cached state. Actions that need another foreground transaction stay queued in order. SFTP yields between 32 KiB chunks of large writes, between reads and during directory scans. The local and remote clients have independent handles and can access unrelated files on a FAT volume between chunks. An active NTFS volume stays with one client.
+Each xHCI controller has a 32 KiB stack for startup and topology changes. Storage commands preserve their command, data and status order per device. Wi-Fi firmware reads, verification, radio commands, audio setup and stream retirement use resumable tasks. Wi-Fi and audio retirement each allocate 32 KiB on first use. A separate 32 KiB [foreground bridge](core/reactor.h) remains available for final drain and shutdown. Individual UEFI runtime calls are synchronous.
 
 Files caches eight page positions and checks the mount, directory and revision before reuse. FAT and exFAT metadata scans periodically service timers and transport. NTFS timestamps and the desktop clock use the firmware time sampled at boot plus elapsed TSC ticks. An explicit RTC query refreshes that sample.
 

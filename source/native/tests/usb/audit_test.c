@@ -32,6 +32,7 @@ static uint32_t le32u(const void *p){uint32_t x;memcpy(&x,p,4);return x;}
 static uint64_t le64u(const void *p){uint64_t x;memcpy(&x,p,8);return x;}
 void *nt_pages(unsigned n){assert(!active);active=1;return malloc(n*4096);}
 void nt_release(void *p){assert(active);active=0;free(p);}
+#define VOLUME_LIVE(id,fail) ((void)0) /* Isolated single-volume fixture. */
 #include "filesystem/exfat_check.h"
 static void extent(uint8_t *p,uint32_t c,uint64_t bytes){
     memcpy(p+20,&c,4);memcpy(p+24,&bytes,8);

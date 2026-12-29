@@ -42,5 +42,5 @@ static void xendpoint(XSlot *s,XRing *r,unsigned ep,unsigned type,unsigned bytes
     ctx[4]=(periodic?bytes<<16:0)|(iso?bytes:8u);
 }
 static int xcommit_endpoints(XSlot *s){
-    return xcmd(s->host,12,s->slot,(UINTN)s->input,NULL);
+    return xep_command(s,12,0,(UINTN)s->input);
 }

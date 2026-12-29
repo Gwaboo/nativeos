@@ -1,8 +1,8 @@
 // One 48 kHz, 16-bit stereo stream in each direction. Reuse the DMA
 // allocation until reset, even after a device timeout.
 enum { HA_PAGES=14, HA_OUT=4096, HA_SILENCE=9*4096, HA_IN=10*4096 };
-// Prepare the exact same samples directly in the DMA area. Check for due
-// callbacks between slices without dispatching any other audio command.
+// Prepare the samples directly in the DMA area before enabling DMA.
+// Capture reads a live DMA half and only dispatches timer callbacks.
 enum { HA_SLICE=256 };
 _Static_assert(PCM_FRAMES%HA_SLICE==0&&4096%HA_SLICE==0,"whole audio slices");
 static inline void ha_checkpoint(void){
@@ -11,7 +11,8 @@ static inline void ha_checkpoint(void){
 static void ha_output(int16_t *dst,unsigned level){
     for(unsigned i=0;i<PCM_FRAMES;i+=HA_SLICE){
         pcm_ping(dst+2*i,i,HA_SLICE,2,level);
-        ha_checkpoint();
+        if(io_checkpoint&&i+HA_SLICE<PCM_FRAMES)io_checkpoint(&hd);
+        else ha_checkpoint();
     }
 }
 static unsigned ha_peak(const volatile int16_t *src){
@@ -103,12 +104,6 @@ static void ha_progress(UINT64 now){
             sound.peak=ha_peak(data);
         }
     }
-}
-static void ha_service(void){
-    if(!ha_active())return;
-    ha_progress(ticks());
-    if(hd.stopping&1)ha_stop(0);
-    if(hd.stopping&2)ha_stop(1);
 }
 static UINT64 ha_delay(UINT64 now,UINT64 delay){
     if(audio_irqs!=hd.seen||now>=hd.next)return 0;

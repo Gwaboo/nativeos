@@ -163,6 +163,8 @@ static int audit_turn(Audit *a){
 }
 // -1 failed, 0 needs a fresh foreground turn, 1 complete.
 int ws_audit(unsigned i,unsigned *out){
+    if(i>=USB_MOUNTS)return -1;
+    VOLUME_LIVE(i+2,-1);
     if(!audit&&!audit_begin(i))return -1;
     Audit *a=audit;
     if(a->disk!=i)return -1;

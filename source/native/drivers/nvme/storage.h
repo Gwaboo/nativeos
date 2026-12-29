@@ -14,8 +14,9 @@ static void nvme_events(void);
 static int lab_enabled;
 static int esp_enabled;
 
-enum { QDEPTH=16, NV_READ_PAGES=4, NV_READ_SECTORS=8*NV_READ_PAGES };
-_Static_assert(NV_READ_PAGES<QDEPTH,"Leave a submission queue slot empty");
+enum { QDEPTH=16, NV_READ_PAGES=4, NV_READ_SECTORS=8*NV_READ_PAGES,
+       NV_GROUP_BYTES=NV_READ_PAGES*4096 };
+_Static_assert(2*NV_READ_PAGES<QDEPTH,"Leave a submission queue slot empty");
 typedef struct {
     UINT32 sq[QDEPTH][16];
     UINT8 sq_pad[4096-QDEPTH*64];
@@ -24,15 +25,22 @@ typedef struct {
 } QueuePages;
 typedef struct {
     QueuePages q[2];
-    UINT8 data[NV_READ_PAGES*4096];
+    UINT8 data[2*NV_GROUP_BYTES];
 } StoragePages;
-_Static_assert(sizeof(StoragePages)==(4+NV_READ_PAGES)*4096,"NVMe DMA pages");
+_Static_assert(sizeof(StoragePages)==(4+2*NV_READ_PAGES)*4096,"NVMe DMA pages");
 typedef struct {UINT16 tail, head, phase, cid;} Cursor;
+typedef struct NvWait {
+    struct NvWait *next;
+    unsigned shared,mask;
+    UINT32 id;
+} NvWait;
 static struct {
     StoragePages *dma;
     Cursor cursor[2];
+    NvWait *first,*last;
+    unsigned reserved;
     UINT32 pci, id, ns, stride, read_count, stage, err;
-    UINT64 mmio, started;
+    UINT64 mmio, started, counted;
     Volume vol;
 } nv;
 
@@ -108,13 +116,22 @@ static int nv_complete(void *ctx){
 }
 // No general command interface. All queue parameters and transfer lengths are fixed.
 enum Operation {IDENTIFY_CTRL,IDENTIFY_NS,CREATE_CQ,CREATE_SQ,READ_SECTOR,LAB_READ,LAB_WRITE,ESP_READ,ESP_WRITE};
-// A single lease covers every outstanding page. Only contiguous workspace
-// reads can borrow more than one. Never retain the filesystem's buffer.
-static struct {
+// Independent leases share the controller CQ. Each owns up to four PRP1
+// pages and retains them until its own client has consumed the result.
+typedef struct {
     DmaLease lease;
     UINT64 watchdog,seen,waits;
+    UINT16 cid;
     unsigned q,checks,pending;
-} nv_io;
+} NvGroup;
+static NvGroup nv_io,nv_peer;
+static inline NvGroup *nv_other(NvGroup *g){return g==&nv_io?&nv_peer:&nv_io;}
+static inline UINT8 *nv_data(NvGroup *g){
+    return nv.dma->data+(g==&nv_io?0:NV_GROUP_BYTES);
+}
+static int nv_queue_idle(void){
+    return !nv.reserved&&!nv.first&&nv_io.lease.state==DMA_FREE&&nv_peer.lease.state==DMA_FREE;
+}
 static inline void nv_rw(UINT32 *sq,UINT64 lba,unsigned sectors,int write){
     sq[0]=write?1:2;
     sq[1]=nv.ns;sq[10]=(UINT32)lba;sq[11]=lba>>32;
@@ -125,8 +142,8 @@ static inline void nv_slot(Cursor *c,UINT32 *sq,UINTN buf){
     sq[6]=(UINT32)buf;sq[7]=buf>>32;
     c->tail=(c->tail+1)%QDEPTH;
 }
-static UINT32 nv_begin(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
-    if(nv_io.lease.state!=DMA_FREE||io_busy(&nv))return 0;
+static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
+    if(g->lease.state!=DMA_FREE||(g==&nv_peer&&op!=LAB_READ))return 0;
     if((op==LAB_WRITE||op==ESP_WRITE)!=!!src)return 0;
     if(nv.err||(nv.stage!=20&&ticks()-nv.started>=8*hz))return 0;
     unsigned q=op>=READ_SECTOR,pending=1;
@@ -134,7 +151,7 @@ static UINT32 nv_begin(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src)
     QueuePages *page=&nv.dma->q[q];
     UINT32 *sq=page->sq[c->tail];
     zero((UINT8 *)sq,64);
-    UINTN buf=(UINTN)nv.dma->data;
+    UINTN buf=(UINTN)nv_data(g);
     switch(op){
     case IDENTIFY_CTRL: sq[0]=6;sq[10]=1;break;
     case IDENTIFY_NS: sq[0]=6;sq[1]=nv.ns;break;
@@ -147,6 +164,10 @@ static UINT32 nv_begin(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src)
     case LAB_READ: case LAB_WRITE:
         if(!lab_enabled||nv.stage!=20||n>(op==LAB_READ?NV_READ_SECTORS:8)||!lab_range(lba,n))return 0;
         lba+=LAB_FIRST;
+        // A fast client can wrap through 65,536 commands while the other
+        // group waits. Skip its live CID interval, even across zero.
+        NvGroup *other=nv_other(g);
+        if(other->pending&&(UINT16)(other->cid-c->cid-1)<2*NV_READ_PAGES-1)c->cid=other->cid;
         // The full range has passed validation. Publish one SQ tail only
         // after all PRP1 pointers and command IDs are in their final slots.
         while(n>8){
@@ -168,107 +189,185 @@ static UINT32 nv_begin(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src)
         sq[0]=2;sq[1]=nv.ns;sq[10]=(UINT32)lba;sq[11]=lba>>32;break;
     default:return 0;
     }
-    if(src)cp(nv.dma->data,src,n*512);
+    if(src)cp((UINT8 *)buf,src,n*512);
     UINT64 now=ticks();
-    UINT32 id=dma_begin(&nv_io.lease,now+2*hz);
-    nv_io.q=q;nv_io.pending=pending;
-    nv_io.checks=q&&nv_irq_mode?3:0;
-    if(nv_io.checks){
-        nv_io.watchdog=now+ticks_ms(10);
-        nv_io.seen=nv_irqs;nv_io.waits=idle_waits;
+    UINT32 id=dma_begin(&g->lease,now+2*hz);
+    g->q=q;g->pending=pending;
+    g->checks=q&&nv_irq_mode?3:0;
+    if(g->checks){
+        g->watchdog=now+ticks_ms(10);
+        g->seen=nv_irqs;g->waits=idle_waits;
     }
     nv_slot(c,sq,buf);
+    g->cid=c->cid;
     unsigned db=0x1000+2*q*nv.stride;
     fence();reg_set(db,c->tail);
     return id;
 }
-// Consume only posted CQ entries. Bit zero names the most recent CID,
-// so modular subtraction also handles a batch straddling CID 65535.
-static int nv_collect(Engine *e,UINT64 end){
-    unsigned q=nv_io.q;
+// Boot, raw sector and paired diagnostic reads must own the whole queue.
+static UINT32 nv_begin(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
+    if(!nv_queue_idle()||io_busy(&nv))return 0;
+    return nv_begin_group(&nv_io,op,lba,n,src);
+}
+static inline unsigned nv_match(NvGroup *g,UINT16 cid){
+    UINT16 back=(UINT16)(g->cid-cid);
+    return back<NV_READ_PAGES?g->pending&(1u<<back):0;
+}
+// Both clients can collect CQEs. Settle the peer's bits, but only its
+// original caller may release the lease or use the associated data.
+static int nv_collect(NvGroup *g,Engine *e){
+    unsigned q=g->q;
     Cursor *c=&nv.cursor[q];
+    NvGroup *peer=nv_other(g);
     unsigned first=c->head;
-    int rc;
-    do{
+    int rc=IO_DONE;
+    while(g->pending||peer->pending){
         volatile UINT32 *cq=nv.dma->q[q].cq[c->head];
         NvCompletion pending={cq,c->phase};
+        // Finish this caller without a status MMIO read on the peer's behalf.
+        if(!g->pending&&((cq[3]>>16)&1)!=c->phase)break;
+        UINT64 end=g->lease.end;
+        if(peer->pending&&tick_before(peer->lease.end,end))end=peer->lease.end;
         rc=engine_poll(e,nv_complete,&pending,end);
         if(rc!=IO_DONE)break;
         fence();
         UINT32 info=cq[3];
-        UINT16 back=(UINT16)(c->cid-(UINT16)info);
-        if((cq[2]>>16)!=q||back>=NV_READ_PAGES||!(nv_io.pending&(1u<<back))){
+        NvGroup *to=g;
+        unsigned bit=nv_match(g,(UINT16)info);
+        if(!bit){to=peer;bit=nv_match(peer,(UINT16)info);}
+        if((cq[2]>>16)!=q||to->q!=q||!bit){
             nv.err=0x10001;rc=IO_FAILED;break;
         }
-        nv_io.pending&=~(1u<<back);
+        to->pending&=~bit;
+        if(to==peer&&!peer->pending){e->delay=0;io_again=1;}
         // Keep the first command error and drain its siblings before
         // releasing any page. An untrusted or missing CQE quarantines all.
         if(!nv.err)nv.err=info>>17;
         if(++c->head==QDEPTH){c->head=0;c->phase^=1;}
-    }while(nv_io.pending);
+    }
     if(first!=c->head)reg_set(0x1000+(2*q+1)*nv.stride,c->head);
     return rc;
 }
-static int nv_step(void *ctx,Engine *e){
-    UINT32 id=*(const UINT32 *)ctx;
-    DmaLease *lease=&nv_io.lease;
+static int nv_poll(NvGroup *g,UINT32 id,Engine *e){
+    DmaLease *lease=&g->lease;
     if(!dma_active(lease,id))return IO_FAILED;
-    int rc=nv_collect(e,lease->end);
-    if(nv_io.checks){
+    int rc=g->pending?nv_collect(g,e):IO_DONE;
+    if(g->checks){
         UINT64 seen=nv_irqs;
-        if(seen!=nv_io.seen)nv_timeouts=0;
-        if(rc==IO_PENDING&&!tick_before(e->now,nv_io.watchdog)){
-            if(seen==nv_io.seen&&idle_waits!=nv_io.waits&&++nv_timeouts>=3)nv_irq_mode=0;
-            nv_io.seen=seen;nv_io.waits=idle_waits;
-            nv_io.checks--;
-            nv_io.watchdog=e->now+ticks_ms(10);
+        if(seen!=g->seen)nv_timeouts=0;
+        if(rc==IO_PENDING&&!tick_before(e->now,g->watchdog)){
+            // Count one missed wake per controller, even with two readers.
+            if((g==&nv_io||!nv_io.pending)&&seen==g->seen&&idle_waits!=g->waits&&
+               ++nv_timeouts>=3)nv_irq_mode=0;
+            g->seen=seen;g->waits=idle_waits;
+            g->checks--;
+            g->watchdog=e->now+ticks_ms(10);
         }
     }
     if(rc==IO_PENDING){
-        UINT64 left=nv_io.checks?nv_io.watchdog-e->now:ticks_us(20);
+        UINT64 left=g->checks?g->watchdog-e->now:ticks_us(20);
         if(left<e->delay)e->delay=left;
         return rc;
     }
     if(rc!=IO_DONE){
         dma_detach(lease,id);
+        DmaLease *other=&nv_other(g)->lease;
+        if(other->state==DMA_ACTIVE)dma_detach(other,other->generation);
         if(!nv.err)nv.err=0x10000;
         return rc;
     }
     dma_retire(lease,id);
     return nv.err?IO_FAILED:IO_DONE;
 }
-// Boot and filesystem ABI still require a final result before returning.
-static int submit_nv(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
-    UINT32 id=nv_begin(op,lba,n,src);
+static int nv_step(void *ctx,Engine *e){
+    int rc=nv_poll(&nv_io,*(const UINT32 *)ctx,e);
+    if(rc&&nv.first)io_again=1;
+    return rc;
+}
+static int execute_nv(enum Operation op,UINT64 lba){
+    UINT32 id=nv_begin(op,lba,1,NULL);
     if(!id)return 0;
     UINT64 before=idle_waits;
     int rc=io_await(nv_step,&id,&nv,hz);
     if(nv_io.q&&nv_irq_mode)nv_waits+=idle_waits-before;
-    if(n<=8)io_batch(&nv,id);
+    io_batch(&nv,id);
     return rc==IO_DONE;
 }
-static int execute_nv(enum Operation op,UINT64 lba){return submit_nv(op,lba,1,NULL);}
+// Preserve the complete caller's order across all chunks. A writer waiting
+// at the head fences later reads. Only readers of LABDATA can overlap.
+static int nv_admit(void *ctx){
+    NvWait *w=ctx;
+    if(nv.err||nv.stage!=20)return IO_FAILED;
+    if(nv.first&&nv.first!=w)return IO_PENDING;
+    if(nv.reserved==3||(!w->shared&&nv.reserved))return IO_PENDING;
+    if(!nv.reserved&&nv_io.lease.state!=DMA_FREE)return IO_PENDING;
+    w->mask=w->shared?(nv.reserved&1?2:1):3;
+    nv.reserved|=w->mask;
+    return IO_DONE;
+}
+static int nv_reserve(NvWait *w){
+    int rc=nv_admit(w);
+    if(rc)return rc==IO_DONE;
+    // Queue only the caller's own live record. A rejected or expired
+    // reservation never posts a descriptor, copies data or retries a write.
+    if(nv.last)nv.last->next=w;
+    else nv.first=w;
+    nv.last=w;
+    rc=io_probe(nv_admit,w,w,ticks()+8*hz,INT64_MAX);
+    if(nv.first==w){
+        nv.first=w->next;
+        if(!nv.first)nv.last=NULL;
+        else io_again=1;
+    }else{
+        // Only possible on a failed admission behind a live predecessor.
+        NvWait *prev=nv.first;
+        while(prev->next!=w)prev=prev->next;
+        prev->next=w->next;
+        if(nv.last==w)nv.last=prev;
+    }
+    return rc==IO_DONE;
+}
+static int nv_client_step(void *ctx,Engine *e){
+    NvWait *w=ctx;
+    return nv_poll(w->mask==2?&nv_peer:&nv_io,w->id,e);
+}
+static int nv_blocks(enum Operation op,uint32_t rel,unsigned count,uint8_t *buf){
+    NvWait w={.shared=op==LAB_READ};
+    if(!buf||io_busy(&w)||!nv_reserve(&w))return 0;
+    int wr=op==LAB_WRITE||op==ESP_WRITE;
+    unsigned limit=w.shared?NV_READ_SECTORS:8;
+    NvGroup *g=w.mask==2?&nv_peer:&nv_io;
+    while(count){
+        unsigned n=count>limit?limit:count;
+        w.id=nv_begin_group(g,op,rel,n,wr?buf:NULL);
+        if(!w.id)break;
+        UINT64 before=idle_waits;
+        int rc=io_await(nv_client_step,&w,&w,hz);
+        if(nv_irq_mode){
+            if(nv.counted>before)before=nv.counted;
+            nv_waits+=idle_waits-before;nv.counted=idle_waits;
+        }
+        if(rc!=IO_DONE){
+            // A failed park cannot return these pages to the allocator.
+            if(dma_detach(&g->lease,w.id))nv.err=0x10000;
+            break;
+        }
+        if(!wr)cp(buf,nv_data(g),n*512);
+        buf+=n*512;rel+=n;count-=n;
+        if(n>8){if(io_checkpoint)io_checkpoint(&nv);}
+        else io_batch(&nv,w.id);
+    }
+    nv.reserved&=~w.mask;
+    if(nv.first)io_again=1;
+    return !count;
+}
 int lab_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
     if(!lab_enabled||!lab_range(rel,count))return 0;
-    while(count){
-        unsigned limit=wr?8:NV_READ_SECTORS;
-        unsigned n=count>limit?limit:count;
-        if(!submit_nv(wr?LAB_WRITE:LAB_READ,rel,n,wr?buf:NULL))return 0;
-        if(!wr)cp(buf,nv.dma->data,n*512);
-        buf+=n*512;rel+=n;count-=n;
-        if(n>8&&io_checkpoint)io_checkpoint(&nv);
-    }
-    return 1;
+    return nv_blocks(wr?LAB_WRITE:LAB_READ,rel,count,buf);
 }
 int esp_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
     if(!esp_enabled||!count||rel>=nv.vol.disk.count||count>nv.vol.disk.count-rel)return 0;
-    while(count){
-        unsigned n=count>8?8:count;
-        if(!submit_nv(wr?ESP_WRITE:ESP_READ,rel,n,wr?buf:NULL))return 0;
-        if(!wr)cp(buf,nv.dma->data,n*512);
-        buf+=n*512;rel+=n;count-=n;
-    }
-    return 1;
+    return nv_blocks(wr?ESP_WRITE:ESP_READ,rel,count,buf);
 }
 static const uint8_t *storage_sector(uint64_t lba){
     if(!execute_nv(READ_SECTOR,lba))return NULL;

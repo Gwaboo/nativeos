@@ -1,5 +1,5 @@
-// Synchronous ABI bridge. Only the borrowed filesystem/SSH stack uses
-// this slot. Independent devices keep their own records in io_work.
+// Foreground bridge for startup, disconnect and final device shutdown.
+// Independent device and client calls park inside their own task records.
 static UINT64 *alternate_sp,*io_guard;
 #ifdef NATIVE_VM_TEST
 static UINT64 suspended_io;
@@ -24,7 +24,7 @@ static int io_service(Engine *e,void *owner,unsigned backlog){
     engine_progress(e,owner,backlog);
     // Anonymous register waits can own the audio codec. Radio operations
     // always identify their RX queue, including while waiting for ALIVE.
-    if(owner&&ha_active()){
+    if(owner&&!audio_busy()&&ha_active()){
         ha_progress(e->now);
         e->delay=ha_delay(e->now,e->delay);
     }
