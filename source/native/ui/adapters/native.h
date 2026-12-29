@@ -41,11 +41,7 @@ static int ui_keys(char *out){
     if(same_text(out,buf))return 0;
     copy_text(out,sizeof buf,buf);return 1;
 }
-static int ui_media(void){
-    unsigned revision=0;
-    for(unsigned i=0;i<xhost_count;i++)revision+=xhosts[i].attached+xhosts[i].probed+xhosts[i].removed+xhosts[i].changes;
-    return revision;
-}
+static int ui_media(void){return usb_revision;}
 static int ui_frequency(unsigned target){
     unsigned values[4]={0};
     if(!lab_frequency(target,values))return 0;

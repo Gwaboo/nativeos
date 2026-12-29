@@ -38,7 +38,7 @@ struct XHost {
     Device *dev;
     volatile UINT8 *cap,*op,*db,*intr;
     unsigned ports,slots,stride,head,cycle,state,used,code;
-    unsigned mode,changes,attached,removed,quarantined,last_port,last_connected,probed;
+    unsigned mode,changes,attached,removed,quarantined,last_port,last_connected;
     UINT64 seen,due;
     RootPort *root;
     XRing command;
@@ -55,6 +55,13 @@ static XHost *xhost_for(const Device *d){
 }
 static void retire_branch(XHost *,unsigned,unsigned);
 static unsigned usb_more,usb_polling;
+// Only foreground code changes topology. Maintain one invalidation counter
+// instead of summing per-host diagnostics on every network packet.
+static unsigned usb_revision;
+static void xport_change(XHost *hc,unsigned port,UINT32 st){
+    hc->changes++;hc->last_port=port;hc->last_connected=st&1;
+    usb_revision++;
+}
 // No live slot pointer crosses removal. A released key can leave one
 // harmless early alarm, but never a repeated key from a retired device.
 static UINT64 repeat_due;
@@ -130,7 +137,7 @@ static void xchange(XHost *hc,unsigned port){
         return;
     }
     if(p->phase!=ROOT_IDLE)xrelease_address(hc);
-    hc->changes++;hc->last_port=port;hc->last_connected=st&1;
+    xport_change(hc,port,st);
     // A quick replug can produce just one latched change with CCS already set.
     retire_branch(hc,port,0);
     *p=(RootPort){.due=(st&1)?ticks()+ticks_ms(100):0};
@@ -221,7 +228,7 @@ static void xbind(XHost *hc,unsigned index,unsigned port,unsigned route,unsigned
     s->host=hc;s->output=page;
     hc->slots_used[index]=s;
     if(index==hc->used)hc->used++;
-    hc->attached++;
+    hc->attached++;usb_revision++;
     s->port=port;s->speed=speed;s->route=route;s->tt=tt;
     if(!s->speed||s->speed>5)return;
     s->input=xpage(1);s->data=xpage(1);
@@ -260,7 +267,7 @@ static __attribute__((cold)) void xprobe(XSlot *s){
     int ok=s->cls==USB_STORAGE?xcapacity(s):xdescribe(s);
     if(s->retiring||s->probe_due)return;
     s->ready=ok;
-    s->host->probed++;
+    usb_revision++;
     if(ok)xmount(s);
     else if(!s->diag&&s->host->code!=1)s->diag=s->host->code;
 }
@@ -299,6 +306,7 @@ static void xattach(XHost *hc,unsigned port){
 static void xdetach(XHost *hc,unsigned index){
     XSlot *s=hc->slots_used[index];
     unsigned id=s->slot;
+    usb_revision++;
     if(s->audio)ua_disconnect(s);
     if(s->mouse){panel.pointer=panel.buttons=0;desktop_mouse(panel.mx,panel.my,0,0);}
     for(unsigned i=0;i<X_MOUNTS;i++)if(s==usb_disk[i]){
@@ -354,9 +362,9 @@ static void xdue(XHost *hc,UINT64 deadline){
 }
 static void usb_events(XHost *hc){
     if(hc->state!=X_RUNNING)return;
-    UINT64 now=ticks();
-    if(hc->mode&&hc->seen==usb_irqs&&(!hc->due||now<hc->due))return;
-    hc->seen=usb_irqs;
+    UINT64 irq=usb_irqs;
+    if(hc->mode&&hc->seen==irq&&(!hc->due||ticks()<hc->due))return;
+    hc->seen=irq;
     xevent(hc,0,0,NULL,NULL);
     if(hc->due&&ticks()>=hc->due){
         retire_slots(hc);

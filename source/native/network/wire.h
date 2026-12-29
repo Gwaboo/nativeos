@@ -1,10 +1,13 @@
 static UINT16 be16(const UINT8 *s) { return ((UINT16)s[0]<<8)|s[1]; }
 static void put16(UINT8 *s,UINT16 x) { s[0]=x>>8; s[1]=x; }
+static UINT16 checksum_fold(UINT32 sum){
+    sum=(sum&65535)+(sum>>16);
+    return (UINT16)~((sum&65535)+(sum>>16));
+}
 static UINT16 checksum(const UINT8 *s,UINTN n,UINT32 sum) {
     while (n>=2) { sum+=be16(s); s+=2; n-=2; }
     if (n) sum+=s[0]<<8;
-    while (sum>>16) sum=(sum&65535)+(sum>>16);
-    return (UINT16)~sum;
+    return checksum_fold(sum);
 }
 static UINT8 mac[6]; // Populated from the selected controller.
 static void cp(UINT8 *d,const UINT8 *s,UINTN n){while(n--)*d++=*s++;}
@@ -94,11 +97,17 @@ static UINTN lease_respond(UINT8 *rx,UINTN n,const UINT8 *mac,UINT32 addr){
     }
     int len=ipv4(rx,n,1);
     if(len<8||!eq(rx,mac,6)||get32(rx+30)!=addr||!rx[26]||rx[26]>=224||
-        be16(rx+34)!=0x800||checksum(rx+34,len,0))return 0;
+        be16(rx+34)!=0x800)return 0;
+    // Echo reply type, code and checksum start at zero. Sum the remaining
+    // bytes once and reuse that sum to validate the untouched request.
+    UINT16 reply=checksum(rx+38,len-4,0);
+    if(checksum_fold((UINT16)~reply+0x800u+be16(rx+36)))return 0;
+    // Swapping addresses preserves the IPv4 sum. Only TTL changes (RFC 1624).
+    UINT16 ip=checksum_fold((UINT16)~be16(rx+24)+(UINT16)~be16(rx+22)+0x4001u);
     cp(rx,rx+6,6);cp(rx+6,mac,6);
     cp(rx+30,rx+26,4);put32(rx+26,addr);rx[22]=64;
-    put16(rx+24,0);put16(rx+24,checksum(rx+14,20,0));
-    rx[34]=0;put16(rx+36,0);put16(rx+36,checksum(rx+34,len,0));
+    put16(rx+24,ip);
+    rx[34]=0;put16(rx+36,reply);
     return 34+len;
 }
 static UINTN respond(UINT8 *rx,UINTN n){

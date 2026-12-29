@@ -4,6 +4,7 @@
 #define NATIVE_TIMER_H
 #include "queue.h"
 static TimerQueue timers;
+static TimerCallback worst_callback;
 static NativeTimer wake_timer,command_wake;
 static void timer_rearm(void);
 
@@ -42,7 +43,7 @@ TIMER_UNITS(seconds)
 static int timer_dispatch(uint64_t now){
     if(!queue_take(&timers,now))return 0;
     timer_rearm();
-    queue_run(&timers,ordered_time);
+    queue_run_tracked(&timers,ordered_time,&worst_callback);
     return 1;
 }
 static inline uint64_t timer_delay(uint64_t now,uint64_t cap){

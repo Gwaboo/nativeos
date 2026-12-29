@@ -114,18 +114,31 @@ impl Batch<'_> {
 async fn next(h: u32, name: &mut [u8; 256], batch: &mut Batch<'_>) -> Res<(usize, [u32; 3])> {
     let mut a = [0; 3];
     loop {
-        check(unsafe { ws_remote_next(h, name.as_mut_ptr(), a.as_mut_ptr()) })?;
-        let n = name.iter().position(|&x| x == 0).ok_or(4u32)?;
-        if component(&name[..n]) {
-            return Ok((n, a));
+        match unsafe { ws_remote_next(h, name.as_mut_ptr(), a.as_mut_ptr()) } {
+            9 => {} // NTFS skipped filtered names or an unsupported inode.
+            0 => {
+                let n = name.iter().position(|&x| x == 0).ok_or(4u32)?;
+                if component(&name[..n]) {
+                    return Ok((n, a));
+                }
+            }
+            r => return Err(r),
         }
         batch.charge(0).await;
     }
 }
-fn read(h: u32, pos: u64, b: &mut [u8]) -> Res<usize> {
-    let mut n = 0;
-    check(unsafe { ws_remote_io(h, 0, pos, b.as_mut_ptr(), b.len() as u32, &mut n) })?;
-    Ok(n as usize)
+// Internal status 9 means that FatFs advanced the seek cursor only.
+// Resume with the same handle and original range. Unplug invalidates it.
+async fn read(h: u32, pos: u64, b: &mut [u8], batch: &mut Batch<'_>) -> Res<usize> {
+    batch.reserve(b.len()).await;
+    loop {
+        let mut n = 0;
+        match unsafe { ws_remote_io(h, 0, pos, b.as_mut_ptr(), b.len() as u32, &mut n) } {
+            9 => batch.yield_turn().await,
+            0 => return Ok(n as usize),
+            r => return Err(r),
+        }
+    }
 }
 // Keep the original packet pinned. Each call validates the entire remaining
 // range and completes at most one turn. No FatFs frame survives the yield.
@@ -133,7 +146,11 @@ async fn save(h: u32, mut pos: u64, mut b: &[u8], batch: &mut Batch<'_>) -> Res<
     batch.reserve(b.len()).await;
     loop {
         let mut n = 0;
-        check(unsafe { ws_remote_io(h, 1, pos, b.as_ptr() as *mut u8, b.len() as u32, &mut n) })?;
+        match unsafe { ws_remote_io(h, 1, pos, b.as_ptr() as *mut u8, b.len() as u32, &mut n) } {
+            9 => { batch.yield_turn().await; continue; }
+            0 => {}
+            r => return Err(r),
+        }
         let done = n as usize;
         if done != b.len().min(FILE_TURN) {
             return Err(4);
@@ -195,7 +212,7 @@ pub async fn cli(line: &[u8], o: &mut Reply, runnable: &core::cell::Cell<bool>) 
             "cat" => {
                 let h = Path::new(arg.as_bytes())?.open(1)?;
                 let mut buf = [0; 4097];
-                let n = match read(h, 0, &mut buf) {
+                let n = match read(h, 0, &mut buf, &mut batch).await {
                     Err(1) => 0,
                     x => x?,
                 };
@@ -353,8 +370,7 @@ async fn process(op: u8, id: u32, mut p: Packet<'_>, o: &mut Out, batch: &mut Ba
             let pos = p.offset()?;
             let n = (p.u32()? as usize).min(FILE_TURN);
             p.end()?;
-            batch.reserve(n).await;
-            let got = read(h, pos, &mut o.0[13..13 + n])?;
+            let got = read(h, pos, &mut o.0[13..13 + n], batch).await?;
             o.start(103, id);
             o.word(got as u32);
             o.1 += got;

@@ -65,7 +65,7 @@ client -i good lab@192.0.2.2 irq >irqs
 grep 'core 0 12 | core 1 1 | core 2 3 | core 3 7' irqs
 grep 'Core 0 foreground IRQs enabled | device and worker interrupts while active 73' irqs
 grep 'worker reply IRQs 16' irqs
-grep -F 'Timer callbacks 91 | late last 25 ticks (10 ns) | max 1250 ticks (500 ns)' irqs
+grep -F 'Timer callbacks 91 | late last 25 ticks (10 ns) | max 1250 ticks (500 ns) | max callback I/O test' irqs
 client -i good lab@192.0.2.2 cores | grep 'Core 0 | APIC 0 | console'
 for cmd in 'core 0 stop' 'core 4 start' 'core 1 start bad' 'core 2 stop extra' 'core 255'; do
  if client -i good lab@192.0.2.2 "$cmd"; then exit 1; else test "$?" = 2;fi
@@ -78,6 +78,8 @@ grep 'Core 3 | APIC 6 | benchmark' jobs
 test "$(grep -c 'idle' jobs)" = 3
 echo "PASS worker command validation, core 0 protection and independent jobs"
 echo "PASS live frequency query, changes, rejection and max"
+client -i good lab@192.0.2.2 'io test' | grep -F 'Read pair resumed after service'
+echo 'PASS pending read pairs yield to pump without an idle wait'
 client -i good lab@192.0.2.2 temp >thermal
 grep 'Boot core 43 C | 57 C to TjMax' thermal
 grep 'Package unavailable' thermal

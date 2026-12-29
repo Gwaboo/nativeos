@@ -52,7 +52,7 @@ static void hub_port(XSlot *h,unsigned j,UINT32 st){
         if(child)retire_branch(h->host,h->port,route);
         if(hc->address_hub==h&&hc->address_port==j)xrelease_address(hc);
         *p=(HubPort){0};h->waiting&=~bit;
-        if(st&0x10000){hc->changes++;hc->last_port=h->port;hc->last_connected=st&1;}
+        if(st&0x10000)xport_change(hc,h->port,st);
         if(!(st&1)||(st&8))return;
         child=NULL;
     }

@@ -50,6 +50,9 @@ static void io_turn(void *owner){
     timer_dispatch(e.now);
     io_service(&e,owner,backlog);
 }
+// The desktop has released the filesystem stack between directory entries.
+// Its cursor stays private. No controller ring is borrowed for this turn.
+void directory_turn(void){io_turn(&desk);}
 static void io_loop(void) __attribute__((noreturn));
 static void io_loop(void){
     for(;;){

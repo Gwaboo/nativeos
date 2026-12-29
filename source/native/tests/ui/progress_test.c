@@ -44,6 +44,15 @@ int main(void){
     assert(panel_valid);
     writes=0;
     assert(!desktop_progress()&&!writes);
+    unsigned initial=desk.presents;
+    for(unsigned i=0;i<30;i++){
+        desktop_key(HID_A,KEY_REPEAT);
+        desktop_tick();
+    }
+    assert(desk.presents==initial&&!writes);
+    desk.dirty=1;desktop_key(HID_A,KEY_REPEAT);desktop_tick();
+    assert(desk.presents==initial+1);
+    puts("PASS ignored desktop repeats skip redraw and preserve existing damage");
     for(int x=113;x<116;x++)assert(!local_mouse((UiInput){.x=x,.y=task_y+8,.buttons=1}));
     opened=64;
     desktop_key(HID_LEFT_GUI,0);
@@ -65,8 +74,11 @@ int main(void){
     desk.buttons=1;desk.drag=DRAG_MOVE;
     queue_input((UiInput){0});
     assert(desk.drops==1&&desk.lost_pointer&&!desktop_progress()&&desk.queue[desk.head].key==HID_F2);
+    head=desk.head;
     desktop_tick();
-    assert(foreground()==APP_FILES&&!desk.buttons&&!desk.drag&&!desk.lost_pointer);
+    assert(desk.head==(head+INPUT_BATCH)%INPUT_QUEUE&&desk.head!=desk.tail);
+    for(unsigned i=INPUT_BATCH;i<INPUT_QUEUE;i+=INPUT_BATCH)desktop_tick();
+    assert(desk.head==desk.tail&&foreground()==APP_FILES&&!desk.buttons&&!desk.drag&&!desk.lost_pointer);
     puts("PASS parked desktop handles Start and chart paint, preserves FIFO order on saturation");
     desktop_key(HID_F7,0);
     for(int i=0;i<9;i++)desktop_key(HID_A,0);

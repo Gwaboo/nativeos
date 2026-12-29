@@ -5,10 +5,11 @@
 #include "units.h"
 enum { TIMER_BATCH=8, TIMER_CHANGED=2 };
 typedef struct NativeTimer NativeTimer;
+typedef void (*TimerCallback)(NativeTimer *self,uint64_t late_ticks);
 struct NativeTimer {
     uint64_t due;
     NativeTimer *next;
-    void (*fire)(NativeTimer *self,uint64_t late_ticks);
+    TimerCallback fire;
 };
 typedef struct {
     NativeTimer *head,*ready;
@@ -55,17 +56,25 @@ static inline int queue_take(TimerQueue *q,uint64_t now){
     q->head=tail->next;tail->next=NULL;
     return 1;
 }
-static inline void queue_run(TimerQueue *q,uint64_t (*stamp)(void)){
+static inline void queue_run_tracked(TimerQueue *q,uint64_t (*stamp)(void),TimerCallback *worst){
     while(q->ready){
         NativeTimer *t=q->ready;
         q->ready=t->next;t->next=NULL;
-        if(!t->fire){q->woke=1;continue;}
+        TimerCallback fire=t->fire;
+        if(!fire){q->woke=1;continue;}
         uint64_t late=stamp()-t->due;
         q->fired++;q->last_late=late;
-        if(late>q->worst_late)q->worst_late=late;
-        t->fire(t,late);
+        if(late>q->worst_late){
+            q->worst_late=late;
+            // The timer itself can be temporary or rearmed with another callback.
+            if(worst)*worst=fire;
+        }
+        fire(t,late);
     }
     q->dispatching=0;
+}
+static inline void queue_run(TimerQueue *q,uint64_t (*stamp)(void)){
+    queue_run_tracked(q,stamp,NULL);
 }
 static inline uint64_t queue_delay(const TimerQueue *q,uint64_t now,uint64_t cap){
     if(!q->head)return cap;

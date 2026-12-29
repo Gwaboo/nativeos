@@ -34,6 +34,18 @@ static void count_slice(void *owner){
     slices++;
 }
 static void probe_paths(void){
+    desk.tail=1;
+    assert(!engine_delay(100,0,0));
+    desk.tail=0;
+    puts("PASS pending desktop input prevents idle sleep between batches");
+    UINT64 saved_rate=hz;
+    hz=1000000000;
+    UINT64 start=UINT64_MAX-2000000000,renew=renewal_tick(start,11);
+    assert(renew-start==5000000000&&tick_before(start,renew)&&!tick_before(renew,renew));
+    hz=TSC_MAX_HZ;
+    assert(renewal_tick(start,UINT32_MAX)-start==INT64_MAX);
+    hz=saved_rate;
+    puts("PASS shared DHCP wake across TSC wrap and long lease saturation");
     io_checkpoint=count_slice;
     for(unsigned i=1;i<=32;i++){
         io_batch(&nv,i);
@@ -167,7 +179,20 @@ static void worker_wake(void){
     assert(timer_cancel(&command_wake));worker_irqs=0;
     puts("PASS early device wake preserves worker probe, verified IPI removes probes");
 }
+static void other_timer(NativeTimer *t,uint64_t late){(void)t;(void)late;}
+static void callback_ids(void){
+    uint64_t a[19];
+    hz=1000000;
+    TimerCallback cb[]={NULL,sample_load,sample_status,io_test_alarm,other_timer};
+    for(unsigned i=0;i<sizeof cb/sizeof *cb;i++){
+        worst_callback=cb[i];
+        assert(lab_irqs(a)==i&&!a[3]&&!a[4]&&!a[5]);
+    }
+    worst_callback=NULL;
+    puts("PASS timer report labels for no lateness, load, status, I/O and other callbacks");
+}
 int main(void){
+    callback_ids();
     probe_paths();
     completions();
     dma_lifetime();

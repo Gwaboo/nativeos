@@ -87,6 +87,8 @@ int ws_mount(void){
 // stick can reuse that path. Other mounted filesystems remain available.
 void ws_usb_remove(unsigned i){
     if(i>=USB_MOUNTS)return;
+    if(usb_ready[i])changes[i+2]++;
+    if(auditing(i+2))audit->removed=1;
     invalidate(&desktop,i+2);
     invalidate(&remote,i+2);
     usb_present[i]=usb_ready[i]=0;
@@ -108,7 +110,7 @@ int ws_usb_mount(unsigned i){
     return usb_ready[i];
 }
 int ws_usb_eject(unsigned i){
-    if(i>=USB_MOUNTS||!usb_ready[i]||volume_busy(i+2))return 0;
+    if(i>=USB_MOUNTS||!usb_ready[i]||volume_busy(i+2)||auditing(i+2))return 0;
     if(!slice_sync(i))return 0;
     if(media[i].nt){
         int ok=nt_unmount(i);
@@ -121,7 +123,7 @@ int ws_usb_eject(unsigned i){
 int ws_ready(void){return ready;}
 // Local callers check their own slots. Shutdown must check both.
 int ws_idle(void){return !desktop.fh&&!desktop.dh;}
-int ws_all_idle(void){return ws_idle()&&!remote.fh&&!remote.dh;}
+int ws_all_idle(void){return ws_idle()&&!remote.fh&&!remote.dh&&!audit;}
 static int close_handle(Client *u,unsigned h){
     if(!h)return 4;
     if(h==u->dh){
@@ -144,7 +146,7 @@ static void end_handles(Client *u){
     if(u->fh)close_handle(u,u->fh);
     if(u->dh)close_handle(u,u->dh);
 }
-void ws_remote_end(void){end_handles(&remote);}
+void ws_remote_end(void){ws_audit_cancel();end_handles(&remote);}
 void ws_end(void){end_handles(&desktop);ws_remote_end();}
 // Resolve only /workspace, /efi and /usb. Never interpret client drive prefixes.
 static int resolve(const char *s,char *dst){
@@ -194,6 +196,7 @@ static int open_handle(Client *u,const char *s,unsigned flags,unsigned *out){
     if(!resolve(s,path))return 3;
     unsigned p=path[0]-'0';
     if(readonly(p)&&flags!=64&&flags!=1)return 3;
+    if(auditing(p))return 4;
     // libntfs keeps one file and directory cursor per volume. FatFs
     // provides its own object locks including aliases and case variants.
     if(is_nt(p)&&using_volume(u==&desktop?&remote:&desktop,p))return 4;
@@ -237,7 +240,19 @@ static int transfer(Client *u,unsigned h,int write,uint64_t pos,uint8_t *b,unsig
     if(!write && pos>=f_size(&u->file))return 1;
     // No sparse writes or exposure of uninitialized clusters.
     if(pos>f_size(&u->file)||n>UINT64_MAX-pos||(write&&u->file.obj.fs->fs_type!=FS_EXFAT&&(pos>UINT32_MAX||n>UINT32_MAX-pos)))return 4;
-    if(pos!=f_tell(&u->file)&&f_lseek(&u->file,(FSIZE_t)pos))return 4;
+    if(pos!=f_tell(&u->file)){
+        uint64_t target=pos;
+        if(u==&remote){
+            // FatFs follows links from the current cluster on a forward seek,
+            // or the first cluster after a rewind. End partial seeks at a
+            // cluster boundary to avoid loading an unneeded data sector.
+            uint64_t size=(uint64_t)u->file.obj.fs->csize*512,cur=f_tell(&u->file);
+            uint64_t start=cur&&cur<pos?(cur-1)&~(size-1):0;
+            if(pos-start>size*128)target=start+size*128;
+        }
+        if(f_lseek(&u->file,(FSIZE_t)target)||f_tell(&u->file)!=target)return 4;
+        if(target!=pos)return 9; // Internal continuation, zero bytes transferred.
+    }
     if(!write)return code(f_read(&u->file,b,part,done));
     if(f_write(&u->file,b,part,done)||*done!=part)return 4;
     return 0;
@@ -313,14 +328,27 @@ static int list_next(Client *u,unsigned h,char *name,unsigned *a){
     do{name[i]=f.fname[i];}while(f.fname[i++]&&i<256);
     return 0;
 }
-int ws_next(unsigned h,char *name,unsigned *a){return list_next(&desktop,h,name,a);}
+extern void directory_turn(void);
+int ws_next(unsigned h,char *name,unsigned *a){
+    static unsigned steps;
+    int rc;
+    do{
+        rc=list_next(&desktop,h,name,a);
+        if(rc&&rc!=9)return rc;
+        if(!(++steps&7)){
+            directory_turn();
+            if(h!=desktop.dh)return 4;
+        }
+    }while(rc==9);
+    return 0;
+}
 int ws_remote_next(unsigned h,char *name,unsigned *a){return list_next(&remote,h,name,a);}
 int ws_change(unsigned op,const char *s,const char *to){
     char path[520],dest[520];
     if(!resolve(s,path)||mount_root(s))return 3;
     unsigned p=path[0]-'0';
     if(readonly(p))return 3;
-    if(is_nt(p)&&volume_busy(p))return 4;
+    if(auditing(p)||(is_nt(p)&&volume_busy(p)))return 4;
     if(op==18&&(!to||!resolve(to,dest)||mount_root(to)||dest[0]!=path[0]))return 3;
     changes[p]++;
     if(is_nt(p))return nt_change(p-2,op,path+2,op==18?dest+2:NULL);

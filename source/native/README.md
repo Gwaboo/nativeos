@@ -81,6 +81,8 @@ The [I/O helpers](core/io.h) return immediately on a ready probe. A pending requ
 
 Only one caller can park. Keep timer callbacks free of file operations and device waits. During a wait the [desktop](ui/input/progress.h) can process menus, local edits, window motion and charts from cached state. Actions that need a second file or device transaction stay queued in order. A run of ready NVMe or USB storage commands gives the dispatcher a turn every eight tags. SFTP yields between 32 KiB chunks of large writes, between reads and during directory scans. The local and remote clients have independent file and directory handles. They can access unrelated files on a FAT volume between chunks. An active NTFS volume stays with one client. The next TCP deadline, incoming packets and free TX descriptors can all wake the transport.
 
+The `io test` and `check /usb` commands return to the SSH executor between read pairs and audit batches. Dropping a pending command releases its timer or audit memory. Removal invalidates a pending audit even if the same path is reused. The `irq` report identifies which timer callback set the highest lateness record.
+
 The [VM test](tests/vm/boot.h) checks timer delivery before mounting storage, stack lifetime and timeout. It holds NVMe reads while USB audio streams and while a keyboard opens and closes Start. The isolated SSH and SFTP harnesses exercise the production stack switch with received data and batches of directory entries.
 
 Startup still synchronizes with hardware. Early storage and [clock setup](core/timers/clock.h) run before Native can rely on timer interrupts. Once the timer passes its delivery check, the boot processor can sleep between worker startup signals and acknowledgement checks.

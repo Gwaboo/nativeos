@@ -10,6 +10,9 @@ echo "dc40c20fbfc559629155980c58e71e3565a127775129715e765e6ec940f5b774  $src" | 
 tar xzf "$src" --strip-components=1
 cp "$here/config.h" .
 export CFLAGS="-I. -Iinclude/ntfs-3g -DHAVE_CONFIG_H -ffreestanding -fno-stack-protector -mno-red-zone -fpic -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wno-address-of-packed-member -Os -fno-strict-aliasing -fwrapv"
+# readdir resumes inside a bitmap byte. Begin at that bit, or an
+# earlier block's allocation bit can be mistaken for one past the end.
+sed -i 's/^\tbmp_buf_pos = 0;$/\tbmp_buf_pos = bmp_pos \& 7;/' libntfs-3g/dir.c
 sed -i "/^static int use_utf8 = 1/i #undef MB_CUR_MAX" libntfs-3g/unistr.c
 printf '%s\0' libntfs-3g/{acls,attrib,attrlist,bitmap,bootsect,cache,collate,compat,compress,device,dir,ea,efs,index,inode,lcnalloc,logfile,mft,misc,mst,object_id,reparse,runlist,security,unistr}.c | xargs -0 -n1 -P6 bash -c 'gcc $CFLAGS -c "$0"'
 gcc $CFLAGS -Wall -Wextra -Wno-unused-parameter -c "$here/adapter.c" "$here/port.c"

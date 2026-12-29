@@ -93,14 +93,7 @@ static UINTN receive(UINT8 **packet){
     *packet=NULL;
     if(rx_held)return 0;
     UINT32 status=ring->r[rd].flags;
-    if(status&OWN){
-        UINT16 events=R16(0x3e);
-        if(events && events!=0xffff){
-            if(events&0x50)overflows++;
-            R16(0x3e)=events&~0x20u;
-        }
-        return 0;
-    }
+    if(status&OWN)return 0;
     fence();
     frames++;rx_held=1;
     UINTN size=status&0x3fff;

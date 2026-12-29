@@ -452,7 +452,17 @@ static void vm_check(void){
     unsigned draws=desk.presents;
     live_frames=1;
     zero(us,sizeof us);
-    if(lab_board(52,us,1023)<=0||nv_io.lease.state!=DMA_FREE||
+    if(lab_board(52,us,1023)||lab_board(52,us,1023)||io_test.good!=1||
+       nv_io.lease.state!=DMA_FREE)stop("VM storage step");
+    lab_board_cancel(52);
+    if(irq_sleep_state!=IRQ_SLEEP||io_test.alarm.fire||timer_cancel(&io_test.alarm))
+        stop("VM storage cancel");
+    int mixed;
+    while(!(mixed=lab_board(52,us,1023))){
+        if(nv_io.lease.state!=DMA_FREE)stop("VM outstanding ticket");
+        engine_dispatch();
+    }
+    if(mixed<0||io_test.alarm.fire||irq_sleep_state!=IRQ_SLEEP||
        desk.presents==draws||desk.errors||!ws_idle())stop("VM mixed storage load");
     live_frames=0;
     while(painting)desktop_resume();
@@ -466,7 +476,14 @@ static void vm_check(void){
        ws_io(uf,1,0,ub,7,&ud)||ud!=7||ws_close(uf))stop("USB FAT write or protection");
     extern int ws_audit(unsigned,unsigned*);
     unsigned audit[8]={0};
-    if(!ws_audit(0,audit)||audit[0]!=2||audit[2])stop("exFAT allocation check");
+    int checking=ws_audit(0,audit);
+    if(checking||ws_all_idle()||usb_eject(0))stop("VM live exFAT audit");
+    unsigned turns=0;
+    do{
+        engine_dispatch();
+        checking=ws_audit(0,audit);
+    }while(!checking&&++turns<512);
+    if(checking!=1||audit[0]!=2||audit[2]||!ws_all_idle())stop("exFAT allocation check");
     unsigned other=0;
     if(!usb_disk[1]||ws_open("/usb2",64,&other)||!ws_open("/usb2/proof.txt",26,&uf))
         stop("USB second mount");

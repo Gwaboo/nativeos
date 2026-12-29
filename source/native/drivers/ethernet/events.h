@@ -33,7 +33,7 @@ static void ether_events(void){
     msi_live=(pci_read(nic_key,at)>>16)&1;
     if(msi_live){
         // RX OK, RX error and link change stay enabled while core 0 works.
-        // receive() and link_changed() acknowledge the device status.
+        // link_changed() acknowledges the device status before receive().
         R16(0x3c)=RTL_RX_LINK;
         if((R16(0x3c)&RTL_RX_LINK)==RTL_RX_LINK)irq_stage=4;
         else{R16(0x3c)=0;msi_live=0;}

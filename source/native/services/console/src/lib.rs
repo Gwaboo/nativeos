@@ -47,8 +47,9 @@ unsafe extern "C" {
     // -1 means the lease or link ended. Each poll consumes at most one packet.
     fn lab_wait(tcp_us: u64);
     fn lab_wifi_select(name:*const u8,size:usize)->i32;
+    fn lab_board_cancel(code: u32);
     fn lab_board(code: u32, dst: *mut u8, cap: u32) -> i32;
-    fn lab_irqs(data: *mut u64);
+    fn lab_irqs(data: *mut u64) -> u32;
     fn lab_listen();
     fn lab_service();
     fn lab_transport(step: Option<unsafe extern "C" fn(*mut ()) -> u64>, arg: *mut ());
@@ -448,7 +449,13 @@ fn storage_reply(out: &mut Reply, cmd: Command) -> fmt::Result {
 
 fn interrupt_report(out: &mut Reply) -> fmt::Result {
     let mut a = [0u64; 19];
-    unsafe { lab_irqs(a.as_mut_ptr()) }
+    let late_timer = match unsafe { lab_irqs(a.as_mut_ptr()) } {
+        0 => "none",
+        1 => "load chart",
+        2 => "status refresh",
+        3 => "I/O test",
+        _ => "other",
+    };
     let mode = match a[0] {
         2 => "TSC deadline",
         1 => "APIC countdown",
@@ -472,7 +479,7 @@ fn interrupt_report(out: &mut Reply) -> fmt::Result {
     if a[1] != 0 {
         writeln!(
             out,
-            "Timer callbacks {} | late last {} ticks ({} ns) | max {} ticks ({} ns)\r",
+            "Timer callbacks {} | late last {} ticks ({} ns) | max {} ticks ({} ns) | max callback {late_timer}\r",
             a[15], a[16], telemetry::ns(a[16], a[1]), a[17], telemetry::ns(a[17], a[1])
         )?;
     }
@@ -489,15 +496,52 @@ fn interrupt_report(out: &mut Reply) -> fmt::Result {
     )
 }
 
+// Drop an unfinished read-only command if its SSH future is cancelled.
+// A pending batch has more work ready, so pump the desktop and TCP without
+// sleeping. No C pointer into the reply is retained across polls.
+async fn board_reply(code: u32, out: &mut Reply, runnable: &core::cell::Cell<bool>) {
+    struct Pending(u32);
+    impl Drop for Pending {
+        fn drop(&mut self) {
+            if self.0 != 0 {
+                unsafe { lab_board_cancel(self.0) };
+            }
+        }
+    }
+    let mut pending = Pending(0);
+    let n = poll_fn(|_| {
+        let n = unsafe { lab_board(code, out.bytes.as_mut_ptr(), out.bytes.len() as u32) };
+        if n == 0 && matches!(code, 20..=27 | 52) {
+            pending.0 = code;
+            runnable.set(true);
+            Poll::Pending
+        } else {
+            pending.0 = 0;
+            runnable.set(false);
+            Poll::Ready(n)
+        }
+    }).await;
+    out.len = (n.unsigned_abs() as usize).min(out.bytes.len());
+    out.status = (n < 0) as _;
+}
+
+fn stats_reply(cmd: Command, out: &mut Reply) -> fmt::Result {
+    let mut s = [0u32; 16];
+    unsafe { lab_stats(s.as_mut_ptr()) };
+    let ip = Ipv4Address::from(s[0].to_be_bytes());
+    if cmd == Command::Status {
+        write!(out,"OptiPlex 3050 | Native {} | UEFI boot services exited\r\nConsole on boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\nDesktop | core 0 active clock {}\r\n",native_version!(),s[1],unsafe{lab_time()}/1000,s[2],s[3],ip,telemetry::mhz(s[11] as u64))
+    } else {
+        write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\nDMA {} | RX/TX swaps {} | lines flushed {} | TX busy {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10],if s[12]!=0{"coherent"}else{"explicit sync"},s[13],s[14],s[15])
+    }
+}
+
 async fn answer(cmd: Command, runnable: &core::cell::Cell<bool>) -> Reply {
     let mut out = Reply {
         bytes: [0; 8192],
         status: 0,
         len: 0,
     };
-    let mut s = [0u32; 16];
-    unsafe { lab_stats(s.as_mut_ptr()) };
-    let ip = Ipv4Address::from(s[0].to_be_bytes());
     let _=match cmd{
   Command::Nvme|Command::Fs=>storage_reply(&mut out,cmd),
   Command::WifiJoin=>out.write_str("Use the encrypted provisioning channel.\r\n"),
@@ -505,19 +549,12 @@ async fn answer(cmd: Command, runnable: &core::cell::Cell<bool>) -> Reply {
     if unsafe {lab_wifi_select(name.as_ptr(),n)}!=0 {out.write_str("Checking selected WPA2 network. Use wifi for status.\r\n")}
     else {out.status=1;out.write_str("Radio busy or unavailable.\r\n")}
   },
-  Command::Board(code)=>{
-    // Negative lengths carry an error reply, independent of displayed text.
-    let n=unsafe{lab_board(code,out.bytes.as_mut_ptr(),out.bytes.len() as u32)};
-    out.len=(n.unsigned_abs() as usize).min(out.bytes.len());
-    if n<0 {out.status=1;}
-    Ok(())
-  },
+  Command::Board(code)=>{board_reply(code,&mut out,runnable).await;Ok(())},
   Command::Irq=>interrupt_report(&mut out),
   Command::Core(id,op)=>cores::answer(id,op,&mut out).await,
   Command::Freq(mhz)=>telemetry::frequency(mhz,&mut out).await,
   Command::Cpu|Command::Temp|Command::Limits|Command::Jitter|Command::IrqLatency=>telemetry::answer(cmd,&mut out).await,
-  Command::Status=>write!(out,"OptiPlex 3050 | Native {} | UEFI boot services exited\r\nConsole on boot processor | initial APIC ID {} | uptime {} s\r\nFramebuffer {}x{} | Ethernet {}\r\nDesktop | core 0 active clock {}\r\n",native_version!(),s[1],unsafe{lab_time()}/1000,s[2],s[3],ip,telemetry::mhz(s[11] as u64)),
-  Command::Net=>write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\nDMA {} | RX/TX swaps {} | lines flushed {} | TX busy {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10],if s[12]!=0{"coherent"}else{"explicit sync"},s[13],s[14],s[15]),
+  Command::Status|Command::Net=>stats_reply(cmd,&mut out),
   Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
   Command::Help=>out.write_str("desktop  Display state or files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\nio test  One second of paired read-only NVMe and USB checks\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Hardware clock\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\nirq latency    Timer IRQ to foreground after halt, 100 ms\r\njitter   100 ms live timer lateness and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),

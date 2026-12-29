@@ -51,6 +51,10 @@ truncate -s 64M nt.img
 truncate -s 64M ex.img
 mkntfs -FQ -s 512 nt.img >/dev/null 2>&1
 ntfscp -f nt.img one.txt /sample.txt
+# Force more than a turn of skipped NTFS names across multiple index blocks.
+for i in {01..72}; do
+ LC_ALL=C.UTF-8 ntfscp -f nt.img one.txt "/ignored-$i-"$'\xc2\xb5'
+done
 mkfs.exfat ex.img >/dev/null
 cp one.img protected.img
 cp nt.img dirty.img
@@ -129,6 +133,9 @@ check_list cli-list
 client -i good lab@192.0.2.2 'cat /usb/sample.txt' | grep removable-one
 client -i good lab@192.0.2.2 'cat /usb2/sample.txt' | grep removable-two
 client -i good lab@192.0.2.2 'write /usb/text.txt from-ssh'
+client -i good lab@192.0.2.2 'ls /usb3' >nt-list
+test "$(grep -ci 'sample.txt' nt-list)" = 1
+if grep -qi 'ignored-' nt-list; then exit 1; fi
 client -i good lab@192.0.2.2 'cat /usb3/sample.txt' | grep removable-one
 client -i good lab@192.0.2.2 'write /usb3/new.txt from-ssh'
 client -i good lab@192.0.2.2 'cat /usb3/new.txt' | grep from-ssh
@@ -141,6 +148,7 @@ if client -i good lab@192.0.2.2 'write /usb7/retry.txt blocked';then exit 1;fi
 client -i good lab@192.0.2.2 'write /efi/EFI/test.txt from-ssh'
 client -i good lab@192.0.2.2 'cat /efi/EFI/test.txt' | grep from-ssh
 head -c 198113 /dev/urandom > upload.bin
+head -c 175701 upload.bin > resume.bin
 cat >batch <<'BATCH'
 pwd
 ls /
@@ -178,6 +186,7 @@ put upload.bin /workspace/tests/sub/file.bin
 get /workspace/tests/sub/file.bin workspace.bin
 put upload.bin /efi/EFI/data.bin
 get /efi/EFI/data.bin efi.bin
+reget /efi/EFI/data.bin resume.bin
 rename /efi/EFI/data.bin /efi/EFI/moved.bin
 get /efi/EFI/moved.bin efi2.bin
 get /efi/EFI/test.txt text.txt
@@ -214,6 +223,7 @@ fsck.fat -n two.img
 echo 'PASS SSH and SFTP removable FAT16, FAT32, NTFS and exFAT, read-only guard'
 cmp upload.bin workspace.bin
 cmp upload.bin efi.bin
+cmp upload.bin resume.bin
 cmp upload.bin efi2.bin
 grep from-ssh text.txt
 if client -i good lab@192.0.2.2 'ls /efi/../workspace';then exit 1;fi

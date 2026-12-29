@@ -150,6 +150,10 @@ The SSH command `irq latency` requests 100 µs timer intervals for 100 ms.
 It reports the median, p99 and maximum in TSC ticks and nanoseconds. During
 `io test` the same probe runs alongside NVMe, USB and desktop work. Both use
 the first 1,000 qualifying wakes at most and share the existing jitter buffer.
+The mixed test disarms its sampling alarm when the buffer fills, while
+the read workload continues. The separate `irq` maximum labels the first
+callback to set the current lateness record. This identifies the affected
+callback. It cannot identify the source of the delay.
 
 Core 0 timestamps the first local timer interrupt in each halt window after
 checking the measurement flag and saving two registers. The second timestamp
@@ -187,7 +191,8 @@ Callbacks must never start a second wait. The dispatcher rejects nested parking.
 | Wi-Fi | Collect beacons and acknowledgements during storage and xHCI requests | Keep a pending station transition on its RX page until control resumes |
 | Ethernet | Service the next TCP deadline and ready packets. Enable TX interrupts while waiting for a descriptor | A missing TX wake or NIC without MSI gets a 100 µs retry |
 | Desktop | Handle up to eight safe events in order and draw one frame from cached state | An action needing a device, file or command at the head of the queue defers later input |
-| Files | Split SFTP writes at 32 KiB, cap reads at 32 KiB and yield after eight small operations, including skipped directory entries | A single filesystem call owns the stack until it returns |
+| Files | Limit SFTP transfers to 32 KiB per turn and FAT seeks to 128 clusters per step. Give other work a turn after eight listing steps | A single filesystem call owns the stack until it returns |
+| Read-only checks | Return to the SSH executor after a paired NVMe/USB read or a bounded exFAT audit step | The audit pins one mount and aborts on removal |
 
 Continuous ready traffic also needs a service turn. Native reuses the NVMe
 generation and USB storage command tag to run independent work every eight
@@ -203,7 +208,18 @@ FAT volume. Object locks protect aliases and active writers. The NTFS adapter
 reserves each busy volume for one client. Eject, hot removal and shutdown
 check both owners. Disconnect drops the remote handles.
 
-Desktop presentation checks the timer and foreground interrupt counts after
+The exFAT audit reads up to 64 bitmap sectors at a time. A walk keeps the
+current chain, parent path, allocation bits and directory cursor across
+turns. The final scan checks up to 1,024 words per turn. Failure, disconnect
+and completion release the cursor. Partial scans never report orphan counts.
+NTFS listings stop at one candidate or eight filtered names. Both clients
+can resume after a skipped entry. The pinned libntfs build resumes at the
+correct bit within the directory index bitmap byte.
+
+The desktop processes at most eight input events per turn. Queued events
+keep the foreground runnable. USB topology changes advance a revision,
+so polling for UI changes no longer traverses all hosts. Desktop
+presentation checks the timer and foreground interrupt counts after
 each damaged row. If either changed, the renderer preserves the region and
 row, returns to the dispatcher and resumes the same two immutable scene lists.
 The front list changes only after the last row. The menu and initial boot frames

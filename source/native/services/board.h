@@ -82,6 +82,11 @@ static void board_report(Report *r){
 #include "reports/io_test.h"
 #include "reports/copy_bench.h"
 #include "reports/simd_report.h"
+void lab_board_cancel(unsigned code){
+    extern void ws_audit_cancel(void);
+    if(code==52)io_test_cancel();
+    else if(code>=20&&code<28)ws_audit_cancel();
+}
 __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned cap){
     Report out={dst,0,cap},*r=&out;
     switch(code){
@@ -89,7 +94,7 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
     case 36:if(!latency_report(r))return -(int)r->n;break;
     case 37:if(!copy_report(r))return -(int)r->n;break;
     case 38:simd_report(r);break;
-    case 52:if(!io_test_report(r))return -(int)r->n;break;
+    case 52:return io_test_report(r);
     case 44:case 45:case 46:case 50:
         if(code!=44)wifi_load(code==50?2:code==46);
         SAY(wifi.status);ENDL();
@@ -213,7 +218,9 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
         if(code>=20&&code<28){
             extern int ws_audit(unsigned,unsigned*);
             unsigned a[8]={0};
-            if(ws_audit(code-20,a)){
+            int done=ws_audit(code-20,a);
+            if(!done)return 0;
+            if(done>0){
                 SAY("exFAT allocation check | entries ");DEC(a[0]);SAY(" | referenced clusters ");DEC(a[1]);
                 SAY(" | cluster bytes ");DEC(a[6]);SAY(" | first free ");DEC(a[5]);
                 SAY(" | unreferenced ");DEC(a[2]);

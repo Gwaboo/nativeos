@@ -1,5 +1,11 @@
 static unsigned acks,icmp_out;
-static UINT64 lease_start;
+// Fold the half-lease once when DHCP commits. Both RX and idle use the
+// same wrap-safe deadline, even for an unusually long lease.
+static UINT64 lease_due;
+static inline UINT64 renewal_tick(UINT64 start,UINT32 seconds){
+    UINT64 duration=ticks_seconds(seconds/2);
+    return start+(duration>INT64_MAX?INT64_MAX:duration);
+}
 static int session_ended;
 #include "drivers/ethernet/events.h"
 // Retain every successful word. An empty entropy pool yields immediately.
@@ -24,9 +30,7 @@ static int new_seed(UINT64 seed[4]){
     return 0;
 }
 void lab_stats(UINT32 *s){
-    UINT32 a=1,b,c,d;
-    __asm__ volatile("cpuid":"+a"(a),"=b"(b),"=c"(c),"=d"(d));
-    s[0]=addr;s[1]=b>>24;s[2]=screen.width;s[3]=screen.height;
+    s[0]=addr;s[1]=cpu_leaf(1,0).b>>24;s[2]=screen.width;s[3]=screen.height;
     s[4]=link_mbps();s[5]=acks;
     s[6]=frames;s[7]=sent;s[8]=dropped;s[9]=overflows;s[10]=icmp_out;s[11]=panel.mhz;
     s[12]=dma_coherent;s[13]=swaps;s[14]=flush_lines;s[15]=tx_busy;
@@ -55,7 +59,7 @@ void lab_service(void){engine_dispatch();}
 int lab_read(const UINT8 **dst){
     if(!dst)engine_dispatch();
     if(session_ended)return -1;
-    if(link_changed()||!link_mbps()||(ticks()-lease_start)/hz>=lease/2){
+    if(link_changed()||!link_mbps()||!tick_before(ticks(),lease_due)){
         session_ended=1;
         return -1;
     }
@@ -89,7 +93,7 @@ void lab_send(UINTN n){
 extern void on_stack(UINT32 ip,const UINT8 *keys,const UINT64 *seed,void *top);
 static void online_loop(void){
     UINT64 seed[4]={0};
-    lease_start=ticks();
+    lease_due=renewal_tick(ticks(),lease);
     session_ended=0;
     ui_network(NET_ONLINE,link_mbps());
     if(provisioned && stack_top && new_seed(seed)){

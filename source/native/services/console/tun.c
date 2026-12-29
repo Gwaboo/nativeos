@@ -21,11 +21,11 @@ uint64_t lab_time(void){struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts);r
 // Force the first handshake packet through a borrowed service call. A
 // subsequent empty direct poll must not sleep before the next executor turn.
 enum { FORCE_BORROW, RX_FORWARDED, RX_VERIFIED };
-static unsigned rx_check;
+static unsigned rx_check,board_phase;
 static void test_progress(void);
 void lab_wait(uint64_t us){
  (void)us;
- assert(!servicing&&rx_check!=RX_FORWARDED);
+ assert(!servicing&&rx_check!=RX_FORWARDED&&!board_phase);
  if(rx_check==FORCE_BORROW){
   struct pollfd p={.fd=fd,.events=POLLIN};
   poll(&p,1,1);
@@ -42,8 +42,11 @@ static unsigned directory_reads;
 #ifdef CHECK_DIRECTORY_BATCH
 static void file_turn(void);
 #endif
+static unsigned directory_turns;
+void directory_turn(void){directory_turns++;}
 void lab_service(void){
  assert(progress_step);directory_reads=0;
+ if(board_phase==1)board_phase=2;
 #ifdef CHECK_DIRECTORY_BATCH
  file_turn();
 #endif
@@ -69,7 +72,26 @@ extern int ws_usb_eject(unsigned),ws_usb_mount(unsigned),ws_remote_stat(const ch
 extern void ws_remote_end(void),ws_usb_remove(unsigned);
 // Exercise the real FatFs lock table, stale IDs, peer cleanup and the
 // single-cursor NTFS adapter on disposable images before starting SSH.
+static void audit_guards(void){
+ extern int ws_audit(unsigned,unsigned*);
+ extern void ws_audit_cancel(void);
+ extern unsigned ws_revision(unsigned);
+ unsigned a[8]={0},h,rev=ws_revision(5);
+ assert(!ws_audit(3,a)&&!ws_all_idle()&&!ws_usb_eject(3));
+ assert(ws_open("/usb4",64,&h)&&ws_change(14,"/usb4/blocked",NULL));
+ assert(!ws_open("/workspace",64,&h)&&!ws_close(h));
+ ws_audit_cancel();
+ assert(ws_all_idle()&&!ws_audit(3,a));
+ ws_usb_remove(3);
+ assert(ws_revision(5)!=rev&&ws_usb_mount(3));
+ assert(ws_audit(3,a)<0&&ws_all_idle());
+ assert(!ws_audit(3,a));
+ ws_remote_end();
+ assert(ws_all_idle());
+ fprintf(stderr,"PASS resumable exFAT audit, exclusion, cancellation and same-mount replacement\n");
+}
 static void client_guards(void){
+ audit_guards();
  unsigned h=0,k=0,d=0,e=0,n=0,a[3];
  uint8_t data[16]={17,23,42};
  char name[256];
@@ -88,6 +110,17 @@ static void client_guards(void){
  assert(!ws_next(d,name,a)&&!strcmp(name,"efi")&&!ws_close(d));
  assert(!ws_close(k)&&ws_all_idle()&&ws_remote_close(h));
  assert(!ws_change(13,"/workspace/busy.txt",NULL)&&!ws_change(13,"/workspace/other.txt",NULL));
+ assert(!ws_open("/usb3",64,&d)&&!ws_next(d,name,a)&&!strcmp(name,"sample.txt"));
+ assert(ws_next(d,name,a)==1&&!ws_close(d)&&directory_turns);
+ assert(!ws_remote_open("/usb3",64,&e));
+ unsigned skips=0,visible=0;
+ int rc;
+ while((rc=__real_ws_remote_next(e,name,a))!=1){
+  if(rc==9){assert(++skips<=12);continue;}
+  assert(!rc&&!strcmp(name,"sample.txt")&&!visible++);
+ }
+ assert(skips>=8&&visible==1&&!ws_remote_close(e));
+ fprintf(stderr,"PASS bounded NTFS directory skips and desktop enumeration\n");
  assert(!ws_remote_open("/usb3/sample.txt",1,&h)&&ws_open("/usb3/sample.txt",1,&k));
  assert(ws_change(18,"/usb3/sample.txt","/usb3/other.txt"));
  assert(!ws_open("/usb2/sample.txt",1,&k)&&!ws_close(k)&&!ws_remote_close(h));
@@ -98,10 +131,11 @@ static void client_guards(void){
  assert(ws_next(d,name,a)&&ws_remote_close(h)&&__real_ws_remote_io(h,0,0,data,1,&n));
  fprintf(stderr,"PASS file owner isolation, FAT aliases, rename locks, NTFS exclusion, cancellation and media removal\n");
 }
-static unsigned work_bytes,mid_write,interleaved;
+static unsigned work_bytes,mid_write,interleaved,seek_yield,seek_checked;
 int __wrap_ws_remote_io(unsigned h,int wr,uint64_t pos,uint8_t *buf,unsigned n,unsigned *done){
- assert(!mid_write);
+ assert(!mid_write&&!seek_yield);
  int rc=__real_ws_remote_io(h,wr,pos,buf,n,done);
+ if(rc==9){assert(!*done);seek_yield=1;}
  if(!rc){
   work_bytes+=*done;
   assert(work_bytes<=32768);
@@ -111,6 +145,10 @@ int __wrap_ws_remote_io(unsigned h,int wr,uint64_t pos,uint8_t *buf,unsigned n,u
 }
 static void file_turn(void){
  work_bytes=0;
+ if(seek_yield){
+  seek_yield=0;
+  if(!seek_checked++)fprintf(stderr,"PASS long FAT seek yielded before continuing the same SFTP request\n");
+ }
  if(!mid_write)return;
  unsigned h,d,a[3],count;
  char name[256];
@@ -130,18 +168,31 @@ int lab_wifi_select(const uint8_t *name,size_t n){(void)name;(void)n;return 0;}
 int lab_wifi_join(const uint8_t *name,size_t n,const uint8_t *pmk){
  (void)name;(void)n;(void)pmk;return 0;
 }
+void lab_board_cancel(unsigned code){
+ extern void ws_audit_cancel(void);
+ if(code==52)board_phase=0;
+ if(code>=20&&code<28)ws_audit_cancel();
+}
 int lab_board(unsigned code,unsigned char *out,unsigned cap){
  extern int ws_audit(unsigned,unsigned*);
  unsigned a[8]={0};
  if(code==38)return snprintf((char*)out,cap,"SIMD fixture\r\n");
  if(code==37)return snprintf((char*)out,cap,"Copy fixture\r\n");
  if(code==36)return snprintf((char*)out,cap,"Latency fixture\r\n");
- if(code==23&&ws_audit(3,a))
-    return snprintf((char*)out,cap,"exFAT allocation check %u entries %u unreferenced\r\n",a[0],a[2]);
+ if(code==52){
+    if(!board_phase){board_phase=1;return 0;}
+    assert(board_phase==2);board_phase=0;
+    return snprintf((char*)out,cap,"Read pair resumed after service\r\n");
+ }
+ if(code>=20&&code<28){
+    int rc=ws_audit(code-20,a);
+    if(!rc)return 0;
+    if(rc>0)return snprintf((char*)out,cap,"exFAT allocation check %u entries %u unreferenced\r\n",a[0],a[2]);
+ }
  if(code>=12)return -snprintf((char*)out,cap,"Unavailable\r\n");
  return 0;
 }
-void lab_irqs(uint64_t *a){a[0]=2;a[1]=2500000000ULL;a[2]=12;a[3]=1;a[4]=3;a[5]=7;a[6]=256;a[8]=4;a[13]=1;a[14]=73;a[15]=91;a[16]=25;a[17]=1250;a[18]=16;}
+uint32_t lab_irqs(uint64_t *a){a[0]=2;a[1]=2500000000ULL;a[2]=12;a[3]=1;a[4]=3;a[5]=7;a[6]=256;a[8]=4;a[13]=1;a[14]=73;a[15]=91;a[16]=25;a[17]=1250;a[18]=16;return 3;}
 // Exercise the production Ethernet return path with a different link
 // address on each SYN. The network namespace still transports IP via TUN.
 typedef uint8_t UINT8;

@@ -58,11 +58,22 @@ int main(int argc,char **argv){
     ring_init();unique_slots();
     hz=1000000;msi_live=1;
     R16(0x3e)=0xffff;
+    assert(!link_changed()&&!overflows);
     assert(ether_delay(1000000)==100000&&ether_delay(45)==45);
     R16(0x3e)=RTL_RX_LINK;
     assert(ether_delay(1000000)==0);
+    // The simulated register retains the W1C write for inspection.
+    R16(0x3e)=0x71;
+    assert(link_changed()&&R16(0x3e)==0x71&&overflows==1);
+    assert(!receive(&p)&&overflows==1);
+    ring->r[rd].flags=SINGLE|64;
+    R16(0x3e)=0x71;
+    assert(link_changed()&&R16(0x3e)==0x20&&overflows==1);
+    R16(0x3e)=0x51;
+    assert(!link_changed()&&R16(0x3e)==0x51&&overflows==1);
+    puts("PASS shared link and empty-ring acknowledgement, deferred RX with queued data");
     R16(0x3e)=0;
-    ring->t[wr].flags=OWN;ring->r[rd].flags=SINGLE|64;
+    ring->t[wr].flags=OWN;
     assert(!lab_tx()&&tx_blocked&&R16(0x3c)==(RTL_RX_LINK|RTL_TX));
     assert(tcp_retry(0)==100&&ether_delay(500)==100&&ether_delay(10)==10);
     assert(!rx_held&&!rd&&!wr);

@@ -55,14 +55,17 @@ static void desktop_start(void){
     ui_metrics();
 }
 
+enum { INPUT_BATCH=8 };
 static void dispatch_input(void){
     UiInput e=desk.queue[desk.head];desk.head=(desk.head+1)%INPUT_QUEUE;
-    if(e.key)key_event(e.key,e.mods);
+    int repaint=1;
+    if(e.key)repaint=key_event(e.key,e.mods);
     else mouse_event(e);
     if(desk.lost_pointer&&desk.head==desk.tail){
-        desk.buttons=panel.buttons;desk.drag=DRAG_NONE;desk.lost_pointer=0;
+        desk.buttons=panel.buttons;desk.drag=DRAG_NONE;desk.lost_pointer=0;repaint=1;
     }
-    desk.dirty=1;desk.events++;
+    if(repaint)desk.dirty=1;
+    desk.events++;
 }
 // No volume refresh, command execution or hardware programming here.
 // One frame per batch. Never bypass an event that needs the normal stack.
@@ -70,7 +73,6 @@ static inline int desktop_progress(void){
     if(painting){desktop_resume();return painting;}
     if(desk.head==desk.tail&&!paint_charts&&!about.next)return 0;
     if(!desk.showing||desk.requested||(desk.dispatching&&power_dialog.request))return 0;
-    enum { INPUT_BATCH=8 };
     unsigned budget=INPUT_BATCH;
     int repaint=desk.dispatching&&desk.dirty;
     desk.borrowed=1;
@@ -99,8 +101,7 @@ static void desktop_tick(void){
         desk.dirty=1;
     }
     apps_media_changed();
-    unsigned budget=INPUT_QUEUE;
-    while(desk.head!=desk.tail&&budget--)dispatch_input();
+    for(unsigned i=0;i<INPUT_BATCH&&desk.head!=desk.tail;i++)dispatch_input();
     apps_after_input();
     if(sound.listening&&(foreground()!=APP_SETTINGS||desk.section!=SEC_SOUND))
         sound_action(SOUND_CLOSE,1,0);

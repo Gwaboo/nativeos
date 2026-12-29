@@ -52,7 +52,7 @@ int usb_store(unsigned i,uint32_t s,unsigned n,const uint8_t *b){
 static int usb_eject(unsigned i){
     if(i>=X_MOUNTS||!usb_disk[i]||!ws_usb_eject(i))return 0;
     usb_disk[i]->ejected=1;
-    usb_disk[i]=NULL;
+    usb_disk[i]=NULL;usb_revision++;
     return 1;
 }
 static void xmount(XSlot *s){

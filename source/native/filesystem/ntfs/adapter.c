@@ -258,37 +258,43 @@ int nt_close(unsigned i,int directory){
     m->file=NULL;
     return wr?finish(m,rc):rc;
 }
-typedef struct {char *name;MFT_REF ref;int found;} Listing;
+// libntfs sets pos to the current record before invoking fill. Stop on
+// one candidate or eight cheap skips, then resume just past that record.
+enum { SKIP_LIMIT=8 };
+typedef struct {char *name;MFT_REF ref;unsigned skipped;} Listing;
 static int fill(void *arg,const ntfschar *s,int len,int type,s64 pos,MFT_REF ref,unsigned dt){
     (void)pos;(void)dt;
-    if(type==FILE_NAME_DOS||MREF(ref)<FILE_first_user||len<=0||len>255||
-        (len<=2&&s[0]=='.'&&(len==1||s[1]=='.')))return 0;
     Listing *l=arg;
+    if(type==FILE_NAME_DOS||MREF(ref)<FILE_first_user||len<=0||len>255||
+        (len<=2&&s[0]=='.'&&(len==1||s[1]=='.')))goto skip;
     for(int k=0;k<len;k++){
-        if(s[k]<32||s[k]>126)return 0;
+        if(s[k]<32||s[k]>126)goto skip;
         l->name[k]=s[k];
     }
-    l->name[len]=0;l->ref=ref;l->found=1;return 1;
+    l->name[len]=0;l->ref=ref;return 1;
+skip:
+    return ++l->skipped==SKIP_LIMIT;
 }
 int nt_next(unsigned i,char *name,unsigned *a){
     Mount *m=mounts+i;
     nt_heap(i);
     if(!m->dir||m->broken)return 4;
-    for(;;){
-        ntfs_inode *d=ntfs_inode_open(m->v,m->dir);
-        if(!d)return 4;
-        Listing l={.name=name};
-        int rc=ntfs_readdir(d,&m->pos,&l,fill);
-        if(ntfs_inode_close(d))return 4;
-        if(!l.found)return rc?4:1;
-        m->pos++;
-        ntfs_inode *n=ntfs_inode_open(m->v,l.ref);
-        if(!n)return 4;
-        int show=allowed(n);
-        if(show)attrs(n,isdir(n)?0:n->data_size,a);
-        if(ntfs_inode_close(n))return 4;
-        if(show)return 0;
-    }
+    ntfs_inode *d=ntfs_inode_open(m->v,m->dir);
+    if(!d)return 4;
+    Listing l={.name=name};
+    s64 start=m->pos;
+    int rc=ntfs_readdir(d,&m->pos,&l,fill);
+    if(ntfs_inode_close(d))return 4;
+    if(!l.ref&&l.skipped<SKIP_LIMIT)return rc?4:1;
+    if(m->pos<start||m->pos==INT64_MAX)return 4;
+    m->pos++;
+    if(!l.ref)return 9;
+    ntfs_inode *n=ntfs_inode_open(m->v,l.ref);
+    if(!n)return 4;
+    int show=allowed(n);
+    if(show)attrs(n,isdir(n)?0:n->data_size,a);
+    if(ntfs_inode_close(n))return 4;
+    return show?0:9;
 }
 static int change(Mount *m,unsigned op,const char *p,const char *to){
     Entry e={0};

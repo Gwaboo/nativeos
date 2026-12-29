@@ -80,19 +80,25 @@ int main(void){
     now=107;timer_dispatch(now);
     assert(!runs&&timer_delay(now,100)==1);
     now=108;timer_dispatch(now);
-    assert(runs==1&&!last&&armed==893);
+    assert(runs==1&&!last&&armed==893&&!worst_callback);
     now=900;timer_dispatch(now);
     assert(runs==2&&last==7&&!timers.head&&timers.worst_late==7);
     assert(timer_at_ticks(888,&a)&&runs==2);
     assert(!timer_delay(now,100));timer_dispatch(now);
-    assert(runs==3&&last==12&&timers.fired==3);
+    assert(runs==3&&last==12&&timers.fired==3&&worst_callback==record);
     puts("PASS earlier rearm, no early fire, cancellation, exact and overdue dispatch");
     now=950;runs=0;a.fire=change;
     timer_at_ticks(950,&a);timer_at_ticks(950,&b);timer_at_ticks(950,&c);
+    now=963;unsigned before=reads;
     timer_dispatch(now);
     assert(runs==2&&order[0]==1&&order[1]==3&&timers.head==&a);
+    // The first of two equally late callbacks retains the record even if
+    // it replaces its own handler before the next dispatch. One rearm read.
+    assert(reads==before+3&&timers.worst_late==13&&worst_callback==change&&a.fire==record);
     timer_dispatch(now);assert(runs==3&&order[2]==1&&!timers.head);
+    assert(!timers.last_late&&worst_callback==change);
     puts("PASS stable ties, ready cancellation, nonrecursive zero-delay rearm");
+    puts("PASS worst timer retains callback across ties and rearm without extra TSC reads");
     now=UINT64_MAX-2;runs=0;
     assert(timer_after_ticks(3,&a)&&a.due==0);
     assert(timer_after_ticks(4,&b)&&timer_after_ticks(2,&c));
@@ -109,6 +115,7 @@ int main(void){
     assert(timer_at_ticks(4,&command_wake)&&wake_cancel()&&armed==4);
     assert(wake_at_ticks(8)&&timer_cancel(&command_wake)&&armed==8);
     now=7;timer_dispatch(now);assert(!timers.woke&&armed==8);
-    now=8;timer_dispatch(now);assert(timers.woke&&!timers.head);
+    now=42;timer_dispatch(now);assert(timers.woke&&!timers.head);
+    assert(worst_callback==change&&timers.worst_late==13);
     puts("PASS tick-zero rollover, wake-only replacement and independent SSH timer");
 }

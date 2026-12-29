@@ -161,4 +161,4 @@ dd if="$d/next.img" of="$d/after.nt" bs=1M skip=1 count=64 status=none
 ntfsfix -n "$d/after.nt"
 ntfscat "$d/after.nt" /retained.bin | cmp - "$d/expected"
 echo 'PASS independent readback and adjacent partition unchanged'
-echo 'PASS paired read-only USB and NVMe commands with desktop presentation during load'
+echo 'PASS paired read-only USB and NVMe turns, cancellation, clean restart and desktop presentation during load'

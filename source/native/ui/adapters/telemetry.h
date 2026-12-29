@@ -56,10 +56,10 @@ static void ui_network(NetPhase phase,unsigned mbps){
     desktop_draw();
 }
 static void sample_status(NativeTimer *timer,uint64_t late){
-    (void)late;
     // Volume statistics can start I/O. Never call the filesystem here.
+    uint64_t now=timer->due+late;
     refresh_status=1;
-    timer_after_seconds(1,timer);
+    timer_set(now,now+hz,timer);
 }
 static void ui_begin(void){
     static NativeTimer chart={.fire=sample_load},stats={.fire=sample_status};
