@@ -42,11 +42,8 @@ static __attribute__((cold)) int nv_setup_workers(void){
         if(!p||!p[AP_ACK/4]||p[AP_ID/4]!=p[0x200/4]||!nv_extra_fits(d,core))break;
         volatile UINT32 *entry=device_msix_slot(d,core);
         if(p[AP_ID/4]==bsp||!device_msix_target(entry,p[AP_ID/4],VECTOR_QUEUE))break;
-        UINT64 dma=pages_get(NV_PAIR_PAGES,1);
+        UINT64 dma=(UINTN)dma_pages(NV_PAIR_PAGES);
         if(!dma)break;
-        if(!cache_dma((void *)(UINTN)dma,NV_PAIR_PAGES*4096)){
-            pages_put(dma);break;
-        }
         zero((UINT8 *)(UINTN)dma,NV_PAIR_PAGES*4096);
         nv_admin.extra=(QueuePages *)(UINTN)dma;
         int ok=execute_nv(CREATE_CQ,core)&&execute_nv(CREATE_SQ,core);
@@ -65,7 +62,8 @@ static __attribute__((cold)) int nv_setup_workers(void){
         nv_worker_setup[core-1]=(NvWorkerSetup){
             .dma=dma,.ns=nv.ns,.qid=qid,
             .submit=(volatile uint32_t *)(UINTN)db,
-            .complete=(volatile uint32_t *)(UINTN)(db+nv.stride)
+            .complete=(volatile uint32_t *)(UINTN)(db+nv.stride),
+            .status=(const volatile uint32_t *)(UINTN)(nv.mmio+0x1c)
         };
         count++;
     }

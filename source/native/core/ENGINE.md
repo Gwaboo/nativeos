@@ -5,6 +5,40 @@ has one CPU owner. The owner posts descriptors, handles notifications and
 retires completed requests. The device transfers the bytes. Independent
 queues can make progress simultaneously.
 
+## One DMA engine across the system
+
+Each driver calls the [channel API](dma.h) on the CPU that owns its queue.
+It describes the hardware operation, validates completion evidence and
+performs any device-specific reset. The engine owns admission, generation
+numbers, publication barriers, outstanding counts, deadline tracking,
+cancellation and retirement. Interrupts are hints. Only a matched hardware
+completion or a confirmed stop can release device-visible memory.
+
+| Path | CPU owner | What a channel tracks |
+| --- | --- | --- |
+| NVMe admin, writes and ESP | 0 | One ordered command, including FUA writes |
+| NVMe workspace reads | 0 or selected worker | Up to four tagged commands per group, all tags must retire |
+| RTL8168H | 0 | Separate RX and TX rings, descriptor OWN handoff |
+| xHCI | 0 | One command ring per controller and control, interrupt or bulk transfers per endpoint |
+| USB audio | 0 | Each isochronous endpoint's posted packets and progress watchdog |
+| HD Audio | 0 | One cyclic stream per direction until RUN clears |
+| Intel 8265 | 0 | RX, frame TX, command or firmware transfer, and pinned firmware pages |
+| Display | 0 | A pending scanout flip, confirmed by the active surface or DISPI readback |
+
+The common API adds no central request queue. Core 0 handles system drivers
+locally. Independent worker queues can continue during a long turn on core 0.
+A busy core 0 can still delay its own submissions and callbacks, including
+the next group requested by a filesystem client. CPU rendering and ordinary
+memory copies remain CPU work. The scanout channel does not provide a 3D engine.
+
+[Device dispatch](devices.h) advances the same pending work in the main loop
+and when an I/O caller has parked. A parked owner retains its locks. A narrow
+checkpoint may service independent Ethernet and USB events without starting
+another filesystem call. [DMA32 allocation](memory/dma_pages.h) checks the
+entire range, alignment and cache policy before publication. The boot NIC and
+NVMe allocations have the same address constraints. A rejected unpublished
+allocation goes straight back to the allocator.
+
 ## Ownership
 
 Each online CPU owns one foreground loop, one ordered timer queue and one local
@@ -26,7 +60,7 @@ Run these commands in the F3 Console or over SSH. Choices last for this boot.
 
 | Command | Effect |
 | --- | --- |
-| `dma` | Show assignments, hardware queue IDs, status, IRQs and completed read groups. |
+| `dma` | Show NVMe assignments, queues, status, IRQs and read groups, then live and draining channel counts on core 0. |
 | `dma desktop 1` | Send desktop workspace reads to core 1. |
 | `dma remote 2` | Send remote file reads to core 2. Both clients can now read concurrently. |
 | `dma reads 3` | Set all clients and the default to core 3. They share that queue. |
@@ -44,7 +78,9 @@ range. The selected worker checks the bounds again. It posts up to four
 commands, receives its local interrupt, verifies completion tags, acknowledges
 the device and publishes the result. It can finish that group while core 0
 is busy. The client still needs core 0 to collect the bytes and request any
-next group. Writes and ESP operations wait for all readers, including workers.
+next group. A reader waiting for a busy queue does not block another queue.
+Readers preserve order on their own queue. A waiting writer or ESP request
+fences subsequent readers and waits for all previous readers, including workers.
 The controller, memory bus and caches are still shared.
 
 ## One foreground turn
@@ -165,12 +201,23 @@ from per-core timer interrupts. Lateness counters currently cover core 0.
 
 For an independent worker queue, bind one [QueueOwner](owner.h) after
 its DMA allocation, MSI-X route and local timer are ready. The binding
-stays fixed until shutdown. The submitter writes the command before publishing
-its ticket. The worker calls `step` on submission, a changed local IRQ
+stays fixed until shutdown. The [mailbox producer](cpu/port.h) publishes
+the prepared command and its per-queue ticket before waking the destination.
+Several owners can bind to one worker. They share the wake vector and a
+notification counter. Each retains a separate request, reply and alarm.
+The worker scans the bindings only on a new request or local device interrupt.
+A waiter checks its own ticket. A reply timeout leaves storage reserved.
+The worker calls `step` on submission, a changed local IRQ
 counter or a local one-shot deadline. Pending steps shorten the deadline.
 The worker calls `finish` before publishing completion. The optional
 `late_irq` callback can prove retirement after a timeout. Keep client
 pointers and filesystem state out of the worker. See the [NVMe reader](../drivers/nvme/reader.h).
+
+A lost late interrupt permits one owner-side recheck per shutdown attempt.
+Core 0 requests it through the mailbox. Only the owning worker reads the CQ.
+It requires RDY alone before and after inspection, all expected tags and no
+surplus entry. It never retries the command or overwrites the original result.
+An uncertain drain cancels shutdown and keeps the DMA storage pinned.
 
 For a driver running on the boot core, follow the shared wait protocol below.
 
@@ -201,7 +248,12 @@ intervals within a two-second deadline. A completion at the boundary wins.
 
 ## DMA transactions
 
-Only the foreground device owner transitions a request. Store its identity,
+Use a persistent 16-byte `EngineChannel` per independent operation or ring.
+Call `channel_begin` once per generation. Use `channel_post_n` for additional
+entries or `channel_enqueue` for an untimed stream. Publish ownership fields
+and doorbells with `dma_publish32` or `dma_publish8` at the hardware-defined
+point. Use `channel_arm` to refresh a live watchdog. A zero deadline denotes
+an untimed stream. Only the foreground device owner transitions a request. Store its identity,
 buffer lease and deadline in persistent owner storage before ringing the doorbell.
 A request with an outstanding lease cannot be submitted again. A pending result
 returns control to the engine. Other clients may continue. Only the owner may
@@ -212,9 +264,10 @@ distinguish reused hardware tags. Drain or fence the old hardware queue first.
 | State | Observation | Action |
 | --- | --- | --- |
 | Free | Accepted submission | Take the lease, assign a generation and enter pending |
-| Pending | Matching completion including at the deadline | Capture result, retire descriptor, release lease, deliver once |
+| Pending | Matched completion, including at the deadline | Retire exactly the matched count. The last completion frees the channel |
 | Pending | Timeout, cancellation or removal | Report once, hold lease and start a bounded abort or reset |
-| Draining | Matching late completion or proven quiescence | Release without a second result |
+| Draining | Matched late completion | Retire without delivery. Keep the fence even at zero outstanding |
+| Draining | Confirmed drain, stop, or controller reset | Call `channel_quiesce` to allow reuse |
 | Draining | Recovery fails | Quarantine the storage and disable further submissions |
 | Any | Wrong generation or duplicate | Ignore for this request |
 
@@ -402,13 +455,21 @@ Paths are relative to `source/native`.
 | --- | --- | --- |
 | Deadline order, fair batches, wrap and cancellation | `core/timers/queue.h`, `core/timers/timer.h` | `tests/timers/timer_test.c`, `tests/timers/alarm_test.c` |
 | Worker-local scheduling and publication | `core/cpu/worker.c`, `core/cpu/speed.S`, `core/cpu/mailbox.h` | `tests/cpu/worker_test.c`, `tests/cpu/mailbox_test.c` |
-| Worker DMA, local IRQ, admission and retirement | `core/owner.h`, `drivers/nvme/reader.h`, `drivers/nvme/owners.h` | `tests/cpu/owner_test.c`, `tests/timers/nvme_setup_test.c`, `tests/vm/owner.h` |
+| Worker DMA, local IRQ, admission and retirement | `core/owner.h`, `core/cpu/port.h`, `drivers/nvme/reader.h`, `drivers/nvme/owners.h` | `tests/cpu/port_test.c`, `tests/cpu/owner_test.c`, `tests/timers/nvme_setup_test.c`, `tests/vm/owner.h` |
+| Channel batches, late retirement and DMA32 memory | `core/dma.h`, `core/memory/dma_pages.h` | `tests/timers/channel_test.c`, `tests/memory/dma_pages_test.c` |
 | Deadline fold, completion and quarantine | `core/engine.h`, `core/io.h`, `core/dma.h`, `drivers/nvme/storage.h` | `tests/timers/io_test.c` |
 | Call suspension and stack lifetime | `core/continuation.h`, `core/reactor.h`, `boot/stack.S` | `tests/vm/boot.h`, `services/console/check-dual.sh` |
-| IRQ delivery and independent device progress | `core/interrupts/irq.S`, `core/dispatch.h` | `tests/vm/boot.h`, `services/console/check.sh` |
+| IRQ delivery and independent device progress | `core/interrupts/irq.S`, `core/devices.h`, `core/dispatch.h` | `tests/vm/boot.h`, `services/console/check.sh` |
 | Input during storage waits | `ui/input/progress.h`, `ui/desktop/shell.h` | `tests/ui/progress_test.c`, `tests/vm/boot.h` |
 | TCP wake and file batching | `drivers/ethernet/events.h`, `services/console/src/` | `tests/network/ring_test.c`, `services/console/check-dual.sh` |
 
-On x86-64 the queue is 48 bytes, each timer 24 bytes and a DMA lease 16 bytes.
-Worker queues, timer state and the FIR history fit in the existing 4 KiB startup
-pages. The design adds no per-event heap allocation and no periodic scheduling tick.
+On x86-64 the queue is 48 bytes, each timer 24 bytes and a DMA channel 16 bytes.
+The worker timer queue, mailbox and FIR history fit in each existing 4 KiB
+startup page. Drivers supply their permanent queue owner records separately. The design adds no per-event heap allocation and no periodic scheduling tick.
+
+## Hardware references
+
+- NVMe completion identity and phase follow the [NVM Express Base Specification 2.2](https://nvmexpress.org/wp-content/uploads/NVM-Express-Base-Specification-Revision-2.2-2025.03.11-Ratified.pdf#page=159).
+- Endpoint teardown uses sections 4.6.4 and 4.6.9 of [xHCI 1.2b](https://cdrdv2-public.intel.com/625472/625472_xHCI_Rev1_2b.pdf#page=96).
+- Stream position and playback completion follow the [HD Audio specification](https://www.intel.com/content/dam/www/public/us/en/documents/product-specifications/high-definition-audio-specification.pdf#page=48). Surface retirement uses the [Skylake display reference](https://cdrdv2-public.intel.com/685893/intel-gfx-prm-osrc-skl-vol12-display.pdf#page=183).
+- Reference implementations for [Realtek TX reclamation](https://github.com/torvalds/linux/blob/v6.12/drivers/net/ethernet/realtek/r8169_main.c#L4265-L4307) and [Intel wireless scheduler completions](https://github.com/torvalds/linux/blob/v6.12/drivers/net/wireless/intel/iwlwifi/mvm/tx.c#L1551-L1601) cover the supported single-ring and non-aggregated paths.

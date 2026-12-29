@@ -12,20 +12,22 @@ static uint64_t ordered_time(void){return now;}
 static uint8_t page[4096] __attribute__((aligned(4096)));
 static uint32_t dma[NV_PAIR_PAGES*1024] __attribute__((aligned(4096)));
 static NvReader reader;
-static uint32_t tail,head;
+static uint32_t tail,head,status;
 static uint32_t *word(unsigned at){return (uint32_t *)(page+at);}
 static void fixture(void){
     memset(page,0,sizeof page);
     memset(dma,0,sizeof dma);
     memset(&reader,0,sizeof reader);
-    const NvWorkerSetup hw={(uintptr_t)dma,5,3,&tail,&head};
+    status=1;
+    const NvWorkerSetup hw={(uintptr_t)dma,5,3,&tail,&head,&status};
     now=19;tail=head=0;
     reader_bind(&reader,&hw,0x100000400ULL,64,1000000);
-    *(QueueOwner **)(page+AP_QUEUE_PTR)=&reader.owner;
+    assert(owner_bind(&reader.owner,(uint32_t *)page));
     *(uint64_t *)(page+JOB_CLOCK)=reader.rate;
 }
 static void issue(uint32_t n){
     reader.relative=4;reader.count=n;
+    ++reader.owner.request;
     ++*word(AP_QUEUE_REQ);
     worker_step(page);
     assert(*word(AP_QUEUE_ACK)==*word(AP_QUEUE_REQ));
@@ -44,7 +46,7 @@ int main(void){
     *word(JOB_REQUEST)=JOB_PRNG;
     reader.cid=65533;
     issue(25);
-    assert(tail==4&&reader.pending==15&&reader.lease.state==DMA_ACTIVE);
+    assert(tail==4&&reader.pending==15&&channel_live(&reader.lease));
     for(unsigned i=0;i<4;i++){
         const uint32_t *sq=dma+i*16;
         assert(sq[0]==(2|((65534u+i)<<16))&&sq[1]==5);
@@ -59,8 +61,8 @@ int main(void){
     irq();assert(head==2&&reader.pending==5&&!*word(AP_QUEUE_DONE));
     irq();assert(head==2&&!reader.reads);
     cqe(2,1,3,0);cqe(3,65535,3,0);irq();
-    assert(head==4&&reader.reads==1&&*word(AP_QUEUE_DONE)==1&&reader.result==IO_DONE);
-    assert(!reader.owner.active&&reader.lease.state==DMA_FREE);
+    assert(head==4&&reader.reads==1&&*word(AP_QUEUE_DONE)==1&&reader.owner.result==IO_DONE);
+    assert(!reader.owner.active&&!channel_busy(&reader.lease));
     assert(!((WorkerPrivate *)(page+JOB_PRIVATE))->queue.head);
     puts("PASS owner-local compute during DMA, coalescing, out-of-order tags and CID wrap");
     fixture();
@@ -70,26 +72,41 @@ int main(void){
     assert(reader.reads==1&&head==1&&*word(AP_QUEUE_DONE)==1);
     fixture();issue(8);
     now=reader.lease.end;worker_step(page);
-    assert(reader.result==IO_TIMEOUT&&reader.fault==2&&reader.lease.state==DMA_DRAINING);
+    assert(reader.owner.result==IO_TIMEOUT&&reader.fault==2&&channel_draining(&reader.lease));
     cqe(0,1,3,0);irq();
     assert(head==1&&!reader.reads&&*word(AP_QUEUE_DONE)==1);
-    assert(reader.lease.state==DMA_FREE&&reader.fault==1&&reader.result==IO_TIMEOUT);
+    assert(!channel_busy(&reader.lease)&&reader.fault==1&&reader.owner.result==IO_TIMEOUT);
     fixture();issue(8);now=reader.lease.end;worker_step(page);
     cqe(0,1,3,0);cqe(1,1,3,0);irq();
-    assert(reader.fault==2&&!reader.reads&&*word(AP_QUEUE_DONE)==1);
+    assert(reader.fault==3&&!reader.reads&&*word(AP_QUEUE_DONE)==1);
+    fixture();issue(8);cqe(0,1,3,0);cqe(1,2,3,0);irq();
+    assert(reader.fault==2&&reader.owner.result==IO_FAILED&&!reader.reads&&channel_draining(&reader.lease));
+    fixture();issue(8);now=reader.lease.end;worker_step(page);
+    cqe(0,1,3,0);status=3;irq();
+    assert(!head&&reader.fault==3&&channel_draining(&reader.lease));
+    status=1;irq();
+    assert(!head&&reader.fault==3&&channel_draining(&reader.lease));
+    fixture();issue(8);now=reader.lease.end;worker_step(page);
+    cqe(0,1,3,0);
+    owner_publish(&reader.owner.review,1);
+    ++*word(AP_QUEUE_REQ);
+    worker_step(page);
+    assert(head==1&&reader.fault==1&&!owner_busy(&reader.owner)&&!channel_busy(&reader.lease));
+    assert(reader.owner.result==IO_TIMEOUT&&reader.owner.done==1&&!*word(AP_QUEUE_IRQ));
+    puts("PASS surplus completion, CSTS guard and lost late interrupt retirement on owner");
     fixture();issue(8);cqe(0,1,3,0);now=reader.lease.end;worker_step(page);
-    assert(reader.result==IO_DONE&&reader.reads==1);
+    assert(reader.owner.result==IO_DONE&&reader.reads==1);
     puts("PASS lost IRQ recovery, boundary retirement, quarantine and late IRQ");
     for(unsigned i=0;i<3;i++){
         fixture();issue(16);
         cqe(0,1,3,0);cqe(1,i==0?1:2,i==1?4:3,i==2?1:0);irq();
-        assert(reader.fault==(i==2?1:2)&&!reader.reads&&reader.result==IO_FAILED);
-        assert(reader.lease.state==(i==2?DMA_FREE:DMA_DRAINING));
+        assert(reader.fault==(i==2?1:2)&&!reader.reads&&reader.owner.result==IO_FAILED);
+        assert((i==2?!channel_busy(&reader.lease):channel_draining(&reader.lease)));
     }
     fixture();issue(0);assert(reader.fault&&!tail);
     fixture();issue(33);assert(reader.fault&&!tail);
     fixture();reader.sectors=5;issue(2);assert(reader.fault&&!tail);
-    fixture();reader.owner.ticket=UINT32_MAX;
+    fixture();reader.owner.request=reader.owner.done=reader.owner.ticket=UINT32_MAX;
     *word(AP_QUEUE_DONE)=*word(AP_QUEUE_ACK)=*word(AP_QUEUE_REQ)=UINT32_MAX;
     issue(1);assert(tail==1&&*word(AP_QUEUE_DONE)==UINT32_MAX);
     cqe(0,1,3,0);irq();assert(!*word(AP_QUEUE_DONE)&&reader.reads==1);

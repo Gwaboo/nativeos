@@ -69,7 +69,7 @@ static void topology(void){
 static void complete(XHost *hc,unsigned status){
     volatile UINT32 *p=hc->events[hc->head];
     UINT64 ptr=(UINTN)control[status];
-    p[0]=ptr;p[1]=ptr>>32;p[2]=1<<24;p[3]=(32<<10)|1;
+    p[0]=ptr;p[1]=ptr>>32;p[2]=1<<24;p[3]=(1<<24)|(1<<16)|(32<<10)|1;
 }
 static void hub(void){
     XHost hc={.op=(void*)regs,.intr=(void*)intr,.db=(void*)db,.events=events,
@@ -101,7 +101,9 @@ static void hub(void){
     assert(!hub_due(&h));
     // Ignore padding in a bitmap, rotate a noisy port behind its peers.
     data[3072]=0xfe;
-    xinput_event(&hc,h.pending,h.slot,1,0);
+    assert(channel_pending(&h.rx.channel)==1);
+    xinput_event(&hc,h.pending,h.slot,h.in,1,0);
+    assert(!channel_busy(&h.rx.channel));
     assert(h.changes==14&&!h.pending&&hub_due(&h)==1);
     assert(hub_pick(&h,1)==1);h.changes|=2;
     assert(hub_pick(&h,1)==2&&hub_pick(&h,1)==3&&hub_pick(&h,1)==1);

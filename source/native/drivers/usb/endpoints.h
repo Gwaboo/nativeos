@@ -1,6 +1,8 @@
 // EP0 requests have one producer for both parked controls and
 // asynchronous keyboard LEDs. The caller owns the data until completion.
 static UINT64 xcontrol_post(XSlot *s,unsigned req,unsigned val,unsigned index,UINT8 *data,unsigned len){
+    if(s->retiring||!channel_begin(&s->ep0.channel,channel_deadline(ticks(),ticks_ms(500))))return 0;
+    s->ep0.stages=len?3:2;
     UINT64 setup=req|((UINT64)val<<16)|((UINT64)index<<32)|((UINT64)len<<48);
     unsigned input=len&&(req&128);
     unsigned transfer=len?(input?3u:2u):0;
@@ -11,9 +13,17 @@ static UINT64 xcontrol_post(XSlot *s,unsigned req,unsigned val,unsigned index,UI
     return status;
 }
 static int xctrl(XSlot *s,unsigned req,unsigned val,unsigned index,unsigned len){
-    if(s->retiring)return 0;
     UINT64 status=xcontrol_post(s,req,val,index,s->data,len);
-    return xtransfer(s,status,NULL,ticks_ms(500))==1&&!s->retiring;
+    if(!status)return 0;
+    unsigned code=xtransfer(s,&s->ep0,1,status,NULL);
+    if(!code||code==1)return code==1;
+    // A halted control pipe may still contain a data or status stage.
+    // Clear Halt and skip the remaining stages before admitting another.
+    XRing *r=&s->ep0;
+    if(!xstop_endpoint(s,r)||!xep_command(s,X_SET_DEQUEUE,1,(UINTN)&r->p[r->tail]|r->cycle))
+        retire_branch(s->host,s->port,s->route);
+    s->host->code=code;
+    return 0;
 }
 enum { X_ISO_OUT=1,X_BULK_OUT=2,X_CONTROL=4,X_ISO_IN=5,X_BULK_IN=6,X_INTERRUPT_IN=7 };
 // The slot context tracks the highest enabled endpoint. EP0 (DCI 1)
@@ -29,6 +39,7 @@ static UINT32 *xcontext(XSlot *s,unsigned keep,unsigned drop){
     return slot;
 }
 static void xendpoint(XSlot *s,XRing *r,unsigned ep,unsigned type,unsigned bytes,unsigned interval){
+    r->ep=ep;
     unsigned stride=s->host->stride;
     UINT32 *ctl=(void *)s->input,*slot=(void *)(s->input+stride);
     UINT32 *ctx=(void *)(s->input+stride*(ep+1));

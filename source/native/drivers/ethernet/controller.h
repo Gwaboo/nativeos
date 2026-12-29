@@ -79,11 +79,13 @@ static unsigned link_mbps(void){
 #define RTL_INTR_STATUS() R16(0x3e)
 #define RTL_INTR_ACK(bits) (R16(0x3e)=(bits))
 #endif
+enum { RTL_RX=0x03,RTL_RX_LINK=RTL_RX|0x20,RTL_TX=0x0c }; // IntrMask / IntrStatus
 // Only acknowledge observed bits. Leave overflow accounting to the empty
 // ring and never erase a link edge that wasn't present in this read.
 static int link_status(UINT16 flags){
     if(flags==0xffff)return -1; // Inaccessible. Never trust a cached link.
     if(!flags)return 0;
+    if(flags&RTL_TX)tx_reclaim();
     if(ring->r[rd].flags&OWN){
         if(flags&0x50)overflows++;
         RTL_INTR_ACK(flags);
@@ -94,7 +96,7 @@ static int link_changed(void){return link_status(RTL_INTR_STATUS());}
 // With bus mastering still off, require snooped PCIe traffic before using
 // the Intel WB fast path. Only change Device Control, never its W1C status.
 static int nic_snooped(void){
-    if(!policy.root||!cache_dma(ring,sizeof(*ring))||pci_read(nic_key,0)!=RTL_ID||
+    if(!policy.root||!dma_region(ring,sizeof(*ring))||pci_read(nic_key,0)!=RTL_ID||
        chip!=RTL_XID||(pci_read(nic_key,4)&0x100004)!=0x100000)return 0;
     unsigned off=pci_read(nic_key,0x34)&255;
     for(unsigned i=0;i<48&&off>=64&&off<=0xf4&&!(off&3);i++){
@@ -110,6 +112,7 @@ static int nic_snooped(void){
     return 0;
 }
 static __attribute__((cold)) void nic_enable(UINT16 cmd){
+    ring_cancel();
     soft_reset();
     queue_setup();
     dma_coherent=nic_snooped();

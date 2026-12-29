@@ -47,20 +47,36 @@ static void contexts(XSlot *s,unsigned stride){
     assert(input[0]==4&&input[1]==1&&slot[0]>>27==1);
 }
 static void controls(XSlot *s){
+    EngineChannel *c=&s->ep0.channel;
     UINT64 status=xcontrol_post(s,0x680,0x100,0,data,18);
+    assert(channel_pending(c)==1&&c->end);
+    assert(!xcontrol_post(s,0x680,0x100,0,data,18)&&s->ep0.tail==3);
     assert(doorbells[1]==1&&status==(UINTN)transfers[2]);
     assert(transfers[0][0]==0x01000680&&transfers[0][1]==(18u<<16));
     assert((transfers[0][3]>>16)==3&&(transfers[1][3]>>16)==1&&!(transfers[2][3]>>16));
+    assert(channel_retire(c,channel_ticket(c)));
     status=xcontrol_post(s,0x0122,0x100,3,data,3);
     assert(status==(UINTN)transfers[5]&&transfers[3][1]==0x00030003);
     assert((transfers[3][3]>>16)==2&&!(transfers[4][3]>>16)&&(transfers[5][3]>>16)==1);
+    assert(channel_retire(c,channel_ticket(c)));
     status=xcontrol_post(s,0x0b01,0,5,data,0);
     assert(status==(UINTN)transfers[7]&&!(transfers[6][3]>>16)&&(transfers[7][3]>>16)==1);
     s->cls=USB_HID;s->protocol=1;s->iface=9;s->led_sent=~0u;
+    xled(s);assert(!s->led_pending&&s->ep0.tail==8);
+    assert(channel_retire(c,channel_ticket(c)));
     xled(s);
     assert(s->led_pending==(UINTN)transfers[10]&&transfers[8][0]==0x02000921);
     assert(transfers[8][1]==0x10009&&transfers[9][0]==(UINT32)(UINTN)(data+3072));
     xled(s);assert(s->ep0.tail==11);
+    assert(c->end&&channel_pending(c)==1);
+    XSlot *slots[]={s};
+    s->host->slots_used=slots;s->host->used=1;
+    assert(!xpick(s->host,c->end-1)&&s->host->due==c->end&&xpick(s->host,c->end)==1);
+    xinput_event(s->host,s->led_pending,1,3,1,0);
+    assert(s->led_pending&&channel_live(c));
+    xinput_event(s->host,s->led_pending,1,1,1,0);
+    assert(!s->led_pending&&!channel_busy(c));
+    s->host->slots_used=NULL;s->host->used=0;
 }
 static void hotplug(void){
     UINT32 regs[272]={0};
@@ -94,6 +110,7 @@ static void hotplug(void){
     puts("PASS root reset IRQ, recovery, disconnect, stale probes and hub address ownership");
 }
 int main(void){
+    hz=1000000;
     XHost host={.db=(UINT8*)doorbells};
     XSlot s={.host=&host,.slot=1,.port=4,.route=0x32,.speed=1,.tt=513,
              .input=(void *)input,.data=data,.ep0={transfers,0,1}};

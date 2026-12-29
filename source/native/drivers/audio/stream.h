@@ -1,6 +1,8 @@
 // One 48 kHz, 16-bit stereo stream in each direction. Reuse the DMA
 // allocation until reset, even after a device timeout.
 enum { HA_PAGES=14, HA_OUT=4096, HA_SILENCE=9*4096, HA_IN=10*4096 };
+enum { HA_HALF=8192, HA_CAPTURE=2*HA_HALF, HA_PLAY=32*4096, HA_PCM=PCM_FRAMES*4 };
+_Static_assert(HA_PCM==HA_SILENCE-HA_OUT&&HA_IN+HA_CAPTURE==4096*HA_PAGES,"HDA ring bounds");
 #include "profile.h"
 #include "filter.h"
 static inline int ha_stream_ready(void){
@@ -63,18 +65,25 @@ static unsigned ha_peak(const volatile int16_t *src){
     return peak;
 }
 static unsigned ha_sd(unsigned in){return 128+32*hd.stream[in];}
+// Each cyclic BDL is one continuous transfer. A completed buffer (even
+// the last audible one) does not release the ring until RUN reads clear.
+static void ha_halt(unsigned in){
+    EngineChannel *c=hd.channel+in;
+    channel_cancel(c,channel_ticket(c));
+    HA8(ha_sd(in))=0;
+}
 static int ha_stop(unsigned in){
     unsigned off=ha_sd(in);
     hd.stopping&=~(1u<<in);
     HA32(0x20)&=~(1u<<hd.stream[in]);
-    HA8(off)=0;
+    ha_halt(in);
+    if(in){sound.listening=0;sound.peak=0;}
+    else sound.playing=0;
     if(!ha_wait(off,2,0)){hd.fault=1;return 0;}
     HA8(off+3)=0x1c;
-    if(in){
-        sound.listening=0;sound.peak=0;
-        zero(hd.dma+HA_IN,16384);
-    }else sound.playing=0;
-    ha_route(in,0);
+    channel_quiesce(hd.channel+in);
+    if(in)zero(hd.dma+HA_IN,HA_CAPTURE);
+    if(!hd.fault)ha_route(in,0);
     return !hd.fault;
 }
 static void ha_descriptor(UINT32 *p,UINT8 *addr,unsigned bytes,int irq){
@@ -83,13 +92,15 @@ static void ha_descriptor(UINT32 *p,UINT8 *addr,unsigned bytes,int irq){
 static int ha_start(unsigned in){
     SoundChannel *ch=&sound.channels[in];
     if(!ch->count||ch->muted||!ch->level||!ha_stream_ready())return 0;
-    if((in?sound.listening:sound.playing)&&!ha_stop(in))return 0;
+    EngineChannel *c=hd.channel+in;
     unsigned off=ha_sd(in);
+    // HDA 1.0a §3.3.35 requires RUN clear before asserting SRST.
+    if(channel_busy(c)||(HA8(off)&2))return 0;
     HA8(off)=1;if(!ha_wait(off,1,1))return 0;
     HA8(off)=0;if(!ha_wait(off,1,0))return 0;
     UINT32 *bdl=(void *)(hd.dma+in*512);
     if(in){
-        for(unsigned i=0;i<2;i++)ha_descriptor(bdl+4*i,hd.dma+HA_IN+8192*i,8192,1);
+        for(unsigned i=0;i<2;i++)ha_descriptor(bdl+4*i,hd.dma+HA_IN+HA_HALF*i,HA_HALF,1);
     }else{
         ha_output((int16_t*)(hd.dma+HA_OUT),ha_preview_level(ch));
         for(unsigned i=0;i<8;i++)ha_descriptor(bdl+4*i,hd.dma+HA_OUT+4096*i,4096,i==7);
@@ -101,61 +112,74 @@ static int ha_start(unsigned in){
     if(!ha_stream_ready())return 0;
     ha_route(in,1);
     if(hd.fault)return 0;
-    if(audio_closing){ha_route(in,0);return 0;}
+    if(audio_closing||!channel_begin(c,in?0:channel_deadline(ticks(),ticks_ms(250)))){
+        ha_route(in,0);return 0;
+    }
     HA32(off+24)=(UINTN)bdl;HA32(off+28)=0;
-    HA32(off+8)=in?16384:131072;
+    HA32(off+8)=in?HA_CAPTURE:HA_PLAY;
     HA16(off+12)=in?1:31;
     HA16(off+18)=HD_FORMAT;
     HA8(off+2)=(in+1)<<4;
     HA8(off+3)=0x1c;
     if(hd.irq)HA32(0x20)|=0x80000000u|(1u<<hd.stream[in]);
-    fence();
-    HA8(off)=hd.irq?0x1e:2;
+    dma_publish8(&HA8(off),hd.irq?0x1e:2);
     if(!ha_wait(off,2,2)){ha_stop(in);return 0;}
     if(in)sound.listening=1;
-    else{sound.playing=1;hd.end=ticks()+ticks_ms(250);}
-    hd.next=ticks()+ticks_ms(20);
+    else sound.playing=1;
+    hd.next=channel_deadline(ticks(),ticks_ms(20));
     return 1;
 }
-static int ha_live(unsigned in){return sound_active(in)&&!sound_usb(in);}
 static inline int ha_active(void){
-    return hd.started&&(ha_live(0)||ha_live(1));
+    return channel_live(hd.channel)||channel_live(hd.channel+1);
 }
 // Capture and acknowledge without issuing codec commands. A completed
 // stream stops DMA immediately. The control owner retires the route.
 static void ha_progress(UINT64 now){
-    if(audio_irqs==hd.seen&&now<hd.next)return;
-    hd.seen=audio_irqs;hd.next=now+ticks_ms(20);
+    if(audio_irqs==hd.seen&&tick_before(now,hd.next)&&!channel_expired(hd.channel,now))return;
+    hd.seen=audio_irqs;hd.next=channel_deadline(now,ticks_ms(20));
     for(unsigned in=0;in<2;in++){
-        if(!ha_live(in)||(hd.stopping&(1u<<in)))continue;
+        if(!channel_live(hd.channel+in))continue;
         unsigned off=ha_sd(in),status=HA8(off+3)&0x1c,pos=HA32(off+4);
         if(status)HA8(off+3)=status;
-        if(status&0x18){
-            HA8(off)=0;hd.stopping|=1u<<in;sound.status="Audio DMA error";
+        if((status&0x18)||pos>(in?HA_CAPTURE:HA_PLAY)){
+            sound.status="Audio DMA error";
             if(in)sound.channels[1].muted=1;
         }else if(!in){
-            if((status&4)||pos>=32768||now>=hd.end){
-                if((status&4)||pos>=32768)hd.complete++;
-                else sound.status="Output timeout";
-                HA8(off)=0;hd.stopping|=1;
+            // HDA 1.0a §§3.3.36-37. Output BCIS means the last byte
+            // reached the FIFO. Only LPIB proves it crossed the link.
+            if(pos>=HA_PCM)hd.complete++;
+            else if(channel_expired(hd.channel,now))sound.status="Output timeout";
+            else{
+                if(status&4){
+                    UINT64 drain=channel_deadline(now,ticks_for(hz,HA_PCM-pos,48000*4));
+                    if(tick_before(drain,hd.next))hd.next=drain;
+                }
+                continue;
             }
-        }else if(status&4){
-            // Inspect the completed half only. Nothing is sent or saved.
-            volatile int16_t *data=(void *)(hd.dma+HA_IN+(pos>=8192?0:8192));
+        }else{
+            if(!(status&4))continue;
+            // LPIB can equal the cyclic buffer length at wrap. The
+            // completed half is then the second one, as at offset zero.
+            volatile int16_t *data=(void *)(hd.dma+HA_IN+((pos&HA_HALF)?0:HA_HALF));
             hd.captures++;
             sound.peak=ha_peak(data);
+            continue;
         }
+        ha_halt(in);hd.stopping|=1u<<in;
     }
 }
 static UINT64 ha_delay(UINT64 now,UINT64 delay){
-    if(audio_irqs!=hd.seen||now>=hd.next)return 0;
-    return hd.next-now<delay?hd.next-now:delay;
+    if(audio_irqs!=hd.seen)return 0;
+    Engine turn={now,delay};
+    engine_due(&turn,hd.next);
+    channel_due(hd.channel,&turn);
+    return turn.delay;
 }
 static void ha_quiesce(void){
     if(!hd.started)return;
     ha_state.draining=1;
-    if(ha_live(1))ha_stop(1);
-    if(ha_live(0))ha_stop(0);
+    if(channel_busy(hd.channel+1))ha_stop(1);
+    if(channel_busy(hd.channel))ha_stop(0);
     HA32(0x20)=0;
     ha_state.draining=0;
     ha_state.stopped=1;

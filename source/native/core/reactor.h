@@ -21,25 +21,11 @@ static int suspend_owner(IoRequest *r){
 }
 
 static int io_service(Engine *e,void *owner,unsigned backlog){
-    engine_progress(e,owner,backlog);
-    // Anonymous register waits can own the audio codec. Radio operations
-    // always identify their RX queue, including while waiting for ALIVE.
-    if(owner&&!audio_busy()&&ha_active()){
-        ha_progress(e->now);
-        e->delay=ha_delay(e->now,e->delay);
-    }
-    if(wifi.scanning&&owner!=&wifi)radio_turn(e->now,0);
-    if(io_work)io_advance(e);
-    if(owner!=&wifi&&!wifi.deferred)e->delay=radio_window(e->now,e->delay);
-    if(repeat_due){
-        usb_repeats(e->now);
-        engine_due(e,repeat_due);
-    }
+    device_advance(e,owner,backlog);
     // Desktop work uses cached state and never enters a second device
     // call. A full input batch keeps the engine runnable.
     uint64_t outer=draw_budget;
     draw_budget=0;
-    if(trial.due)gpu_service();
     int runnable=desktop_progress()||usb_more;
     draw_budget=outer;
     return runnable||trial.due;

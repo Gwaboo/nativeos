@@ -1,7 +1,7 @@
 // Controller registers, DMA rings and command completion. The event
 // consumer forwards port and transfer events even with a parked caller.
 static void xchange(XHost *,unsigned);
-static void xinput_event(XHost *,UINT64,unsigned,unsigned,unsigned);
+static void xinput_event(XHost *,UINT64,unsigned,unsigned,unsigned,unsigned);
 static void xwr(volatile UINT8 *p,unsigned off,UINT32 val){*(volatile UINT32 *)(p+off)=val;}
 static void xaddr(volatile UINT8 *p,unsigned off,UINT64 val){
     xwr(p,off,val);xwr(p,off+4,val>>32);
@@ -10,7 +10,7 @@ static int xwait(volatile UINT8 *p,unsigned off,UINT32 mask,UINT32 want){
     return io_register(p+off,4,mask,want,hz,ticks_us(100));
 }
 static void *xpage(unsigned n){
-    UINT8 *p=(void *)(UINTN)pages_get(n,1);
+    UINT8 *p=dma_pages(n);
     if(p)zero(p,n*4096);
     return p;
 }
@@ -20,22 +20,35 @@ static void *xtable(LinePage *tables,unsigned bytes){
 }
 // Reuse is allowed only after the previous endpoint has been dropped.
 static int xring(XRing *r){
+    if(channel_busy(&r->channel))return 0;
     if(r->p)zero((UINT8*)r->p,4096);
     else r->p=xpage(1);
     r->tail=0;r->cycle=1;
     return r->p!=NULL;
 }
+// One admission per command or transfer. Setup, data and status share one
+// EP0 ticket. Only the owner publishes TRBs and consumes their events.
+static void xcancel(XRing *r){
+    channel_cancel(&r->channel,channel_ticket(&r->channel));
+}
+static void xslot_stop(XSlot *s,int stopped){
+    XRing *rings[]={&s->ep0,&s->rx,&s->tx};
+    for(unsigned i=0;i<3;i++){
+        if(stopped)channel_quiesce(&rings[i]->channel);
+        else xcancel(rings[i]);
+    }
+}
 static UINT64 xpush(XRing *r,UINT64 ptr,unsigned len,unsigned flags){
     volatile UINT32 *p=r->p[r->tail++];
-    p[0]=ptr;p[1]=ptr>>32;p[2]=len;fence();p[3]=flags|r->cycle;
+    p[0]=ptr;p[1]=ptr>>32;p[2]=len;dma_publish32(p+3,flags|r->cycle);
     if(r->tail==255){
         volatile UINT32 *link=r->p[255];link[0]=(UINTN)r->p;link[1]=0;link[2]=0;
-        fence();link[3]=(6<<10)|2|r->cycle;r->cycle^=1;r->tail=0;
+        dma_publish32(link+3,(6<<10)|2|r->cycle);r->cycle^=1;r->tail=0;
     }
-    fence();return (UINTN)p;
+    return (UINTN)p;
 }
 static void xkick(XSlot *s,unsigned ep){
-    xwr(s->host->db,s->slot*4,ep);
+    dma_publish32((volatile UINT32 *)s->host->db+s->slot,ep);
 }
 static volatile UINT8 *xport(XHost *hc,unsigned port){
     return hc->op+0x400+(port-1)*16;
@@ -43,8 +56,12 @@ static volatile UINT8 *xport(XHost *hc,unsigned port){
 typedef struct {
     XHost *hc;
     UINT64 target;
-    unsigned type,*slot,*residual;
+    XRing *ring;
+    unsigned ticket,id,ep,*residual;
 } XCompletion;
+static XCompletion xcompletion(XHost *hc,XRing *r,UINT64 target,unsigned id,unsigned ep,unsigned *out){
+    return (XCompletion){hc,target,r,channel_ticket(&r->channel),id,ep,out};
+}
 // Only core 0 consumes the event ring. A parked caller lends its stack
 // record until resume, so a different device can drain through its event.
 struct XWait {
@@ -53,19 +70,35 @@ struct XWait {
     XWait *next;
     int result;
 };
+// An EP0 halt can report the setup or data TRB instead of the status
+// TRB. Only accept a terminal error on this request, even across the link.
+static int xcontrol_fault(XRing *r,UINT64 ptr,unsigned code){
+    if(!((code>=2&&code<=6)||code==36))return 0;
+    for(unsigned i=2;i<=r->stages;i++){
+        unsigned j=r->tail>=i?r->tail-i:r->tail+255-i;
+        if(ptr==(UINTN)r->p[j])return 1;
+    }
+    return 0;
+}
+// Endpoint zero here denotes a command. Enable Slot returns a new ID.
+static int xmatches(const XCompletion *c,UINT64 ptr,unsigned kind,unsigned id,unsigned ep,unsigned status){
+    if(!c->ep)return kind==33&&ptr==c->target&&(c->id==256||id==c->id);
+    if(kind!=32||id!=c->id||ep!=c->ep)return 0;
+    return ptr==c->target||(ep==1&&xcontrol_fault(c->ring,ptr,status>>24));
+}
 static int xcomplete(XCompletion *c,unsigned id,unsigned status){
-    if(c->slot)*c->slot=id;
-    if(c->residual)*c->residual=status&0xffffff;
+    if(!channel_retire(&c->ring->channel,c->ticket))return IO_FAILED;
+    if(c->residual)*c->residual=c->ep?status&0xffffff:id;
     return status>>24?(int)(status>>24):IO_FAILED;
 }
-static int xroute(XHost *hc,UINT64 ptr,unsigned kind,unsigned id,unsigned status){
+static int xroute(XHost *hc,UINT64 ptr,unsigned kind,unsigned id,unsigned ep,unsigned status){
     for(XWait *w=hc->waits;w;w=w->next){
         XCompletion *c=w->target;
-        if(c->target!=ptr||c->type!=kind)continue;
+        if(!xmatches(c,ptr,kind,id,ep,status))continue;
         if(!w->result){
             // A disconnect can precede a late transfer event in this batch.
             // Do not publish its residual to the cancelled caller.
-            w->result=w->device&&w->device->retiring?IO_FAILED:xcomplete(c,id,status);
+            w->result=xcomplete(c,id,status);
             io_again=1; // The owner may already have run in this pass.
         }
         return 1;
@@ -78,9 +111,9 @@ static int xdrain(void *ctx){
     for(unsigned scanned=0;scanned<32;scanned++){
         volatile UINT32 *p=hc->events[hc->head];
         if((p[3]&1)!=hc->cycle)return IO_PENDING;
-        fence();
+        dma_acquire();
         UINT64 ptr=p[0]|((UINT64)p[1]<<32);
-        unsigned kind=p[3]>>10&63,id=p[3]>>24,status=p[2],result=status>>24;
+        unsigned flags=p[3],kind=flags>>10&63,id=flags>>24,ep=flags>>16&31,status=p[2];
         if(++hc->head==256){hc->head=0;hc->cycle^=1;}
         if(kind==34)xchange(hc,(unsigned)(ptr>>24)&255);
         // Clear EINT and any latched IP before releasing event-handler busy.
@@ -89,12 +122,15 @@ static int xdrain(void *ctx){
             if(mm32(hc->intr,0)&1)xwr(hc->intr,0,3);
         }
         xaddr(hc->intr,24,(UINTN)&hc->events[hc->head]|8);
-        if(c->target&&ptr==c->target&&kind==c->type){
+        if((kind!=32&&kind!=33)||!(status>>24))continue;
+        // We submit no Event Data TRBs. Their payload is not a TRB address.
+        if(kind==32&&(flags&4))continue;
+        if(c->target&&xmatches(c,ptr,kind,id,ep,status)){
             if((hc->events[hc->head][3]&1)==hc->cycle){hc->due=1;usb_more=1;}
             return xcomplete(c,id,status);
         }
-        if((kind==32||kind==33)&&hc->waits&&xroute(hc,ptr,kind,id,status))continue;
-        if(kind==32)xinput_event(hc,ptr,id,result,status&0xffffff);
+        if(hc->waits&&xroute(hc,ptr,kind,id,ep,status))continue;
+        if(kind==32)xinput_event(hc,ptr,id,ep,status>>24,status&0xffffff);
     }
     // Interrupt moderation can coalesce more than one batch. A ready
     // descriptor must force another turn without waiting for a new IRQ.
@@ -110,41 +146,39 @@ static int xmatched(void *ctx){
     // Draining a port change can itself retire the branch.
     return w->device&&w->device->retiring?IO_FAILED:rc;
 }
-static unsigned xevent_limit(XHost *hc,UINT64 target,unsigned type,unsigned *slot,unsigned *residual,
-                             UINT64 limit,XSlot *device){
-    XCompletion c={hc,target,type,slot,residual};
+static unsigned xevent(XCompletion c,XSlot *device){
+    XHost *hc=c.hc;
     int rc=xdrain(&c);
-    if(!target)return 0;
     if(!rc&&(!device||!device->retiring)){
         XWait w={&c,device,hc->waits,0};
         hc->waits=&w;
-        rc=park_probe(xmatched,&w,NULL,ticks()+limit,hc->mode?ticks_ms(1):ticks_us(20));
+        rc=park_probe(xmatched,&w,NULL,c.ring->channel.end,hc->mode?ticks_ms(1):ticks_us(20));
         XWait **at=&hc->waits;
         while(*at!=&w)at=&(*at)->next;
         *at=w.next;
     }
     hc->code=rc>0&&(!device||!device->retiring)?(unsigned)rc:0;
+    if(!hc->code)channel_cancel(&c.ring->channel,c.ticket);
     return hc->code;
 }
 // A timed-out endpoint may still own its data page. Detach the branch
 // before anyone can post another transfer to the same DMA storage.
-static unsigned xtransfer(XSlot *s,UINT64 target,unsigned *left,UINT64 limit){
-    unsigned code=xevent_limit(s->host,target,32,NULL,left,limit,s);
+static unsigned xtransfer(XSlot *s,XRing *r,unsigned ep,UINT64 target,unsigned *left){
+    unsigned code=xevent(xcompletion(s->host,r,target,s->slot,ep,left),s);
     if(!code)retire_branch(s->host,s->port,s->route);
     return code;
-}
-static unsigned xevent(XHost *hc,UINT64 target,unsigned type,unsigned *slot,unsigned *residual){
-    return xevent_limit(hc,target,type,slot,residual,ticks_ms(500),NULL);
 }
 static int xcommand(XHost *hc,XSlot *device,unsigned flags,UINT64 input,unsigned *id){
     unsigned code=0;
     io_lock(&hc->command_lock);
     // A timed-out command may still reference its input context. Do not
     // reuse the command ring or infer successful Disable Slot on this host.
-    if(!hc->command_fault&&(!device||!device->retiring)){
+    if(!hc->command_fault&&(!device||!device->retiring)&&
+       channel_begin(&hc->command.channel,channel_deadline(ticks(),ticks_ms(500)))){
         UINT64 p=xpush(&hc->command,input,0,flags);
-        xwr(hc->db,0,0);
-        code=xevent(hc,p,33,id,NULL);
+        dma_publish32((volatile UINT32 *)hc->db,0);
+        unsigned expected=(flags>>10&63)==9?256:flags>>24;
+        code=xevent(xcompletion(hc,&hc->command,p,expected,0,id),NULL);
         if(!code){
             hc->command_fault=1;
             if(device)retire_branch(hc,device->port,device->route);
@@ -159,6 +193,25 @@ static int xcmd(XHost *hc,unsigned type,unsigned slot,UINT64 input,unsigned *id)
 enum { X_RESET_EP=14, X_STOP_EP=15, X_SET_DEQUEUE=16 };
 static int xep_command(XSlot *s,unsigned type,unsigned ep,UINT64 input){
     return xcommand(s->host,s,(type<<10)|(ep<<16)|(s->slot<<24),input,NULL)&&!s->retiring;
+}
+// A Stop Endpoint completion follows any final transfer event on this
+// interrupter (xHCI 4.6.9). Halted and Error need different transitions
+// to Stopped (4.8). On command failure the owner must retain DMA.
+static int xstop_endpoint(XSlot *s,XRing *r){
+    if(!r->ep)return 1;
+    XHost *hc=s->host;
+    unsigned off=hc->stride*r->ep,flags=(s->slot<<24)|(r->ep<<16);
+    unsigned state=mm32(s->output,off)&7;
+    XSlot *owner=s->retiring?NULL:s;
+    if(state==1){
+        if(xcommand(hc,owner,flags|(X_STOP_EP<<10),0,NULL))return 1;
+        if(hc->code!=19||hc->command_fault)return 0;
+        // A transaction error can halt the endpoint while Stop is queued.
+        state=mm32(s->output,off)&7;
+    }
+    if(state==2)return xcommand(hc,owner,flags|(X_RESET_EP<<10),0,NULL);
+    if(state==4)return xcommand(hc,owner,flags|(X_SET_DEQUEUE<<10),(UINTN)&r->p[r->tail]|r->cycle,NULL);
+    return !state||state==3;
 }
 static int xstart(XHost *hc){
     Device *d=hc->dev;

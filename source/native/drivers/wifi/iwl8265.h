@@ -2,6 +2,7 @@
 // Probe enables register decode only. Initialization and passive scans are explicit.
 #include "firmware.h"
 #include "networks.h"
+#include "../../core/dma.h"
 extern int firmware_sha256(const UINT8 *,UINTN,const UINT8 *);
 extern int ws_read_firmware(unsigned char *dst,unsigned len);
 enum {
@@ -27,6 +28,22 @@ static struct {
     unsigned want_scan,scanning,profile,scan_status,scan_channels,scan_frames,rx_channel;
     const char *status;
 } wifi={.status="No supported radio"};
+// Keep generations across scan resets. Firmware staging and command TX
+// share the same 32 pages and therefore the same exclusive channel.
+static EngineChannel iwl_request,iwl_rx,iwl_tx,iwl_pages;
+static void iwl_cancel(void){
+    wifi.response=wifi.deferred=NULL;
+    channel_cancel(&iwl_request,channel_ticket(&iwl_request));
+    channel_cancel(&iwl_rx,channel_ticket(&iwl_rx));
+    channel_cancel(&iwl_tx,channel_ticket(&iwl_tx));
+    channel_cancel(&iwl_pages,channel_ticket(&iwl_pages));
+}
+static void iwl_stopped(void){
+    channel_quiesce(&iwl_request);
+    channel_quiesce(&iwl_rx);
+    channel_quiesce(&iwl_tx);
+    channel_quiesce(&iwl_pages);
+}
 #define IW(off) (*(volatile UINT32 *)(wifi.regs+(off)))
 static void wifi_probe(void){
     for(unsigned i=0;i<device_count;i++){
@@ -48,6 +65,8 @@ static int iwl_wait(unsigned reg,unsigned mask,unsigned value,unsigned ms){
 }
 static void wifi_quiesce(void){
     if(!wifi.owned)return;
+    iwl_cancel();
+    wifi.scanning=0;
     int idle=0;
     Device *d=wifi.dev;
     if(pci_read(d->key,0)==d->id){
@@ -65,9 +84,12 @@ static void wifi_quiesce(void){
         }
         if(IW(0x20)!=~0u){IW(0x20)|=128;io_settle(&wifi,ticks_ms(6));}
     }
-    wifi.owned=wifi.scanning=0;wifi.response=wifi.deferred=NULL;
+    wifi.owned=0;
     // Never recycle pages after an unconfirmed DMA stop.
-    if(idle&&wifi.dma){pages_put((UINTN)wifi.dma);wifi.dma=NULL;}
+    if(idle){
+        iwl_stopped();
+        if(wifi.dma){pages_put((UINTN)wifi.dma);wifi.dma=NULL;}
+    }
 }
 static UINT32 iwl_peripheral(unsigned reg){
     IW(0x448)=0x03000000|(reg&0xfffff);
@@ -116,6 +138,13 @@ static void iwl_stage(UINT8 *dst,const UINT8 *src,unsigned bytes){
         if(bytes&&io_checkpoint)io_checkpoint(&wifi);
     }
 }
+static int iwl_rx_start(void){
+    UINT32 ticket=channel_begin(&iwl_rx,0);
+    unsigned posted=IWL_RX_PAGES-8;
+    if(!ticket||!channel_post_n(&iwl_rx,ticket,posted-1))return 0;
+    IW(0x1bc8)=posted;
+    return 1;
+}
 static __attribute__((cold)) int iwl_ready(unsigned phy){
     if(wifi.owned||wifi.dma||!wifi.regs||!policy.root||!clock_ready)return 0;
     if(!iwl_radio_on())return 0;
@@ -144,8 +173,8 @@ static __attribute__((cold)) int iwl_ready(unsigned phy){
     // Radio type, stepping and dash are supplied by the image's PHY SKU.
     IW(0)=(IW(0)&~0xff0fu)|(wifi.rev&15)|((phy&3)<<10)|((phy&12)<<12)|((phy&48)<<8);
     IW(12)=0;IW(8)=~0u;IW(16)=~0u;
-    wifi.dma=(void *)(UINTN)pages_get(IWL_DMA_PAGES,1);
-    if(!wifi.dma||!cache_dma(wifi.dma,IWL_DMA_PAGES*4096)){wifi.status="No DMA32 pages";return 0;}
+    wifi.dma=dma_pages(IWL_DMA_PAGES);
+    if(!wifi.dma){wifi.status="No DMA32 pages";return 0;}
     iwl_stage(wifi.dma,NULL,IWL_DMA_PAGES*4096);
     UINT32 base=(UINTN)wifi.dma,*desc=(void*)wifi.dma;
     // The descriptor and staging pages precede the receive pages. Leave
@@ -160,7 +189,7 @@ static __attribute__((cold)) int iwl_ready(unsigned phy){
     unmask_device_vector(d,wifi.irq);
     IW(0x1c00)=0x80001114|(IWL_RX_LOG<<20);
     wifi.regs[4]=0x40; // RX interrupt coalescing, byte access only
-    IW(0x1bc8)=IWL_RX_PAGES-8;
+    if(!iwl_rx_start()){wifi.status="RX queue busy";return 0;}
     iwl_queues(base);
     IW(0xa8)|=0x800fffff; // 8265 shadow register support
     IW(8)=~0u;IW(16)=~0u;
@@ -178,14 +207,24 @@ static int iwl_dma_done(void *unused){
     return !!(bits&0x08000000);
 }
 static int iwl_chunk(unsigned address,const UINT8 *src,unsigned n){
-    iwl_stage(wifi.dma+4096,src,n);fence();
+    if(!channel_live(&iwl_rx)||!n||n>IWL_TRANSFER)return 0;
+    UINT32 ticket=channel_begin(&iwl_request,0);
+    if(!ticket)return 0;
+    iwl_stage(wifi.dma+4096,src,n);
+    if(!channel_active(&iwl_request,ticket))return 0;
+    fence();
     IW(0x1e20)=0;
     IW(0x19c8)=address;
     IW(0x1948)=(UINTN)(wifi.dma+4096);IW(0x194c)=n;
-    IW(0x1e28)=0x101003;IW(0x1e20)=0x80100000;
-    if(io_probe(iwl_dma_done,NULL,&wifi,ticks()+ticks_ms(50),ticks_ms(2))!=IO_DONE)return 0;
+    IW(0x1e28)=0x101003;
+    if(!channel_arm(&iwl_request,channel_deadline(ticks(),ticks_ms(50))))return 0;
+    dma_publish32(&IW(0x1e20),0x80100000);
+    if(io_probe(iwl_dma_done,NULL,&wifi,iwl_request.end,ticks_ms(2))!=IO_DONE){
+        channel_cancel(&iwl_request,ticket);return 0;
+    }
     IW(8)=0x08000000;IW(16)=3;
     (void)IW(8); // flush acknowledgements before reusing the stage
+    if(!channel_retire(&iwl_request,ticket))return 0;
     wifi.loaded+=n;return 1;
 }
 // LMPM_CHICK is a peripheral register, addressed via the 8265 HBUS
@@ -201,20 +240,11 @@ static int iwl_transfer(unsigned addr,const UINT8 *src,unsigned n){
 }
 #include "commands.h"
 static int iwl_alive(void *ctx){
-    volatile UINT16 *closed=(void *)(wifi.dma+1024);
-    unsigned bits=IW(8);wifi.csr|=bits;
-    if(bits==~0u){wifi.status="Controller inaccessible";return IO_FAILED;}
-    if(bits&0x22000000){wifi.status="Firmware error";return IO_FAILED;}
-    if(bits){
-        IW(8)=bits;
-        if(bits&0x80000008)IW(16)=0x40030000;
-        if(bits&0x08000000)IW(16)=3;
-    }
-    unsigned count=*closed&4095;
-    fence();
-    if(count>IWL_RX_PAGES-8){wifi.status="Invalid RX index";return IO_FAILED;}
-    while(wifi.events<count){
-        const UINT8 *p=wifi.dma+IWL_RX*4096+4096*wifi.events++;
+    unsigned count;
+    if(!iwl_rx_head(&count))return IO_FAILED;
+    while((wifi.events&255)!=count){
+        const UINT8 *p=wifi.dma+IWL_RX*4096+4096*(wifi.events&255);
+        if(!iwl_recycle())return IO_FAILED;
         unsigned len=iwl_le(p)&0x3fff;
         if(len<8||len>4092)continue;
         wifi.last=u16le(p+4);
@@ -227,14 +257,14 @@ static int iwl_alive(void *ctx){
 static __attribute__((cold)) int iwl_boot(const IwlBundle *fw){
     if(!iwl_ready(fw->phy))return 0;
     const IwlImage *image=wifi.runtime?&fw->runtime:&fw->init;
-    UINT64 deadline=ticks()+hz*2;
+    UINT64 deadline=channel_deadline(ticks(),hz*2);
     for(unsigned cpu=0;cpu<2;cpu++){
         for(unsigned i=0;i<image->count[cpu];i++){
             const IwlSection *p=image->part[cpu]+i;
             for(unsigned sent=0;sent<p->length;){
                 unsigned addr=p->address+sent;
                 unsigned n=iwl_chunk_size(addr,p->length-sent);
-                if(ticks()>deadline||!iwl_transfer(addr,p->bytes+sent,n)){wifi.status="Firmware DMA failed";return 0;}
+                if(!tick_before(ticks(),deadline)||!iwl_transfer(addr,p->bytes+sent,n)){wifi.status="Firmware DMA failed";return 0;}
                 sent+=n;
             }
             IW(0x1af0)|=((2u<<i)-1)<<(cpu*16);
@@ -245,7 +275,7 @@ static __attribute__((cold)) int iwl_boot(const IwlBundle *fw){
     if(!iwl_radio_on())return 0;
     // Hold the MAC request until we finish reading INIT notifications.
     const UINT8 *p=NULL;
-    int rc=io_probe(iwl_alive,&p,&wifi,ticks()+2*hz,ticks_ms(5));
+    int rc=io_probe(iwl_alive,&p,&wifi,channel_deadline(ticks(),2*hz),ticks_ms(5));
     if(rc==IO_DONE){
         unsigned len=iwl_le(p)&0x3fff;
         if(wifi.runtime){

@@ -3,6 +3,9 @@
 static int iwl_runtime_cmd(unsigned code,const void *data,unsigned bytes){
     unsigned idx=wifi.commands,wide=code>255,h=wide?8:4,n=h+bytes;
     if(idx>=255||bytes>4096-h||!iwl_radio_on())return 0;
+    UINT32 ticket=iwl_command_begin(ticks_ms(250));
+    if(!ticket)return 0;
+    wifi.response=NULL;
     UINT8 *cmd=wifi.dma+(1+idx%32)*4096;
     UINT8 *tfd=wifi.dma+4096*IWL_TX+128*idx;
     zero(cmd,h);zero(tfd,128);
@@ -19,19 +22,17 @@ static int iwl_runtime_cmd(unsigned code,const void *data,unsigned bytes){
         cp(tfd+10,(const UINT8 *)&addr,4);
         *(UINT16 *)(tfd+14)=(n-first)<<4;
     }
-    fence();IW(0x460)=++wifi.commands;
-    UINT64 until=ticks()+ticks_ms(250);
-    const UINT8 *p;
-    while((p=iwl_next(until))){
-        if(wifi.seq!=idx||p[4]!=(code&255))continue;
-        if(p[5]&0x40)return 0;
-        wifi.response=p+8;wifi.ack++;return 1;
-    }
-    return 0;
+    dma_publish32(&IW(0x460),++wifi.commands);
+    const UINT8 *p=iwl_reply(ticket,code);
+    if(!p)return 0;
+    wifi.response=p+8;wifi.ack++;return 1;
 }
 static int iwl_paging(const IwlBundle *fw){
     if(!fw->css.length||fw->css.length>4096||!fw->paged||
        fw->paged!=fw->pages.length||fw->paged>40*4096||(fw->paged&4095))return 0;
+    // The adapter can fetch any of these pages until the radio stops,
+    // including after the command itself has completed.
+    if(!channel_live(&iwl_rx)||!channel_begin(&iwl_pages,0))return 0;
     UINT8 *pages=wifi.dma+IWL_PAGE_BASE*4096;
     cp(pages,fw->css.bytes,fw->css.length);
     iwl_stage(pages+4096,fw->pages.bytes,fw->paged);

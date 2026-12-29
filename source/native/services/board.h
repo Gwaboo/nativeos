@@ -1,6 +1,7 @@
 // Bounded diagnostics and USB eject. No raw addresses accepted from the network.
 #include "reports/format.h"
 #include "reports/dma.h"
+#include "reports/channels.h"
 static void bdf(Report *r,const Device *d){
     HEX(d->key>>16&255,2);SAY(":");HEX(d->key>>11&31,2);SAY(".");DEC(d->key>>8&7);
 }
@@ -83,7 +84,12 @@ void lab_board_cancel(unsigned code){
 }
 __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned cap){
     Report out={dst,0,cap},*r=&out;
-    if(code>=55&&code<=67)return dma_report(r,code-55);
+    if(code>=55&&code<=67){
+        int rc=dma_report(r,code-55);
+        if(code!=55||rc<=0)return rc;
+        channel_report(r);
+        return (int)r->n;
+    }
     switch(code){
     case 30:case 31:case 32:case 33:case 34:case 35:desktop_report(r,code-30);break;
     case 36:if(!latency_report(r))return -(int)r->n;break;

@@ -43,7 +43,7 @@ int main(void){
         REG(0x70000+d)=1079;
         assert(skl_frame(regs,pipe)==UINT32_MAX&&skl_scanline(regs,pipe)==1079);
         memcpy(snapshot,image,sizeof image);
-        skl_flip(regs,pipe,BACK);
+        assert(skl_flip(regs,pipe,BACK));
         snapshot[(0x7019c+d)/4]=BACK;
         assert(!memcmp(image,snapshot,sizeof image));
         assert(skl_live(regs,pipe)==FRONT&&!skl_flip_capable(regs,pipe,&screen,FRONT));
@@ -64,7 +64,7 @@ int main(void){
     assert(!skl_plane(regs+1,0,&screen,FRONT));
     assert(skl_live(regs,3)==UINT32_MAX&&skl_scanline(regs,3)==UINT32_MAX);
     memcpy(snapshot,image,sizeof image);
-    skl_flip(regs,0,BACK+4096);skl_flip(regs,3,BACK);
+    assert(!skl_flip(regs,0,BACK+4096)&&!skl_flip(regs,3,BACK));
     assert(!memcmp(image,snapshot,sizeof image));
     // Bit changes in programmed format, order, tiling, alpha, panning,
     // interlace or the current live surface must disqualify the path.

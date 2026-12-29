@@ -35,6 +35,7 @@ static void fence(void){__asm__ volatile("mfence":::"memory");}
 static void save_frequency(unsigned target);
 #include "core/cpu/telemetry.h"
 #include "core/memory/cache.h"
+#include "core/memory/dma_pages.h"
 #include "drivers/ethernet/controller.h"
 static unsigned nv_selected_reader(void);
 static int nv_workers_idle(void);
@@ -64,6 +65,7 @@ static const char *settings_warning;
 #include "platform/reset.h"
 #include "boot/bootvars.h"
 #include "core/cpu/cores.h"
+#include "core/cpu/port.h"
 #include "ui/adapters/telemetry.h"
 #include "boot/provision.h"
 #include "services/console.h"

@@ -17,6 +17,7 @@
 #define AP_QUEUE_REQ 0x290
 #define AP_QUEUE_ACK 0x310
 #define AP_QUEUE_DONE 0x314
+#define AP_QUEUE_SEEN 0x318
 // SIPI-page vector entry points shared by the assembly and AP IDT setup.
 #define AP_CLOCK_STUB 0x800
 #define AP_EOI_STUB 0x810

@@ -12,11 +12,13 @@ static int bulk_resume(XSlot *s,int in){
     return 1;
 }
 static int xbulk(XSlot *s,int in,UINT8 *a,unsigned len){
-    if(s->retiring)return -1;
     XRing *q=in?&s->rx:&s->tx;
+    // Flash erase and cache flush can take seconds.
+    if(s->retiring||!channel_begin(&q->channel,channel_deadline(ticks(),10*hz)))return -1;
+    unsigned ep=in?s->in:s->out;
     UINT64 p=xpush(q,(UINTN)a,len,(1<<10)|32|4);
-    xkick(s,in?s->in:s->out);
-    unsigned left=0,code=xtransfer(s,p,&left,10*hz); // Flash erase and cache flush can take seconds.
+    xkick(s,ep);
+    unsigned left=0,code=xtransfer(s,q,ep,p,&left);
     if((code==1||code==13)&&left<=len)return (int)(len-left);
     s->diag=code;
     if(code==6&&bulk_resume(s,in))return -2;

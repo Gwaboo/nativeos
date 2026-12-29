@@ -59,6 +59,7 @@ int main(void){
         assert(csr[off/4]==(0x1000000+IWL_TX*4096+i*32768)/256);
     }
     bytes[0]=12;bytes[IWL_TRANSFER-1]=37;
+    assert(iwl_rx_start()&&!iwl_rx_start()&&channel_pending(&iwl_rx)==248);
     csr[8/4]=1u<<27;
     assert(iwl_transfer(0,bytes,IWL_TRANSFER));
     assert(turns==IWL_TRANSFER/4096-1);
@@ -72,6 +73,15 @@ int main(void){
     csr[8/4]=1u<<29;
     assert(!iwl_transfer(0x40000,bytes,1024)&&csr[0x44c/4]==16);
     assert(wifi.loaded==IWL_TRANSFER+1024);
+    // A late transfer interrupt cannot make the shared staging pages free.
+    UINT32 failed=channel_ticket(&iwl_request);
+    csr[8/4]=1u<<27;
+    bytes[0]=23;
+    assert(channel_draining(&iwl_request)&&!iwl_transfer(0,bytes,1024));
+    assert(dma[4096]==12&&!iwl_post(0x88,bytes,4));
+    iwl_cancel();assert(!iwl_rx_start());
+    iwl_stopped();assert(iwl_rx_start());
+    puts("PASS failed Wi-Fi stage fences page reuse and command TX until a proven stop");
     // Script one short NVM reply. Header, opcode, target and lengths
     // must match the read-only request. No NVM write path exists.
     csr[8/4]=0;
@@ -98,13 +108,21 @@ int main(void){
     UINT8 record[]={1,0,2,0,3,4};
     assert(!iwl_phy_record(record,5)&&iwl_phy_record(record,6));
     record[0]=3;assert(!iwl_phy_record(record,6));
-    assert(iwl_post(0x98,record,4));
+    UINT32 antenna=iwl_post(0x98,record,4);
+    assert(antenna&&!channel_retire(&iwl_request,failed));
+    assert(!iwl_post(0x6a,expected,12)&&wifi.commands==4);
+    wifi.events=wifi.offset=0;
+    reply[0]=4;reply[4]=0x98;reply[6]=2;
+    reply[64]=4;reply[68]=0x98;reply[70]=3;
+    assert(iwl_reply(antenna,0x98)==reply+64&&!channel_busy(&iwl_request));
     assert(iwl_post(0x6a,expected,12)&&dma[IWL_TX*4096+4*128+9]==1);
     assert(!iwl_post(0x6a,expected,12));
     wifi.events=0;wifi.offset=0;
     reply[0]=4;reply[4]=0x6b;
     reply[64]=4;reply[68]=4;
     assert(iwl_next(ticks()+hz)==reply&&iwl_next(ticks()+hz)==reply+64);
+    iwl_cancel();iwl_stopped();
+    assert(iwl_rx_start());
     static UINT8 payload[40*4096],css[16];
     IwlBundle fw={.css={0,16,css},.pages={0,sizeof payload,payload},.paged=sizeof payload};
     payload[sizeof payload-1]=17;
@@ -112,6 +130,7 @@ int main(void){
     wifi.commands=wifi.offset=wifi.events=0;
     reply[0]=4;reply[4]=0x4f;reply[5]=1;reply[6]=0;
     assert(iwl_paging(&fw)&&wifi.ack==1);
+    assert(channel_live(&iwl_pages)&&!iwl_paging(&fw));
     UINT8 *cmd=dma+4096;
     assert(cmd[0]==0x4f&&cmd[1]==1&&cmd[4]==144);
     assert(iwl_le(cmd+8)==0x308&&iwl_le(cmd+16)==5);
@@ -129,11 +148,11 @@ int main(void){
     assert(wlan.count==1);
     assert(iwl_channel(0)==1&&iwl_channel(14)==36&&iwl_channel(50)==181);
     // Wrap through zero and keep the last eight pages behind the device.
-    wifi.events=255;wifi.offset=0;dma[1024]=1;
+    wifi.events=248;wifi.offset=0;dma[1024]=1;
     UINT8 *tail=reply+255*4096;
     tail[0]=4;tail[4]=0xc0;
     assert(iwl_next(0)==tail&&iwl_next(0)==reply);
-    assert(wifi.events==256&&csr[0x1bc8/4]==248);
+    assert(wifi.events==256&&csr[0x1bc8/4]==248&&channel_pending(&iwl_rx)==248);
     assert(sta_supported(sta_rsn+2,20));
     UINT8 suites[20];memcpy(suites,sta_rsn+2,20);
     for(unsigned k=0;k<18;k++)assert(!sta_supported(suites,k));
@@ -150,7 +169,8 @@ int main(void){
     wifi.events=0;csr[2]=0;dma[1024]=0;
     assert(iwl_alive(&alive)==IO_PENDING&&!alive);
     dma[1024]=1;reply[0]=8;reply[4]=1;reply[5]=0;reply[8]=0xfe;reply[9]=0xca;
-    assert(iwl_alive(&alive)==IO_DONE&&alive==reply);
+    wifi.events=248;
+    assert(iwl_alive(&alive)==IO_DONE&&alive==reply&&wifi.events==257);
     wifi.events=wifi.offset=0;
     reply[0]=12;reply[4]=15;
     assert(!iwl_next(ticks()-1)&&wifi.offset==0);
@@ -158,8 +178,51 @@ int main(void){
     assert(!wifi_take(0)&&wifi.deferred==reply&&wifi.offset==64);
     assert(wifi_take(1)==reply&&!wifi.deferred&&wifi.offset==64);
     puts("PASS 8265 command deadline and deferred scan notification ownership");
+    wifi.owned=1;
+    sta.sent=sta.done=255;
+    for(unsigned i=0;i<STA_SLOTS;i++)assert(sta_tx(0,radio,bytes,4));
+    assert(!sta_tx(0,radio,bytes,4)&&channel_pending(&iwl_tx)==STA_SLOTS);
+    // One wrong sequence, one valid station TX completion and its duplicate
+    // precede the command reply on the same receive page.
+    memset(reply+64,0,256);
+    for(unsigned i=1;i<=3;i++){
+        UINT8 *p=reply+64*i;
+        p[0]=48;p[4]=0x1c;p[6]=i==1?0:255;p[7]=STA_TXQ;p[8]=1;p[44]=i;
+    }
+    reply[256]=4;reply[260]=0x98;reply[262]=wifi.commands;
+    assert(iwl_runtime_cmd(0x98,bytes,4)&&sta.done==256&&sta.tx_result==2);
+    assert(channel_pending(&iwl_tx)==STA_SLOTS-1&&sta_tx(0,radio,bytes,4));
+    assert(channel_pending(&iwl_tx)==STA_SLOTS);
+    // Legacy station TX has one status entry followed by the scheduler
+    // read cursor. Reject short, aggregated, beyond-tail and wrong-queue reports.
+    UINT8 *txdone=reply+64;
+    txdone[48]=3;wifi.seq=STA_TXQ<<8;
+    wifi.pkt_len=44;sta_tx_done(txdone);
+    wifi.pkt_len=48;txdone[8]=2;sta_tx_done(txdone);
+    txdone[8]=1;txdone[48]=9;sta_tx_done(txdone);
+    txdone[48]=3;wifi.seq=0;sta_tx_done(txdone);
+    assert(sta.done==256&&channel_pending(&iwl_tx)==STA_SLOTS);
+    wifi.seq=(STA_TXQ<<8)|2;sta_tx_done(txdone);
+    assert(sta.done==259&&channel_pending(&iwl_tx)==STA_SLOTS-3);
+    puts("PASS 8265 TX_RSP v3 scheduler cursor validation and batch reclaim across wrap");
+    UINT32 command=iwl_command_begin(1);
+    assert(command&&!iwl_reply(command,0x98)&&channel_draining(&iwl_request));
+    assert(!iwl_runtime_cmd(0x98,bytes,4));
+    puts("PASS station TX credit and matching replies during commands, duplicate ACK and timeout");
+    csr[2]=0;dma[1024]=249;
+    assert(iwl_receive(&alive)==IO_FAILED&&channel_draining(&iwl_rx));
+    assert(channel_draining(&iwl_tx)&&channel_draining(&iwl_pages));
+    assert(!wifi.response&&!sta_tx(0,radio,bytes,4)&&!iwl_rx_start());
+    iwl_stopped();
+    assert(!channel_busy(&iwl_request)&&!channel_busy(&iwl_pages)&&!channel_busy(&iwl_tx));
+    puts("PASS invalid RX producer quarantines pending radio DMA until stop");
+    wifi.events=wifi.offset=0;dma[1024]=1;
+    reply[0]=3;
+    assert(iwl_rx_start()&&iwl_receive(&alive)==IO_FAILED&&channel_draining(&iwl_rx));
+    iwl_stopped();
     csr[2]=0x22000000;
-    assert(iwl_alive(&alive)==IO_FAILED&&iwl_dma_done(NULL)==IO_FAILED);
+    assert(iwl_rx_start()&&iwl_alive(&alive)==IO_FAILED&&iwl_dma_done(NULL)==IO_FAILED);
+    assert(channel_draining(&iwl_rx));
     puts("PASS 8265 pending, completed and failed firmware events");
     puts("PASS 8265 RX wrap, RSN compatibility and isolated WLAN DHCP identity");
     puts("PASS passive channel map, beacon bounds, duplicate and control-byte filtering");

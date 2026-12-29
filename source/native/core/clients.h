@@ -84,6 +84,7 @@ static void power_service(void){
         power_cancel("Settings save failed. Power action cancelled.");
         return;
     }
+    if(!nv_workers_idle()&&tick_before(ticks(),power_deadline)&&nv_review_workers(power_deadline))return;
     if(!ws_all_idle()||!nv_power_idle()){
         power_cancel("Storage busy. Power action cancelled.");
         return;

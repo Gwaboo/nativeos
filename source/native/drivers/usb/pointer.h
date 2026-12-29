@@ -12,6 +12,7 @@ _Static_assert(sizeof(MouseInput)<=3072-MOUSE_STATE,"HID page overlap");
 static void desktop_mouse(int,int,int,int);
 static void mouse_post(XSlot *s,unsigned i){
     MouseInput *m=s->mouse;
+    if(m->posted[i]||s->retiring||!channel_enqueue(&s->rx.channel))return;
     UINT8 *data=s->data+i*m->packet;
     m->posted[i]=xpush(&s->rx,(UINTN)data,m->packet,(1<<10)|32|4);
 }
@@ -40,8 +41,11 @@ static void mouse_input(XSlot *s,UINT64 ptr,unsigned result,unsigned left){
     MouseInput *m=s->mouse;
     for(unsigned i=0;i<m->depth;i++){
         if(ptr!=m->posted[i])continue;
+        if(!channel_retire(&s->rx.channel,channel_ticket(&s->rx.channel)))return;
         m->posted[i]=0;
-        if((result!=1&&result!=13)||left>m->packet){s->ready=0;s->diag=result;return;}
+        if((result!=1&&result!=13)||left>m->packet){
+            xcancel(&s->rx);s->ready=0;s->diag=result;return;
+        }
         unsigned got=m->packet-left;
         const UINT8 *p=s->data+i*m->packet;
         HidMotion motion={.buttons=m->buttons};

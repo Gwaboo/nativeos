@@ -99,7 +99,10 @@ static void usb_backlog(XHost *hc){
     hc->events[first][0]=0x4560;
     hc->events[first][2]=(1u<<24)|7;
     unsigned left=0;
-    XCompletion c={hc,0x4560,32,NULL,&left};
+    XRing rx={0};
+    assert(channel_begin(&rx.channel,0));
+    hc->events[first][3]|=(1u<<24)|(3u<<16);
+    XCompletion c=xcompletion(hc,&rx,0x4560,1,3,&left);
     hc->due=usb_more=0;
     assert(xdrain(&c)==IO_DONE&&left==7&&hc->head==first+1&&usb_more&&hc->due==1);
     c.target=0;
@@ -116,7 +119,9 @@ static void usb_timeout(XHost *hc){
     XSlot *slots[]={&hub,&child,&peer};
     hc->slots_used=slots;hc->used=3;
     parks=0;io_park=at_deadline;
-    assert(!xtransfer(&hub,0x1230,NULL,100)&&parks==1);
+    assert(channel_begin(&hub.ep0.channel,ticks()+100));
+    assert(!xtransfer(&hub,&hub.ep0,1,0x1230,NULL)&&parks==1);
+    assert(channel_draining(&hub.ep0.channel));
     assert(hub.retiring&&!hub.ready&&!hub.pending&&hc->due==1);
     assert(child.retiring&&!child.ready&&!child.probe_due);
     assert(!peer.retiring&&peer.ready);
@@ -142,18 +147,20 @@ static void completions(void){
     puts("PASS shared NVMe completion, register match, fatal status and missing device");
 }
 static void dma_lifetime(void){
-    DmaLease d={0};
-    uint32_t tag=dma_begin(&d,5);
-    assert(tag&&dma_active(&d,tag)&&!dma_begin(&d,6));
-    assert(!dma_detach(&d,tag+1)&&dma_detach(&d,tag));
-    assert(!dma_detach(&d,tag)&&!dma_begin(&d,7)&&d.state==DMA_DRAINING);
-    assert(!dma_retire(&d,tag+1)&&d.state==DMA_DRAINING);
-    assert(!dma_retire(&d,tag)&&d.state==DMA_FREE);
-    uint32_t next=dma_begin(&d,8);
-    assert(next!=tag&&!dma_retire(&d,tag)&&dma_active(&d,next));
-    assert(dma_retire(&d,next)&&!dma_retire(&d,next));
+    EngineChannel d={0};
+    uint32_t tag=channel_begin(&d,5);
+    assert(tag&&channel_active(&d,tag)&&!channel_begin(&d,6));
+    assert(!channel_cancel(&d,tag+1)&&channel_cancel(&d,tag));
+    assert(!channel_cancel(&d,tag)&&!channel_begin(&d,7)&&channel_draining(&d));
+    assert(!channel_retire(&d,tag+1)&&channel_draining(&d));
+    assert(!channel_retire(&d,tag)&&!channel_pending(&d)&&channel_draining(&d));
+    assert(!channel_begin(&d,9));
+    channel_quiesce(&d);
+    uint32_t next=channel_begin(&d,8);
+    assert(next!=tag&&!channel_retire(&d,tag)&&channel_active(&d,next));
+    assert(channel_retire(&d,next)&&!channel_retire(&d,next));
     d.generation=UINT32_MAX;
-    assert(dma_begin(&d,0)==1);
+    assert(channel_begin(&d,0)==1);
     puts("PASS DMA cancellation, late retirement, stale generation and exact-once release");
 }
 static void nv_fixture(void){
@@ -230,7 +237,7 @@ static void nv_batch(void){
     assert(!nv_begin(LAB_WRITE,0,1,dst));
     nv_post(0,0,1,0);nv_post(1,0,65535,0);
     e.now++;
-    assert(nv_step(&id,&e)==IO_DONE&&reg_get(0x100c)==2&&!nv_io.lease.state);
+    assert(nv_step(&id,&e)==IO_DONE&&reg_get(0x100c)==2&&!channel_busy(&nv_io.lease));
     // The caller sees LBA order even if each group completes in reverse.
     nv_fixture();
     for(unsigned i=0;i<sizeof nv.dma->data;i++)nv.dma->data[i]=1+i/512;
@@ -257,9 +264,9 @@ static void nv_batch_errors(void){
     UINT32 id=nv_begin(LAB_READ,0,9,NULL);
     Engine e={nv_io.lease.end-1,1000};
     nv_post(0,1,2,7);
-    assert(nv_step(&id,&e)==IO_PENDING&&nv.err==7&&dma_active(&nv_io.lease,id));
+    assert(nv_step(&id,&e)==IO_PENDING&&nv.err==7&&channel_active(&nv_io.lease,id));
     nv_post(1,1,1,0);
-    assert(nv_step(&id,&e)==IO_FAILED&&nv.err==7&&!nv_io.lease.state&&!nv_begin(LAB_READ,0,1,NULL));
+    assert(nv_step(&id,&e)==IO_FAILED&&nv.err==7&&!channel_busy(&nv_io.lease)&&!nv_begin(LAB_READ,0,1,NULL));
     for(unsigned fault=0;fault<4;fault++){
         nv_fixture();id=nv_begin(LAB_READ,0,9,NULL);
         nv_post(0,1,2,0);
@@ -267,7 +274,7 @@ static void nv_batch_errors(void){
         if(fault==2)nv.dma->q[1].cq[1][2]=0;
         e.now=nv_io.lease.end;
         assert(nv_step(&id,&e)==(fault==3?IO_TIMEOUT:IO_FAILED));
-        assert(nv_io.lease.state==DMA_DRAINING&&nv.cursor[1].head==1);
+        assert(channel_draining(&nv_io.lease)&&nv.cursor[1].head==1);
         assert(!nv_begin(LAB_READ,0,1,NULL));
     }
     puts("PASS NVMe command error drains siblings, duplicate, stale, wrong SQ and timeout quarantine");
@@ -284,7 +291,7 @@ static int nv_overlap(IoRequest *r){
         UINT8 second[17*512+1]={0};
         assert(lab_blocks(0,40,17,second)&&nv_turn==2&&nv.reserved==1);
         assert(second[0]==0xb0&&second[8192]==0xb2&&!second[17*512]);
-        assert(nv_io.pending==1&&nv_peer.lease.state==DMA_FREE);
+        assert(nv_io.pending==1&&!channel_busy(&nv_peer.lease));
         nv_post(6,1,4,0);
     }else{
         assert(nv_turn==2&&nv.reserved==3&&reg_get(0x1008)==7);
@@ -363,15 +370,15 @@ static void nv_fifo(void){
             io_again=0;
             assert(nv_poll(&nv_peer,z,&e)==IO_PENDING&&!e.delay&&io_again);
             io_again=0;
-            assert(nv_poll(&nv_io,a,&e)==IO_DONE&&dma_active(&nv_peer.lease,z));
+            assert(nv_poll(&nv_io,a,&e)==IO_DONE&&channel_active(&nv_peer.lease,z));
             nv_post(1,1,3,0);nv_post(2,1,2,0);
             assert(nv_poll(&nv_peer,z,&e)==IO_DONE&&nv_queue_idle());
         }else{
             if(fault==1)e.now++;
             else nv_post(0,1,42,0);
             assert(nv_poll(&nv_peer,z,&e)==(fault==1?IO_TIMEOUT:IO_FAILED));
-            assert(nv_poll(&nv_io,a,&e)==IO_FAILED&&nv_io.lease.state==DMA_DRAINING);
-            assert(nv_peer.lease.state==DMA_DRAINING&&!nv_queue_idle()&&!lab_blocks(0,0,1,b));
+            assert(nv_poll(&nv_io,a,&e)==IO_FAILED&&channel_draining(&nv_io.lease));
+            assert(channel_draining(&nv_peer.lease)&&!nv_queue_idle()&&!lab_blocks(0,0,1,b));
         }
     }
     puts("PASS NVMe live CID collision avoidance, wake borrowing and shared quarantine on invalid completion or timeout");
@@ -389,18 +396,18 @@ static void nv_lifetime(void){
     volatile UINT32 *cq=nv.dma->q[1].cq[0];
     cq[2]=1<<16;cq[3]=(1<<16)|nv.cursor[1].cid;
     e.now++;
-    assert(nv_step(&id,&e)==IO_DONE&&!nv_io.lease.state&&nv.cursor[1].head==1);
+    assert(nv_step(&id,&e)==IO_DONE&&!channel_busy(&nv_io.lease)&&nv.cursor[1].head==1);
     assert(nv_step(&id,&e)==IO_FAILED);
     id=nv_begin(READ_SECTOR,2,1,NULL);
     assert(id);e.now=nv_io.lease.end;
-    assert(nv_step(&id,&e)==IO_TIMEOUT&&nv_io.lease.state==DMA_DRAINING);
+    assert(nv_step(&id,&e)==IO_TIMEOUT&&channel_draining(&nv_io.lease));
     cq=nv.dma->q[1].cq[1];cq[2]=1<<16;cq[3]=(1<<16)|nv.cursor[1].cid;
     nv.dma->data[0]=91;
     UINT8 src[512]={0};
     lab_enabled=1;
     assert(!lab_blocks(1,0,1,src)&&nv.dma->data[0]==91);
     assert(nv_step(&id,&e)==IO_FAILED&&nv.cursor[1].head==1);
-    assert(nv_io.lease.state==DMA_DRAINING&&nv.err==0x10000);
+    assert(channel_draining(&nv_io.lease)&&nv.err==0x10000);
     puts("PASS NVMe boundary success, stale ticket and DMA page quarantined on timeout");
 }
 static void worker_wake(void){
@@ -488,7 +495,8 @@ int main(void){
     assert(called==6&&turn.delay==100);
     lab_transport(NULL,NULL);
     puts("PASS parked TCP deadline, independent IRQ, queued descriptor and non-MSI recovery");
-    XCompletion request={hosts,0x1230,33,NULL,NULL};
+    assert(channel_begin(&hosts->command.channel,20));
+    XCompletion request=xcompletion(hosts,&hosts->command,0x1230,0,0,NULL);
     Engine e={17,200};
     assert(engine_poll(&e,xdrain,&request,20)==IO_PENDING&&e.delay==3);
     rings[0][1][0]=0x1230;rings[0][1][2]=1<<24;rings[0][1][3]=(33u<<10)|1;

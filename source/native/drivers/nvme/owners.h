@@ -21,19 +21,30 @@ static void nv_bind_workers(void){
 #else
         reader_bind(r,nv_worker_setup+i,LAB_FIRST,LAB_COUNT,hz);
 #endif
-        __atomic_store_n((QueueOwner **)(speed_pages[i]+AP_QUEUE_PTR/4),&r->owner,__ATOMIC_RELEASE);
+        if(!owner_bind(&r->owner,speed_pages[i]))r->hw.qid=0;
     }
-}
-static int reader_busy(unsigned i){
-    const volatile UINT32 *p=speed_pages[i];
-    return owner_word(p+AP_QUEUE_REQ/4)!=owner_word(p+AP_QUEUE_DONE/4);
 }
 static int nv_workers_idle(void){
     for(unsigned i=0;i<NV_PAIR_WORKERS;i++){
         NvReader *r=nv_readers+i;
-        if(r->hw.qid&&(reader_busy(i)||owner_word(&r->fault)>1))return 0;
+        if(r->hw.qid&&(owner_busy(&r->owner)||owner_word(&r->fault)>1))return 0;
     }
     return 1;
+}
+// At most one explicit recheck per timed-out worker per shutdown attempt.
+// A fatal controller or an unconfirmed drain still blocks shutdown.
+static int nv_review_workers(UINT64 attempt){
+    static UINT64 requested[NV_PAIR_WORKERS];
+    for(unsigned i=0;i<NV_PAIR_WORKERS;i++){
+        NvReader *r=nv_readers+i;
+        if(!r->hw.qid)continue;
+        if(owner_busy(&r->owner))return 1;
+        if(owner_word(&r->fault)!=2)continue;
+        if(requested[i]==attempt||!owner_recheck(&r->owner))return 0;
+        requested[i]=attempt;
+        return 1;
+    }
+    return 0;
 }
 // op=0 reports status. Groups of four select all, desktop or remote.
 // Never switch queues under a client. The selected core is session-local.
@@ -43,17 +54,17 @@ static int lab_dma(unsigned op,uint64_t *v){
     if(nv.stage==20&&lab_enabled){
         v[1]=1;v[4]=1;v[8]=nv_irqs;v[12]=nv_bsp_reads;
         if(nv.err)v[2]=1;
-        if((nv.reserved&NV_BSP_READERS)||nv_io.lease.state||nv_peer.lease.state)v[3]=1;
+        if((nv.reserved&NV_BSP_READERS)||channel_busy(&nv_io.lease)||channel_busy(&nv_peer.lease))v[3]=1;
     }
     for(unsigned i=0;i<NV_PAIR_WORKERS;i++){
         NvReader *r=nv_readers+i;
         if(!r->hw.qid)continue;
         unsigned k=i+1,bit=1u<<k;
         v[1]|=bit;
-        if(reader_busy(i)||(nv.reserved!=NV_EXCLUSIVE&&(nv.reserved&(bit<<1))))v[3]|=bit;
+        if(owner_busy(&r->owner)||(nv.reserved!=NV_EXCLUSIVE&&(nv.reserved&(bit<<1))))v[3]|=bit;
         if(nv.err||owner_word(&r->fault))v[2]|=bit;
         v[4+k]=r->hw.qid;
-        v[8+k]=owner_word(speed_pages[i]+AP_QUEUE_IRQ/4);
+        v[8+k]=owner_irqs(&r->owner);
         v[12+k]=__atomic_load_n(&r->reads,__ATOMIC_RELAXED);
     }
     if(!op)return 1;
@@ -66,47 +77,30 @@ static int lab_dma(unsigned op,uint64_t *v){
     v[0]=nv_read_core[0];v[16]=nv_read_core[1];v[17]=nv_read_core[2];
     return 1;
 }
-typedef struct {
-    const volatile uint32_t *done;
-    NvReader *reader;
-    uint64_t end;
-    uint32_t ticket;
-} ReaderReply;
-static int reader_post(unsigned i,uint32_t rel,unsigned n,ReaderReply *reply){
+static int reader_post(unsigned i,uint32_t rel,unsigned n,OwnerReply *reply){
     if(i>=NV_PAIR_WORKERS||!lab_enabled||nv.err||nv.stage!=20||
        !n||n>NV_READ_SECTORS||!lab_range(rel,n))return 0;
     NvReader *r=nv_readers+i;
-    if(!r->hw.qid||reader_busy(i)||owner_word(&r->fault))return 0;
-    volatile UINT32 *p=speed_pages[i];
-    uint32_t id=owner_word(p+AP_QUEUE_REQ/4)+1;
+    if(!r->hw.qid||owner_busy(&r->owner)||owner_word(&r->fault))return 0;
     r->relative=rel;r->count=n;
-    *reply=(ReaderReply){p+AP_QUEUE_DONE/4,r,ticks()+3*hz,id};
-    return worker_post(p,AP_QUEUE_REQ,id);
-}
-static int reader_join(void *context,Engine *turn){
-    ReaderReply *reply=context;
-    if(owner_word(reply->done)==reply->ticket)return reply->reader->result;
-    if(!tick_before(turn->now,reply->end))return IO_TIMEOUT;
-    // Reply IPIs normally resume this waiter. Cover a busy ICR without
-    // reading MMIO or an AP's CQ, even during missed-interrupt recovery.
-    turn->delay=remaining(turn->now,ticks_ms(10),reply->end);
-    return IO_PENDING;
+    return owner_post(&r->owner,reply,ticks()+3*hz);
 }
 static int nv_worker_read(unsigned core,uint32_t rel,unsigned count,uint8_t *dst){
-    if(!core||!lab_range(rel,count))return 0;
+    if(!core||core>NV_PAIR_WORKERS||!lab_range(rel,count))return 0;
+    NvReader *r=nv_readers+core-1;
     while(count){
         unsigned n=count>NV_READ_SECTORS?NV_READ_SECTORS:count;
-        ReaderReply reply;
+        OwnerReply reply;
         if(!reader_post(core-1,rel,n,&reply))return 0;
-        int rc=io_await(reader_join,&reply,&reply,ticks_ms(10));
+        int rc=io_await(owner_join,&reply,&reply,ticks_ms(10));
         if(rc!=IO_DONE){
             // No client pointer was ever exported. A late DMA cannot touch
             // the retired caller. Fence writes if retirement is uncertain.
-            if(owner_word(reply.done)!=reply.ticket||owner_word(&reply.reader->fault)>1)
+            if(!owner_replied(&reply)||owner_word(&r->fault)>1)
                 nv.err=0x10002;
             return 0;
         }
-        cp(dst,reader_data(reply.reader),n*512);
+        cp(dst,reader_data(r),n*512);
         count-=n;rel+=n;dst+=n*512;
         if(count&&io_checkpoint)io_checkpoint(&nv);
     }

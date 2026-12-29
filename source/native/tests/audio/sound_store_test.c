@@ -5,12 +5,14 @@
 #include <stdio.h>
 #include <string.h>
 #include "drivers/audio/control.h"
+#include "core/dma.h"
 enum { HD_NODES=128, IO_STACK_PAGES=8 };
 typedef uint64_t UINT64;
 typedef struct {unsigned key,id;} Device;
 typedef struct {unsigned count,node[8];} HDRoute;
 typedef struct {unsigned id,address,ports[2];HDRoute routes[2][HA_PORTS];} HDCodec;
-typedef struct {unsigned finished,error;UINT64 deadline;} UsbPcm;
+typedef struct {unsigned finished,error;EngineChannel channel;} UsbPcm;
+static EngineChannel *ua_channel(UsbPcm *a){return &a->channel;}
 typedef struct {UsbPcm stream[2];} UsbAudio;
 typedef struct {Device *dev;} Host;
 typedef struct XSlot {
@@ -47,7 +49,6 @@ static void ha_quiesce(void){}
 static UINT64 ticks(void){return 1;}
 static void ha_progress(UINT64 now){(void)now;}
 static UINT64 ha_delay(UINT64 now,UINT64 delay){(void)now;return delay;}
-static UINT64 remaining(UINT64 now,UINT64 delay,UINT64 end){return end<=now?0:delay;}
 static void save_sound(void){assert(!audio_control);saves++;}
 #include "drivers/audio/router.h"
 

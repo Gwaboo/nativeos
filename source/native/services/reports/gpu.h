@@ -9,7 +9,7 @@ static void gpu_report(Report *r){
     SAY(surface->scratch?(gpu.kind==GPU_INTEL?"vblank flip":"DISPI pan"):
         (gpu.pipe>=0&&outputs.count==1?"scanline-aware strips":"direct strips"));
     SAY(" | completed flips ");DEC(gpu.retired);
-    SAY(" | pending ");DEC(gpu.pending);SAY(" | faults ");DEC(gpu.failures);
+    SAY(" | pending ");DEC(!!gpu.pending);SAY(" | faults ");DEC(gpu.failures);
     SAY(" | supplied bytes ");DEC(gpu_fb[0].bytes);ENDL();
     if(gpu_switching()){SAY("Mode change in progress");ENDL();return;}
     if(trial.phase){SAY("Confirm display mode within ");DEC(ui_mode_trial());SAY(" s");ENDL();}

@@ -1,13 +1,4 @@
-// The radio owns its RX ring until its entire command sequence finishes.
-// No stack or time read is needed when the radio is offline.
-static void radio_turn(UINT64 now,int foreground){
-    if(!wifi.scanning||radio_busy()||wifi_delay(now,1)||io_busy(&wifi))return;
-    if(!task_start(&radio_task,&wifi,wifi_service))
-        wifi_drain(now,foreground);
-}
-static inline UINT64 radio_window(UINT64 now,UINT64 delay){
-    return radio_busy()?delay:wifi_delay(now,delay);
-}
+#include "devices.h"
 #include "clients.h"
 // Check the same admission rule before dispatch and before sleeping.
 // An alarm can fire while a driver borrows the stack. Retain its ready bit
@@ -26,13 +17,8 @@ static int engine_dispatch(void){
     unsigned was_awake=timers.woke;
     int dispatched=timer_dispatch(ticks());
     if(dispatched==TIMER_WOKE)return 1;
-    if(trial.due)gpu_service();
-    if(wifi.scanning&&!power_pending)radio_turn(ticks(),1);
-    if(io_work){
-        Engine turn={ticks(),0};
-        io_advance(&turn);
-        if(!was_awake&&timers.woke)return 1;
-    }
+    device_advance(NULL,NULL,0);
+    if(!was_awake&&timers.woke)return 1;
     if(!power_active&&(pending_settings.due||power_pending)){
         int saving=settings_dispatch();
         if(saving&&power_pending)return 0;
@@ -55,10 +41,7 @@ static int engine_dispatch(void){
             }
         }
     }
-    audio_service();
-    if(!was_awake&&timers.woke)return 1;
-    usb_service();
-    if(!was_awake&&timers.woke)return 1;
+    if(device_streams(was_awake))return 1;
     if(refresh_status){
         refresh_status=paint_charts=0;
         ui_update();
@@ -77,14 +60,6 @@ static int engine_dispatch(void){
     if(tick_before(now,timers.head->due))return 0;
     if(timers.head==&command_wake)return 1;
     return !dispatched&&timer_dispatch(now)==TIMER_WOKE;
-}
-static UINT64 device_delay(UINT64 now,UINT64 delay,int reserve){
-    delay=usb_window(now,delay,reserve);
-    if(!power_pending){
-        delay=audio_delay(now,delay);
-        delay=radio_window(now,delay);
-    }else if(!power_active)delay=remaining(now,delay,power_deadline);
-    return io_work?io_window(now,delay):delay;
 }
 static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
     if(timers.woke){timers.woke=0;return 0;}
@@ -156,11 +131,6 @@ int lab_service(int resume){
     timers.woke=0;
     return 1;
 }
-static inline UINT64 tcp_retry(UINT64 us){
-    // A runnable socket with no TX credit cannot make progress by spinning.
-    if(tx_blocked&&(!us||us>100))return 100;
-    return us;
-}
 void lab_wait(uint64_t tcp_us){
     tcp_us=tcp_retry(tcp_us);
     if(!tcp_us)return;
@@ -182,41 +152,6 @@ uint32_t lab_irqs(uint64_t *v){
     if(worst_callback==sample_status)return 2;
     if(worst_callback==io_test_alarm)return 3;
     return 4;
-}
-
-// The suspended caller retains the filesystem, any open host transfer
-// and its live stack. Background control must own independent resources.
-static int transport_ready(void){
-    return transport_step&&!rx_held&&!session_ended&&bar;
-}
-static unsigned io_dispatching;
-// A pending command can borrow TCP processing, never the SSH future.
-// Keep the first requested wake across unrelated device interrupts.
-static void transport_progress(Engine *e){
-    UINT64 irq=ether_irqs;
-    if(!transport_due||!tick_before(e->now,transport_due)||irq!=transport_irq||
-       (tx_blocked?!(ring->t[wr].flags&OWN):!(ring->r[rd].flags&OWN))){
-        transport_irq=irq;
-        UINT64 us=tcp_retry(transport_step(transport_arg));
-        if(!msi_live&&us>100)us=100;
-        UINT64 delay=ticks_us(us);
-        transport_due=e->now+delay;
-        if(delay<e->delay)e->delay=delay;
-    }else engine_due(e,transport_due);
-}
-static void engine_progress(Engine *e,void *owner,unsigned backlog){
-    if(io_dispatching)return;
-    io_dispatching=1;
-    if(transport_ready())transport_progress(e);
-    // An IRQ is shared by all controllers. Sleeping hardware needs no ring
-    // walk on unrelated network, timer or storage interrupts.
-    static UINT64 seen;
-    UINT64 irq=usb_irqs;
-    if(xhost_count&&(irq!=seen||backlog||usb_polling)){
-        seen=irq;
-        usb_progress(owner);
-    }
-    io_dispatching=0;
 }
 
 #include "reactor.h"

@@ -112,7 +112,7 @@ static void vm_async_read(void){
         if(rc!=IO_PENDING)stop("VM NVMe async read");
         engine_idle(now,e.delay,0);
     }
-    if(nv_io.lease.state!=DMA_FREE||u16le(nv.dma->data+510)!=0xaa55)
+    if(channel_busy(&nv_io.lease)||u16le(nv.dma->data+510)!=0xaa55)
         stop("VM NVMe async data");
 }
 // Exercise the release stack switch while a live caller owns a buffer.
@@ -160,7 +160,7 @@ static void vm_suspend_check(void){
 typedef struct { UINT32 id; int menu; UINT64 until; } VmDeskRead;
 static int vm_desktop_read(void *ctx,Engine *e){
     VmDeskRead *r=ctx;
-    if(!dma_active(&nv_io.lease,r->id))stop("VM lost active read");
+    if(!channel_active(&nv_io.lease,r->id))stop("VM lost active read");
     if(desk.menu!=r->menu){
         if(!tick_before(e->now,r->until))stop("VM desktop stalled behind IO");
         engine_due(e,r->until);
@@ -176,7 +176,7 @@ typedef struct { UsbPcm *pcm; UINT32 id; UINT64 until; } VmAudioRead;
 static int vm_audio_read(void *ctx,Engine *e){
     VmAudioRead *r=ctx;
     UsbPcm *a=r->pcm;
-    if(!dma_active(&nv_io.lease,r->id)||!a->active||a->error||a->finished)
+    if(!channel_active(&nv_io.lease,r->id)||!a->active||a->error||a->finished)
         stop("VM lost stream during read");
     if(a->packets<64){
         if(!tick_before(e->now,r->until))stop("VM ISO stalled during IO");
@@ -246,7 +246,7 @@ static void vm_parallel(void){
        !task_start(&vm_fast,&vm_fast,vm_fast_run)||
        !task_start(&vm_slow,&vm_slow,vm_slow_run))stop("VM submit tasks");
     if(io_probe(vm_joined,NULL,&desk,ticks()+2*hz,ticks_ms(5))!=IO_DONE||
-       io_work||executing||pending_io||nv_io.lease.state!=DMA_FREE||
+       io_work||executing||pending_io||channel_busy(&nv_io.lease)||
        u16le(nv.dma->data+510)!=0xaa55||vm_fast.work.result!=IO_DONE||
        vm_slow.work.result!=IO_DONE)stop("VM independent completions");
     if(!task_start(&vm_slow,&vm_slow,vm_leader))stop("VM lock owner");
@@ -944,7 +944,7 @@ static void vm_check(void){
         stop("VM storage cancel");
     int mixed;
     while(!(mixed=lab_board(52,us,1023))){
-        if(nv_io.lease.state!=DMA_FREE)stop("VM outstanding ticket");
+        if(channel_busy(&nv_io.lease))stop("VM outstanding ticket");
         engine_dispatch();
     }
     if(mixed<0||io_test.alarm.fire||irq_wait_mode!=IRQ_IDLE||

@@ -1,5 +1,6 @@
 // HDA immediate commands are exclusive with CORB. Probe only analog paths.
 // All waits are bounded, including discovery of a broken codec.
+#include "../../core/dma.h"
 enum { HD_NODES=128, HD_LINKS=16, HD_HOPS=8, HD_FORMAT=0x11 };
 typedef struct { UINT32 caps,pin,config;UINT8 count,link[HD_LINKS]; } HDNode;
 typedef struct { UINT8 count,node[HD_HOPS],sel[HD_HOPS]; } HDRoute;
@@ -16,7 +17,8 @@ static struct {
     volatile UINT8 *regs;
     HDCodec *codec;
     UINT8 *dma;
-    UINT64 deadline,end,seen,next;
+    EngineChannel channel[2];
+    UINT64 deadline,seen,next;
     unsigned irq,fault,stream[2],started,complete,captures,stopping,verbs;
 } hd;
 #define HA8(off) (*(volatile UINT8 *)(hd.regs+(off)))

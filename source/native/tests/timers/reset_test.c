@@ -18,7 +18,8 @@ static UINT32 reg_get(unsigned offset){(void)offset;assert(0);return 0;}
 static void reg_set(unsigned offset,UINT32 value){(void)offset;(void)value;assert(0);}
 static struct {int run;} desktop_job;
 static int executing,enabled,inside;
-static unsigned entries,returns;
+static unsigned entries,returns,cancels;
+static void ring_cancel(void){assert(!inside&&!cancels);cancels++;}
 static const char *message;
 static void note(const char *text){assert(!inside);message=text;}
 static int firmware_enter(void){
@@ -34,7 +35,7 @@ static void firmware_leave(int prior){
 #include "platform/reset.h"
 
 static EFI_STATUS EFIAPI shutdown(EFI_RESET_TYPE kind,EFI_STATUS status,UINTN n,CHAR16 *data){
-    assert(inside&&power_active==POWER_WAITING);
+    assert(inside&&power_active==POWER_WAITING&&cancels==1);
     enabled=!enabled; // Simulate an unexpected firmware return with a changed IF.
     assert(kind==EfiResetShutdown&&status==EFI_SUCCESS&&!n&&!data);
     entries++;
@@ -44,7 +45,7 @@ EFI_RUNTIME_SERVICES *RT;
 static void returned_shutdown(int prior){
     EFI_RUNTIME_SERVICES runtime={.ResetSystem=shutdown};
     RT=&runtime;enabled=prior;
-    power_pending=power_active=entries=returns=0;
+    power_pending=power_active=entries=returns=cancels=0;
     message=NULL;
     assert(power_request(2)&&!power_request(2));
     power_active=POWER_POSTED;
@@ -53,13 +54,13 @@ static void returned_shutdown(int prior){
     io_granted=&desktop_job;power_handoff();io_granted=NULL;
     IoRequest request={0};
     pending_io=&request;power_handoff();pending_io=NULL;
-    assert(power_runnable()&&!entries&&!message);
+    assert(power_runnable()&&!entries&&!message&&!cancels);
     power_handoff();
     assert(entries==1&&returns==1&&!inside&&enabled==prior);
     assert(power_active==POWER_FAILED&&!power_runnable()&&power_pending==2);
     assert(message&&strstr(message,"failed")&&!timers.head);
     power_handoff();
-    assert(entries==1&&!power_request(2));
+    assert(entries==1&&cancels==1&&!power_request(2));
     RT=NULL;
 }
 static void checksum_table(UINT8 *bytes,unsigned n,unsigned slot){

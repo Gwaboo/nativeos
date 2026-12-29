@@ -55,6 +55,7 @@ static UINT64 pages_get(unsigned n,int low){
     return allocated<capacity?(UINTN)pool[allocated++]:0;
 }
 static void pages_put(UINT64 dma){(void)dma;assert(0);}
+#include "core/memory/dma_pages.h"
 #include "drivers/nvme/nv_irq.h"
 
 static unsigned answer,fail_at,commands,bad_tag;

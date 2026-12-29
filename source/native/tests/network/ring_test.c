@@ -132,6 +132,7 @@ static UINT8 *deliver(const UINT8 *pkt,UINTN size,UINT32 flags){
     assert(n==((flags&SINGLE)==SINGLE && !(flags&0x00200000)?size:0));
     if(n){
         assert(rx_held&&p==ring->in[i]&&eq(p,pkt,n));
+        assert(channel_active(&rtl_rx,rx_held)&&channel_pending(&rtl_rx)==NR-1);
         UINT8 *other;
         assert(!receive(&other)&&!other&&rd==i&&!(ring->r[i].flags&OWN));
     }else assert(!p&&!rx_held);
@@ -141,6 +142,7 @@ static void release_check(void){
     unsigned i=rd;
     assert(rx_held);
     release_rx();release_rx();
+    assert(channel_pending(&rtl_rx)==NR);
     assert(!rx_held&&rd==(i+1)%NR);
     assert(ring->r[i].flags==(OWN|RX_BYTES|(i==NR-1?END:0)));
     assert(ring->r[i].buf==(UINTN)ring->in[i]);
@@ -231,5 +233,37 @@ int main(int argc,char **argv){
     }
     assert(!flush_lines&&swaps==4*NR&&sent==swaps);
     puts("PASS coherent and explicit DMA, single borrow, busy TX, buffer swaps, padding and wrap");
+    assert(channel_pending(&rtl_tx)==NT&&!tx_buffer());
+    ring->t[wr].flags&=~OWN;
+    assert(tx_buffer()&&tx_buffer()&&channel_pending(&rtl_tx)==NT-1);
+    unsigned old_rx=channel_ticket(&rtl_rx),old_tx=channel_ticket(&rtl_tx);
+    unsigned held=rd;
+    assert(deliver(rx,60,SINGLE));
+    ring_cancel();
+    release_rx();
+    assert(channel_draining(&rtl_rx)&&channel_draining(&rtl_tx));
+    assert(!(ring->r[held].flags&OWN)&&!tx_buffer()&&!send(60));
+    ring->r[rd].flags=SINGLE|64;
+    assert(!receive(&p)&&!p);
+    // Simulate the controller reset before reusing descriptor storage.
+    ring_init();
+    assert(!channel_retire(&rtl_rx,old_rx)&&channel_pending(&rtl_rx)==NR);
+    assert(tx_buffer()&&send(60)&&!channel_retire(&rtl_tx,old_tx));
+    assert(channel_pending(&rtl_tx)==1);
+    unique_slots();
+    puts("PASS RTL grouped admission, TX reclaim, late RX fencing and reset generations");
+    assert(tx_buffer()&&send(60)&&tx_buffer()&&send(60));
+    // TxPoll may be lost during a burst. Re-ring only after actual progress
+    // and leave a later completion behind its older owned descriptor.
+    R8(0x38)=0;
+    ring->t[2].flags&=~OWN;
+    assert(!link_status(RTL_TX)&&!R8(0x38)&&channel_pending(&rtl_tx)==3);
+    ring->t[0].flags&=~OWN;
+    assert(!link_status(RTL_TX)&&R8(0x38)==0x40&&channel_pending(&rtl_tx)==2);
+    R8(0x38)=0;
+    assert(!link_status(RTL_TX)&&!R8(0x38)&&channel_pending(&rtl_tx)==2);
+    ring->t[1].flags&=~OWN;
+    assert(!link_status(RTL_TX)&&!R8(0x38)&&!channel_busy(&rtl_tx));
+    puts("PASS RTL in-order completion and lost TxPoll recovery after a partial burst");
     return 0;
 }

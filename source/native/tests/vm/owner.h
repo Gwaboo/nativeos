@@ -7,8 +7,16 @@ static int vm_reader_gate(void *ctx,unsigned events,Engine *turn){
         turn->delay=ticks_us(100);
         return IO_PENDING;
     }
-    if(r->lease.state==DMA_FREE)events=OWNER_SUBMIT;
+    if(!channel_busy(&r->lease))events=OWNER_SUBMIT;
     return reader_step(ctx,events,turn);
+}
+// A second, synthetic queue shares worker 1 with real emulated NVMe.
+// Its own timer must run before the gate opens. No additional IRQ is sent.
+static int vm_peer_step(void *ctx,unsigned events,Engine *turn){
+    (void)ctx;
+    if(events&OWNER_ALARM)return IO_DONE;
+    turn->delay=ticks_us(100);
+    return IO_PENDING;
 }
 static void vm_owner_check(void){
     uint64_t v[18];
@@ -17,8 +25,15 @@ static void vm_owner_check(void){
     UINT64 mem=pages_get(16,0);
     if(!mem)stop("VM AP NVMe scratch");
     UINT8 *buf=(void *)(UINTN)mem;
+    int length=lab_board(55,buf,1024);
+    static const char label[]="Core 0 DMA channels";
+    if(length<=0||length>=1024)stop("VM DMA report length");
+    int found=0;
+    for(unsigned i=0;i+sizeof(label)-1<=(unsigned)length;i++)
+        if(eq(buf+i,(const UINT8 *)label,sizeof(label)-1)){found=1;break;}
+    if(!found)stop("VM DMA summary");
     if(!lab_blocks(0,0,3*NV_READ_SECTORS,buf))stop("VM BSP reference");
-    ReaderReply reply[3];
+    OwnerReply reply[3];
     for(unsigned i=0;i<3;i++){
         NvReader *r=nv_readers+i;
         if(r->hw.qid!=i+2||r->hw.ns!=nv.ns||r->hw.dma==(UINTN)nv.dma)
@@ -27,21 +42,26 @@ static void vm_owner_check(void){
         if(!reader_post(i,i*NV_READ_SECTORS,NV_READ_SECTORS,reply+i)||
            reader_post(i,0,1,reply+i))stop("VM AP NVMe reservation");
     }
+    static QueueOwner peer={.step=vm_peer_step};
+    OwnerReply separate;
+    if(!owner_bind(&peer,speed_pages[0])||!owner_post(&peer,&separate,ticks()+hz)||
+       io_await(owner_join,&separate,&separate,ticks_ms(10))!=IO_DONE||
+       owner_replied(reply))stop("VM shared worker wake");
     if(lab_dma(2,v)!=-1||v[0]||v[3]!=14||nv_power_idle())stop("VM AP NVMe fence");
     UINT64 before=nv_irqs;
     __asm__ volatile("cli":::"memory");
     owner_publish(&vm_reader_go,1);
     UINT64 end=ordered_time()+hz;
     // VM-only negative control. No BSP ISR, ring service or engine turn.
-    while((reader_busy(0)||reader_busy(1)||reader_busy(2))&&tick_before(ticks(),end))
+    while((!owner_replied(reply)||!owner_replied(reply+1)||!owner_replied(reply+2))&&tick_before(ticks(),end))
         __asm__ volatile("pause");
     int ready=nv_irqs==before&&nv_workers_idle();
     __asm__ volatile("sti":::"memory");
     if(!ready)stop("VM AP completion depended on BSP");
     for(unsigned i=0;i<3;i++){
         NvReader *r=nv_readers+i;
-        if(owner_word(reply[i].done)!=reply[i].ticket||r->result!=IO_DONE||
-           !owner_word(speed_pages[i]+AP_QUEUE_IRQ/4)||r->reads!=1||r->pending||
+        if(!owner_replied(reply+i)||r->owner.result!=IO_DONE||
+           !owner_irqs(&r->owner)||r->reads!=1||r->pending||
            !eq(reader_data(r),buf+i*NV_GROUP_BYTES,NV_GROUP_BYTES))
             stop("VM AP NVMe DMA or local MSI-X");
         r->owner.step=reader_step;

@@ -1,3 +1,4 @@
+#include "../../core/dma.h"
 // Intel Skylake display engine. PRM Vol 2c part 2, PLANE_* pp.559–607,
 // PIPE_FRMCNT / PIPE_SCANLINE, TRANS_CONF and TRANS_* timing registers.
 // https://cdrdv2-public.intel.com/685882/intel-gfx-prm-osrc-skl-vol02c-commandreference-registers-part2.pdf#page=627
@@ -31,6 +32,11 @@ static inline uint32_t skl_live(volatile uint8_t *regs,unsigned pipe){
     uint32_t address=skl_de_read(regs,0x701ac+pipe*0x1000);
     return (address&0x3ffff)?UINT32_MAX:address;
 }
+// Only after validating the live pipe. A changed programmed address
+// means there is a second latch pending even if SURFLIVE matches.
+static inline int skl_posted(volatile uint8_t *regs,unsigned pipe,uint32_t offset){
+    return skl_de_read(regs,0x7019c+pipe*0x1000)==offset;
+}
 static inline uint32_t skl_scanline(volatile uint8_t *regs,unsigned pipe){
     if(!skl_running(regs,pipe))return UINT32_MAX;
     // Output timing only. Display fetch may run hundreds of lines ahead.
@@ -63,7 +69,7 @@ static int skl_plane(volatile uint8_t *regs,unsigned pipe,const Display *m,uint3
        skl_de_read(regs,0x70190+d)!=((h<<16)|w)||
        skl_de_read(regs,0x6001c+d)!=((w<<16)|h))return 0;
     // Never claim a pending or partially applied flip.
-    return skl_de_read(regs,0x7019c+d)==offset&&skl_de_read(regs,0x701ac+d)==offset;
+    return skl_posted(regs,pipe,offset)&&skl_de_read(regs,0x701ac+d)==offset;
 }
 
 static int skl_flip_capable(volatile uint8_t *regs,unsigned pipe,const Display *m,uint32_t offset){
@@ -99,12 +105,12 @@ static int skl_flip_capable(volatile uint8_t *regs,unsigned pipe,const Display *
 
 // Arm a previously validated address for the next vblank. The posting
 // read only drains the MMIO write. Reuse waits for PLANE_SURFLIVE.
-static void skl_flip(volatile uint8_t *regs,unsigned pipe,uint32_t offset){
+static int skl_flip(volatile uint8_t *regs,unsigned pipe,uint32_t offset){
     if((offset&0x3ffff)||!skl_running(regs,pipe)||
-       !skl_linear_rgb(skl_de_read(regs,0x70180+pipe*0x1000)))return;
+       !skl_linear_rgb(skl_de_read(regs,0x70180+pipe*0x1000)))return 0;
     volatile uint32_t *surf=(volatile uint32_t *)(regs+0x7019c+pipe*0x1000);
-    __asm__ volatile("sfence":::"memory");
-    *surf=offset;
+    dma_publish32(surf,offset);
     (void)*surf;
+    return 1;
 }
 #endif

@@ -208,7 +208,7 @@ static int mode_advance(void){
 }
 static int mode_request(unsigned id,unsigned choice,unsigned revision,int restoring){
     int slot=mode_output(id);
-    if(slot<0||!clock_ready||!hz||painting||desk.borrowed||trial.phase||gpu.pending||
+    if(slot<0||!clock_ready||!hz||painting||desk.borrowed||trial.phase||channel_busy(&gpu.flip)||
        gpu.debouncing||gpu.restore||!choice||id!=choices.id||choice>=choices.count||
        revision!=monitor_revision||revision!=choices.revision||!mode_routes_live())return 0;
     unsigned idx=connected.index[slot];

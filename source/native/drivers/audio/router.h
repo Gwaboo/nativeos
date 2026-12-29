@@ -57,7 +57,7 @@ static void audio_retire(void){
         XSlot *s=sound_usb(in);
         if(!s||!sound_active(in)||s->retiring)continue;
         UsbPcm *a=s->audio->stream+in;
-        if(!a->finished&&ticks()<a->deadline)continue;
+        if(!a->finished&&!channel_expired(ua_channel(a),ticks()))continue;
         int failed=a->error||!a->finished;
         if(!sound_stop(in)||failed){
             sound.status="USB audio transfer failed";
@@ -72,14 +72,15 @@ static UINT64 audio_delay(UINT64 now,UINT64 delay){
     if(audio_busy())return delay;
     if(hd.stopping)return 0;
     if(ha_active())delay=ha_delay(now,delay);
+    Engine turn={now,delay};
     for(unsigned in=0;in<2;in++){
         XSlot *s=sound_usb(in);
         if(!s||!sound_active(in)||s->retiring)continue;
         UsbPcm *a=s->audio->stream+in;
         if(a->finished)return 0;
-        delay=remaining(now,delay,a->deadline);
+        channel_due(ua_channel(a),&turn);
     }
-    return delay;
+    return turn.delay;
 }
 static void audio_service(void){
     if(!(sound.playing||sound.listening)||audio_busy())return;

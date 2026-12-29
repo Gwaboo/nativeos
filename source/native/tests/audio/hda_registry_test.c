@@ -160,8 +160,12 @@ int main(void){
     // before enabling DMA, installing descriptors or issuing codec verbs.
     static uint32_t regs[1024],dma[HA_PAGES*1024];
     hd.regs=(UINT8*)regs;hd.dma=(UINT8*)dma;
+    hd.regs[ha_sd(0)]=2;
+    assert(!ha_start(0)&&hd.regs[ha_sd(0)]==2&&!channel_busy(hd.channel));
+    hd.regs[ha_sd(0)]=0;
     io_checkpoint=close_audio;
     assert(!ha_start(0)&&audio_closing&&!ha_filter_bound());
+    assert(!channel_busy(hd.channel));
     assert(!hd.regs[ha_sd(0)]&&!regs[(ha_sd(0)+24)/4]&&!hd.verbs&&!sound.playing);
     io_checkpoint=NULL;
     hd.regs=NULL;hd.dma=NULL;

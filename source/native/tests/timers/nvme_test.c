@@ -48,7 +48,7 @@ static void rejected_write(void){
     fixture();
     UINT8 src[9*512]={0x31};
     assert(!lab_blocks(1,0,9,src)&&parks==1);
-    assert(nv.err&&nv.late&&nv_io.lease.state==DMA_DRAINING);
+    assert(nv.err&&nv.late&&channel_draining(&nv_io.lease));
     assert(nv.dma->q[1].sq[0][12]==((1u<<30)|7)&&reg_get(0x1008)==1);
     assert(!nv_power_idle()&&!nv_power_idle()&&parks==1);
     src[0]=0x78;
@@ -77,13 +77,13 @@ static void shared_timeout(void){
     UINT32 b=nv_begin_group(&nv_peer,LAB_READ,16,8,NULL);
     assert(a&&b&&!nv_power_idle());
     nv_quarantine(&nv_io,a+1,1);
-    assert(!nv.err&&dma_active(&nv_io.lease,a)&&dma_active(&nv_peer.lease,b));
+    assert(!nv.err&&channel_active(&nv_io.lease,a)&&channel_active(&nv_peer.lease,b));
     Engine e={nv_io.lease.end,hz};
     assert(nv_poll(&nv_io,a,&e)==IO_TIMEOUT&&io_again);
-    assert(nv_poll(&nv_peer,b,&e)==IO_FAILED&&nv_peer.lease.state==DMA_DRAINING);
+    assert(nv_poll(&nv_peer,b,&e)==IO_FAILED&&channel_draining(&nv_peer.lease));
     post(0,nv_peer.cid);
     assert(!nv_power_idle()&&!nv.cursor[1].head&&nv_io.pending==3&&!nv_peer.pending);
-    assert(!nv_power_idle()&&nv_peer.lease.state==DMA_DRAINING);
+    assert(!nv_power_idle()&&channel_draining(&nv_peer.lease));
     post(0,nv_io.cid);post(1,nv_io.cid-1);
     assert(nv_power_idle()&&nv_queue_idle()&&nv.err&&reg_get(0x100c)==2);
     assert(!parks&&reg_get(0x1008)==3&&!nv_begin(LAB_READ,0,1,NULL));
@@ -111,7 +111,7 @@ static void unsafe_queue(void){
         }
         assert(!nv_power_idle()&&nv.err&&!nv.late);
         reg_set(0x1c,1);
-        assert(!nv_power_idle()&&nv_io.lease.state==DMA_DRAINING);
+        assert(!nv_power_idle()&&channel_draining(&nv_io.lease));
         assert(!nv_begin(LAB_READ,0,1,NULL)&&reg_get(0x1008)==1&&!parks);
     }
     puts("PASS missing, failed, malformed and surplus NVMe completions keep DMA quarantined");
@@ -131,7 +131,32 @@ static void error_wake(void){
     assert(nv_step(&id,&e)==IO_FAILED&&nv_power_idle()&&!nv.late&&!parks);
     puts("PASS failed NVMe read wakes queued writers before sibling completion");
 }
+static void reader_fairness(void){
+    fixture();
+    NvWait slow={.core=1,.shared=1},queued=slow,peer={.core=2,.shared=1};
+    NvWait writer={0},boot={.shared=1},other={.core=3,.shared=1};
+    assert(nv_admit(&slow)==IO_DONE);
+    nv.first=nv.last=&queued;
+    assert(nv_admit(&queued)==IO_PENDING&&nv_admit(&slow)==IO_PENDING);
+    assert(nv_admit(&peer)==IO_DONE&&nv_admit(&boot)==IO_DONE);
+    queued.next=nv.last=&writer;
+    assert(nv_admit(&other)==IO_PENDING&&nv_admit(&writer)==IO_PENDING);
+    nv.reserved=0;
+    assert(nv_admit(&writer)==IO_PENDING&&nv_admit(&queued)==IO_DONE);
+    nv.first=&writer;
+    assert(nv_admit(&other)==IO_PENDING&&nv_admit(&writer)==IO_PENDING);
+    nv.reserved=0;
+    assert(nv_admit(&writer)==IO_DONE&&nv.reserved==NV_EXCLUSIVE);
+    puts("PASS blocked NVMe reader isolates its queue while waiting writes fence all readers");
+}
 int main(void){
+    fixture();
+    UINT32 id=nv_begin(LAB_READ,0,1,NULL);
+    post(0,nv_io.cid);post(1,nv_io.cid+1);
+    Engine turn={ticks(),hz};
+    assert(nv_step(&id,&turn)==IO_FAILED&&channel_draining(&nv_io.lease));
+    assert(!nv_power_idle()&&!nv_begin(LAB_READ,0,1,NULL));
+    reader_fairness();
     rejected_write();
     shared_timeout();
     unsafe_queue();

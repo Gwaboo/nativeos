@@ -86,6 +86,7 @@ static void power_handoff(void){
         stop("VM power task still owns handoff");
     vm_handoffs++;
 #else
+    ring_cancel();
     if(power_pending==2){
         note("Powering off");
         if(RT&&RT->ResetSystem){

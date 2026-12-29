@@ -4,7 +4,6 @@
 #define LAB_EVENTS_H
 static unsigned msi_cap,msi_live,irq_stage,tx_blocked;
 static UINT64 quiet_until,quiet_irq,phy_due;
-enum { RTL_RX=0x03,RTL_RX_LINK=RTL_RX|0x20,RTL_TX=0x0c }; // RTL8168 IntrMask / IntrStatus
 static void ether_events(void){
     if(!clock_ready||pci_read(nic_key,0)!=RTL_ID||!(pci_read(nic_key,4)&(1u<<20)))return;
     irq_stage=1;
@@ -110,6 +109,7 @@ static UINT64 ether_delay(UINT64 start,UINT64 delay){
     UINT16 status=RTL_INTR_STATUS();
     // An inaccessible device reads back all ones, never a runnable packet.
     if(status==0xffff)return delay>ticks_ms(100)?ticks_ms(100):delay;
+    if(status&RTL_TX)tx_reclaim();
     if((status&(RTL_RX_LINK|0x50))||!(ring->r[rd].flags&OWN)||irq!=ether_irqs)return 0;
     if(!lease_due||session_ended||(status&~RTL_TX))return delay;
     // Bound a lost link interrupt. Timer wakes must not slide this deadline.

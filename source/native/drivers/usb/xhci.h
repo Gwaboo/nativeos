@@ -4,9 +4,10 @@ static void desktop_key(unsigned,unsigned);
 #include "keyboard.h"
 #include "config.h"
 #include "hid.h"
+#include "../../core/dma.h"
 typedef struct MouseInput MouseInput;
 typedef volatile UINT32 XTrb[4];
-typedef struct {XTrb *p;unsigned tail,cycle;} XRing;
+typedef struct {XTrb *p;UINT16 tail;UINT8 cycle,ep;unsigned stages;EngineChannel channel;} XRing;
 enum { X_RUNNING=10,X_HALTING,X_HALT_FAILED };
 enum { X_MOUNTS=8 }; // Filesystem volume names are independent of controller slots.
 typedef struct XHost XHost;
@@ -141,6 +142,7 @@ static void retire_branch(XHost *hc,unsigned root,unsigned route){
         if(!s)continue;
         if(s->port==root&&!s->retiring&&usb_branch(route,s->route)){
             if(hc->address_hub==s)xrelease_address(hc);
+            xslot_stop(s,0);
             s->probe_due=0;
             s->retiring=1;s->pending=0;s->ready=0;
             if(hc->waits)io_again=1;
@@ -181,6 +183,7 @@ static void xchange(XHost *hc,unsigned port){
 #include "pointer.h"
 static void xinput_post(XSlot *s){
     XRing *ring=s->mouse?&s->tx:&s->rx;
+    if(s->retiring||!channel_begin(&ring->channel,0))return;
     UINT8 *buf=s->data+(s->cls==USB_HUB?3072:KEY_DATA);
     s->pending=xpush(ring,(UINTN)buf,s->packet,(1<<10)|32|4);
     xkick(s,s->in);
@@ -188,9 +191,12 @@ static void xinput_post(XSlot *s){
 // Asynchronous HID SET_REPORT. Keep OUT data separate from interrupt IN.
 static unsigned lock_leds=1;
 static void xled(XSlot *s){
-    if(s->led_pending||s->led_sent==lock_leds||s->retiring||s->cls!=USB_HID||!(s->protocol&1))return;
+    if(s->led_pending||s->led_sent==lock_leds||s->retiring||s->cls!=USB_HID||!(s->protocol&1)||
+       channel_busy(&s->ep0.channel))return;
     s->data[3072]=lock_leds;s->led_sent=lock_leds;
     s->led_pending=xcontrol_post(s,0x921,0x200,s->iface,s->data+3072,1);
+    UINT64 due=s->ep0.channel.end;
+    if(s->led_pending&&(!s->host->due||tick_before(due,s->host->due)))s->host->due=due;
 }
 static void ui_locks(unsigned locks){
     lock_leds=locks;
@@ -200,20 +206,27 @@ static void ui_locks(unsigned locks){
     }
 }
 #include "audio.h"
-static void xinput_event(XHost *hc,UINT64 ptr,unsigned slot,unsigned result,unsigned left){
+static void xinput_event(XHost *hc,UINT64 ptr,unsigned slot,unsigned ep,unsigned result,unsigned left){
     if(!slot||(!ptr&&result!=14&&result!=15))return;
     for(unsigned i=0;i<hc->used;i++){
         XSlot *s=hc->slots_used[i];
         if(!s||s->slot!=slot||s->retiring)continue;
-        if(s->audio){ua_event(s,ptr,result,left);return;}
-        if(s->led_pending==ptr){
-            if(result==1){s->led_pending=0;xled(s);}
+        if(s->audio){ua_event(s,ptr,ep,result,left);return;}
+        if(!ptr)return;
+        if(ep==1){
+            if(!s->led_pending||(ptr!=s->led_pending&&!xcontrol_fault(&s->ep0,ptr,result)))return;
+            if(result!=1)xcancel(&s->ep0);
+            s->led_pending=0;
+            if(channel_retire(&s->ep0.channel,channel_ticket(&s->ep0.channel)))xled(s);
             return;
         }
-        if(s->pending!=ptr){
-            if(s->mouse&&s->ready)mouse_input(s,ptr,result,left);
+        if(s->mouse&&ep==s->mouse->endpoint){
+            if(s->ready)mouse_input(s,ptr,result,left);
             return;
         }
+        if(s->pending!=ptr||ep!=s->in)return;
+        EngineChannel *c=s->mouse?&s->tx.channel:&s->rx.channel;
+        if(!channel_retire(c,channel_ticket(c)))return;
         s->pending=0;
         if((result!=1&&result!=13)||left>s->packet){
             s->ready=0;s->diag=result;
@@ -343,7 +356,9 @@ static void xattach(XHost *hc,unsigned port){
 static void xdetach(XHost *hc,unsigned index){
     XSlot *s=hc->slots_used[index];
     unsigned id=s->slot;
-    int disabled=!id||xcmd(hc,10,id,0,NULL);
+    // xHCI 4.6.4: consume outstanding transfer events before Disable Slot.
+    int disabled=!id||(xstop_endpoint(s,&s->rx)&&xstop_endpoint(s,&s->tx)&&
+                       xstop_endpoint(s,&s->ep0)&&xcmd(hc,10,id,0,NULL));
     usb_revision++;
     if(s->audio)ua_disconnect(s);
     if(s->mouse){panel.pointer=panel.buttons=0;desktop_mouse(panel.mx,panel.my,0,0);}
@@ -356,6 +371,7 @@ static void xdetach(XHost *hc,unsigned index){
         // Never release those pages or reuse this entry until a controller reset.
         s->retiring=2; s->port=256;hc->quarantined++;return;
     }
+    xslot_stop(s,1);
     if(id){hc->dcbaa[id]=0;fence();}
     if(s->audio)for(unsigned in=0;in<2;in++)pages_put((UINTN)s->audio->stream[in].pipe.dma);
     pages_put((UINTN)s->input);
@@ -409,7 +425,7 @@ static unsigned xpick(XHost *hc,UINT64 now){
         }else{
             XSlot *s=hc->slots_used[item-hc->ports-1];
             if(!s||s->retiring||(held&&xheld(hc,s->port)))continue;
-            due=s->ready&&s->cls==USB_HUB?hub_due(s):s->probe_due;
+            due=s->led_pending?s->ep0.channel.end:s->ready&&s->cls==USB_HUB?hub_due(s):s->probe_due;
         }
         if(!due)continue;
         if(due<=now)return item;
@@ -427,6 +443,13 @@ static __attribute__((cold)) void xtopology(XHost *hc){
             unsigned i=item-hc->ports-1;
             XSlot *s=hc->slots_used[i];
             if(s->retiring)xdetach(hc,i);
+            else if(s->led_pending){
+                // A wedged SET_REPORT must not hold up keyboard input.
+                // Leave EP0 fenced until slot release.
+                xcancel(&s->ep0);
+                s->led_pending=0;
+                if(!xstop_endpoint(s,&s->ep0))retire_branch(hc,s->port,s->route);
+            }
             else if(s->probe_due)xprobe(s);
             else xhub_service(s);
         }
@@ -451,7 +474,7 @@ static int usb_events(XHost *hc,unsigned backlog){
     if(hc->mode&&hc->seen==irq&&!backlog&&
        (hc->task.run||usb_closing||!hc->due||ticks()<hc->due))return 0;
     hc->seen=irq;
-    xevent(hc,0,0,NULL,NULL);
+    xdrain(&(XCompletion){.hc=hc});
     return !hc->task.run&&!usb_closing&&hc->due&&ticks()>=hc->due;
 }
 // A shared wake vector only increments usb_irqs. Each host observes that
@@ -471,7 +494,7 @@ static void usb_progress(void *owner){
     for(unsigned i=0;i<xhost_count;i++){
         XHost *hc=xhosts+i;
         if(hc==owner||hc->state!=X_RUNNING)continue;
-        if((hc->events[hc->head][3]&1)==hc->cycle)xevent(hc,0,0,NULL,NULL);
+        if((hc->events[hc->head][3]&1)==hc->cycle)xdrain(&(XCompletion){.hc=hc});
     }
 }
 // Drain every notified ring before starting a topology action. A busy hub
@@ -500,7 +523,7 @@ static void usb_service(void){
 // during ownership handoff, reset and the command wait.
 static __attribute__((cold)) void xonline(XHost *hc){
     if(xstart(hc)){
-        xevent(hc,0,0,NULL,NULL);
+        xdrain(&(XCompletion){.hc=hc});
         UINT64 settled=ticks()+ticks_ms(100);
         for(unsigned i=1;i<=hc->ports;i++){
             volatile UINT8 *reg=xport(hc,i);
@@ -515,7 +538,7 @@ static __attribute__((cold)) void xonline(XHost *hc){
     }else if(hc->state==5){
         // Keep every page reserved even if a failed start cannot halt.
         xwr(hc->op,0,0);
-        xwait(hc->op,4,1,1);
+        if(xwait(hc->op,4,1,1))channel_quiesce(&hc->command.channel);
     }
     usb_starting--;
 }
@@ -561,7 +584,11 @@ static int usb_halt_probe(void *ctx){
         if(hc->state!=X_HALTING)continue;
         UINT32 status=mm32(hc->op,4);
         if(status==~0u)hc->state=X_HALT_FAILED;
-        else if(status&1)hc->state=0;
+        else if(status&1){
+            channel_quiesce(&hc->command.channel);
+            for(unsigned j=0;j<hc->used;j++)if(hc->slots_used[j])xslot_stop(hc->slots_used[j],1);
+            hc->state=0;
+        }
         else result=IO_PENDING;
     }
     return result;
@@ -577,6 +604,15 @@ static void usb_quiesce(void){
         XHost *hc=xhosts+i;
         if(hc->state!=X_RUNNING)continue;
         hc->state=X_HALTING;
+        xcancel(&hc->command);
+        // The earlier usb_closing fence still permits flush and audio
+        // teardown. Revoke device access only when RUN will be cleared.
+        for(unsigned j=0;j<hc->used;j++){
+            XSlot *s=hc->slots_used[j];
+            if(!s)continue;
+            if(!s->retiring)s->retiring=1;
+            xslot_stop(s,0);
+        }
         xwr(hc->op,0,0);
         started++;
     }

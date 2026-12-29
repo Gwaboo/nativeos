@@ -128,9 +128,6 @@ static void wifi_drain(UINT64 now,int control){
         budget--;
         if(wifi.last==0xc0&&n>=24){wifi.rx_channel=u16le(p+30);wifi.stamp=iwl_le(p+12);}
         if(sta.phase>=STA_AUTH){
-            if(wifi.last==0x1c&&n>=40&&wifi.seq==((STA_TXQ<<8)|(sta.done&255))&&sta.done!=sta.sent){
-                sta.done++;sta.tx_result=u16le(p+44);
-            }
             if(wifi.last==0xc1&&n>=32){
                 unsigned len=u16le(p+8);
                 if(len<=n-8&&(iwl_le(p+12+len)&3)==3)sta_frame(p+12,len);
@@ -147,7 +144,7 @@ static void wifi_drain(UINT64 now,int control){
     }
     if(!budget)wifi.next=now;
     if(!control)return;
-    if(wifi.csr&0x22000000)sta_stop("Radio / device error");
+    if((wifi.csr&0x22000000)||!channel_live(&iwl_rx))sta_stop("Radio / device error");
     else if(!iwl_radio_on())sta_stop("Radio unavailable");
     else if(sta.phase>=STA_AUTH){
         if(sta.phase>=STA_DHCP){sta_tick();return;}

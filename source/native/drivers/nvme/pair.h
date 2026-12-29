@@ -8,5 +8,6 @@ typedef struct {
     uint32_t ns;
     uint16_t qid;
     volatile uint32_t *submit,*complete;
+    const volatile uint32_t *status;
 } NvWorkerSetup;
 #endif

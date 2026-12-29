@@ -2,9 +2,9 @@
 typedef struct {
     IsoPipe pipe;
     AudioFormat fmt;
-    UINT64 deadline;
     unsigned active,frames,packets,finished,error,peak,samples,xruns;
 } UsbPcm;
+static EngineChannel *ua_channel(UsbPcm *a){return &a->pipe.ring->channel;}
 struct UsbAudio {
     UsbPcm stream[2];
     char label[32];
@@ -66,40 +66,38 @@ static void ua_fill(UsbPcm *a,unsigned i){
         iso_post(&a->pipe,i,96*f->channels);
     }
 }
-static void ua_event(XSlot *s,UINT64 ptr,unsigned result,unsigned left){
+static void ua_event(XSlot *s,UINT64 ptr,unsigned ep,unsigned result,unsigned left){
+    unsigned in=ep&1;
+    UsbPcm *a=s->audio->stream+in;
+    if(!a->active||a->finished||ep!=a->pipe.ep)return;
     // An empty isochronous ring has no completed TD. By the time its
     // event is drained the pointer can already refer to a refilled slice.
     if(result==14||result==15){
-        UsbPcm *a=s->audio->stream+(result==15);
-        if(a->active&&!a->finished){
+        if(result==14+in){
             a->xruns++;
-            if(a->pipe.queued)xkick(s,a->fmt.ep);
+            if(channel_live(ua_channel(a)))xkick(s,ep);
         }
         return;
     }
-    for(unsigned in=0;in<2;in++){
-        UsbPcm *a=s->audio->stream+in;
-        if(!a->active||a->finished)continue;
-        unsigned bytes=0;
-        int i=iso_complete(&a->pipe,ptr,result,left,&bytes);
-        if(i==-1)continue;
-        if(i<0||bytes%(2*a->fmt.channels)){
-            a->error=result?result:1;a->finished=1;return;
+    unsigned bytes=0;
+    int i=iso_complete(&a->pipe,ptr,result,left,&bytes);
+    if(i==-1)return;
+    if(i<0||bytes%(2*a->fmt.channels)){
+        a->error=result?result:1;a->finished=1;return;
+    }
+    a->packets++;
+    if(in){
+        unsigned peak=pcm_peak((void *)(a->pipe.dma+i*ISO_STRIDE),bytes/2);
+        if(peak>a->peak)a->peak=peak;
+        a->samples+=bytes/2;
+        if(!(a->packets%32)){
+            sound.peak=a->peak*sound.channels[1].level/100;a->peak=0;
         }
-        a->packets++;
-        a->deadline=ticks()+ticks_ms(250);
-        if(in){
-            unsigned peak=pcm_peak((void *)(a->pipe.dma+i*ISO_STRIDE),bytes/2);
-            if(peak>a->peak)a->peak=peak;
-            a->samples+=bytes/2;
-            if(!(a->packets%32)){
-                sound.peak=a->peak*sound.channels[1].level/100;a->peak=0;
-            }
-        }
-        ua_fill(a,(unsigned)i);
-        if(!a->pipe.queued)a->finished=1;
-        else xkick(s,a->fmt.ep);
-        return;
+    }
+    ua_fill(a,(unsigned)i);
+    if(!channel_live(ua_channel(a)))a->finished=1;
+    else{
+        if(channel_arm(ua_channel(a),channel_deadline(ticks(),ticks_ms(250))))xkick(s,ep);
     }
 }
 static int ua_start_locked(XSlot *s,unsigned in){
@@ -112,8 +110,9 @@ static int ua_start_locked(XSlot *s,unsigned in){
         if(!xctrl(s,0x0122,0x100,f.address,3)||s->retiring)goto failed;
     }
     a->frames=a->packets=a->finished=a->error=a->peak=a->samples=0;
-    a->active=1;a->deadline=ticks()+ticks_ms(250);
+    a->active=1;
     for(unsigned i=0;i<ISO_DEPTH;i++)ua_fill(a,i);
+    if(!channel_arm(ua_channel(a),channel_deadline(ticks(),ticks_ms(250))))goto failed;
     xkick(s,f.ep);
     if(in)sound.listening=1;else sound.playing=1;
     sound.status="USB audio   /   48 kHz   /   isochronous DMA";

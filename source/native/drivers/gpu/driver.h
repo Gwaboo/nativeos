@@ -1,5 +1,6 @@
 // Native display controller. The firmware owns link training at boot.
 // Only touch complete, validated scanouts after ExitBootServices.
+#include "../../core/dma.h"
 #include "family.h"
 #include "ports.h"
 #include "skylake.h"
@@ -11,8 +12,9 @@ static struct {
     Device *device;
     volatile uint8_t *regs;
     uint64_t aperture,capacity,distance;
-    unsigned pending,front,retired,failures,relist;
-    uint64_t deadline;
+    EngineChannel flip;
+    uint32_t pending; // Submission ticket for the single latch timer.
+    unsigned front,retired,failures,relist;
     NativeTimer confirm,latch;
 } gpu;
 static const char *gpu_name(const Device *d){
@@ -186,24 +188,44 @@ static int intel_back(uint64_t *distance){
     *distance=step;
     return 1;
 }
+// A timeout disables page reuse. Only a verified change of the live
+// surface can retire a late latch. Never count it as an on-time frame.
+static void follow_scanout(uint32_t live){
+    if((live&&live!=gpu.distance)||gpu.front==(live!=0)||!skl_posted(gpu.regs,gpu.pipe,live))return;
+    if(channel_draining(&gpu.flip))channel_quiesce(&gpu.flip);
+    gpu.front=live!=0;
+    screen.pixels=gpu_fb[0].mode.pixels+live/4;
+    surface->valid=0;panel_valid=0;
+}
 static void flip_failed(void){
+    channel_cancel(&gpu.flip,gpu.pending);
     gpu.failures++;gpu.pending=0;
     if(gpu.kind==GPU_INTEL&&gpu.pipe>=0)
-        gpu.front=skl_live(gpu.regs,gpu.pipe)==gpu.distance;
-    else if(gpu.kind==GPU_BOCHS)gpu.front=bochs_y&&*bochs_y==bochs_rows;
+        follow_scanout(skl_live(gpu.regs,gpu.pipe));
+    else if(gpu.kind==GPU_BOCHS){
+        gpu.front=bochs_y&&*bochs_y==bochs_rows;
+        channel_quiesce(&gpu.flip); // DISPI has synchronous register readback.
+    }
     screen.pixels=gpu_fb[0].mode.pixels+gpu.front*(gpu.distance/4);
     surface->scratch=NULL;surface->valid=0;panel_valid=0;desk.dirty=1;
 }
+static void flip_retire(void){
+    if(!channel_retire(&gpu.flip,gpu.pending))return;
+    gpu.front^=1;gpu.pending=0;gpu.retired++;
+}
+static void flip_check_later(uint64_t now){
+    Engine turn={now,ticks_ms(1)};
+    channel_due(&gpu.flip,&turn);
+    if(!turn.delay||!timer_at_ticks(now+turn.delay,&gpu.latch))flip_failed();
+}
 static void gpu_latched(NativeTimer *t,uint64_t late){
     (void)late;
-    if(!gpu.pending)return;
+    if(t!=&gpu.latch||!channel_active(&gpu.flip,gpu.pending))return;
     uint32_t live=skl_live(gpu.regs,gpu.pipe);
-    if(live==gpu.distance*(gpu.front^1)){
-        gpu.front^=1;gpu.pending=0;gpu.retired++;
-        return;
-    }
-    if(live==UINT32_MAX||!tick_before(ticks(),gpu.deadline)){flip_failed();return;}
-    timer_after_ms(1,t);
+    uint32_t target=(uint32_t)(gpu.distance*(gpu.front^1));
+    if(live==UINT32_MAX||(live==target&&!skl_posted(gpu.regs,gpu.pipe,target)))flip_failed();
+    else if(live==target)flip_retire();
+    else flip_check_later(ticks());
 }
 static void gpu_start(void){
     outputs.wall_w=screen.width;outputs.wall_h=screen.height;
@@ -247,25 +269,19 @@ static int gpu_begin(void){
     }else if(gpu.pipe>=0&&outputs.count==1){
         // A previously timed-out flip may latch late. Follow only the
         // two verified surface addresses and fully repaint the new one.
-        if(gpu.failures&&gpu.distance){
-            uint32_t live=skl_live(gpu.regs,gpu.pipe);
-            if((!live||live==gpu.distance)&&gpu.front!=(live!=0)){
-                gpu.front=live!=0;
-                screen.pixels=gpu_fb[0].mode.pixels+live/4;
-                surface->valid=0;panel_valid=0;
-            }
-        }
+        if(gpu.failures&&gpu.distance)follow_scanout(skl_live(gpu.regs,gpu.pipe));
         uint32_t y=skl_scanline(gpu.regs,gpu.pipe);
         if(y>32&&y<screen.height)raster_origin=y-32;
     }
     return 1;
 }
 static void gpu_present(void){
-    if(!surface->scratch)return;
+    if(!surface->scratch||channel_busy(&gpu.flip))return;
     display_finish();
     if(gpu.kind==GPU_BOCHS){
+        gpu.pending=channel_begin(&gpu.flip,0);
         if(!bochs_present(gpu.front^1)){flip_failed();return;}
-        gpu.front^=1;gpu.retired++;
+        flip_retire();
     }else if(!clock_ready){
         // Firmware's first frame was drawn in place. Both pages must
         // receive a full paint before any incremental update can reuse one.
@@ -275,12 +291,17 @@ static void gpu_present(void){
         if(!skl_flip_capable(gpu.regs,gpu.pipe,&gpu_fb[0].mode,next)){
             flip_failed();return;
         }
-        gpu.pending=1;gpu.deadline=ticks()+ticks_ms(100);
-        skl_flip(gpu.regs,gpu.pipe,next);
-        timer_after_ms(1,&gpu.latch);
+        uint64_t now=ticks();
+        gpu.pending=channel_begin(&gpu.flip,channel_deadline(now,ticks_ms(100)));
+        if(skl_flip(gpu.regs,gpu.pipe,next))flip_check_later(now);
+        else{
+            channel_quiesce(&gpu.flip); // Pipe went away before the MMIO write.
+            flip_failed();
+        }
     }
 }
 static void gpu_shutdown(void){
+    channel_cancel(&gpu.flip,gpu.pending);gpu.pending=0;
     timer_cancel(&gpu.confirm);timer_cancel(&gpu.latch);
     if(trial.phase)mode_end();
     if(gpu.kind==GPU_BOCHS&&bochs_matches(&gpu_fb[0].mode,gpu.front)&&

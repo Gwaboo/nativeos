@@ -89,7 +89,9 @@ A scheduled operation saves its state and returns. A later pass checks it when i
 
 Native 20.24 runs storage startup and local file actions on a reusable 128 KiB stack. The primary [SSH and SFTP session](services/console/src/offload.rs) gets a separate 128 KiB stack on first use. [Pending work](core/ENGINE.md#independent-device-work) can yield at an I/O request and resume after its interrupt, timeout or lock handoff. CPU selection stays explicit.
 
-[NVMe](drivers/nvme/storage.h) can overlap two workspace reads. Each group submits up to four 4 KiB pages with one doorbell. The two groups use 32 KiB of data pages in total. [DMA leases](core/dma.h) protect the buffers until retirement. A failed completion can quarantine a group. Writes and EFI access wait in order for exclusive use.
+[NVMe](drivers/nvme/storage.h) can overlap two workspace reads. Each group submits up to four 4 KiB pages with one doorbell. The two groups use 32 KiB of data pages in total. The [shared DMA engine](core/ENGINE.md#one-dma-engine-across-the-system) protects buffers until retirement. A failed completion can quarantine a group. Writes and EFI access wait in order for exclusive use.
+
+Run `dma` locally or over SSH for NVMe assignments and a live count of active and draining system channels. All built-in DMA drivers use the [same channel API](core/dma.h). The queue owner runs it locally. Core 0 keeps system drivers and ordered writes. Explicit worker selection applies to workspace reads. Each worker can service more than one independently bound hardware queue.
 
 The [filesystem](filesystem/ownership.h) serializes changes per volume. Clean, read-only workspace files can use separate FAT windows. The desktop, radio and console have independent handles. The NTFS allocator and each volume's file cursor stay protected. Media replacement invalidates queued requests. Notepad holds the workspace through its final conflict check and rename. SFTP yields between 32 KiB chunks and during long directory scans.
 

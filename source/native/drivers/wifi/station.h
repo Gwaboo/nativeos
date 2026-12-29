@@ -60,10 +60,22 @@ static int sta_context(unsigned aid){
     }
     return iwl_runtime_cmd(0x28,c,sizeof c);
 }
+static void sta_tx_done(const UINT8 *p){
+    // Legacy TX_RSP v3, one non-aggregated frame. The scheduler's SSN
+    // after the 4-byte status is the first TFD still owned by the device.
+    if(wifi.pkt_len<48||p[8]!=1||((wifi.seq>>8)&31)!=STA_TXQ)return;
+    unsigned count=(p[48]-sta.done)&255;
+    if(((wifi.seq-sta.done)&255)>=count)return;
+    if(channel_retire_n(&iwl_tx,channel_ticket(&iwl_tx),count)){
+        sta.done+=count;sta.tx_result=u16le(p+44);
+    }
+}
 // Each posted descriptor owns a page until its completion notification.
 // First 20 bytes, remainder of command + 802.11 header, then frame body.
 static int sta_tx(unsigned type,const UINT8 *dest,const UINT8 *body,unsigned len){
-    if(!wifi.owned||!len||len>2000||sta.sent-sta.done>=STA_SLOTS||!iwl_radio_on())return 0;
+    if(!wifi.owned||!len||len>2000||!channel_live(&iwl_rx)||
+       channel_pending(&iwl_tx)>=STA_SLOTS||!iwl_radio_on())return 0;
+    if(!channel_enqueue(&iwl_tx))return 0;
     unsigned idx=sta.sent&255,slot=idx%STA_SLOTS;
     UINT8 *cmd=wifi.dma+4096*(IWL_FRAMES+slot);
     UINT8 *tfd=wifi.dma+4096*(IWL_TX+STA_TXQ*IWL_TFD_PAGES)+128*idx;
@@ -86,7 +98,7 @@ static int sta_tx(unsigned type,const UINT8 *dest,const UINT8 *body,unsigned len
     }
     bc[idx]=(len+24+8+3)/4;
     if(idx<64)bc[256+idx]=bc[idx];
-    sta.sent++;fence();IW(0x460)=(STA_TXQ<<8)|(sta.sent&255);return 1;
+    sta.sent++;dma_publish32(&IW(0x460),(STA_TXQ<<8)|(sta.sent&255));return 1;
 }
 static void sta_exchange(void){
     WlanEntry *a=&sta.ap;

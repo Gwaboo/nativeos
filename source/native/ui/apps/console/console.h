@@ -88,7 +88,7 @@ static void terminal_run(void){
     else if(same_text(s,"help")){
         terminal_line("status   net   cpu   temp   freq [MHz|max]   mem   fs   ls [path]");
         terminal_line("board    usb   gpu   audio   wifi   pci   rtc    sensors    sata   watchdog");
-        terminal_line("dma    NVMe queues | dma reads N (both), desktop N or remote N (0..3)");
+        terminal_line("dma    All channels | dma reads N (both), desktop N or remote N (0..3)");
         terminal_line("files    computer    notepad    monitor    settings    clear    exit");
         terminal_line("elapsed [stats]    store [list | refresh | install | update | remove]");
 #ifdef NATIVE_TIMER_H

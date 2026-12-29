@@ -133,7 +133,7 @@ enum Operation {IDENTIFY_CTRL,IDENTIFY_NS,SET_QUEUES,CREATE_CQ,CREATE_SQ,READ_SE
 // Independent leases share the controller CQ. Each owns up to four PRP1
 // pages and retains them until its own client has consumed the result.
 typedef struct {
-    DmaLease lease;
+    EngineChannel lease;
     UINT64 watchdog,seen,waits;
     UINT16 cid;
     unsigned q,checks,pending;
@@ -144,7 +144,7 @@ static inline UINT8 *nv_data(NvGroup *g){
     return nv.dma->data+(g==&nv_io?0:NV_GROUP_BYTES);
 }
 static int nv_queue_idle(void){
-    return !nv.reserved&&!nv.first&&nv_io.lease.state==DMA_FREE&&nv_peer.lease.state==DMA_FREE;
+    return !nv.reserved&&!nv.first&&!channel_busy(&nv_io.lease)&&!channel_busy(&nv_peer.lease);
 }
 static inline void nv_rw(UINT32 *sq,UINT64 lba,unsigned sectors,int write){
     sq[0]=write?1:2;
@@ -157,7 +157,7 @@ static inline void nv_slot(Cursor *c,UINT32 *sq,UINTN buf){
     c->tail=(c->tail+1)%QDEPTH;
 }
 static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
-    if(g->lease.state!=DMA_FREE||(g==&nv_peer&&op!=LAB_READ))return 0;
+    if(channel_busy(&g->lease)||(g==&nv_peer&&op!=LAB_READ))return 0;
     if((op==LAB_WRITE||op==ESP_WRITE)!=!!src)return 0;
     if(nv.err||(nv.stage!=20&&ticks()-nv.started>=8*hz))return 0;
     unsigned q=op>=READ_SECTOR,pending=1;
@@ -228,7 +228,7 @@ static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,
     }
     if(src)cp((UINT8 *)buf,src,n*512);
     UINT64 now=ticks();
-    UINT32 id=dma_begin(&g->lease,now+2*hz);
+    UINT32 id=channel_begin(&g->lease,channel_deadline(now,2*hz));
     g->q=q;g->pending=pending;
     g->checks=q&&nv_irq_mode?3:0;
     if(g->checks){
@@ -238,7 +238,7 @@ static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,
     nv_slot(c,sq,buf);
     g->cid=c->cid;
     unsigned db=0x1000+2*q*nv.stride;
-    fence();reg_set(db,c->tail);
+    dma_publish32((volatile UINT32 *)(UINTN)(nv.mmio+db),c->tail);
     return id;
 }
 // Boot, raw sector and paired diagnostic reads must own the whole queue.
@@ -267,7 +267,7 @@ static int nv_collect(NvGroup *g,Engine *e){
         if(peer->pending&&tick_before(peer->lease.end,end))end=peer->lease.end;
         rc=engine_poll(e,nv_complete,&pending,end);
         if(rc!=IO_DONE)break;
-        fence();
+        dma_acquire();
         UINT32 info=cq[3];
         NvGroup *to=g;
         unsigned bit=nv_match(g,(UINT16)info);
@@ -293,15 +293,19 @@ static int nv_collect(NvGroup *g,Engine *e){
         if(++c->head==QDEPTH){c->head=0;c->phase^=1;}
     }
     if(first!=c->head)reg_set(0x1000+(2*q+1)*nv.stride,c->head);
+    if(!g->pending&&!peer->pending&&((nv.dma->q[q].cq[c->head][3]>>16)&1)==c->phase){
+        nv.err=0x10001;
+        return IO_FAILED;
+    }
     return rc;
 }
 // A failed suspension is just as final for the caller as a lost completion.
 // Both groups share the CQ. Revoke both callers before either can return
 // data or publish another command. A stale ticket cannot revoke a new one.
 static void nv_quarantine(NvGroup *g,UINT32 id,int late){
-    if(!dma_detach(&g->lease,id))return;
-    DmaLease *other=&nv_other(g)->lease;
-    if(dma_detach(other,other->generation)||nv.first)io_again=1;
+    if(!channel_cancel(&g->lease,id))return;
+    EngineChannel *other=&nv_other(g)->lease;
+    if(channel_cancel(other,channel_ticket(other))||nv.first)io_again=1;
     if(!nv.err)nv.err=0x10000;
     nv.late=late&&g->q&&nv.stage==20;
 }
@@ -313,8 +317,8 @@ static int nv_power_idle(void){
     if(!NV_WORKER_IDLE())return 0;
 #endif
     if(nv_queue_idle())return 1;
-    if(!nv.late||nv.first||nv.reserved||nv_io.lease.state==DMA_ACTIVE||
-       nv_peer.lease.state==DMA_ACTIVE)return 0;
+    if(!nv.late||nv.first||nv.reserved||channel_live(&nv_io.lease)||
+       channel_live(&nv_peer.lease))return 0;
     nv.late=0;
     // Trust RDY alone. A reset, shutdown, pause or fatal status cannot
     // establish that these entries still belong to the same live queue.
@@ -325,19 +329,16 @@ static int nv_power_idle(void){
         nv.late=1;
         return 0;
     }
-    // A surplus completion is also a malformed queue. Never trust it or
-    // release the pages if the controller disappeared during collection.
-    Cursor *c=&nv.cursor[1];
-    if(((nv.dma->q[1].cq[c->head][3]>>16)&1)==c->phase){nv.err=0x10001;return 0;}
+    // Never release the pages if the controller disappeared during collection.
     if(reg_get(0x1c)!=1)return 0;
-    dma_retire(&nv_io.lease,nv_io.lease.generation);
-    dma_retire(&nv_peer.lease,nv_peer.lease.generation);
+    channel_quiesce(&nv_io.lease);
+    channel_quiesce(&nv_peer.lease);
     // Keep nv.err latched. Retirement permits power control, never new I/O.
     return 1;
 }
 static int nv_poll(NvGroup *g,UINT32 id,Engine *e){
-    DmaLease *lease=&g->lease;
-    if(!dma_active(lease,id))return IO_FAILED;
+    EngineChannel *lease=&g->lease;
+    if(!channel_active(lease,id))return IO_FAILED;
     int rc=g->pending?nv_collect(g,e):IO_DONE;
     if(g->checks){
         UINT64 seen=nv_irqs;
@@ -360,7 +361,7 @@ static int nv_poll(NvGroup *g,UINT32 id,Engine *e){
         nv_quarantine(g,id,rc==IO_TIMEOUT);
         return rc;
     }
-    dma_retire(lease,id);
+    channel_retire(lease,id);
     return nv.err?IO_FAILED:IO_DONE;
 }
 static int nv_step(void *ctx,Engine *e){
@@ -393,12 +394,15 @@ static int nv_negotiate(void){
 static int nv_admit(void *ctx){
     NvWait *w=ctx;
     if(nv.err||nv.stage!=20)return IO_FAILED;
-    if(nv.first&&nv.first!=w)return IO_PENDING;
     if(w->core>NV_PAIR_WORKERS)return IO_FAILED;
+    // Keep the normal uncontended path constant-time. Earlier reads block
+    // only their own queue. A waiting writer fences all subsequent clients.
+    for(NvWait *prior=nv.first;prior&&prior!=w;prior=prior->next)
+        if(!w->shared||!prior->shared||prior->core==w->core)return IO_PENDING;
     unsigned mask=!w->shared?NV_EXCLUSIVE:
                   w->core?2u<<w->core:(nv.reserved&1?2:1);
     if(nv.reserved&mask)return IO_PENDING;
-    if(!nv.reserved&&nv_io.lease.state!=DMA_FREE)return IO_PENDING;
+    if(!nv.reserved&&channel_busy(&nv_io.lease))return IO_PENDING;
     w->mask=mask;
     nv.reserved|=w->mask;
     return IO_DONE;
@@ -417,11 +421,12 @@ static int nv_reserve(NvWait *w){
         if(!nv.first)nv.last=NULL;
         else io_again=1;
     }else{
-        // Only possible on a failed admission behind a live predecessor.
+        // Independent readers can be admitted before a blocked predecessor.
         NvWait *prev=nv.first;
         while(prev->next!=w)prev=prev->next;
         prev->next=w->next;
         if(nv.last==w)nv.last=prev;
+        if(w->next)io_again=1;
     }
     return rc==IO_DONE;
 }
@@ -516,7 +521,8 @@ static __attribute__((cold)) void storage_start(void){
     UINT32 bar0=pci_read(nv.pci,16);
     UINT64 base=bar0&~15u;
     if(bar0&4)base|=(UINT64)pci_read(nv.pci,20)<<32;
-    if(base!=nv.mmio||!cache_mmio(base,8192)||!cache_dma(nv.dma,sizeof(*nv.dma)))return;
+    if(base!=nv.mmio||!cache_mmio(base,8192)||!dma_span32(nv.dma,sizeof(*nv.dma))||
+       !cache_dma(nv.dma,sizeof(*nv.dma)))return;
     UINT16 cmd=pci_read(nv.pci,4);
     if((cmd&6)!=6){
         // PCI config address still points to this controller's command word.

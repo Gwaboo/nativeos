@@ -59,10 +59,13 @@ static void capture(void){
     sound.listening=1;sound.channels[1].muted=0;
     for(unsigned i=0;i<ISO_DEPTH;i++)ua_fill(a,i);
     UINT64 next=a->pipe.trb[0];
-    ua_event(&s,next,15,0);
-    assert(a->xruns==1&&!a->finished&&!a->error&&!a->packets&&a->pipe.queued==ISO_DEPTH);
+    EngineChannel *c=ua_channel(a);
+    ua_event(&s,next,5,13,0);
+    assert(!a->packets&&a->pipe.trb[0]==next);
+    ua_event(&s,next,7,15,0);
+    assert(a->xruns==1&&!a->finished&&!a->error&&!a->packets&&channel_pending(c)==ISO_DEPTH);
     assert(a->pipe.trb[0]==next&&db[1]==7);
-    ua_event(&s,next,14,0);
+    ua_event(&s,next,7,14,0);
     assert(a->xruns==1&&a->pipe.trb[0]==next);
     for(unsigned i=0;i<1024;i++){
         unsigned k=i%ISO_DEPTH;
@@ -70,12 +73,13 @@ static void capture(void){
         UINT64 ptr=a->pipe.trb[k];
         assert(ptr==(UINTN)iso_ring[i%255]);
         assert(((iso_ring[i%255][3]>>10)&63)==5);
-        ua_event(&s,ptr,13,4);
-        assert(a->pipe.trb[k]!=ptr&&a->pipe.queued==ISO_DEPTH&&db[1]==7);
+        ua_event(&s,ptr,7,13,4);
+        assert(a->pipe.trb[k]!=ptr&&channel_pending(c)==ISO_DEPTH&&db[1]==7);
     }
     assert(sound.peak==50&&a->samples==1024*48&&a->packets==1024);
-    ua_event(&s,a->pipe.trb[0],13,101);
-    assert(a->finished&&a->error&&a->pipe.queued==ISO_DEPTH-1);
+    assert(c->end&&channel_expired(c,c->end));
+    ua_event(&s,a->pipe.trb[0],7,13,101);
+    assert(a->finished&&a->error&&channel_pending(c)==ISO_DEPTH-1);
     ua_disconnect(&s);
     assert(!sound.listening&&!sound.peak&&sound.channels[1].muted&&!sound_usb(1));
 }

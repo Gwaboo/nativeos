@@ -42,7 +42,7 @@ struct NativeTimer {void (*fire)(NativeTimer *,uint64_t);uint64_t due;};
 static uint64_t ticks(void){return now;}
 static uint64_t ticks_ms(unsigned ms){return ms;}
 static uint64_t hz=1000;
-static void timer_at_ticks(uint64_t t,NativeTimer *p){p->due=t;}
+static int timer_at_ticks(uint64_t t,NativeTimer *p){p->due=t;return 1;}
 static void timer_after_us(unsigned us,NativeTimer *p){p->due=now+(us+999)/1000;}
 static int tick_before(uint64_t a,uint64_t b){return (int64_t)(a-b)<0;}
 static void timer_after_ms(unsigned ms,NativeTimer *t){t->due=now+ms;}
@@ -165,11 +165,16 @@ static void timeout_test(void){
     frame(1);assert(!gpu.pending&&ram[0]==1&&!surface->initialized);
     clock_ready=1;frame(2);
     assert(gpu.pending&&REG(0x7019c)==BACK&&!gpu_begin());
+    uint32_t first=gpu.pending;
+    assert(channel_active(&gpu.flip,first));
+    gpu_present();assert(gpu.pending==first&&channel_pending(&gpu.flip)==1);
     fire(&gpu.latch);assert(gpu.pending&&gpu.latch.due);
-    REG(0x701ac)=BACK;fire(&gpu.latch);
-    assert(!gpu.pending&&gpu.front==1&&gpu.retired==1);
+    REG(0x701ac)=BACK;now=gpu.flip.end;fire(&gpu.latch);
+    assert(!gpu.pending&&!channel_busy(&gpu.flip)&&gpu.front==1&&gpu.retired==1);
     frame(3);assert(gpu.pending&&!REG(0x7019c)&&REG(0x701ac)==BACK);
-    now=gpu.deadline;fire(&gpu.latch);
+    assert(gpu.pending!=first&&!channel_active(&gpu.flip,first));
+    now=gpu.flip.end;fire(&gpu.latch);
+    assert(channel_draining(&gpu.flip));
     assert(!gpu.pending&&gpu.failures==1&&!surface->scratch&&!panel_valid&&desk.dirty);
     assert(screen.pixels==ram+BACK/4);
     frame(4);
@@ -181,9 +186,29 @@ static void timeout_test(void){
     frame(5);assert(ram[0]==3&&ram[BACK/4]==5);
     REG(0x7019c)=REG(0x701ac)=0;
     frame(6);assert(ram[0]==6&&ram[BACK/4]==5&&!gpu.front);
+    assert(!channel_busy(&gpu.flip)&&gpu.retired==1);
     gpu_shutdown();
     assert(!REG(0x7019c)&&screen.pixels==ram&&!gpu.latch.due&&!gpu.confirm.due);
     puts("PASS Intel live-address latch, timeout redraw on page one, reconnect and boot page restore");
+}
+static void shutdown_test(void){
+    start(0);clock_ready=1;frame(1);
+    assert(gpu.pending&&gpu.latch.due);
+    gpu_shutdown();
+    assert(channel_draining(&gpu.flip)&&!gpu.pending&&!gpu.latch.due);
+    REG(0x701ac)=BACK;
+    gpu.latch.fire(&gpu.latch,0);
+    assert(!gpu.retired&&!gpu.front&&!gpu.latch.due&&!gpu.failures);
+    puts("PASS shutdown fences late Intel latch callbacks");
+}
+static void superseded_test(void){
+    start(0);clock_ready=1;frame(1);
+    REG(0x701ac)=BACK;REG(0x7019c)=0;
+    fire(&gpu.latch);
+    assert(!gpu.retired&&gpu.failures==1&&channel_draining(&gpu.flip));
+    assert(!surface->scratch&&!gpu.pending&&!gpu.latch.due);
+    gpu_shutdown();
+    puts("PASS a superseded surface cannot release the old front page");
 }
 static void settle(void){
     for(unsigned i=0;gpu_switching()&&i<200;i++){
@@ -247,4 +272,4 @@ static void family_test(void){
     devices[0].id=0x19128086;
     puts("PASS alternate Skylake PCI ID detection and unsupported hardware guards");
 }
-int main(void){cables();timeout_test();family_test();switch_test();}
+int main(void){cables();timeout_test();shutdown_test();superseded_test();family_test();switch_test();}
