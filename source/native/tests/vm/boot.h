@@ -56,7 +56,26 @@ static void vm_check(void){
     if(!pci_device(nv.pci)||nv.pci!=0x80003800)stop("PCI location");
     UINT8 us[1024]={0};
     lab_board(11,us,1023);
-    if(xhost_count!=10||!usb_disk[0]||!usb_disk[1])stop("VM controller count or disks");
+    if(xhost_count!=10||usb_disk[0]||usb_disk[1])stop("VM USB startup blocked");
+    UINT64 root_end=ticks()+3*hz;
+    unsigned passes=0;
+    for(;;){
+        service_local();passes++;
+        unsigned pending=0;
+        for(unsigned h=0;h<xhost_count;h++){
+            XHost *c=xhosts+h;
+            if(c->state!=X_RUNNING)stop("VM controller start");
+            for(unsigned j=1;j<=c->ports;j++)pending+=c->root[j].due!=0;
+            for(unsigned j=0;j<c->used;j++){
+                XSlot *s=c->slots_used[j];
+                if(s&&!s->route&&s->probe_due)pending++;
+            }
+        }
+        if(!pending&&usb_disk[0]&&usb_disk[1])break;
+        if(ticks()>=root_end){zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);}
+        network_wait(root_end,0);
+    }
+    if(passes<3)stop("VM USB missed deadlines");
     XHost *primary=usb_disk[0]->host,*peer=xhost_for(pci_device(0x80008000));
     if(!peer||peer==primary||usb_disk[1]->host==primary||
        usb_disk[0]->port!=usb_disk[1]->port)stop("VM shared USB port IDs");

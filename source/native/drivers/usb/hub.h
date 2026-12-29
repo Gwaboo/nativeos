@@ -50,7 +50,7 @@ static void hub_port(XSlot *h,unsigned j,UINT32 st){
     XSlot *child=xfind(hc,h->port,route);
     if((st&0x10000)||!(st&1)||(st&8)||(child&&!(st&2))){
         if(child)retire_branch(h->host,h->port,route);
-        if(hc->address_hub==h&&hc->address_port==j)hc->address_hub=NULL;
+        if(hc->address_hub==h&&hc->address_port==j)xrelease_address(hc);
         *p=(HubPort){0};h->waiting&=~bit;
         if(st&0x10000){hc->changes++;hc->last_port=h->port;hc->last_connected=st&1;}
         if(!(st&1)||(st&8))return;
@@ -66,7 +66,7 @@ static void hub_port(XSlot *h,unsigned j,UINT32 st){
     if(p->phase==HUB_RESET){
         if((st&18)!=2){
             if(now<p->due)return;
-            if(++p->tries>=20){hc->address_hub=NULL;*p=(HubPort){0};return;}
+            if(++p->tries>=20){xrelease_address(hc);*p=(HubPort){0};return;}
             p->due=now+hz/100;return;
         }
         p->phase=HUB_RECOVER;p->due=now+hz/100;
@@ -75,8 +75,8 @@ static void hub_port(XSlot *h,unsigned j,UINT32 st){
     // USB devices share address zero from reset through Address Device.
     // Debounce all ports concurrently but allow only one reset at a time.
     // xbind completes synchronously on the controller's event thread.
-    if(p->phase==HUB_DEBOUNCE&&hc->address_hub)return;
-    if(p->phase==HUB_RECOVER)hc->address_hub=NULL;
+    if(p->phase==HUB_DEBOUNCE&&hc->address_port)return;
+    if(p->phase==HUB_RECOVER)xrelease_address(hc);
     unsigned index=xfree_index(hc);
     if(index>=hc->slots){h->waiting|=bit;*p=(HubPort){0};return;}
     if(p->phase==HUB_DEBOUNCE){

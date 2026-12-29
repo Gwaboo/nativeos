@@ -62,11 +62,42 @@ static void controls(XSlot *s){
     assert(transfers[8][1]==0x10009&&transfers[9][0]==(UINT32)(UINTN)(data+3072));
     xled(s);assert(s->ep0.tail==11);
 }
+static void hotplug(void){
+    UINT32 regs[272]={0};
+    RootPort ports[3]={0};
+    XHost host={.op=(UINT8*)regs,.ports=2,.root=ports,.state=X_RUNNING,.address_port=1};
+    RootPort *p=ports+1;
+    UINT32 *reg=(void *)xport(&host,1);
+    hz=1000000;
+    p->phase=ROOT_RESET;p->due=ticks()+hz;
+    assert(root_allowed(&host,1)&&!root_allowed(&host,2));
+    // The completion interrupt starts recovery, without releasing address zero.
+    UINT64 before=ticks();
+    *reg=(1u<<21)|3;
+    xchange(&host,1);
+    assert(p->phase==ROOT_RECOVER&&p->due>=before+hz/50&&host.due==1);
+    assert(!root_allowed(&host,2));
+    *reg=1u<<17;
+    xchange(&host,1);
+    assert(!p->phase&&!p->due&&root_allowed(&host,2));
+    // A hub can reserve the same port number independently. A replug
+    // invalidates a pending probe but cannot steal that reservation.
+    XSlot disk={.port=1,.probe_due=321},hub={.port=2};
+    XSlot *slots[]={&disk,&hub};
+    host.slots_used=slots;host.used=2;
+    host.address_hub=&hub;host.address_port=1;
+    *reg=(1u<<17)|1;
+    xchange(&host,1);
+    assert(disk.retiring&&!disk.probe_due&&p->due&&!root_allowed(&host,1));
+    retire_branch(&host,2,0);
+    assert(!host.address_port&&!host.address_hub&&root_allowed(&host,1));
+    puts("PASS root reset IRQ, recovery, disconnect, stale probes and hub address ownership");
+}
 int main(void){
     XHost host={.db=(UINT8*)doorbells};
     XSlot s={.host=&host,.slot=1,.port=4,.route=0x32,.speed=1,.tt=513,
              .input=(void *)input,.data=data,.ep0={transfers,0,1}};
     s.rx=s.tx=s.ep0;
-    contexts(&s,32);contexts(&s,64);controls(&s);
+    contexts(&s,32);contexts(&s,64);controls(&s);hotplug();
     puts("PASS xHCI contexts, bidirectional ISO masks, control directions and LED submission");
 }

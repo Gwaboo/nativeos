@@ -80,7 +80,7 @@ static void usb_host_report(Report *r,Device *d){
                     }
                 }
             }
-            SAY(s->ejected?" ejected":s->ready?" ready":" unbound");if(s->diag){SAY(" code ");DEC(s->diag);}
+            SAY(s->ejected?" ejected":s->ready?" ready":s->probe_due?" probing":" unbound");if(s->diag){SAY(" code ");DEC(s->diag);}
         }
         ENDL();
     }

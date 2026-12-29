@@ -20,7 +20,8 @@ typedef struct XSlot {
     unsigned failed_io,failed_phase,failed_lba,failed_result,writes,slowest;
     UINT8 *input,*output,*data;
     XRing ep0,rx,tx;
-    UINT64 pending;
+    UINT64 pending,probe_due;
+    unsigned probe_tries;
     unsigned retiring,packet,route,tt,ports,changes,waiting;
     BootKeyboard keyboard;
     unsigned iface,led_sent;
@@ -31,7 +32,8 @@ typedef struct XSlot {
 // record after that range and release the page last on successful removal.
 enum { SLOT_RECORD=32*64 };
 _Static_assert(SLOT_RECORD+sizeof(XSlot)<=4096,"slot page overflow");
-typedef struct {UINT64 due;unsigned waiting;} RootPort;
+enum { ROOT_IDLE,ROOT_RESET,ROOT_RECOVER };
+typedef struct {UINT64 due;unsigned waiting,phase;} RootPort;
 struct XHost {
     Device *dev;
     volatile UINT8 *cap,*op,*db,*intr;
@@ -65,12 +67,18 @@ static XSlot *xfind(XHost *hc,unsigned port,unsigned route){
     }
     return NULL;
 }
+// A nonzero address_port reserves address zero until Address Device.
+// A NULL hub with a reservation means the owner is a root port.
+static void xrelease_address(XHost *hc){
+    hc->address_hub=NULL;hc->address_port=0;
+}
 static void retire_branch(XHost *hc,unsigned root,unsigned route){
     for(unsigned i=0;i<hc->used;i++){
         XSlot *s=hc->slots_used[i];
         if(!s)continue;
         if(s->port==root&&!s->retiring&&usb_branch(route,s->route)){
-            if(hc->address_hub==s)hc->address_hub=NULL;
+            if(hc->address_hub==s)xrelease_address(hc);
+            s->probe_due=0;
             s->retiring=1;s->pending=0;s->ready=0;
         }
     }
@@ -90,12 +98,20 @@ static void xchange(XHost *hc,unsigned port){
     UINT32 st=mm32(reg,0);
     if(st==0xffffffff)return;
     xclear(reg,st);
-    if(hc->state!=X_RUNNING||!(st&(1u<<17)))return;
+    if(hc->state!=X_RUNNING)return;
+    RootPort *p=hc->root+port;
+    if(!(st&(1u<<17))){
+        // A Port Reset Change normally arrives well before the watchdog.
+        if(p->phase==ROOT_RESET&&(st&(1u<<21))&&!(st&16)){
+            p->phase=ROOT_RECOVER;p->due=ticks()+hz/50;hc->due=1;
+        }
+        return;
+    }
+    if(p->phase!=ROOT_IDLE)xrelease_address(hc);
     hc->changes++;hc->last_port=port;hc->last_connected=st&1;
     // A quick replug can produce just one latched change with CCS already set.
     retire_branch(hc,port,0);
-    hc->root[port].waiting=0;
-    hc->root[port].due=(st&1)?ticks()+hz/10:0;
+    *p=(RootPort){.due=(st&1)?ticks()+hz/10:0};
     hc->due=1;
 }
 #include "pointer.h"
@@ -194,33 +210,63 @@ static void xbind(XHost *hc,unsigned index,unsigned port,unsigned route,unsigned
     unsigned packet=s->speed>=4?512:s->speed==3?64:8;
     xendpoint(s,&s->ep0,1,X_CONTROL,packet,0);
     if(!xcmd(hc,11,s->slot,(UINTN)ctl,NULL))return;
-    waitms(5);
-    if(s->retiring||!xctrl(s,0x680,0x100,0,8))return;
+    if(!s->retiring)s->probe_due=ticks()+hz/200;
+}
+static __attribute__((cold)) int xdescribe(XSlot *s){
+    XHost *hc=s->host;
+    UINT32 *ctl=(void *)s->input;
+    if(s->retiring||!xctrl(s,0x680,0x100,0,8))return 0;
     if(s->speed==1&&s->data[7]!=8){
-        unsigned m=s->data[7];if(m!=16&&m!=32&&m!=64)return;
+        unsigned m=s->data[7];if(m!=16&&m!=32&&m!=64)return 0;
         ctl[1]=2;
         cp(s->input+2*hc->stride,s->output+hc->stride,hc->stride);
         UINT32 *ep=(void *)(s->input+2*hc->stride);
         ep[1]=(ep[1]&65535)|(m<<16);
-        if(!xcmd(hc,13,s->slot,(UINTN)ctl,NULL))return;
+        if(!xcmd(hc,13,s->slot,(UINTN)ctl,NULL))return 0;
     }
-    if(!xctrl(s,0x680,0x100,0,18)||s->data[0]!=18||s->data[1]!=1)return;
+    if(!xctrl(s,0x680,0x100,0,18)||s->data[0]!=18||s->data[1]!=1)return 0;
     s->vid=u16le(s->data+8);s->pid=u16le(s->data+10);
-    if(!s->retiring)s->ready=xconfigure(s);
-    xmount(s);
-    if(!s->ready&&!s->diag&&hc->code!=1)s->diag=hc->code;
+    return !s->retiring&&xconfigure(s);
+}
+// Resume only an addressed slot. A storage device may schedule another
+// readiness check. Never expose a half-configured or disconnected disk.
+static __attribute__((cold)) void xprobe(XSlot *s){
+    s->probe_due=0;
+    int ok=s->cls==USB_STORAGE?xcapacity(s):xdescribe(s);
+    if(s->retiring||s->probe_due)return;
+    s->ready=ok;
+    if(ok)xmount(s);
+    else if(!s->diag&&s->host->code!=1)s->diag=s->host->code;
+}
+static int root_allowed(const XHost *hc,unsigned port){
+    return !hc->address_port||(!hc->address_hub&&hc->address_port==port);
 }
 static void xattach(XHost *hc,unsigned port){
+    RootPort *p=hc->root+port;
     volatile UINT8 *reg=xport(hc,port);
     UINT32 st=mm32(reg,0);
+    if(st!=0xffffffff&&(st&(1u<<17))){xchange(hc,port);return;}
+    unsigned phase=p->phase;
+    *p=(RootPort){0};
+    if(phase!=ROOT_IDLE)xrelease_address(hc);
     if(!(st&1)||st==0xffffffff||xfind(hc,port,0))return;
     unsigned index=xfree_index(hc);
-    if(index>=hc->slots){hc->root[port].waiting=1;return;}
+    if(index>=hc->slots){p->waiting=1;return;}
+    if(phase==ROOT_RESET){
+        // Lost interrupt: check once on timeout, with the same recovery
+        // interval as the interrupt path. Do not restart a stuck reset.
+        if((st&18)!=2)return;
+        xclear(reg,st);
+        hc->address_port=port;
+        p->phase=ROOT_RECOVER;p->due=ticks()+hz/50;
+        return;
+    }
     if(!(st&2)){
+        if(phase!=ROOT_IDLE)return;
+        hc->address_port=port;
+        p->phase=ROOT_RESET;p->due=ticks()+hz;
         xwr(reg,0,(st&0xe000e00)|16);
-        if(!xwait(reg,0,16,0))return;
-        waitms(20);st=mm32(reg,0);
-        if((st&3)!=3)return;
+        return;
     }
     xbind(hc,index,port,0,(st>>10)&15,0);
 }
@@ -282,6 +328,9 @@ static UINT64 xdelay(XHost *hc,UINT64 now,UINT64 delay){
     }
     return remaining(now,delay,hc->due);
 }
+static void xdue(XHost *hc,UINT64 deadline){
+    if(deadline&&(!hc->due||deadline<hc->due))hc->due=deadline;
+}
 static void usb_events(XHost *hc){
     if(hc->state!=X_RUNNING)return;
     UINT64 now=ticks();
@@ -293,28 +342,27 @@ static void usb_events(XHost *hc){
         for(unsigned i=0;i<hc->used;i++){
             XSlot *s=hc->slots_used[i];
             if(!s)continue;
+            if(s->probe_due&&!s->retiring&&ticks()>=s->probe_due)xprobe(s);
             if(s->cls==USB_HUB&&s->ready&&!s->retiring)xhub_service(s);
         }
-        // Hold root resets while an external port is using address zero.
-        for(unsigned i=1;!hc->address_hub&&i<=hc->ports;i++)if(hc->root[i].due&&ticks()>=hc->root[i].due){
-            hc->root[i].due=0;
-            if(mm32(xport(hc,i),0)&(1u<<17))xchange(hc,i);
-            else xattach(hc,i);
+        for(unsigned i=1;i<=hc->ports;i++){
+            if(!root_allowed(hc,i)||!hc->root[i].due||ticks()<hc->root[i].due)continue;
+            xattach(hc,i);
             break;
         }
         hc->due=0;
-        for(unsigned i=1;!hc->address_hub&&i<=hc->ports;i++)
-            if(hc->root[i].due&&(!hc->due||hc->root[i].due<hc->due))hc->due=hc->root[i].due;
+        for(unsigned i=1;i<=hc->ports;i++)
+            if(root_allowed(hc,i))xdue(hc,hc->root[i].due);
         for(unsigned i=0;i<hc->used;i++){
             XSlot *s=hc->slots_used[i];
             if(!s)continue;
             if(s->retiring==1)hc->due=1;
+            if(!s->retiring)xdue(hc,s->probe_due);
             if(!s->ready||s->cls!=USB_HUB||s->retiring)continue;
             HubPort *ports=hub_ports(s);
             if(!ports[0].due&&(s->changes||!s->pending))hc->due=1;
             for(unsigned j=0;j<=s->ports;j++)
-                if(ports[j].due&&!(hc->address_hub&&ports[j].phase==HUB_DEBOUNCE)&&
-                   (!hc->due||ports[j].due<hc->due))hc->due=ports[j].due;
+                if(!hc->address_port||ports[j].phase!=HUB_DEBOUNCE)xdue(hc,ports[j].due);
         }
     }
     if((hc->events[hc->head][3]&1)==hc->cycle)hc->due=1;
@@ -352,15 +400,20 @@ static __attribute__((cold)) void usb_online(void){
         if(xstart(hc,d))running++;
     }
     if(!running)return;
-    waitms(100);
+    UINT64 settled=ticks()+hz/10;
     for(unsigned j=0;j<xhost_count;j++){
         XHost *hc=xhosts+j;
         if(hc->state!=6)continue;
         xevent(hc,0,0,NULL,NULL);
-        for(unsigned i=1;i<=hc->ports;i++)xclear(xport(hc,i),mm32(xport(hc,i),0));
+        for(unsigned i=1;i<=hc->ports;i++){
+            volatile UINT8 *reg=xport(hc,i);
+            UINT32 st=mm32(reg,0);
+            if(st==0xffffffff)continue;
+            xclear(reg,st);
+            if(st&1)hc->root[i].due=settled;
+        }
         hc->state=X_RUNNING;
-        for(unsigned i=1;i<=hc->ports;i++)if(mm32(xport(hc,i),0)&1)xattach(hc,i);
-        hc->due=1;
+        hc->due=settled;
     }
     usb_service();
 }

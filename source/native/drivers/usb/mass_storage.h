@@ -1,4 +1,5 @@
 #include "usb_bot.h"
+#include "storage_probe.h"
 extern void ws_usb_remove(unsigned);
 extern int ws_usb_mount(unsigned);
 static XSlot *usb_disk[X_MOUNTS];
@@ -68,5 +69,6 @@ static int xstorage_bind(XSlot *s,UsbInterface f,unsigned cfg){
     xendpoint(s,&s->rx,f.in,X_BULK_IN,f.bytes,0);
     xendpoint(s,&s->tx,f.out,X_BULK_OUT,f.out_bytes,0);
     if(!xcommit_endpoints(s)||!xctrl(s,0x900,cfg,0,0))return 0;
-    waitms(50);return xcapacity(s);
+    if(!s->retiring)s->probe_due=ticks()+hz/20;
+    return 0; // Capacity and write policy are still pending.
 }
