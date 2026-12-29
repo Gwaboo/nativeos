@@ -89,7 +89,7 @@ typedef struct {uint32_t data[10];} SoundPreferences;
 static int sound_preferences_valid(const SoundPreferences *s){return !s->data[0];}
 // Run the real load, debounce, pending snapshot and flush code without
 // actual wall time or a disk task. The timer only makes the job runnable.
-static unsigned power_pending,speed_sequence,confirmed;
+static unsigned power_pending,speed_sequence,confirmed,refuse_task;
 static uint64_t now;
 static const char *settings_warning;
 static SoundPreferences sound_preferences;
@@ -105,6 +105,7 @@ static void timer_at_ticks(uint64_t at,NativeTimer *t){t->at=at;}
 static void timer_after_ms(unsigned ms,NativeTimer *t){t->at=now+ms;}
 static int task_start_pages(Task *job,Task *owner,void (*run)(void),unsigned pages){
     assert(job==owner&&owner==&desktop_job&&!job->run&&pages);
+    if(refuse_task)return 0;
     job->run=1;run();job->run=0;return 1;
 }
 static void change_wall(unsigned solid){desk.solid=solid;}
@@ -384,6 +385,17 @@ static void global_test(void){
     replace(0,bad);reload();
     assert(settings_warning&&!settings_sequence);
     puts("PASS shutdown drain, failed write warning and unsupported blanking interval rejected");
+
+    // Unrelated device wakes can re-enter the power path before a retry fires.
+    reset();power_pending=refuse_task=1;save_desktop();
+    assert(settings_dispatch()&&timer->at);
+    assert(settings_dispatch()&&timer->at);
+    assert(!settings_dispatch()&&pending_settings.power_error);
+    assert(!timer->at&&!pending_settings.due&&!pending_settings.dirty&&!writes);
+    power_pending=refuse_task=0;
+    save_desktop();now=timer->at;timer->fire(timer,0);
+    assert(settings_dispatch()&&writes==1&&!pending_settings.power_error);
+    puts("PASS exhausted power-save retries cancel the timer and permit the next save");
 }
 int main(void){
     layout_test();modes_test();legacy_test();recovery_test();protection_test();global_test();

@@ -121,6 +121,8 @@ static int settings_dispatch(void){
     // The task queue may be temporarily full. Never take over its caller.
     pending_settings.due=0;
     if(pending_settings.retries++>=2){
+        // A power request can exhaust retries before the last alarm fires.
+        timer_cancel(&pending_settings.timer);
         pending_settings.dirty=0;
         pending_settings.power_error=!!power_pending;
         settings_warning="Settings save could not start. Try again.";
