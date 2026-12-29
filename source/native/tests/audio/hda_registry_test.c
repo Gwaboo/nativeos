@@ -52,6 +52,34 @@ int main(void){
     hd.started=1;check(1,DEVICE_READY,NULL);
     ha_state.draining=1;check(1,DEVICE_DRAINING,NULL);ha_state.draining=0;
     ha_state.stopped=1;check(1,DEVICE_STOPPED,NULL);
+    uint8_t profile[HA_PROFILE_BYTES]={
+        'N','H','A','2','5','5','v','1',0x86,0x80,0xf0,0xa2,0,0,3,4,
+        0x28,0x10,0xa3,7,0x55,2,0xec,0x10,30,20
+    };
+    assert(ha_profile_valid(profile,sizeof profile)&&!ha_profile_valid(profile,sizeof profile-1));
+    for(unsigned i=0;i<sizeof profile;i++){
+        profile[i]^=1;assert(!ha_profile_valid(profile,sizeof profile));profile[i]^=1;
+    }
+    static HDCodec codec;
+    codec.id=0x10ec0255;codec.combo=1;codec.ports[0]=1;hd.codec=&codec;
+    HDRoute *out=&codec.routes[0][0];out->count=1;out->node[0]=0x14;
+    SoundChannel preview={.count=1,.level=85};
+    assert(ha_preview_level(&preview)==85);
+    ha_profile_set(profile,sizeof profile);
+    assert(ha_preview_level(&preview)==30);
+    out->node[0]=0x21;assert(ha_preview_level(&preview)==20);
+    preview.level=10;assert(ha_preview_level(&preview)==10);preview.level=85;
+    out->node[0]=0x1b;assert(ha_preview_level(&preview)==85);out->node[0]=0x21;
+    codec.combo=0;assert(ha_preview_level(&preview)==85);codec.combo=1;
+    codec.id++;assert(ha_preview_level(&preview)==85);codec.id--;
+    hd.dev->id=ids[1];assert(ha_preview_level(&preview)==85);hd.dev->id=ids[0];
+    hd.dev->class_rev=classes[1];assert(ha_preview_level(&preview)==85);hd.dev->class_rev=classes[0];
+    preview.ports[0].usb=(void *)&preview;assert(ha_preview_level(&preview)==85);preview.ports[0].usb=NULL;
+    profile[24]=20;profile[25]=15;ha_profile_set(profile,sizeof profile);
+    assert(ha_preview_level(&preview)==15);
+    ha_profile_set(NULL,0);assert(ha_preview_level(&preview)==85);
+    assert(!hd.dma&&!hd.verbs&&!hd.regs&&!sound.playing&&!sound.listening);
+    puts("PASS ALC255 profile caps matching pins only, rejects unknown bytes and never enables hardware");
     puts("PASS 3840 HDA IDs, exact revision priority, ambiguous match rejection and inventory without activation");
     puts("PASS Device Manager and console use one binding, lifecycle, error and truncation state");
 }

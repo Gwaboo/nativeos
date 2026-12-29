@@ -1,6 +1,6 @@
 // Keep launch order stable for desktop shortcuts and the SSH command IDs.
 enum { APP_FILES, APP_CONSOLE, APP_MONITOR, APP_SETTINGS, APP_NOTEPAD,
-       DESKTOP_ICONS, APP_STORE=DESKTOP_ICONS, APP_ELAPSED, APP_ELAPSED2, APPS };
+       DESKTOP_ICONS, APP_STORE=DESKTOP_ICONS, APP_ELAPSED, APP_ELAPSED2, APP_SANDBOX, APPS };
 _Static_assert(APPS<32,"window visibility mask");
 static int timer_window(int id){return id==APP_ELAPSED||id==APP_ELAPSED2;}
 static int window_min_w(int id){return timer_window(id)?396:WIN_MIN_W;}

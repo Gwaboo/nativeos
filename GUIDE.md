@@ -4,11 +4,11 @@
 
 ## Build and test
 
-Run the [desktop build](README.md#build-and-test) first. Use an x86-64 Linux environment with GNU-EFI, GCC, binutils, `file`, Rust and Cargo. The host tests use AddressSanitizer and UBSan. The first build downloads locked Rust dependencies. Set `EFI_PREFIX` if GNU-EFI is installed outside `/usr`.
+Run the [desktop build](README.md#build-and-test) first. Use x86-64 Linux or WSL with GNU-EFI, GCC, make, binutils, file, Rust, Cargo, Python 3.10+, cryptography and ca-certificates. The default TinyCC guest build also needs Clang with a RISC-V target, LLD and llvm-objcopy. The host tests use AddressSanitizer and UBSan. The first build downloads locked Rust dependencies. Set `EFI_PREFIX` if GNU-EFI is installed outside `/usr`.
 
 ### Build the portable ISO
 
-Use x86-64 Linux or WSL with Python 3.10 or later, Python cryptography, xorriso, dosfstools, mtools, gdisk, GNU-EFI, GCC, binutils, file, Rust and Cargo. The automated boot test also uses QEMU and OVMF. Under Ubuntu the extra packages include `python3-cryptography xorriso dosfstools mtools gdisk qemu-system-x86 ovmf`.
+Use x86-64 Linux or WSL with Python 3.10 or later, Python cryptography, xorriso, dosfstools, mtools, gdisk, GNU-EFI, GCC, binutils, file, Rust and Cargo. The automated boot test also uses QEMU and OVMF. Under Ubuntu the extra packages include `clang lld llvm make ca-certificates python3-cryptography xorriso dosfstools mtools gdisk qemu-system-x86 ovmf`.
 
 ```sh
 cd source/native
@@ -19,9 +19,9 @@ python3 media/check.py build/portable/NativeOS.iso --screens build/proof
 
 The [portable guide](source/native/media/README.md) covers Live, install requirements and recovery. The ISO uses a shared FAT boot partition for optical and USB boot. The readme sits in the optical filesystem. Use a UEFI VM with 512 MiB or more and an xHCI keyboard. The image is unsigned. Confirm its SHA-256 against the separately supplied checksum before booting it. The optional 1920 × 1080 wallpaper is loaded from `build/Alpine.bgrx` or the file named by `NATIVE_WALLPAPER`. A clean source checkout uses a solid background if the asset is absent.
 
-The production test creates its own files in a temporary directory. It runs a Live session, cancels an installation, verifies the original disk hash, installs to an empty partition, checks for rejected repeat installs, installs both apps, restarts without the ISO and checks adjacent bytes and the FAT filesystem. It does not mount a host drive or use the network.
+The production test creates its own files in a temporary directory. It runs a Live session, cancels an installation, verifies the original disk hash, installs to an empty partition, checks for rejected repeat installs, installs both apps and the audio profile, exercises TinyCC and a local app, restarts without the ISO and checks adjacent bytes and the FAT filesystem. It does not mount a host drive or use the network.
 
-See [Store signing](source/native/packages/README.md) before making a release. The preview uses a disposable bootstrap public key. An owner needs a separate signing key and a new build to issue future catalogues. The manual [release workflow](.github/workflows/native-preview.yml) on the 2026 mirror builds and tests on main. It stages an ISO, catalogue and checksums for review in a draft release. Ordinary main pushes keep using the separate source mirror workflow.
+See [Store signing](source/native/packages/README.md) before making a release. Version 21.1 pins the owner’s public key. Keep the signing file outside the repository and retain a protected backup of the signing account. Verify live downloads with the optional [network test](source/native/network/https/README.md). The manual [release workflow](.github/workflows/native-preview.yml) on the 2026 mirror builds and tests on main. It stages an ISO, catalogue and checksums for review in a draft release. Ordinary main pushes keep using the separate source mirror workflow.
 
 ### Try the desktop in QEMU
 

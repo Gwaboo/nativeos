@@ -4,7 +4,7 @@ NativeOS runs as a freestanding x86-64 EFI application. The boot menu and Window
 
 ## Boot profiles
 
-The [portable chooser](boot/install.h) runs before the firmware handoff. Its default Live path uses a RAM workspace with internal storage disabled and read-only removable data. Installed mode checks the [dedicated volume](platform/portable.h) at every startup. The optional [firmware HTTPS request](boot/catalogue.h) only stages a bounded catalogue in memory. The Store authenticates it after storage starts. The original Dell profile still builds separately.
+The [portable chooser](boot/install.h) runs before the firmware handoff. Its default Live path uses a RAM workspace with internal storage disabled and read-only removable data. Installed mode checks the [dedicated volume](platform/portable.h) at every startup. The optional [firmware HTTPS request](boot/catalogue.h) only stages a bounded catalogue in memory. The Store authenticates it after storage starts. The [runtime client](network/https/README.md) can also download updates after handoff without SSH. The original Dell profile still builds separately.
 
 ## Startup
 
@@ -27,9 +27,9 @@ The [portable chooser](boot/install.h) runs before the firmware handoff. Its def
 | [filesystem](filesystem) | Volume access and filesystem adapters, including FatFs and NTFS-3G |
 | [ui](ui) | Desktop, applications, shared controls and [adapters for live hardware data](ui/adapters) |
 | [design](design/README.md) | C app and driver contracts, examples, host models and development stages |
-| [apps](apps) | Core 0 app dispatch, private instance state and pinned Elapsed object loader |
+| [apps](apps) | [Interpreted local apps](apps/README.md), core 0 event dispatch and pinned Elapsed loader |
 | [packages](packages/README.md) | Signed offline catalogue, Store actions, update receipts, recovery and release tools |
-| [dev](dev/README.md) | Notepad C compiler and bounded bytecode execution |
+| [dev](dev/README.md) | Notepad C subset and the isolated TinyCC guest |
 | [media](media/README.md) | Portable UEFI ISO build, Live mode and disposable installation checks |
 | [tests](tests) | Host tests and fixtures by subsystem, plus [VM checks](tests/vm) |
 

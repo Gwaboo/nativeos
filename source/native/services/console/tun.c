@@ -22,7 +22,7 @@ void lab_async_drain(void){}
 // The isolated SSH harness has no signed catalogue in its synthetic volume.
 int lab_store(unsigned index,unsigned op,unsigned *versions,unsigned char *status,unsigned cap){
     (void)index;
-    memset(versions,0,4*sizeof *versions);
+    memset(versions,0,6*sizeof *versions);
     snprintf((char *)status,cap,"No catalogue on this test volume");
     return op==0;
 }
@@ -334,6 +334,15 @@ static int test_blocks(const char *env,int wr,uint32_t rel,unsigned count,uint8_
 void *nt_pages(unsigned n){return malloc(n*4096);}
 void nt_release(void *p){free(p);}
 uint64_t nt_walltime(void){return time(NULL);}
+#ifndef WEB_TUN
+// These tests exercise the two inbound sessions without an outbound request.
+unsigned lab_web_start(void){return 0;}
+int lab_web_route(uint32_t target,uint16_t port){(void)target;(void)port;abort();}
+void lab_web_finish(unsigned failure){(void)failure;abort();}
+int native_tls_begin(const uint8_t *seed,uint64_t utc){(void)seed;(void)utc;abort();}
+int native_tls_io(uint8_t **ptr,unsigned *size){(void)ptr;(void)size;abort();}
+void native_tls_ack(int op,unsigned n){(void)op;(void)n;abort();}
+#endif
 static const char *const drives[]={"LAB_TEST_USB","LAB_TEST_USB2","LAB_TEST_NT","LAB_TEST_EX","LAB_TEST_PROTECTED","LAB_TEST_DIRTY","LAB_TEST_FAIL"};
 uint32_t usb_capacity(unsigned i){
  int d=open(getenv(drives[i]),O_RDONLY);assert(d>=0);

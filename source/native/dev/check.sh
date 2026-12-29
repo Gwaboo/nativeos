@@ -26,3 +26,4 @@ if [[ -n ${TCC:-} ]]; then
     test "$rc" = 55
     echo "PASS TinyCC Counter object returns 55 on host"
 fi
+if [[ ${NATIVE_TINYCC:-1} == 1 ]]; then bash dev/tiny/check.sh; fi

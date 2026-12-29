@@ -123,7 +123,7 @@ int main(void){
     assert(bytes&&!bytes[len]&&native_c_run((const char *)bytes,len,&result)&&result.value==55);
     puts("PASS offline install, busy volume, short writes, app pins and runnable bounded Counter");
     const char *bad[]={"trailing.cat","short.cat","forged.cat","dependency.cat",
-                       "corrupt.cat","foreign.cat","invalid-c.cat"};
+                       "corrupt.cat","foreign.cat","invalid-c.cat","invalid-profile.cat"};
     for(unsigned i=0;i<sizeof bad/sizeof *bad;i++){
         select_file(bad[i],"usb/native.cat");
         assert(!store_action(0,3)&&store_available(0)==1);
@@ -153,6 +153,31 @@ int main(void){
     assert(count>0&&store_download((const uint8_t *)&shipped,count)&&store_available(0)==2);
     assert(store_action(0,3));
     puts("PASS authenticated USB refresh, downgrade refusal, ABI policy, interrupted activation and restart");
+    assert(store_available(2)==1&&!store_installed(2)&&!ha_caps.speakers);
+    assert(store_action(2,1)&&ha_caps.speakers==30&&ha_caps.headphones==20);
+    select_file("profile-update.cat","usb/native.cat");
+    assert(store_action(0,3)&&store_available(2)==2&&store_installed(2)==1);
+    assert(ha_caps.speakers==30);
+    reject_path="/state.1";
+    assert(!store_action(2,1)&&ha_caps.speakers==30);
+    reject_path=NULL;
+    store_init();
+    assert(store_installed(2)==1&&ha_caps.headphones==20);
+    assert(store_action(2,1)&&ha_caps.speakers==20&&ha_caps.headphones==15);
+    store_init();
+    assert(store_installed(2)==2&&ha_caps.speakers==20);
+    select_file("profile-rollback.cat","usb/native.cat");
+    assert(!store_action(0,3)&&store_installed(2)==2);
+    select_file("profile-conflict.cat","usb/native.cat");
+    assert(!store_action(0,3)&&store_available(2)==2);
+    put("workspace/.native-apps/alc255/v2/preview.dat","tamper");
+    store_init();
+    assert(store_installed(2)==1&&ha_caps.speakers==30);
+    assert(store_action(2,2)&&!ha_caps.headphones&&!ha_caps.speakers);
+    assert(!access("workspace/.native-apps/alc255/v2/preview.dat",F_OK));
+    store_init();
+    assert(!store_installed(2)&&!ha_caps.speakers&&!ha_caps.headphones);
+    puts("PASS signed ALC255 policy, interrupted update, immutable versions and recovery");
     assert(!unlink("usb/native.cat"));
     now=2001;
     store_init();
@@ -165,13 +190,21 @@ int main(void){
     assert(!store_installed(1)&&store_installed(0)==2);
     assert(!access("workspace/notes.c",F_OK)&&!access("workspace/.native-apps/counter/v1/other.c",F_OK));
     now=1200;
-    unsigned versions[4];unsigned char msg[80];
+    unsigned versions[6];unsigned char msg[80];
     assert(lab_store(1,1,versions,msg,sizeof msg)&&versions[0]==2&&versions[2]==1&&refresh_status);
-    assert(!store_action(2,1)&&!store_action(0,10)&&!store_payload(2,&len));
+    assert(!store_action(3,1)&&!store_action(0,10)&&!store_payload(3,&len));
     put("workspace/.native-apps/elapsed/v2/elapsed.o","tampered");
     store_init();
     assert(store_installed(0)==1&&store_installed(1)==1);
     assert(!store_action(0,1)); // Never overwrite a foreign file on repair.
     assert(checkpoints&&!file&&!held&&!store_busy);
     puts("PASS removal preserves user files, expiry preserves launch, tampered newest generation falls back");
+    assert(!chdir("legacy"));
+    store_init();
+    assert(!store_available(0)&&store_installed(0)==2&&!store_installed(2)&&!ha_caps.speakers);
+    assert(!store_action(0,3));
+    assert(store_action(0,2)&&!store_installed(0));
+    store_init();
+    assert(!store_installed(0));
+    puts("PASS v21.0 receipt recovery and removal without accepting legacy downloads");
 }

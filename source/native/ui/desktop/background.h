@@ -49,8 +49,13 @@ static void desktop_bar(void){
         dot(x,884,10,apps[k].color);dot(x,884,8,TRAY_BG);
         box(x-1,878,2,7,apps[k].color);box(x,883,5,2,apps[k].color);
     }
+    if(desk.windows[APP_SANDBOX].visible){
+        int x=138+44*APP_SANDBOX;
+        rect(x-11,875,22,18,3,apps[APP_SANDBOX].color);
+        box(x-9,880,18,11,TRAY_BG);box(x-5,885,10,2,apps[APP_SANDBOX].color);
+    }
 #ifdef NATIVE_PORTABLE
-    if(portable_live())str(486,889,15,DESK_ACCENT,"Live  /  RAM");
+    if(portable_live())str(526,889,15,DESK_ACCENT,"Live  /  RAM");
 #endif
     for(int k=0;k<APPS;k++)if(desk.windows[k].visible)
         box(125+k*44,897,27,3,foreground()==k?DESK_ACCENT:0x706885);
@@ -78,7 +83,7 @@ static void desktop_tray(void){
 static void desktop_icon(int k){
     Damage p=desktop_primary();
     viewport=(Damage){p.x,p.y,desktop_view.w*4/3,desktop_view.h*4/3};
-    // Keep adjacent icons together and leave room for all eight windows,
+    // Keep adjacent icons together and leave room for all nine windows,
     // including two independent timer readouts and a modal overlay.
     if(!(k&1))begin_layer();
     Bounds ib=icon_bounds(k);

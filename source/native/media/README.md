@@ -8,10 +8,18 @@ a firmware graphics framebuffer. Networking is optional.
 
 Open Start and choose Store. Press I to install the selected app. Press
 Enter to open it. Counter opens a copy in Notepad. F5 runs its C subset.
+Run > Run with TinyCC compiles the current document in an isolated RV64
+guest. Temporary memory is released on return. In Console, "app example"
+launches a countdown. "app edit" opens the source in Notepad.
 The bundled catalogue works offline with the clock set between January
 2026 and December 2028. A live session loses all files on shutdown.
 
-For an optional online check, press U in the boot menu. On the installed
+Inside Store press U to download the signed catalogue directly over Ethernet.
+This requires a supported NIC, DHCP with DNS, a valid clock and RDSEED.
+Choose Install or Update after the catalogue is checked. The ALC255 profile
+is data for the built-in driver and only applies to matching audio hardware.
+
+For a separate firmware check, press U in the boot menu. On the installed
 image, U must be pending at startup. This requests the app catalogue from
 terrafirma2026.github.io using the first firmware HTTP service. It needs
 working IPv4 settings, DNS, HTTPS and firmware trust. Failure leaves
@@ -40,3 +48,7 @@ No physical installation is performed by the build or test scripts.
 Keep a separate backup before trying the installer on physical hardware.
 The ISO contains no console credentials. Installed SSH is disabled until
 a unique EFI/NativeOS/Console.key is provisioned separately.
+
+The optical filesystem includes TinyCC-source.tar.gz and licenses for
+TinyCC and BearSSL. For the complete source and rebuild instructions see
+https://github.com/terrafirma2026/nativeos and the matching source ZIP.

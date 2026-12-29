@@ -8,6 +8,7 @@ typedef struct {
 static void forget_lease(Acquisition *a){
     *a=(Acquisition){.phase=NET_LINK};
     xid=addr=server=lease=0;
+    wired_route=(LeaseRoute){0};
 }
 static void dhcp_step(Acquisition *a,UINT64 now,const UINT8 *rx,UINTN size){
     if(a->phase==NET_LINK||(a->phase==NET_RETRY&&now>=a->deadline)){

@@ -11,6 +11,7 @@ extern int portable_live(void);
 #endif
 #include "../adapters/displays.h"
 #include "state.h"
+#include "../../apps/sandbox.h"
 #ifdef NATIVE_ELAPSED_PINS_H
 #include "../../apps/elapsed.h"
 #endif
@@ -50,6 +51,7 @@ static int body_pause(int next){
 #include "../apps/settings/view.h"
 #include "../apps/window_menus.h"
 #include "../apps/elapsed.h"
+#include "../apps/sandbox.h"
 #include "../apps/store.h"
 #include "../apps/apps.h"
 #include "../windows/frame.h"

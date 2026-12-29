@@ -18,12 +18,19 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 ROOT = Path(__file__).resolve().parent / "release.h"
 PIN = ROOT.parent / "seed" / "elapsed_pin.h"
-MAGIC = b"NCATv1\r\n"
+MAGIC = b"NCATv2\r\n"
 HEADER = struct.Struct("<8sIIQQ")
 ENTRY = struct.Struct("<16sIIIIIIII32s")
-# ID, kind, architecture, required services and hard byte cap. No plug-in drivers.
-APPS = ((b"elapsed", 1, 1, 3, 4096), (b"counter", 2, 0, 0, 2048))
-LIMIT = 256 + sum(row[-1] for row in APPS)
+# ID, kind, architecture, required services and hard byte cap.
+APPS = ((b"elapsed", 1, 1, 3, 4096), (b"counter", 2, 0, 0, 2048),
+        (b"alc255", 3, 0, 0, 32))
+SIGNED = HEADER.size + ENTRY.size * len(APPS)
+PREFIX = SIGNED + 64
+LIMIT = PREFIX + sum(row[-1] for row in APPS)
+# Two reviewed speaker and headphone preview caps. No codec commands.
+PROFILES = {name: struct.pack("<8sIIIIBB6x", b"NHA255v1", 0xa2f08086, 0x04030000,
+                              0x07a31028, 0x10ec0255, speaker, headset)
+            for name, speaker, headset in (("quiet", 30, 20), ("soft", 20, 15))}
 REPO = "https://github.com/terrafirma2026/nativeos/releases/download/"
 HOSTS = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 
@@ -35,6 +42,37 @@ def require(ok, message):
 
 def raw_key(key):
     return key.public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw)
+
+
+def owner_path(path):
+    require(os.name == "nt", "Windows DPAPI is required")
+    path = path.resolve()
+    require(not any((p / ".git").exists() for p in path.parents), "vault must be outside Git")
+    return path
+
+
+def owner_key(path):
+    import win32crypt
+    label, raw = win32crypt.CryptUnprotectData(owner_path(path).read_bytes(), None, None, None, 1)
+    require(label == "NativeOS catalogue v2", "unexpected key purpose")
+    return Ed25519PrivateKey.from_private_bytes(raw)
+
+
+def owner_create(path, root):
+    import win32crypt
+    path = owner_path(path)
+    require(not root.exists() and root.resolve() != path, "choose a new public header")
+    key = Ed25519PrivateKey.generate()
+    raw = key.private_bytes(ser.Encoding.Raw, ser.PrivateFormat.Raw, ser.NoEncryption())
+    # CRYPTPROTECT_UI_FORBIDDEN only. Never set CRYPTPROTECT_LOCAL_MACHINE.
+    blob = win32crypt.CryptProtectData(raw, "NativeOS catalogue v2", None, None, None, 1)
+    with path.open("xb") as f:
+        f.write(blob)
+        f.flush()
+        os.fsync(f.fileno())
+    public = owner_key(path).public_key()
+    require(raw_key(public) == raw_key(key.public_key()), "DPAPI round trip failed")
+    export_root(root, public)
 
 
 def export_root(path, key):
@@ -68,13 +106,13 @@ def build(key, generation, issued, expires, packages):
     return header + key.sign(header) + payload
 
 
-def verify(data, key, now, floor=1):
-    require(256 < len(data) <= LIMIT, "truncated or oversized catalogue")
-    key.verify(data[192:256], data[:192])
+def verify(data, key, now, floor=3):
+    require(PREFIX < len(data) <= LIMIT, "truncated or oversized catalogue")
+    key.verify(data[SIGNED:PREFIX], data[:SIGNED])
     magic, generation, count, issued, expires = HEADER.unpack_from(data)
-    require(magic == MAGIC and count == 2 and generation >= floor, "incompatible or old catalogue")
+    require(magic == MAGIC and count == len(APPS) and generation >= max(3, floor), "incompatible or old catalogue")
     require(0 < issued <= now < expires, "catalogue not yet valid or expired")
-    offset = 256
+    offset = PREFIX
     entries = []
     for i, (name, kind, arch, services, cap) in enumerate(APPS):
         row = ENTRY.unpack_from(data, 32 + i * ENTRY.size)
@@ -84,6 +122,8 @@ def verify(data, key, now, floor=1):
         require(0 < size <= cap and offset + size <= len(data), "invalid app length")
         blob = data[offset:offset + size]
         require(hashlib.sha256(blob).digest() == digest, "payload hash mismatch")
+        if name == b"alc255":
+            require(blob in PROFILES.values(), "unsupported audio profile")
         entries.append((version, digest))
         offset += size
     require(offset == len(data), "trailing bytes")
@@ -122,7 +162,7 @@ def fetch(tag):
         require(encoding == "identity", "unexpected encoding")
         size = response.headers.get("Content-Length")
         if size is not None:
-            require(256 < int(size) <= LIMIT, "invalid release length")
+            require(PREFIX < int(size) <= LIMIT, "invalid release length")
         data = response.read(LIMIT + 1)
         require(len(data) <= LIMIT and (size is None or int(size) == len(data)), "incomplete download")
         return data
@@ -151,10 +191,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT, help="pinned public header from this build")
     commands = parser.add_subparsers(dest="cmd", required=True)
+    owner = commands.add_parser("owner-init", help="create a Windows user DPAPI key and new public header")
+    owner.add_argument("vault", type=Path)
     pin = commands.add_parser("pin", help="write a new public C header from a PEM public key")
     pin.add_argument("public", type=Path)
-    pack = commands.add_parser("pack", help="sign using an offline Ed25519 private PEM")
-    pack.add_argument("--key", type=Path, required=True)
+    pack = commands.add_parser("pack", help="sign with the release owner's Ed25519 key")
+    keys = pack.add_mutually_exclusive_group(required=True)
+    keys.add_argument("--key", type=Path, help="external offline PEM")
+    keys.add_argument("--dpapi", type=Path, help="protected Windows user key")
+    pack.add_argument("--profile", choices=PROFILES, default="quiet")
+    pack.add_argument("--profile-version", type=int, default=1)
     pack.add_argument("--generation", type=int, required=True)
     pack.add_argument("--days", type=int, default=30)
     pack.add_argument("--counter", type=Path, required=True)
@@ -163,8 +209,11 @@ def main():
     get.add_argument("tag")
     for cmd in (pack, get, commands.add_parser("verify")):
         cmd.add_argument("file", type=Path)
-        cmd.add_argument("--minimum", type=int, default=1)
+        cmd.add_argument("--minimum", type=int, default=3)
     args = parser.parse_args()
+    if args.cmd == "owner-init":
+        owner_create(args.vault, args.root)
+        return
     if args.cmd == "pin":
         public = ser.load_pem_public_key(args.public.read_bytes())
         require(isinstance(public, Ed25519PublicKey), "expected Ed25519")
@@ -174,14 +223,15 @@ def main():
     root = read_root(args.root)
     now = int(time.time())
     if args.cmd == "pack":
-        require(1 <= args.days <= 365 and args.generation >= 2, "invalid validity window or generation")
-        key = ser.load_pem_private_key(args.key.read_bytes(), password=None)
+        require(1 <= args.days <= 365 and args.generation >= 3, "invalid validity window or generation")
+        key = owner_key(args.dpapi) if args.dpapi else ser.load_pem_private_key(args.key.read_bytes(), password=None)
         require(isinstance(key, Ed25519PrivateKey) and
                 raw_key(key.public_key()) == raw_key(root), "wrong signing key")
         counter = local(args.counter).replace(b"\r\n", b"\n")
         require(counter.isascii() and b"\x00" not in counter, "expected ASCII C source")
         data = build(key, args.generation, now - 300, now + args.days * 86400,
-                     [(2, pinned_elapsed()), (args.counter_version, counter)])
+                     [(2, pinned_elapsed()), (args.counter_version, counter),
+                      (args.profile_version, PROFILES[args.profile])])
     elif args.cmd == "fetch":
         data = fetch(args.tag)
         now = int(time.time())
@@ -201,7 +251,8 @@ def main():
             previous = verify(old, root, HEADER.unpack_from(old)[3])
             forward(previous, result)
         replace(args.file, data)
-    print(f"Verified generation {result[0]}, Elapsed v{result[1][0][0]}, Counter v{result[1][1][0]}")
+    print(f"Verified generation {result[0]}, Elapsed v{result[1][0][0]}, "
+          f"Counter v{result[1][1][0]}, ALC255 v{result[1][2][0]}")
 
 
 if __name__ == "__main__":

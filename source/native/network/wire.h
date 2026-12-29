@@ -17,6 +17,8 @@ static void put32(UINT8 *s,UINT32 v){ put16(s,v>>16);put16(s+2,v); }
 static UINT32 get32(const UINT8 *s){return ((UINT32)be16(s)<<16)|be16(s+2);}
 static UINT8 direct;
 static UINT32 xid,addr,server,lease;
+typedef struct {UINT32 mask,gateway,dns;} LeaseRoute;
+static LeaseRoute wired_route;
 static const UINT8 broadcast[6]={255,255,255,255,255,255};
 // Independent clients share packet formatting and validation, never leases.
 typedef struct {UINT32 xid,addr,server,lease;} IPv4Lease;
@@ -38,7 +40,7 @@ static UINTN lease_request(UINT8 *tx,int selecting,const UINT8 *mac,UINT8 direct
         *o++=50;*o++=4;put32(o,addr);o+=4;
         *o++=54;*o++=4;put32(o,server);o+=4;
     }
-    *o++=55;*o++=3;*o++=1;*o++=3;*o++=51;*o=255;
+    *o++=55;*o++=4;*o++=1;*o++=3;*o++=6;*o++=51;*o=255;
     return 342;
 }
 static UINTN request(UINT8 *tx,int selecting){
@@ -51,7 +53,8 @@ static int ipv4(const UINT8 *rx,UINTN n,UINT8 protocol){
     UINTN len=be16(ip+2);
     return len>=20 && len+14<=n?(int)len-20:0;
 }
-static int lease_reply(const UINT8 *rx,UINTN n,int selecting,const UINT8 *mac,IPv4Lease *state){
+static int lease_route_reply(const UINT8 *rx,UINTN n,int selecting,const UINT8 *mac,IPv4Lease *state,LeaseRoute *out){
+    LeaseRoute route={0};
     UINT32 xid=state->xid,addr=state->addr,server=state->server;
     int ul=ipv4(rx,n,17);
     const UINT8 *udp=rx+34,*b=rx+42;
@@ -71,18 +74,26 @@ static int lease_reply(const UINT8 *rx,UINTN n,int selecting,const UINT8 *mac,IP
         if(t==53 && count==1)type=b[i];
         if(t==54 && count==4)sid=get32(b+i);
         if(t==51 && count==4)ttl=get32(b+i);
+        if(t==1&&count==4)route.mask=get32(b+i);
+        if(t==3&&count>=4&&!(count%4))route.gateway=get32(b+i);
+        if(t==6&&count>=4&&!(count%4))route.dns=get32(b+i);
         i+=count;
     }
     if(!sid||!b[16]||b[16]>=224||b[16]==127)return 0;
     if(!selecting && type==2){state->server=sid;state->addr=ip;return 1;}
     if(selecting && type==5 && addr==ip && sid==server && ttl>=10){
-        state->server=sid;state->lease=ttl;return 1;
+        state->server=sid;state->lease=ttl;
+        if(out)*out=route;
+        return 1;
     }
     return 0;
 }
+static inline int lease_reply(const UINT8 *rx,UINTN n,int selecting,const UINT8 *mac,IPv4Lease *state){
+    return lease_route_reply(rx,n,selecting,mac,state,0);
+}
 static int dhcp(const UINT8 *rx,UINTN n,int selecting){
     IPv4Lease state={xid,addr,server,lease};
-    if(!lease_reply(rx,n,selecting,mac,&state))return 0;
+    if(!lease_route_reply(rx,n,selecting,mac,&state,&wired_route))return 0;
     server=state.server;addr=state.addr;lease=state.lease;return 1;
 }
 // Only answer ARP for this lease and unicast ICMP echo. No command handler.

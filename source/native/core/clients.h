@@ -94,6 +94,7 @@ static void power_service(void){
         return;
     }
     elapsed_quiesce();
+    sandbox_stop();
     power_active=POWER_CLOSING;
 }
 
@@ -107,6 +108,11 @@ static inline int desktop_needs_io(void){
 static inline void desktop_service(void){
     if(desktop_job.run){desktop_progress();return;}
     if(painting){desktop_resume();return;}
+    if(web_length&&!store_busy&&ws_idle()){
+        if(task_start_pages(&desktop_job,&desktop_job,web_commit,32))return;
+        web_length=0;
+        web_info("Update cancelled. Insufficient RAM to verify the catalogue.");
+    }
     if(desktop_needs_io()&&
        task_start_pages(&desktop_job,&desktop_job,desktop_tick,32))return;
     desktop_tick();

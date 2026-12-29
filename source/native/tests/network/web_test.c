@@ -1,0 +1,77 @@
+// Offline coverage of the outbound Ethernet path and fixed HTTP framing.
+#include <stdio.h>
+#include <assert.h>
+#include "network/https/response.h"
+typedef uint8_t UINT8;
+typedef uint16_t UINT16;
+typedef uint32_t UINT32;
+typedef uint64_t UINT64;
+typedef size_t UINTN;
+#include "network/wire.h"
+static uint8_t tx[1514],rx[1514];
+static uint64_t tick,hz=1000;
+static uint64_t ticks(void){return tick;}
+static int tick_before(uint64_t a,uint64_t b){return (int64_t)(a-b)<0;}
+static unsigned sends;
+static uint8_t *tx_buffer(void){return tx;}
+static int send(size_t n){assert(n==42);sends++;return 1;}
+#include "network/web_route.h"
+static void route_test(void){
+    addr=0x0a00020f;mac[0]=2;mac[5]=15;
+    assert(!web_network());
+    wired_route=(LeaseRoute){0xffffff00,0x0a000202,0x0a000203};
+    assert(web_network()&&lab_web_route(wired_route.dns,0)==0);
+    assert(sends==1&&get32(tx+38)==wired_route.dns);
+    assert(!lab_web_route(wired_route.dns,0)&&sends==1);
+    memcpy(rx,tx,42);cp(rx,mac,6);cp(rx+32,mac,6);rx[11]=3;cp(rx+22,rx+6,6);
+    put16(rx+20,2);put32(rx+28,wired_route.dns);put32(rx+38,addr+1);
+    assert(!web_input(rx,42)&&!outbound.ready);
+    put32(rx+38,addr);assert(!web_input(rx,42)&&outbound.ready);
+    assert(lab_web_route(wired_route.dns,0)==1);
+    tx[14]=0x45;tx[23]=17;put32(tx+26,addr);put32(tx+30,wired_route.dns);
+    put16(tx+34,60000);put16(tx+36,53);assert(web_output(tx,28));
+    cp(rx,mac,6);rx[11]=2; // Resolver returns through a different router.
+    put16(rx+12,0x800);zero(rx+14,20);rx[14]=0x45;rx[23]=17;
+    put16(rx+16,48);put32(rx+26,wired_route.dns);put32(rx+30,addr);
+    put16(rx+24,checksum(rx+14,20,0));put16(rx+34,53);put16(rx+36,60000);
+    assert(web_input(rx,62)==48);rx[37]++;assert(!web_input(rx,62));rx[37]--;
+    rx[6]|=1;assert(!web_input(rx,62));
+    assert(!lab_web_route(0xc0000201,54321)&&get32(tx+38)==wired_route.gateway);
+    assert(!web_output(tx,40));
+    for(int i=0;i<2;i++){tick+=hz;assert(!lab_web_route(0xc0000201,54321));}
+    tick+=hz;assert(lab_web_route(0xc0000201,54321)==-1&&sends==4);
+    assert(lab_web_route(0x7f000001,1234)==-1);
+    assert(lab_web_route(0xe0000001,1234)==-1);
+    assert(lab_web_route(0x0a0002ff,1234)==-1);
+    wired_route.mask=0xff00ffff;assert(!web_network());
+}
+static void headers_test(void){
+    static const char h[]="HTTP/1.1 200 OK\r\nOther: abc\r\ncOntent-LenGth: 336\r\n\r\n";
+    unsigned n=sizeof h-1+336;
+    uint8_t raw[600]={0};
+    memcpy(raw,h,sizeof h-1);
+    for(unsigned i=1;i<n;i++){
+        WebBody b={0};
+        assert(!web_bytes(&b,raw,i));
+        assert(web_bytes(&b,raw+i,n-i)==1);
+        assert(b.length==336&&b.offset==sizeof h-1);
+        assert(web_bytes(&b,raw,1)<0);
+    }
+    const char *bad[]={
+        "HTTP/1.1 301 Moved\r\nContent-Length: 336\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 336\r\nContent-Length: 336\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 336\r\nTransfer-Encoding: chunked\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 336\r\nContent-Encoding: gzip\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 99999999999\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: +336\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n",
+        "HTTP/1.1 200 OK\r\n\r\n"
+    };
+    for(unsigned i=0;i<sizeof bad/sizeof *bad;i++){
+        WebBody b={0};assert(web_bytes(&b,(const uint8_t *)bad[i],strlen(bad[i]))<0);
+    }
+}
+int main(void){
+    route_test();headers_test();
+    puts("PASS ARP retries, asymmetric DNS return, source port checks and fragmented HTTPS responses");
+}

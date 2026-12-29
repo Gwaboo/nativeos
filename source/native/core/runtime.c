@@ -24,6 +24,11 @@ int memcmp(const void *x,const void *y,size_t n){
     for(size_t i=0;i<n;i++)if(a[i]!=b[i])return a[i]-b[i];
     return 0;
 }
+size_t strlen(const char *s){
+    const char *p=s;
+    while(*p)p++;
+    return (size_t)(p-s);
+}
 char *strchr(const char *s,int ch){
     do{if(*s==(char)ch)return (char *)s;}while(*s++);
     return NULL;

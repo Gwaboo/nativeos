@@ -1,136 +1,148 @@
 # Native Store
 
-Open **Store** to install Elapsed or Counter from the offline catalogue. **Open**
-starts Elapsed and **Edit** opens the Counter source in Notepad. Running timers
-keep their version until closed. Removing Elapsed restores the built-in version.
-Save your own source and documents outside `/workspace/.native-apps`. A Live
-session uses a RAM workspace, so copy out anything you intend to keep before
-rebooting.
+Open **Store** to install Elapsed, Counter or the Dell ALC255 audio profile
+from the offline catalogue. **Open** starts Elapsed and **Edit** opens Counter
+in Notepad. Running timers keep their version until closed. Removing Elapsed
+restores the built-in version. Keep your documents outside `/workspace/.native-apps`.
+Live sessions use RAM, so copy out anything you want to keep before rebooting.
 
-## Import an update
+## Install an update
 
-Copy the single binary file `native.cat` to the root of a USB drive, or upload it
-to `/workspace/native.cat` over an already configured SFTP connection. Choose
-**Import** or press **R**. The Store checks `/usb/native.cat` first and can read
-it from read-only media. An invalid USB file blocks that import. Remove the
-drive before importing from Workspace. After verification, choose **Install**
-or **Update** for each app. Imports do not activate new app versions by themselves.
+Use **Download** or press **U** on builds with online refresh enabled.
+For an offline transfer, copy the single `native.cat` file to the root of a
+USB drive, or upload it to `/workspace/native.cat` via an existing SFTP session.
+Choose **Import** or press **R**. The Store checks `/usb/native.cat` first and
+supports read-only media. If the USB file is invalid, remove it before importing
+from Workspace. After verification, choose **Install** or **Update** for each
+item. Downloading a catalogue leaves the installed versions unchanged.
 
-The local Console and authenticated SSH command sessions support the same operations.
+The local Console and authenticated SSH sessions support the same packages.
+`store refresh` reads the USB or Workspace file.
 
 ```text
 store list
 store refresh
 store install elapsed
 store install counter
-store update counter
-store remove elapsed
+store install alc255
+store update alc255
+store remove alc255
 ```
 
-The optional portable boot download uses firmware HTTPS to request
-`https://terrafirma2026.github.io/nativeos/catalog/native.cat`. It depends on
-firmware networking and an active Pages deployment. The input goes through
-the same Store checks as a local import. The local **Import** action and
-`store refresh` read files only.
+The **Sound** button opens audio settings. The ALC255 profile takes effect
+on the next preview on matching hardware. It only reduces preview levels above
+the chosen limit. Removing the profile restores the standard preview behavior.
 
-## Verify or fetch a specific release on a host
+## Verify or fetch a tagged release on a host
 
-Run from `source/native` with Python 3.10+ and the `cryptography` package.
-Use the matching OS source revision or supply its trusted public header
-with `--root FILE` before the subcommand. Choose a tag that actually has
-a `native.cat` release asset and an independently known minimum generation.
-Keep the staging directory across downloads to retain the previous version
-checks. The example uses shell variables supplied by the operator.
+Run from `source/native` with Python 3.10+ and `cryptography`. Use the trusted
+source revision for the OS or supply its public header with `--root FILE`
+before the subcommand. Choose a tag with a `native.cat` release asset and a
+minimum generation from a trusted release announcement. Keep the staging
+directory across downloads for comparison with the last accepted version.
 
 ```sh
-python3 -B packages/catalog.py verify packages/seed/native.cat --minimum 2
+python3 -B packages/catalog.py verify packages/seed/native.cat --minimum 3
 python3 -B packages/catalog.py fetch "$TAG" "$STAGING/native.cat" --minimum "$MIN_GENERATION"
 python3 -B packages/catalog.py verify "$STAGING/native.cat" --minimum "$MIN_GENERATION"
 ```
 
-`fetch` requests `https://github.com/terrafirma2026/nativeos/releases/download/<tag>/native.cat`
-using host TLS validation. It limits redirects to the listed GitHub HTTPS hosts,
-bounds the response to 6,400 bytes, checks the signed metadata, current time,
-digests and reviewed Elapsed v2 bytes, then replaces the output in the same
-directory. A failed check leaves the prior file in place. An existing signed
-catalogue adds generation and immutable-version checks even after expiry.
-For a new destination, `--minimum` supplies the rollback floor. The host does
-not compile Counter. The device validates it before accepting a catalogue.
-A checked-in copy under `docs/catalog` does not establish availability on
-Pages or GitHub Releases.
+`fetch` uses `https://github.com/terrafirma2026/nativeos/releases/download/<tag>/native.cat`
+with host TLS validation. It restricts redirects to the listed GitHub HTTPS
+hosts, reads at most 6,513 bytes to detect overflow and rejects bundles larger
+than 6,512 bytes. It checks signed metadata, freshness, digests, reviewed
+Elapsed bytes and the profile schema before replacing the local output.
+An existing signed file provides a generation and version floor even after
+expiry. The device also validates Counter with its bounded C compiler.
+The portable boot path can use firmware HTTPS to request the Pages mirror
+at `https://terrafirma2026.github.io/nativeos/catalog/native.cat` when available.
+Publication to Pages and GitHub Releases is a separate release step.
 
-## Trust and limits
+## Trust and compatibility
 
-The bundled bootstrap catalogue is generation 2, with Elapsed v2 and Counter v1.
-Its validity starts at 2026-01-01 00:00 UTC and ends just before 2029-01-01
-00:00 UTC. Set the machine clock correctly. A missing clock, future issue time
-or expired catalogue prevents fresh import and installation. Verified installed
-apps can still open after expiry.
+Native 21.1 ships generation 3 with Elapsed v2, Counter v1 and ALC255 v1.
+The seed is valid from January 1, 2026 UTC until January 1, 2029 UTC, exclusive.
+A missing clock, future issue time or expired catalogue prevents fresh import
+and installation. Verified installed packages remain usable after expiry.
 
-**The bootstrap private key was discarded.** Only its Ed25519 public key is in
-`packages/release.h`. There is no second live signing key, private key on the
-ISO or fallback signer. An image built with this bootstrap key cannot accept a newly
-signed catalogue from a different owner. Deploy a rebuilt, trusted OS image
-with an owner public key before distributing owner-signed updates. Key rotation
-also requires an image update.
+Native 21.0 has a separate bootstrap public key. Its signing key was discarded.
+Its original catalogue is archived as `docs/catalog/native-21.0.cat`. To use
+it on 21.0, rename a copy to `native.cat` before importing. Native 21.1 accepts
+existing 21.0 receipts only for the exact archived manifest and rechecks the
+app bytes. The old key cannot authorize downloads. Install the 21.1 OS image
+to use new catalogues. Future owner key changes also require an image update.
 
-Each bundle contains a 192-byte manifest, a 64-byte Ed25519 signature over it
-and two payloads in fixed order. The manifest specifies the generation, validity
-window, versions, sizes, SHA-256 hashes, app kinds, architecture, ABI, required
-services and dependency policy. The device checks all of these. It accepts only
-two identifiers and no dependencies.
+NCATv2 contains a 272-byte manifest, a 64-byte Ed25519 signature over it and
+three payloads in fixed order. The device checks the generation, dates, versions,
+sizes, SHA-256 hashes, package kinds, architecture, ABI, required services and
+zero dependencies.
 
-* `elapsed` is an x86-64 object of up to 4,096 bytes. The device requires a
-  byte-for-byte match to the appropriate built-in object or the independently
-  reviewed v2 pin in `packages/seed/elapsed_pin.h`. The host packer always uses
-  this v2 pin so a compiler change cannot change the published bytes. A new
-  executable needs review, new pins and a corresponding OS build.
-* `counter` is up to 2,048 bytes of source for the bounded C evaluator. Signing
-  a catalogue cannot authorize arbitrary ELF files, native drivers or new services.
+* `elapsed` contains up to 4,096 bytes of x86-64 object code. The device requires
+  a byte-for-byte match to the appropriate built-in object or the reviewed v2
+  pin in `packages/seed/elapsed_pin.h`. The packer always uses that v2 pin.
+  A new executable needs independent approval, new pins and a new image.
+* `counter` contains up to 2,048 bytes of C source for the bounded evaluator.
+* `alc255` is exactly 32 bytes. The record starts with `NHA255v1`, then four
+  little-endian 32-bit IDs for Intel HDA `a2f08086`, class `04030000`, Dell
+  subsystem `07a31028` and codec `10ec0255`. Two bytes give speaker and
+  headphone caps, followed by six zero bytes. The only allowed pairs are
+  `quiet` (30%, 20%) and `soft` (20%, 15%). The built-in driver independently
+  checks the controller, class, codec, five-pin combo wiring and selected
+  output pin (`14` or `21` hex). Other devices, line output, USB and microphone
+  capture are unchanged. The record provides no commands, registers, executable
+  code, firmware, addresses or DMA settings. Installation cannot start audio.
 
 The Store stages, closes and reads back files before activation. It alternates
-catalogue copies and signed-manifest receipts under `/workspace/.native-apps`.
-At startup it chooses the most recent intact installed version it can verify.
-Removal records the change first and only unlinks an exact match to the active
-payload. Edited copies, unrelated files and older inactive versions may remain.
-This recovery scheme cannot prevent loss of a damaged FAT volume or rollback
-by someone who can reset the workspace and clock. Maintain separate backups.
+catalogue copies and receipts containing signed manifests under
+`/workspace/.native-apps`. Startup recovers the newest intact installation
+it can verify. A newer signed receipt with a damaged payload still sets a
+rollback floor. Removal records the change before unlinking the exact active
+payload. Edited copies, user files and older inactive versions may remain.
+Resetting the workspace and clock can defeat local rollback history. Keep
+separate backups, particularly for FAT volumes.
 
-## Set up an owner release
+## Issue a subsequent release
 
-Do this **before** shipping the first owner image. Generate the key once on an
-isolated signing host. Set `VAULT` to a protected directory outside the checkout
-and `STAGING` to an empty output directory. The packer reads an unencrypted
-Ed25519 PEM, so protect and back up the vault offline. Never copy the private
-key to the source tree, build service, release assets or ISO.
+Use the existing owner signing account. The Windows helper needs `pywin32`
+and `cryptography`. The signer file is protected by
+[Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata)
+in current-user scope. Keep it outside Git with access limited to that user.
+Protect the Windows profile and its recovery material. The encrypted file
+alone may be unusable after losing the user profile or moving to another PC.
+Code running as that user can request decryption. Run only reviewed tools on
+the signing host. Neither the private key nor the DPAPI file belongs in the
+repository, ISO, release assets or CI.
 
-```sh
-set -eu
-umask 077
-test ! -e "$VAULT/catalogue.pem"
-openssl genpkey -algorithm ED25519 -out "$VAULT/catalogue.pem"
-openssl pkey -in "$VAULT/catalogue.pem" -pubout -out "$VAULT/catalogue-public.pem"
-python3 -B packages/catalog.py --root "$STAGING/release.h" pin "$VAULT/catalogue-public.pem"
-python3 -B packages/catalog.py --root "$STAGING/release.h" pack \
-  --key "$VAULT/catalogue.pem" --generation 2 --days 90 \
-  --counter dev/examples/counter.c --counter-version 1 "$STAGING/native.cat"
-python3 -B packages/catalog.py --root "$STAGING/release.h" verify "$STAGING/native.cat" --minimum 2
+In PowerShell, set `$Vault` to the existing protected file and `$Stage` to an
+empty output directory. This example issues generation 4 with the softer
+audio preset and unchanged app bytes. Seed the output with the last released
+catalogue so the tool can check generation and version history.
+
+```powershell
+$Out = Join-Path $Stage 'native.cat'
+if (Test-Path -LiteralPath $Out) { throw 'Select a fresh staging directory' }
+Copy-Item -LiteralPath packages/seed/native.cat -Destination $Out
+python -B packages/catalog.py pack --dpapi $Vault --generation 4 --days 90 --counter dev/examples/counter.c --counter-version 1 --profile soft --profile-version 2 $Out
+if ($LASTEXITCODE) { throw 'Signing failed' }
+python -B packages/catalog.py verify $Out --minimum 4
+if ($LASTEXITCODE) { throw 'Verification failed' }
 ```
 
-Transfer only the public `release.h` and signed `native.cat` to the build host.
-Confirm the public key through a trusted channel. Replace `packages/release.h`
-and `packages/seed/native.cat` with those files, and copy the same catalogue
-bytes to `../../docs/catalog/native.cat`. Run the checks below and test the
-resulting image before distribution.
+For later releases advance the generation even for validity renewals. Keep
+published versions immutable and increment the corresponding version on
+every payload change. Choose 1–365 days of validity. Keep the example and
+expected result test in sync if changing Counter. Update `packages/seed/native.cat`
+and `../../docs/catalog/native.cat` with identical verified bytes. Run the
+checks below and test the image before releasing the file as `native.cat`.
 
-For each later release, retain the same owner key and public header. Run only
-the `pack` and `verify` steps with a higher generation, including for a validity
-renewal. Keep the last signed catalogue at the output path for comparison.
-Increment `--counter-version` when changing the source, update the example and
-its expected test result together, and keep previously published versions
-immutable. Pack accepts 1–365 days of validity. Publish the verified file as
-`native.cat` on the selected release and mirror it in the Pages deployment.
-Neither the packer nor the checks publish files.
+**Only for a new independent owner**, generate a new protected file and public
+header once with `python -B packages/catalog.py --root "$Stage/release.h" owner-init "$Vault"`.
+This refuses to overwrite existing files. Use `--root "$Stage/release.h"`
+for packing and verification, and a fresh destination for the first catalogue.
+Verify the public header through a trusted channel before incorporating it in
+`packages/release.h` and rebuilding the OS. Independent offline PEM signers
+can use `pin` with their public PEM and `pack --key` on that offline host.
+The Windows helper does not export a plaintext private key.
 
 ## Local checks
 
@@ -141,6 +153,7 @@ bash packages/check.sh
 The suite builds the local app objects and Rust verifier, compares the seed and
 Pages copy, and tests the Store under ASan and UBSan in a temporary workspace.
 Download responses are mocked and test signing keys exist only in memory.
-To check the SSH command path on a Linux host with TUN and network namespace
-permissions, run `unshare --net bash services/console/check.sh` after building
-the same release library. The SSH harness uses an isolated test server.
+The main native checks also exercise simulated audio hardware and Store UI
+actions. On a Linux host with TUN and network namespace permissions, run
+`unshare --net bash services/console/check.sh` after building the same release
+library to check the SSH command path in an isolated network namespace.

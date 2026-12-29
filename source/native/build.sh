@@ -9,7 +9,12 @@ mkdir -p "$D"
 bash version.sh "$D"
 bash apps/build.sh "$D"
 profile=()
-if [[ ${NATIVE_PORTABLE:-0} == 1 ]]; then profile=(-DNATIVE_PORTABLE=1); fi
+if [[ ${NATIVE_TINYCC:-1} == 1 ]]; then
+    bash dev/tiny/build.sh "$D"
+    profile+=(-DNATIVE_TINYCC=1)
+fi
+bash network/https/build.sh "$D"
+if [[ ${NATIVE_PORTABLE:-0} == 1 ]]; then profile+=(-DNATIVE_PORTABLE=1); fi
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/build/cargo}"
 export RUSTFLAGS="-Cno-redzone=y -Crelocation-model=pic -Cforce-frame-pointers=y"
 cargo build --manifest-path services/console/Cargo.toml --locked --release
@@ -32,7 +37,7 @@ gcc "${profile[@]}" -I. -I"$D" -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -ffrees
   -fno-stack-protector -fno-stack-check -mno-red-zone -maccumulate-outgoing-args \
   -Wall -Wextra -Werror -O3 -g -c "$name.c" -o "$D/$name.o"
 ld -nostdlib -znocombreloc -T "$L/elf_x86_64_efi.lds" -shared -Bsymbolic \
-  --gc-sections --no-undefined --wrap=memcpy "$L/crt0-efi-x86_64.o" "$D/$name.o" "$D/runtime.o" "$D/stack.o" "$D/speed.o" "$D/worker.o" "$D/simd.o" "$D/irq.o" "$D/ff.o" "$D/workspace.o" "$D/nt.o" "$CARGO_TARGET_DIR/release/liblabconsole.a" -L"$L" -lefi -lgnuefi -o "$D/$name.so"
+  --gc-sections --no-undefined --wrap=memcpy "$L/crt0-efi-x86_64.o" "$D/$name.o" "$D/runtime.o" "$D/stack.o" "$D/speed.o" "$D/worker.o" "$D/simd.o" "$D/irq.o" "$D/ff.o" "$D/workspace.o" "$D/nt.o" "$CARGO_TARGET_DIR/release/liblabconsole.a" "$D/https.o" "$D/libbearssl.a" -L"$L" -lefi -lgnuefi -o "$D/$name.so"
 # Keep the full symbols in native.so for debugging, outside the boot image.
 objcopy --strip-all -j .text -j .sdata -j .data -j .dynamic -j .dynsym -j .rel -j .rela -j .reloc \
   -j .rodata -j .dynstr --output-target=efi-app-x86_64 "$D/$name.so" "$D/$name.efi"

@@ -28,8 +28,9 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     provisioned=read_keys(loaded);
 #endif
     EFI_PHYSICAL_ADDRESS stack=0;
-    if(provisioned && !EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,2048,&stack)))
-        stack_top=(void *)(UINTN)(stack+2048*4096);
+    UINTN net_pages=provisioned?2048:128;
+    if(!EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,net_pages,&stack)))
+        stack_top=(void *)(UINTN)(stack+net_pages*4096);
 #ifdef NATIVE_PORTABLE
     if(!portable_live())storage_prepare(loaded);
 #else
@@ -48,7 +49,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     // Explicit Native allocations only. Do not charge firmware reservations
     // or hardware address holes as RAM consumed by Native.
     boot_pages=app_pages+wall_pages+(canvas_bytes()+4095)/4096+sizeof(Area)/4096+
-               (loaded?(loaded->ImageSize+4095)/4096:0)+(stack_top?2048:0)+
+               (loaded?(loaded->ImageSize+4095)/4096:0)+(stack_top?net_pages:0)+
                (nv.dma?sizeof(*nv.dma)/4096:0)+(speed_pages[2]?3:0);
     EFI_MEMORY_DESCRIPTOR *map=NULL;
     UINTN bytes=0,k=0,ds=0;UINT32 ver=0;

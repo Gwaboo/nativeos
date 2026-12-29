@@ -216,6 +216,10 @@ int main(int argc,char **argv){
     puts("PASS shared menu bar, window caption, Alt mnemonics, keyboard traversal, pointer switching and commands");
     note_reset();
     for(int i=0;i<APPS;i++)nav_open(i);
+    // Include the maximum public text surface of an independent app.
+    memset(sandbox_view.title,'W',sizeof sandbox_view.title-1);
+    for(unsigned i=0;i<NAPP_ROWS;i++)memset(sandbox_view.line[i],'i',NAPP_TEXT);
+    sandbox_view.maximum=sandbox_view.level=UINT32_MAX;
     folder.count=DESK_FILES;
     for(int k=0;k<DESK_FILES;k++){
         folder.items[k].dir=1;

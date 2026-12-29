@@ -45,6 +45,9 @@ void lab_fault(void) __attribute__((noreturn));
 void lab_fault(void){stop("Console stopped. Power cycle for Windows.");}
 
 #include "network/return_path.h"
+#include "network/web_route.h"
+static unsigned web_online,web_active,web_pending;
+void lab_web_finish(unsigned failure);
 static int engine_dispatch(void);
 void lab_wait(uint64_t tcp_us);
 // Only the current executor frame can register a transport callback.
@@ -72,6 +75,7 @@ int lab_read(const UINT8 **dst){
     if(!n)return 0;
     if(dst){
         int len=tcp_input(packet,n);
+        if(!len&&web_active)len=web_input(packet,n);
         if(len){*dst=packet+14;return len;}
     }
     UINTN ans=respond(packet,n);
@@ -90,7 +94,7 @@ UINT8 *lab_tx(void){
     return buf?buf+14:NULL;
 }
 void lab_send(UINTN n){
-    if(tcp_output(ring->out[wr],n))send(n+14);
+    if(tcp_output(ring->out[wr],n)||(web_active&&web_output(ring->out[wr],n)))send(n+14);
 }
 extern void on_stack(UINT32 ip,const UINT8 *keys,const UINT64 *seed,void *top);
 static void online_loop(void){
@@ -101,8 +105,11 @@ static void online_loop(void){
     // A fast DHCP server can reply before disk validation and worker
     // startup finish. Continue servicing packets until commands are safe.
     while(boot_loading&&lab_read(NULL)>=0)lab_wait(200000);
-    if(!session_ended&&!power_active&&provisioned&&stack_top&&new_seed(seed)){
-        on_stack(addr,console_keys,seed,stack_top);
+    if(!session_ended&&!power_active&&stack_top&&new_seed(seed)){
+        web_online=1;
+        on_stack(addr,provisioned?console_keys:NULL,seed,stack_top);
+        web_online=0;
+        if(web_pending||web_active)lab_web_finish(3);
         for(int i=0;i<4;i++)((volatile UINT64 *)seed)[i]=0;
     }
     if(tx_blocked)tx_resume();

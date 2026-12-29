@@ -16,17 +16,19 @@ The [event engine](source/native/core/ENGINE.md) runs the desktop and device eve
 
 NativeOS discovers devices at boot. The desktop works offline. Current [drivers](source/native/drivers) include xHCI for USB, Realtek RTL8168H Ethernet and NVMe storage. The Dell OptiPlex 3050 is the reference PC for hardware measurements.
 
-## Try the 21.0 preview
+## Try the 21.1 preview
 
 Boot the [portable image](source/native/media/README.md) in a UEFI virtual machine. Press Enter or wait eight seconds for **Run Live**. The desktop works offline in a 32 MiB RAM workspace. Live changes disappear at shutdown. The optional installer only accepts a dedicated, empty FAT32 EFI partition labelled NATIVEOS on a compatible NVMe drive. Leave existing Windows partitions alone.
 
 Open **Start → Store**. Install and open Elapsed, then launch a second timer from Start. Install **Counter**, choose **Edit** and press **F5** in Notepad. The program sums 1 through 10 and returns 55. Change 10 to 20 and run it again for 210.
 
-The [Store](source/native/packages/README.md) accepts a signed two-app catalogue. Executable objects must also match a reviewed build. Notepad supports a [bounded subset of C](source/native/dev/README.md). The image is unsigned and experimental. General third-party applications and downloadable drivers still require isolation.
+Choose **Run → Run with TinyCC** in Notepad to compile C on the PC. The [compiler and its output](source/native/dev/README.md) run in a bounded RV64 guest with 4 MiB of temporary memory. For a windowed app, press **F3** and enter `app example`. Use `app edit` to change the countdown and [save your own app](source/native/apps/README.md).
+
+With wired Ethernet online, press **U** inside Store to [download a catalogue](source/native/network/https/README.md). The signed [Store](source/native/packages/README.md) offers Elapsed, Counter and an ALC255 audio profile. Each update requires an explicit install. Native executable objects must match a reviewed build. Downloaded audio settings apply only to matching hardware. The EFI image is unsigned and experimental.
 
 ## Build and test
 
-On x86-64 Linux or WSL, install GNU-EFI, GCC, binutils, Rust, Cargo, Python 3 and file. The [setup guide](GUIDE.md) lists the ISO dependencies. Run from the repository root.
+On x86-64 Linux or WSL, install GNU-EFI, GCC, binutils, Clang with RV64 support, LLD, LLVM, make, Rust, Cargo, Python 3, cryptography, CA certificates and file. The [setup guide](GUIDE.md) lists the ISO dependencies. Run from the repository root.
 
 ```sh
 bash source/native/check.sh

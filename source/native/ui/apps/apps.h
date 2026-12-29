@@ -37,6 +37,13 @@ static const WindowView apps[APPS]={
     [APP_ELAPSED2]={
         .name="Elapsed 2",.color=0x81b9ff,.initial={792,270,422,254},
         .menus=&utility_menus,.body=draw_elapsed_second
+    },
+    [APP_SANDBOX]={
+        .name="Local app",.color=0x88dbff,.initial={368,152,734,472},
+        .menus=&utility_menus,.body=draw_sandbox,.title=sandbox_title,
+#ifdef NATIVE_TIMER_H
+        .key=sandbox_key,.close=sandbox_close
+#endif
     }
 };
 static void apps_start(void){

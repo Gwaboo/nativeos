@@ -122,13 +122,24 @@ class Guest:
         start=self.screen(self.medium+"-elapsed")
         time.sleep(1.2)
         assert start!=self.screen(self.medium+"-elapsed2"), "Elapsed did not redraw"
-        self.key("ctrl-w","down","i")
+        self.key("ctrl-w","up","i")
+        time.sleep(.6)
+        self.screen(self.medium+"-audio")
+        self.key("up","i")
         time.sleep(.65)
         self.key("ret","f5")
         time.sleep(.4)
         self.screen(self.medium+"-counter")
+        self.key("ret","alt-r","down","ret")
+        time.sleep(2)
+        self.screen(self.medium+"-tinycc")
         # Dismiss the run result and explicitly discard the unsaved sample.
         self.key("ret","ctrl-w","ret")
+        if self.medium=="live":
+            self.key("f3",*"app","spc",*"example","ret")
+            time.sleep(1.2)
+            self.screen("live-sandbox")
+            self.key("spc","esc")
     def shutdown(self):
         self.key("meta_r","end","ret","right","ret")
         assert self.q.wait(timeout=12)==0
@@ -207,12 +218,14 @@ def check(root):
     # Compare with the distribution object. The local compiler can generate
     # different valid code for the same source.
     seed=pathlib.Path("packages/seed/native.cat").read_bytes()
-    boundary=256+int.from_bytes(seed[76:80],"little")
-    assert 256<boundary<len(seed)
-    for name,content in (("counter/v1/counter.c",seed[boundary:]),
-                         ("elapsed/v2/elapsed.o",seed[256:boundary])):
+    boundary=336+int.from_bytes(seed[76:80],"little")
+    counter_end=boundary+int.from_bytes(seed[156:160],"little")
+    assert 336<boundary<counter_end<len(seed)
+    for name,content in (("counter/v1/counter.c",seed[boundary:counter_end]),
+                         ("elapsed/v2/elapsed.o",seed[336:boundary]),
+                         ("alc255/v1/preview.dat",seed[counter_end:])):
         assert run("mtype","-i",vol,"::workspace/.native-apps/"+name)==content
-    print("PASS both Store installations verified against original bytes",flush=True)
+    print("PASS all three Store installations verified against original bytes",flush=True)
     with Guest(root,disk,"installed") as g:
         g.desktop()
         g.open_store()

@@ -50,7 +50,7 @@ This milestone tests both sides of the design. The desktop gives the app a windo
 | 3 | First independently built, trusted local app | Launch, stop and replace Elapsed from local storage with the same interface. The running EFI image and boot settings stay unchanged. |
 | 4–8 | Packages, distribution and development tools | Follow the gates below. Each step must work with its network source unavailable. |
 
-The host and disposable VM tests cover different parts of these gates. The two timer windows, Store, pinned local loader, device inventory, portable boot path and a constrained C compiler are implemented. Physical Dell timing, third-party code isolation and a general package or driver ecosystem remain open.
+The host and disposable VM tests cover different parts of these gates. The two timer windows, Store, pinned local loader, device inventory, portable boot path and a constrained C compiler are implemented. Local third-party apps and TinyCC programs run under interpreters. Physical Dell timing, isolated native machine code and general driver packages remain open.
 
 ## What the proof established
 
@@ -140,15 +140,15 @@ Start with trusted, locally built code in a disposable VM. Current shared privil
 
 ### Phase 4 · Offline package management
 
-**Start → Store** lists Elapsed and Counter. The first row is selected by default. Use Up or Down to change rows, **I** to install or update, **Enter** to open, **Delete** to remove, and **R** to import a signed catalogue from `/usb/native.cat` or `/workspace/native.cat`. A running timer keeps its original version until close. Close an existing window to free a slot before testing a replacement. Counter opens an editable scratch copy in Notepad.
+**Start → Store** lists Elapsed, Counter and the signed ALC255 audio profile. The first row is selected by default. Use Up or Down to change rows, **I** to install or update, **Enter** to open, **Delete** to remove, and **R** to import a signed catalogue from `/usb/native.cat` or `/workspace/native.cat`. A running timer keeps its original version until close. Close an existing window to free a slot before testing a replacement. Counter opens an editable scratch copy in Notepad.
 
 The [offline store](../packages/store.h) stages versioned files under `/workspace/.native-apps`, reads them back and writes alternating receipts. Recovery checks each candidate before activating it. Signing a catalogue cannot extend the executable allowlist. The local Console supports `store list`, `store refresh`, `store install elapsed`, `store update elapsed` and `store remove elapsed`. The same verbs accept `counter`.
 
 ### Phases 5–6 · Online distribution and store
 
-The [source mirror](../../../.github/workflows/mirror-main.yml) and [draft release](../../../.github/workflows/native-preview.yml) have separate triggers. The [catalogue tools](../packages/README.md) verify a specific GitHub release asset. The Pages and ISO copies of the catalogue must match. The 21.0 preview trusts a bootstrap public key. An owner build must use its own public key before publishing independently signed updates.
+The [source mirror](../../../.github/workflows/mirror-main.yml) and [draft release](../../../.github/workflows/native-preview.yml) have separate triggers. The [catalogue tools](../packages/README.md) verify a specific GitHub release asset. The Pages and ISO copies of the catalogue must match. Version 21.1 pins an owner public key. The signing file stays outside Git. Existing 21.0 receipts are accepted only with an exact match to the archived signed manifest.
 
-The optional U key uses [UEFI HTTP over HTTPS](../boot/catalogue.h) before handoff. The desktop verifies the signed catalogue after storage starts and keeps local apps available offline. A post-handoff DNS and TLS client, driver packages, a general dependency resolver and automatic OS updates remain future work.
+The optional U key uses [UEFI HTTP over HTTPS](../boot/catalogue.h) before handoff. The desktop verifies the signed catalogue after storage starts and keeps local apps available offline. Press U in Store for an independent [post-handoff DNS and TLS download](../network/https/README.md). Audio profiles are data for the built-in driver. General executable driver packages, dependency resolution and automatic OS replacement remain out of scope for 21.1.
 
 ### Phase 7 · Live or installed
 
@@ -156,7 +156,7 @@ The [portable image](../media/README.md) starts offline with a RAM workspace. In
 
 ### Phase 8 · Native development
 
-Notepad's [C subset](../dev/README.md) compiles the current document to bounded interpreter instructions. Choose **Run → Run C subset** or press F5. The independent Elapsed build still uses a workstation compiler. General native compilation and execution would require an isolation boundary.
+Notepad's [C subset](../dev/README.md) compiles the current document to bounded interpreter instructions. Choose **Run → Run C subset** or press F5. Select **Run → Run with TinyCC** for the [isolated RV64 compiler](../dev/tiny/README.md). The compiler and its output run entirely on the target. The [local app interpreter](../apps/README.md) provides bounded window, keyboard and timer access. Pinned x86-64 Elapsed builds still use a workstation compiler.
 
 ## Reproduce the proof
 

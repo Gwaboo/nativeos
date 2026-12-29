@@ -1,6 +1,25 @@
 // One 48 kHz, 16-bit stereo stream in each direction. Reuse the DMA
 // allocation until reset, even after a device timeout.
 enum { HA_PAGES=14, HA_OUT=4096, HA_SILENCE=9*4096, HA_IN=10*4096 };
+#include "profile.h"
+static inline unsigned ha_preview_level(const SoundChannel *ch){
+    if(!hd.started||hd.fault||!hd.dev||!hd.codec||ch->selected>=ch->count)return ch->level;
+    const SoundPort *port=ch->ports+ch->selected;
+    if(port->usb||port->route>=hd.codec->ports[0]||port->route>=HA_PORTS)return ch->level;
+    const HDRoute *r=hd.codec->routes[0]+port->route;
+    if(!r->count)return ch->level;
+    return ha_profile_level(hd.dev->id,hd.dev->class_rev,hd.codec->id,
+                            hd.codec->combo,r->node[0],ch->level);
+}
+static inline const char *ha_profile_status(void){
+    if(!hd.dev||hd.dev->id!=0xa2f08086||hd.fault)return "No matching controller";
+    if(!hd.started||!hd.codec)return "Open Sound to detect the codec";
+    if(!ha_profile_target(hd.dev->id,hd.dev->class_rev,hd.codec->id,hd.codec->combo))
+        return "No matching Dell ALC255 wiring";
+    if(!ha_caps.speakers)return "Compatible Dell audio controller";
+    return ha_caps.speakers==30?"Preview caps   /   Speakers 30%, headphones 20%":
+                                 "Preview caps   /   Speakers 20%, headphones 15%";
+}
 // Prepare the samples directly in the DMA area before enabling DMA.
 // Capture reads a live DMA half and only dispatches timer callbacks.
 enum { HA_SLICE=256 };
@@ -53,7 +72,7 @@ static int ha_start(unsigned in){
     if(in){
         for(unsigned i=0;i<2;i++)ha_descriptor(bdl+4*i,hd.dma+HA_IN+8192*i,8192,1);
     }else{
-        ha_output((int16_t*)(hd.dma+HA_OUT),ch->level);
+        ha_output((int16_t*)(hd.dma+HA_OUT),ha_preview_level(ch));
         for(unsigned i=0;i<8;i++)ha_descriptor(bdl+4*i,hd.dma+HA_OUT+4096*i,4096,i==7);
         // Silent tail gives the event loop time to stop before wraparound.
         for(unsigned i=8;i<32;i++)ha_descriptor(bdl+4*i,hd.dma+HA_SILENCE,4096,0);

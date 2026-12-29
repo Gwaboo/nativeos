@@ -37,6 +37,9 @@ client -i good lab@192.0.2.2 nvme | grep 'NVMe 15b7:5030'
 client -i good lab@192.0.2.2 'store list' >storeout
 grep -q 'elapsed | installed none' storeout
 grep -q 'counter | installed none' storeout
+grep -q 'alc255 | installed none' storeout
+if client -i good lab@192.0.2.2 'store install alc255' >storeout; then exit 1; else test "$?" = 1; fi
+grep -q 'No catalogue' storeout
 if client -i good lab@192.0.2.2 'store install elapsed' >storeout; then exit 1; fi
 grep -q 'No catalogue' storeout
 if client -i good lab@192.0.2.2 'store remove ../file' >storeout; then exit 1; else test "$?" = 127; fi

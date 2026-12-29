@@ -33,8 +33,8 @@ static void terminal_report(unsigned code){
 static void terminal_store(const char *cmd){
     if(same_text(cmd,"refresh"))store_action(0,3);
     else if(same_text(cmd,"list")){
-        for(unsigned i=0;i<2;i++){
-            char line[80],*p=append_text(line,i?"Counter":"Elapsed");
+        for(unsigned i=0;i<3;i++){
+            char line[80],*p=append_text(line,i==2?"ALC255 profile":i?"Counter":"Elapsed");
             p=number(append_text(p,"  installed "),store_installed(i));
             number(append_text(p,"  available "),store_available(i));
             terminal_line(line);
@@ -44,11 +44,11 @@ static void terminal_store(const char *cmd){
         if(begins(cmd,"install ")){op=1;cmd+=8;}
         else if(begins(cmd,"update ")){op=1;cmd+=7;}
         else if(begins(cmd,"remove ")){op=2;cmd+=7;}
-        if(!op||(!same_text(cmd,"elapsed")&&!same_text(cmd,"counter"))){
-            terminal_line("store list | refresh | install | update | remove  [elapsed | counter]");
+        if(!op||(!same_text(cmd,"elapsed")&&!same_text(cmd,"counter")&&!same_text(cmd,"alc255"))){
+            terminal_line("store list | refresh | install | update | remove [elapsed|counter|alc255]");
             return;
         }
-        store_action(same_text(cmd,"counter"),op);
+        store_action(same_text(cmd,"alc255")?2:same_text(cmd,"counter"),op);
     }
     terminal_line(store_status);
 }
@@ -71,6 +71,9 @@ static void terminal_elapsed(void){
 #endif
 }
 #endif
+#ifdef NATIVE_TIMER_H
+#include "app.h"
+#endif
 static void terminal_run(void){
     char v[120],*p;
     char *s=term.previous;
@@ -83,6 +86,7 @@ static void terminal_run(void){
         terminal_line("board    usb   gpu   audio   wifi   pci   rtc    sensors    sata   watchdog");
         terminal_line("files    computer    notepad    monitor    settings    clear    exit");
         terminal_line("elapsed [stats]    store [list | refresh | install | update | remove]");
+        terminal_line("app example | edit | run /workspace/name.napp | status | stop");
     }else if(same_text(s,"exit"))win_action(APP_CONSOLE,WIN_CLOSE);
     else if(same_text(s,"files"))nav_open(GO_HOME);
     else if(same_text(s,"computer"))nav_open(GO_COMPUTER);
@@ -91,6 +95,9 @@ static void terminal_run(void){
     else if(same_text(s,"settings"))nav_open(GO_SETTINGS+SEC_SYSTEM);
     else if(same_text(s,"elapsed"))nav_open(GO_ELAPSED);
     else if(same_text(s,"store"))nav_open(APP_STORE);
+#ifdef NATIVE_TIMER_H
+    else if(same_text(s,"app")||begins(s,"app "))terminal_app(s[3]?s+4:"");
+#endif
 #ifdef NATIVE_ELAPSED_HOST_H
     else if(same_text(s,"elapsed stats"))terminal_elapsed();
     else if(begins(s,"store "))terminal_store(s+6);
@@ -152,7 +159,7 @@ static void terminal_key(int k,int mods){
         copy_text(term.input,sizeof term.input,k==HID_UP?term.previous:"");edit_reset(&term.editor,term.input,0);
     }
     else if(k==HID_TAB){
-        static const char *const commands[]={"help","status","net","cpu","temp","freq","mem","fs","ls",
+        static const char *const commands[]={"help","status","net","cpu","temp","freq","mem","fs","ls","app",
             "board","usb","audio","wifi","pci","rtc","sensors","sata","watchdog","files","computer","notepad","monitor","settings","elapsed","store","clear","exit"};
         const char *match=NULL;
         for(unsigned j=0;j<sizeof commands/sizeof commands[0];j++)if(begins(commands[j],term.input)){

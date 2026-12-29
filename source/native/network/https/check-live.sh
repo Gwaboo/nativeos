@@ -1,0 +1,15 @@
+#!/bin/bash
+# Opt-in. The only endpoint is the public NativeOS catalogue.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+d=${BUILD_DIR:-build}
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+gcc -O2 -I. -Wno-deprecated-declarations tests/network/web_live.c boot/stack.S \
+    filesystem/workspace.c filesystem/fatfs/ff.c "$d/nt.o" \
+    "${CARGO_TARGET_DIR:-build/cargo}/release/liblabconsole.a" "$d/https.o" "$d/libbearssl.a" \
+    $(pkg-config --cflags --libs slirp) -o "$tmp/web"
+timeout 30 "$tmp/web" > "$tmp/native.cat"
+python3 -B packages/catalog.py verify "$tmp/native.cat" --minimum 3
+cmp "$tmp/native.cat" ../../docs/catalog/native.cat
+echo "PASS live DNS, TCP, TLS and signed Pages catalogue match"

@@ -78,6 +78,9 @@ static void desktop_draw(void){
     if(!gpu_begin()){desk.dirty=1;return;}
 #endif
     frame_work.cursor=(StripCursor){0};
+#ifdef NATIVE_TIMER_H
+    sandbox_snapshot();
+#endif
 #ifdef NATIVE_ELAPSED_HOST_H
     elapsed_snapshot();
 #endif

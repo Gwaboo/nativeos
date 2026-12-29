@@ -33,5 +33,18 @@ int main(void){
     note_command(NOTE_CMD_GUIDE);
     key_event(HID_ENTER,0);assert(!pad.prompt&&pad.dirty&&!opened);
     assert(strstr(pad.text,"123/0"));
+    assert(text_name("sample.NAPP"));
+#ifdef NATIVE_TINYCC
+    strcpy(pad.text,"int f(int x){return x*x;} int main(){return f(9);}");
+    key_event(HID_R,MOD_ALT);
+    assert(menu_entry(1).command==NOTE_CMD_TINY);
+    key_event(HID_DOWN,0);key_event(HID_ENTER,0);
+    assert(pad.prompt==NOTE_C_RESULT&&note_compiler&&!note_result.error);
+    assert(note_result.value==81&&pad.dirty&&!opened);
+    key_event(HID_ESC,0);
+    key_event(HID_F5,0);
+    assert(!note_compiler&&note_result.error);
+    key_event(HID_ESC,0);
+#endif
     puts("PASS Notepad sample, unsaved protection, Run menu, local F5, save dialog, step budget and errors");
 }

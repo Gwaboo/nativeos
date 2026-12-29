@@ -12,8 +12,9 @@ static inline UINT64 radio_window(UINT64 now,UINT64 delay){
 // Check the same admission rule before dispatch and before sleeping.
 // An alarm can fire while a driver borrows the stack. Retain its ready bit
 // until the outer foreground is clear of both I/O ownership and deadlines.
+static inline int app_ready(void){return elapsed.ready||sandbox_ready();}
 static inline int app_eligible(UINT64 now){
-    return elapsed.ready&&!power_pending&&!executing&&!io_granted&&!pending_io&&
+    return app_ready()&&!power_pending&&!executing&&!io_granted&&!pending_io&&
         !desk.borrowed&&!timers.dispatching&&!timers.woke&&
         (!timers.head||(INT64)(timers.head->due-now)>(INT64)turn_budget);
 }
@@ -37,8 +38,15 @@ static int engine_dispatch(void){
         if(saving&&power_pending)return 0;
     }
     if(power_pending){power_service();return 0;}
-    if(elapsed.ready&&app_eligible(ticks())){
-        elapsed_dispatch();
+    if(app_ready()&&app_eligible(ticks())){
+        // Alternate when both hosts have work. Never run two app events
+        // on a single foreground turn, even after a burst of key presses.
+        static unsigned last_local;
+        if(sandbox_ready()&&(!elapsed.ready||!last_local)){
+            sandbox_dispatch();last_local=1;
+        }else{
+            elapsed_dispatch();last_local=0;
+        }
         if(timers.head&&!tick_before(ticks(),timers.head->due)){
             if(timers.head==&command_wake)return 1;
             if(!dispatched){
@@ -86,6 +94,7 @@ static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
        (!power_active&&pending_settings.due&&!desktop_job.run))return 0;
     if(!power_pending){
         if(painting||refresh_status||paint_charts||app_eligible(now))return 0;
+        if(web_pending||(web_length&&!desktop_job.run&&!store_busy&&ws_idle()))return 0;
         if(!desktop_job.run&&!gpu_switching()&&
            (desk.head!=desk.tail||(desk.dirty&&desk.showing&&!gpu.pending)))return 0;
     }

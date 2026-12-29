@@ -18,7 +18,7 @@ jobs:
       - name: Install build and virtual machine tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y gnu-efi gcc binutils file python3-cryptography xorriso dosfstools mtools gdisk qemu-system-x86 ovmf
+          sudo apt-get install -y clang lld llvm make ca-certificates gnu-efi gcc binutils file python3-cryptography xorriso dosfstools mtools gdisk qemu-system-x86 ovmf
       - name: Check the desktop, app ABI, Store and production media
         working-directory: source/native
         run: |

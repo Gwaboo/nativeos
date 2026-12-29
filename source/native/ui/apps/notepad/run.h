@@ -2,8 +2,27 @@
 // file updates or execution of a downloaded binary is involved.
 #include "dev/cc.h"
 static NativeCResult note_result;
+static int note_compiler;
+#ifdef NATIVE_TINYCC
+#include "dev/tiny/rv.h"
+static void note_tiny_run(void){
+    if(pad.prompt||desk.borrowed)return;
+    note_compiler=1;
+#if __STDC_HOSTED__
+    static unsigned char guest[RV_RAM];
+    tiny_run(pad.text,str_count(pad.text),&note_result,guest,NULL);
+#else
+    uint64_t base=pages_get(RV_RAM/4096,0);
+    tiny_run(pad.text,str_count(pad.text),&note_result,(unsigned char *)(uintptr_t)base,device_turn);
+    if(base)pages_put(base);
+#endif
+    if(!note_result.error)pad.source=1;
+    pad.prompt=NOTE_C_RESULT;
+}
+#endif
 static void note_run(void){
     if(pad.prompt||desk.borrowed)return;
+    note_compiler=0;
     // The desktop task keeps the document pinned during dispatch. No
     // borrowed input is allowed to edit it during a compiler checkpoint.
 #if !__STDC_HOSTED__
@@ -40,9 +59,12 @@ static void note_result_dialog(Bounds d){
         label(x,d.y+126,d.x+392,16,DESK_DIM,"2 KiB of source   /   4096 steps");
     }else{
         char line[96];
-        label(x,d.y+31,right,19,FG,note_result.error?"C subset   /   Stopped":"C subset   /   Finished");
+        label(x,d.y+31,right,19,FG,note_compiler?
+              (note_result.error?"TinyCC   /   Stopped":"TinyCC   /   Finished"):
+              (note_result.error?"C subset   /   Stopped":"C subset   /   Finished"));
         if(note_result.error){
-            number(append_text(line,"Line "),note_result.line);
+            if(note_compiler)append_text(line,"RV64 guest");
+            else number(append_text(line,"Line "),note_result.line);
             label(x,d.y+60,right,17,WARM,line);
             label(x,d.y+88,right,17,FG,note_result.error);
         }else{
@@ -53,7 +75,7 @@ static void note_result_dialog(Bounds d){
             label(x,d.y+60,right,17,GREEN,line);
             label(x,d.y+88,right,17,FG,note_result.output);
         }
-        append_text(number(line,note_result.steps)," steps");
+        append_text(number(line,note_result.steps),note_compiler?" guest instructions":" steps");
         label(x,d.y+126,d.x+392,16,DESK_DIM,line);
     }
     paint_button(d,dialog_buttons[DIALOG_APPLY],"OK",1);

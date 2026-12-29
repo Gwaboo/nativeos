@@ -12,6 +12,8 @@ extern volatile UINT64 clock_irqs,foreground_irqs;
 #define DISPLAY_WAKE() (clock_irqs+foreground_irqs)
 #define DISPLAY_DUE() (timers.head&&timer_near(ticks()))
 #include "drivers/gpu/output.h"
+static void web_request(void);
+#define STORE_ONLINE_REFRESH() web_request()
 #include "ui/panel.h"
 
 static void stop(const char *why) __attribute__((noreturn));
@@ -63,6 +65,7 @@ static const char *settings_warning;
 #include "apps/pins.h"
 #include "dev/cc.h"
 #include "packages/store.h"
+#include "network/web.h"
 #ifdef NATIVE_PORTABLE
 #include "boot/catalogue.h"
 #endif

@@ -7,6 +7,7 @@ mod cores;
 mod files;
 mod offload;
 mod store;
+mod web;
 use offload::offload;
 mod telemetry;
 mod wifi;
@@ -572,7 +573,7 @@ async fn answer(cmd: Command, runnable: &core::cell::Cell<bool>) -> Reply {
   Command::Status|Command::Net=>stats_reply(cmd,&mut out),
   Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
-  Command::Help=>out.write_str("store    list | refresh | install/update/remove elapsed or counter\r\ngpu      Connected monitors and hardware scanout\r\ndesktop  Display state or display, files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\nio test  One second of paired read-only NVMe and USB checks\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Boot clock plus elapsed time\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\nirq latency    Timer IRQ to foreground while awake, 100 ms\r\njitter   100 ms live timer lateness and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
+  Command::Help=>out.write_str("store    list | refresh | install/update/remove elapsed, counter or alc255\r\ngpu      Connected monitors and hardware scanout\r\ndesktop  Display state or display, files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\nio test  One second of paired read-only NVMe and USB checks\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Boot clock plus elapsed time\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\nirq latency    Timer IRQ to foreground while awake, 100 ms\r\njitter   100 ms live timer lateness and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
   Command::Boot(b,n)=>unsafe { offload(|| boot::answer(&b[..n],&mut out)) }.await,
   Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out,runnable).await{out.status=1;}Ok(())},
   Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},
@@ -902,6 +903,16 @@ fn transport(iface: &mut Interface, set: &RefCell<SocketSet<'_>>, received: &mut
 
 #[no_mangle]
 pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *const [u8; 32]) {
+    if keys.is_null() {
+        web::run(ip, ChaCha20Rng::from_seed(*seed));
+        return;
+    }
+    run_ssh(ip, keys, seed);
+}
+
+// Keep the large SSH futures off the unprovisioned client stack.
+#[inline(never)]
+unsafe fn run_ssh(ip: u32, keys: *const [u8; 64], seed: *const [u8; 32]) {
     let k = &*keys;
     let Ok(client) = VerifyingKey::from_bytes(k[32..].try_into().unwrap()) else {
         return;
@@ -918,10 +929,13 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
         let _ = ips.push(IpCidr::new(address.into(), 24));
     });
     let mut ctx = Context::from_waker(Waker::noop());
-    let mut storage = [SocketStorage::EMPTY, SocketStorage::EMPTY];
+    let mut storage = [const { SocketStorage::EMPTY }; 4];
     let mut sockets = SocketSet::new(&mut storage[..]);
     let mut first_buf = [0; 32768];
     let mut second_buf = [0; 32768];
+    let mut query = [None];
+    let mut web_buf = [0u8; 20480];
+    let mut web = web::Client::new(&mut sockets, &mut query, &mut web_buf);
     let a = Slot::add(&mut sockets, &mut first_buf);
     let b = Slot::add(&mut sockets, &mut second_buf);
     let set = RefCell::new(sockets);
@@ -967,7 +981,8 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
         }
         let paused = closing;
         closing = resume == Some(2);
-        if !finish_turn(&mut iface, &set, received || (!closing && (paused || runnable()))) {
+        let send = !closing && web.turn(&mut iface, &set, &mut rng);
+        if !finish_turn(&mut iface, &set, send || received || (!closing && (paused || runnable()))) {
             return;
         }
     }

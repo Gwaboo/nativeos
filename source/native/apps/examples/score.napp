@@ -1,0 +1,25 @@
+NAPP 1
+# Count completed tasks. The bar fills at ten, the score can keep growing.
+title Task counter
+line 1 Completed tasks
+line 2 {0}
+line 3 Up adds one    Down removes one    Enter clears the count
+line 4 This session has been open for {1} seconds
+bar r0 10
+
+on open
+after 1000
+
+on timer
+seconds r1
+after 1000
+
+on up
+add r0 1
+
+on down
+ifzero r0 1
+sub r0 1
+
+on enter
+set r0 0

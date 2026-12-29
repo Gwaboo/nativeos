@@ -1,0 +1,132 @@
+// One private text-program slot. Its instructions only see a local register
+// bank, a named event and seconds since launch. All resources stay in the
+// host, including the key FIFO, the one-shot timer and the rendered frame.
+#ifndef NATIVE_SANDBOX_H
+#define NATIVE_SANDBOX_H
+#include "napp.h"
+static const char sandbox_example[]=
+    "NAPP 1\n"
+    "title Break timer\n"
+    "line 1 Time remaining\n"
+    "line 2 {0} s\n"
+    "line 3 Space   Pause or resume\n"
+    "line 4 Enter   Start another minute\n"
+    "bar r0 60\n"
+    "on open\n"
+    "set r0 60\n"
+    "after 1000\n"
+    "on timer\n"
+    "sub r0 1\n"
+    "ifzero r0 1\n"
+    "after 1000\n"
+    "on space\n"
+    "ifzero r0 5\n"
+    "add r1 1\n"
+    "mod r1 2\n"
+    "after 1000\n"
+    "ifzero r1 1\n"
+    "cancel\n"
+    "on enter\n"
+    "set r0 60\n"
+    "set r1 0\n"
+    "after 1000\n";
+
+typedef struct {
+    char title[33],line[NAPP_ROWS][NAPP_TEXT+1];
+    unsigned level,maximum,armed;
+} SandboxView;
+static SandboxView sandbox_view;
+#ifdef NATIVE_TIMER_H
+enum { SANDBOX_KEYS=8 };
+static struct {
+    NativeTimer alarm;
+    NappProgram program;
+    NappState state;
+    uint64_t started;
+    unsigned active,opening,due,armed;
+    uint8_t keys[SANDBOX_KEYS];
+    unsigned head,count,dropped;
+} sandbox;
+static inline int sandbox_ready(void){
+    return sandbox.opening||sandbox.due||sandbox.count;
+}
+static void sandbox_alarm(NativeTimer *t,uint64_t late){
+    (void)t;(void)late;
+    sandbox.armed=0;
+    sandbox.due=1;
+}
+static int sandbox_close(void){
+    if(sandbox.active){
+        timer_cancel(&sandbox.alarm);
+        __builtin_memset(&sandbox,0,sizeof sandbox);
+    }
+    return 1;
+}
+static void sandbox_stop(void){
+    sandbox_close();
+    if(desk.owner==APP_SANDBOX){
+        if(desk.menu==MENU_BAR||desk.menu==MENU_WINDOW)desk.menu=MENU_NONE;
+        desk.drag=DRAG_NONE;
+    }
+    desk.windows[APP_SANDBOX].visible=0;
+    desk.dirty=1;
+}
+static void sandbox_activate(const NappProgram *program){
+    sandbox_close();
+    sandbox.program=*program;
+    sandbox.alarm.fire=sandbox_alarm;
+    sandbox.active=sandbox.opening=1;
+    nav_open(APP_SANDBOX);
+}
+static void sandbox_dispatch(void){
+    if(!sandbox.active)return;
+    if(!hz){sandbox_stop();return;}
+    unsigned event;
+    uint64_t now=ordered_time();
+    if(sandbox.opening){
+        sandbox.started=now;
+        event=NA_OPEN;sandbox.opening=0;
+    }else if(sandbox.due){
+        event=NA_TIMER;sandbox.due=0;
+    }else if(sandbox.count){
+        event=sandbox.keys[sandbox.head];
+        sandbox.head=(sandbox.head+1)%SANDBOX_KEYS;sandbox.count--;
+    }else return;
+    NappResult result;
+    uint32_t age=(uint32_t)((now-sandbox.started)/hz);
+    if(napp_event(&sandbox.program,&sandbox.state,event,age,&result)){
+        sandbox_stop();return;
+    }
+    if(result.alarm>0){
+        if(!timer_after_ms(result.ms,&sandbox.alarm)){sandbox_stop();return;}
+        sandbox.armed=1;
+    }else if(result.alarm<0){
+        timer_cancel(&sandbox.alarm);
+        sandbox.armed=0;
+    }
+    if(shown(APP_SANDBOX))desk.dirty=1;
+}
+static void sandbox_snapshot(void){
+    if(!shown(APP_SANDBOX)||!sandbox.active)return;
+    const NappProgram *p=&sandbox.program;
+    copy_text(sandbox_view.title,sizeof sandbox_view.title,p->title);
+    for(unsigned i=0;i<NAPP_ROWS;i++)
+        napp_format(sandbox_view.line[i],p->line[i],&sandbox.state);
+    sandbox_view.maximum=p->maximum;
+    sandbox_view.level=sandbox.state.r[p->bar];
+    sandbox_view.armed=sandbox.armed||sandbox.due;
+}
+static void sandbox_key(int k,int mods){
+    if(k==HID_ESC){win_action(APP_SANDBOX,WIN_CLOSE);return;}
+    if(!sandbox.active||(mods&(MOD_SHORTCUT|KEY_REPEAT)))return;
+    static const int keys[]={0,0,HID_ENTER,HID_SPACE,HID_UP,HID_DOWN,HID_LEFT,HID_RIGHT};
+    if(k==HID_KP_ENTER)k=HID_ENTER;
+    for(unsigned i=NA_ENTER;i<NA_EVENTS;i++)if(k==keys[i]&&sandbox.program.block[i].count){
+        if(sandbox.count==SANDBOX_KEYS){sandbox.dropped++;return;}
+        sandbox.keys[(sandbox.head+sandbox.count)%SANDBOX_KEYS]=i;
+        sandbox.count++;
+        return;
+    }
+}
+#endif
+#endif

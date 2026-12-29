@@ -21,7 +21,7 @@ static int text_name(const char *s){
     }
     type[i]=0;
     return same_text(type,"txt")||same_text(type,"md")||same_text(type,"c")||
-           same_text(type,"h")||same_text(type,"log")||same_text(type,"ini");
+           same_text(type,"h")||same_text(type,"log")||same_text(type,"ini")||same_text(type,"napp");
 }
 static int note_read(const char *path){
     unsigned a[3],h,n=0;

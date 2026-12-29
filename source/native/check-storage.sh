@@ -164,6 +164,7 @@ print("PASS USB playback, repeated preview, WAV capture, mute, 64 ISO completion
 print("PASS GPU dual-page scanout, stale mode rejection, DISPI resize and pan, Keep, Revert, driver timeout and boot geometry restore")
 print("PASS saved resolution and clock restored from remounted NVMe workspace after simulated restart")
 print("PASS screen saver blank frame, no repeated flips, USB mouse and keyboard wake without click-through")
+print("PASS sandbox workspace app, key events, safe replacement, timer cleanup and stop")
 print("PASS Start menu Elapsed, signed v2 reload, concurrent HD Audio, removal while running and reopen")
 print("PASS HD Audio codec discovery, DMA, volume preview, output and microphone mute")
 print("PASS desktop offline, left/right Windows key, Win+D, Shift, Caps Lock, Left, End, numpad, HID F5 Settings, F2 Files, context menu and USB text preview")

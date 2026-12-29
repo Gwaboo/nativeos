@@ -480,10 +480,10 @@ static void vm_cold_settings(void){
 #endif
 static void vm_elapsed_pump(void){
     UINT64 end=ticks()+4*hz;
-    while(desk.head!=desk.tail||elapsed.ready||desktop_job.run||painting){
+    while(desk.head!=desk.tail||app_ready()||desktop_job.run||painting){
         if(!tick_before(ticks(),end))stop("VM app turn stalled");
         engine_dispatch();
-        if(desk.head!=desk.tail||elapsed.ready||desktop_job.run||painting)engine_wait(end,0);
+        if(desk.head!=desk.tail||app_ready()||desktop_job.run||painting)engine_wait(end,0);
     }
 }
 static void vm_elapsed_start(int target){
@@ -513,6 +513,41 @@ static void vm_elapsed_install(void){
     if(store_installed(0)!=2)stop("VM installed timer recovery");
     desktop_key(HID_ENTER,0);
 }
+static void vm_app_command(const char *command){
+    nav_open(APP_CONSOLE);
+    copy_text(term.input,sizeof term.input,command);
+    desktop_key(HID_ENTER,0);vm_elapsed_pump();
+}
+// Exercise the public local Console path against a disposable workspace
+// file. No untrusted native code or raw object enters the app interpreter.
+static void vm_sandbox_check(void){
+    static const char first[]="NAPP 1\ntitle Test\nline 1 {0}\non open\nset r0 4\nafter 60\n"
+                              "on timer\nadd r0 1\non up\nadd r0 2\n";
+    const char *path="/workspace/vm.napp",*run="app run /workspace/vm.napp";
+    NativeInstance other=elapsed.slot[0].id;
+    if(!store_write(path,first,sizeof first-1,0))stop("VM local app write");
+    vm_app_command(run);
+    if(foreground()!=APP_SANDBOX||!sandbox.active)stop("VM local app load");
+    UINT64 end=ticks()+2*hz;
+    while(sandbox.state.r[0]!=5){
+        if(!tick_before(ticks(),end))stop("VM local app timer");
+        engine_dispatch();
+        if(sandbox.state.r[0]!=5)engine_wait(end,0);
+    }
+    desktop_key(HID_UP,0);vm_elapsed_pump();
+    if(sandbox.state.r[0]!=7||sandbox.armed)stop("VM local app key");
+    if(!store_write(path,"invalid",7,1))stop("VM invalid app write");
+    vm_app_command(run);
+    if(!sandbox.active||sandbox.state.r[0]!=7||foreground()!=APP_CONSOLE)stop("VM invalid app accepted");
+    if(!store_write(path,sandbox_example,sizeof sandbox_example-1,1))stop("VM local app replace");
+    vm_app_command(run);
+    if(foreground()!=APP_SANDBOX||!sandbox.armed||!same_text(sandbox.program.title,"Break timer"))
+        stop("VM local app replacement");
+    vm_app_command("app stop");
+    if(sandbox.active||sandbox_ready()||timer_cancel(&sandbox.alarm)||elapsed.slot[0].id!=other||
+       ws_change(13,path,NULL)||!ws_idle())stop("VM local app cleanup");
+    desktop_key(HID_W,MOD_CTRL);vm_elapsed_pump();
+}
 static void vm_elapsed_remove(void){
     vm_elapsed_pump();
     if(foreground()!=APP_ELAPSED2||elapsed.live!=2||elapsed.alarms!=2||
@@ -539,6 +574,7 @@ static void vm_elapsed_remove(void){
        timer_cancel(&elapsed.slot[1].alarm))stop("VM timer retirement");
     vm_elapsed_start(GO_ELAPSED);
     if(elapsed.slot[0].id==first||elapsed.slot[0].step!=native_app_step)stop("VM timer reopen");
+    vm_sandbox_check();
     desktop_key(HID_W,MOD_CTRL);vm_elapsed_pump();
     if(elapsed.live||elapsed.ready||elapsed.alarms||desk.errors||desk.drops)
         stop("VM app teardown");
