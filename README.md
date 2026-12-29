@@ -188,14 +188,21 @@ Open **Settings / Display** or use **Display settings** on the desktop context m
 | --- | --- |
 | Left / Right | Select a connected monitor |
 | Shift + arrow | Dock the selected monitor to an adjacent edge |
-| M or Enter | Choose the main display |
+| M | Choose the main display |
+| V / H | Cycle resolutions / compatible refresh rates. Hold Shift to reverse |
+| Enter | Try the pending mode, or make the selected display primary if unchanged |
+| K / Esc during a trial | Keep / restore the previous mode |
 | R | Detect outputs |
 | + or - | Adjust desktop scale by 25 percentage points |
 | Esc during drag | Cancel the move |
 
+The pointer follows the map in desktop pixels. A sideways crossing stays on the same row, and moving up or down stays in the same column. Only the shared part of an edge is open. Motion along an exposed edge slides against it, including fast movements across multiple displays.
+
+When the driver offers modes, select a screen, choose a resolution and refresh rate, then press **Apply**. Choose **Keep** within 15 seconds or Native requests the previous mode. This choice lasts for the session. A disconnected cable or failed link may require a reboot.
+
 The driver saves the most recent layout, main display and scale to `/workspace/.native-display` when you change them. It restores those preferences when the connector IDs and dimensions match. An unavailable workspace leaves the change in effect for the session.
 
-On the supported Skylake desktop, the [display driver](source/native/drivers/gpu/README.md) samples live connector signals at the normal status refresh and checks a change again after 100 ms. Empty ports do not appear as monitors. Settings and Device Manager use the same snapshot. A mirror shares its source screen. A connected display with no usable active surface is listed as inactive. Extending the desktop requires independent active framebuffers from firmware. Native cannot yet train a new DisplayPort link, set a new physical resolution, or split a cloned output into independent desktops.
+On supported Skylake graphics, the [display driver](source/native/drivers/gpu/README.md) samples live connector signals at the normal status refresh and checks a change again after 100 ms. Empty ports do not appear as monitors. Settings and Device Manager use the same snapshot. A mirror shares its source screen. A connected display with no usable active surface is listed as inactive. Extending the desktop requires independent active framebuffers from firmware. Changing physical timing currently requires a single qualifying Intel 8086:1912 DisplayPort SST link. QEMU Standard VGA supports resolution changes with the emulator's default refresh. Other outputs keep their boot mode. Native cannot light an unused port or split a clone into independent desktops.
 
 ### Local power controls
 

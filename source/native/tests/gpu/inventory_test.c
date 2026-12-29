@@ -8,8 +8,9 @@
 #include "ui/adapters/displays.h"
 
 enum {W=640,H=480,SECOND=2<<20,BACK=0x140000,MT_UC=0,MT_WC=1,APP_SETTINGS=1};
-static _Alignas(4096) uint32_t mmio[0xc4004/4],ram[(4<<20)/4];
-#define REG(off) mmio[(off)/4]
+#include "skl_fixture.h"
+static _Alignas(4096) uint32_t ram[(20<<20)/4];
+#define REG(off) hw[(off)/4]
 #define HPD REG(0xc4000)
 enum {PORT_B=1<<21,PORT_C=1<<22};
 typedef struct {Display mode;uint64_t bytes;char name[32];unsigned hz;} GpuSurface;
@@ -17,19 +18,17 @@ static GpuSurface gpu_fb[8];
 static unsigned gpu_count;
 #include "drivers/gpu/layout.h"
 typedef struct {unsigned assigned,id,class_rev,key,bar[3];uint64_t length[3];} Device;
-static Device devices[]={{1,0x19128086,0x03000001,0x80001000,{0,0,8},{sizeof mmio,0,sizeof ram}}};
+static Device devices[]={{1,0x19128086,0x03000001,0x80001000,{0,0,8},{sizeof hw,0,sizeof ram}}};
 static unsigned device_count=1;
-static struct {int root;} policy={1};
 static unsigned pci_read(unsigned key,unsigned reg){
     assert(key==devices->key&&reg==4);return 2;
 }
 static uint64_t pci_base(const Device *d,unsigned i){
-    assert(d==devices&&(i==0||i==2));return (uintptr_t)(i?ram:mmio);
+    assert(d==devices&&(i==0||i==2));return (uintptr_t)(i?ram:hw);
 }
-static int cache_mmio(uint64_t a,uint64_t n){return a==(uintptr_t)mmio&&n==sizeof mmio;}
-static unsigned span_type(const void *p,uint64_t a,uint64_t n){
-    assert(p==&policy&&a>=(uintptr_t)ram&&a+n<=(uintptr_t)ram+sizeof ram);
-    return MT_WC;
+static int display_mapping(uint64_t a,uint64_t n,int registers){
+    if(registers)return a==(uintptr_t)hw&&n==sizeof hw;
+    return a>=(uintptr_t)ram&&a+n<=(uintptr_t)ram+sizeof ram;
 }
 static uint64_t frame_bytes(void){return (uint64_t)screen.pitch*screen.height*4;}
 static Canvas canvas;
@@ -40,9 +39,11 @@ static uint64_t pages_get(unsigned count,int dma){
 
 typedef struct NativeTimer NativeTimer;
 struct NativeTimer {void (*fire)(NativeTimer *,uint64_t);uint64_t due;};
-static uint64_t now;
 static uint64_t ticks(void){return now;}
 static uint64_t ticks_ms(unsigned ms){return ms;}
+static uint64_t hz=1000;
+static void timer_at_ticks(uint64_t t,NativeTimer *p){p->due=t;}
+static void timer_after_us(unsigned us,NativeTimer *p){p->due=now+(us+999)/1000;}
 static int tick_before(uint64_t a,uint64_t b){return (int64_t)(a-b)<0;}
 static void timer_after_ms(unsigned ms,NativeTimer *t){t->due=now+ms;}
 static void timer_cancel(NativeTimer *t){t->due=0;}
@@ -53,7 +54,7 @@ static void fire(NativeTimer *t){
     t->due=0;t->fire(t,late);
 }
 static struct {int showing,dirty,borrowed;} desk;
-static struct {int mx,my;} panel;
+static struct {int mx,my,pointer;} panel;
 static int painting,clock_ready,panel_valid;
 static unsigned reflows,syncs;
 static void display_reflow(void){reflows++;}
@@ -65,6 +66,9 @@ static int shown(int app){return app==APP_SETTINGS;}
 static void device_sync(void){syncs++;}
 static int recall_display(MonitorList *list){(void)list;return 0;}
 static void copy_text(char *out,unsigned n,const char *s){snprintf(out,n,"%s",s);}
+#include "drivers/gpu/timing.h"
+static GpuTimings gpu_timings[DISPLAY_MAX];
+static struct {unsigned scale;} displays={100};
 #include "drivers/gpu/driver.h"
 
 static void route(unsigned pipe,unsigned port,unsigned offset){
@@ -82,7 +86,7 @@ static void route(unsigned pipe,unsigned port,unsigned offset){
 }
 static void start(int dual){
     memset(&gpu,0,sizeof gpu);memset(&connected,0,sizeof connected);
-    memset(mmio,0,sizeof mmio);memset(ram,0,sizeof ram);
+    memset(hw,0,sizeof hw);memset(ram,0,sizeof ram);
     monitor_revision=0;desk.showing=0;clock_ready=0;
     assert(canvas_bytes()==sizeof canvas);
     canvas_init((uint32_t *)&canvas);
@@ -106,7 +110,13 @@ static void cables(void){
     assert(list[0].primary&&list[0].hz==60&&list[1].hz==75&&list[1].id==18);
     list[0].primary=0;list[0].x=-W;list[1].primary=1;list[1].x=0;
     assert(ui_arrange(list,2)&&outputs.primary==1&&panel.mx==W+W/2);
-    output_pointer(&panel.mx,&panel.my);
+    panel.pointer=1;
+    panel.mx=W+10;panel.my=30;
+    list[0].x=0;list[0].y=H;
+    assert(ui_arrange(list,2)&&panel.mx==10&&panel.my==30);
+    list[0].x=-W;list[0].y=0;
+    assert(ui_arrange(list,2)&&panel.mx==W+10&&panel.my==30);
+    panel.pointer=0;
     unsigned rev=ui_display_revision();
     HPD=UINT32_MAX;ui_detect();
     assert(ui_display_revision()==rev&&!ui_arrange(list,2)&&outputs.primary==1);
@@ -172,4 +182,59 @@ static void timeout_test(void){
     assert(!REG(0x7019c)&&screen.pixels==ram&&!gpu.latch.due&&!gpu.confirm.due);
     puts("PASS Intel live-address latch, timeout redraw on page one, reconnect and boot page restore");
 }
-int main(void){cables();timeout_test();}
+static void settle(void){
+    for(unsigned i=0;gpu_switching()&&i<200;i++){
+        assert(!gpu_begin()&&!ui_confirm_mode(1));
+        hardware(trial.intel.applying_old);
+        fire(&trial.timer);
+        assert(trial.due);
+        gpu_service();
+    }
+    assert(!gpu_switching());
+}
+static void switch_test(void){
+    memset(&gpu,0,sizeof gpu);memset(&connected,0,sizeof connected);
+    monitor_revision=0;desk.showing=0;clock_ready=1;
+    canvas_init((uint32_t *)&canvas);
+    sink_start();screen.pixels=ram;
+    gpu_fb[0]=(GpuSurface){screen,sizeof ram,"DP",60};gpu_count=1;
+    gpu_timings[0]=(GpuTimings){.mode={hd,full50,full50},.count=3};
+    gpu_start();desk.showing=1;
+    assert(gpu.kind==GPU_INTEL&&gpu.pipe==0&&surface->scratch);
+    UiMode options[UI_MODE_MAX];unsigned current,rev=monitor_revision;
+    assert(!ui_modes(18,options,&current));
+    assert(ui_modes(17,options,&current)==3&&!current&&options[0].millihz==60000);
+    assert(options[1].width==1280&&options[2].millihz==50000);
+    assert(!ui_try_mode(17,0,rev)&&!ui_try_mode(17,1,rev+1)&&!ui_try_mode(17,3,rev));
+    HPD=0;assert(!ui_try_mode(17,1,rev));HPD=PORT_B;
+    assert(!memcmp(snapshot,hw,sizeof hw));
+    assert(ui_try_mode(17,1,rev)&&gpu_switching()&&!surface->scratch);
+    settle();
+    assert(ui_mode_trial()==15&&screen.width==1280&&screen.height==720&&screen.pitch==1920);
+    assert(!surface->scratch&&monitor_revision!=rev);
+    fire(&trial.timer);painting=1;gpu_service();
+    assert(trial.due&&ui_mode_trial()==1);
+    painting=0;gpu_service();settle();
+    assert(!ui_mode_trial()&&surface->scratch&&screen.width==1920&&screen.height==1080);
+    assert(ui_modes(17,options,&current)==3&&ui_try_mode(17,2,monitor_revision));
+    settle();assert(ui_confirm_mode(1)&&surface->scratch&&!trial.timer.due);
+    assert(ui_modes(17,options,&current)>=2&&options[0].millihz==50000);
+    assert(ui_try_mode(17,1,monitor_revision));settle();
+    HPD=0;ui_detect();assert(!ui_mode_trial()&&!connected.count&&!trial.timer.due);
+    HPD=PORT_B;ui_detect();
+    assert(connected.count==1&&ui_modes(17,options,&current)==1);
+    assert(!ui_try_mode(17,1,monitor_revision)&&!gpu.failures);
+    gpu_shutdown();
+    puts("PASS full DP trial, asynchronous restore across a redraw, live rate, keep and unplug");
+}
+static void family_test(void){
+    assert(skylake_graphics(0x19028086)&&skylake_graphics(0x19328086));
+    assert(!skylake_graphics(0x191210de)&&!skylake_graphics(0x59128086));
+    devices[0].id=0x19168086;
+    start(0);
+    assert(gpu.kind==GPU_INTEL&&connected.count==1&&!gpu.distance&&!surface->scratch);
+    gpu_shutdown();
+    devices[0].id=0x19128086;
+    puts("PASS alternate Skylake PCI ID detection and unsupported hardware guards");
+}
+int main(void){cables();timeout_test();family_test();switch_test();}

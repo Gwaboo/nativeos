@@ -14,4 +14,12 @@ static int ui_arrange(const UiMonitor *out,unsigned count);
 static void ui_detect(void);
 // Unlike UiMonitor coordinates this rectangle is in framebuffer pixels.
 static int ui_primary_rect(Damage *out);
+// A mode is an atomic timing choice, scoped to an output and a snapshot.
+// A zero rate means the driver cannot specify a refresh for this mode.
+enum {UI_MODE_MAX=48};
+typedef struct {unsigned width,height,millihz;} UiMode;
+static unsigned ui_modes(unsigned id,UiMode *out,unsigned *current);
+static int ui_try_mode(unsigned id,unsigned choice,unsigned revision);
+static int ui_confirm_mode(int keep);
+static unsigned ui_mode_trial(void);
 #endif

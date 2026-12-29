@@ -16,7 +16,7 @@ Native is a freestanding x86-64 EFI application. The boot menu and Windows loade
 | [platform](platform) | PCI discovery, reset and board policy. Check [optiplex.h](platform/optiplex.h) before changing disk or power settings. |
 | [core](core) | [Memory allocation, caching and copies](core/memory), [CPU workers](core/cpu), interrupt delivery and timer deadlines |
 | [drivers](drivers) | Ethernet, NVMe, USB, HD Audio and Intel 8265 bring-up |
-| [GPU](drivers/gpu/README.md) | Intel Skylake connector sensing and display planes, QEMU Standard VGA scanout, layout and output routing |
+| [GPU](drivers/gpu/README.md) | Skylake connector sensing, DisplayPort timing trials, QEMU Standard VGA modes, desktop layout and pointer routing |
 | [display](../display) | Shared graphics output, font rasterization, scene recording and strip composition |
 | [network](network) | Ethernet frames, ARP, ICMP, DHCP and the current TCP connection's return address |
 | [services](services) | C board and console interfaces, [hardware and benchmark reports](services/reports), Rust SSH and SFTP service |

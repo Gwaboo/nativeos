@@ -64,9 +64,9 @@ static void layout_test(void){
     output_span(W+W2,30,colors,NULL,5);
     display_finish();
     assert(writes==1&&second[0]==77);
-    int x=W+100,y=5;
-    output_pointer(&x,&y);assert(x==W+100&&y==30);
-    x=W+1;y=0;output_pointer(&x,&y);assert(x==W-1&&!y);
+    int x=W-1,y=30;
+    output_move(&x,&y,101,0);assert(x==W+100&&y==30);
+    x=W-1;y=0;output_move(&x,&y,101,0);assert(x==W-1&&!y);
     puts("PASS monitor seam, gaps, clipped writes, tiled background and pointer bounds");
 
     UiMonitor p[DISPLAY_MAX];

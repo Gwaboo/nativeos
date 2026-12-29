@@ -57,6 +57,20 @@ int main(void){
     mouse_rates(m->sample+hz);
     assert(m->rate==8000&&m->reports==8000&&!m->rejected);
     assert(panel.mx==800&&panel.my==450&&!desk.drops);
+    // Use real HID completions after placing a shorter screen to the right.
+    outputs.count=2;outputs.primary=0;
+    outputs.heads[0]=(GpuHead){.fb={.width=800,.height=900}};
+    outputs.heads[1]=(GpuHead){.fb={.width=800,.height=600},.x=800,.y=150};
+    panel.mx=796;panel.my=149;page[1]=100;
+    xinput_event(&xc,m->posted[0],1,13,61);
+    assert(panel.mx==799&&panel.my==149);
+    page[65]=0;page[66]=1;
+    xinput_event(&xc,m->posted[1],1,13,61);
+    page[129]=100;
+    xinput_event(&xc,m->posted[2],1,13,61);
+    assert(panel.mx==899&&panel.my==150);
+    outputs.count=0;m->previous=m->reports;
+    puts("PASS xHCI mouse reports respect the display seam and cross at the first shared row");
     mouse_rates(m->sample+hz);assert(!m->rate);
     xinput_event(&xc,m->posted[0],1,13,62);assert(m->rejected==1);
     page[KEY_DATA+2]=HID_A;
@@ -76,7 +90,7 @@ int main(void){
     assert(!repeat_due&&desk.tail==tail);
     puts("PASS one-shot key repeat while parked and cancellation on retirement");
     UINT64 last=m->posted[1];xinput_event(&xc,last,1,1,0);
-    assert(m->posted[1]==last&&m->reports==8000);
+    assert(m->posted[1]==last&&m->reports==8003);
     host_deadlines();
     puts("PASS 8000 simulated mouse completions, ring wrap, separate keyboard DMA, rate and disconnect");
 }

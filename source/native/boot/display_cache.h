@@ -1,3 +1,4 @@
+#include "../drivers/gpu/family.h"
 // Install a private identity mapping after ExitBootServices and before
 // starting the APs. Only the boot CPU writes the display.
 static const char *display_request="firmware";
@@ -78,7 +79,7 @@ static int display_aperture(uint64_t fb,uint64_t bytes){
         if(d->id==0x11111234&&pci_base(d,0)==fb&&bytes<=16*1024*1024)return 1;
 #endif
         // Skylake GT2 graphics aperture. BAR0 holds the registers.
-        if(d->id==0x19128086&&pci_base(d,2)==fb&&(d->bar[2]&9)==8&&
+        if(skylake_programmable(d->id)&&pci_base(d,2)==fb&&(d->bar[2]&9)==8&&
            (!d->length[2]||bytes<=d->length[2]))return 1;
     }
     return 0;

@@ -25,8 +25,9 @@ static unsigned pci_read(uint32_t key,unsigned offset){
 static uint64_t pci_base(const Device *d,unsigned bar){
     return bar==2?(uintptr_t)&hw:d->bar[0]&~15u;
 }
-static int cache_mmio(uint64_t base,uint64_t length){
-    return uc&&base==(uintptr_t)&hw&&length==sizeof hw;
+static int display_mapping(uint64_t base,uint64_t length,int registers){
+    return policy.root&&(registers?(uc&&base==(uintptr_t)&hw&&length==sizeof hw):
+                         (base==0xc0000000&&length<=8<<20));
 }
 #include "drivers/gpu/bochs.h"
 

@@ -35,6 +35,7 @@ static void fence(void){__asm__ volatile("mfence":::"memory");}
 #include "ui/adapters/displays.h"
 #include "drivers/gpu/layout.h"
 static int gpu_begin(void);
+static int gpu_switching(void);
 static void gpu_present(void);
 static void gpu_shutdown(void);
 static void gpu_detect_later(void);

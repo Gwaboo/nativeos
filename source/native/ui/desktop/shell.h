@@ -137,6 +137,9 @@ static void dispatch_input(void){
 // No volume refresh, command execution or hardware programming here.
 // One frame per batch. Never bypass an event that needs the normal stack.
 static inline int desktop_progress(void){
+#ifdef NATIVE_OUTPUT
+    if(gpu_switching())return 0;
+#endif
     if(painting){desktop_resume();return painting;}
     if(desk.head==desk.tail&&!paint_charts&&!about.next)return 0;
     if(!desk.showing||desk.requested||(desk.dispatching&&power_dialog.request))return 0;
@@ -157,6 +160,9 @@ static inline int desktop_progress(void){
     return painting||(!budget&&desk.head!=desk.tail&&local_input(desk.queue[desk.head]));
 }
 static void desktop_tick(void){
+#ifdef NATIVE_OUTPUT
+    if(gpu_switching())return;
+#endif
     if(painting){
         desktop_resume();
         if(painting)return;
@@ -170,7 +176,12 @@ static void desktop_tick(void){
     }
     apps_media_changed();
     desktop_reclaim();
-    for(unsigned i=0;i<INPUT_BATCH&&desk.head!=desk.tail;i++)dispatch_input();
+    for(unsigned i=0;i<INPUT_BATCH&&desk.head!=desk.tail;i++){
+        dispatch_input();
+#ifdef NATIVE_OUTPUT
+        if(gpu_switching())break;
+#endif
+    }
     apps_after_input();
     if(sound.listening&&(foreground()!=APP_SETTINGS||desk.section!=SEC_SOUND)){
         sound_action(SOUND_CLOSE,1,0);

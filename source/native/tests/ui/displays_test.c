@@ -10,6 +10,64 @@ static Bounds body(void){return settings_body(desk.windows[APP_SETTINGS].b);}
 static void redraw(void){
     desktop_draw();assert(panel_valid&&desk.errors==0);
 }
+static void test_modes(void){
+    mock_mode_head=10;
+    mock_modes[0]=(UiMode){1920,1080,60000};
+    mock_modes[1]=(UiMode){1280,720,0};
+    mock_modes[2]=(UiMode){1920,1080,144000};
+    mock_modes[3]=(UiMode){1920,1080,59940};
+    mock_modes[4]=mock_modes[3];
+    mock_mode_count=5;mock_revision++;device_sync();
+    char rate[40];mode_rate(rate,59940);assert(!strcmp(rate,"59.94 Hz"));
+    mode_rate(rate,60000);assert(!strcmp(rate,"60 Hz"));
+    mode_rate(rate,23976);assert(!strcmp(rate,"23.976 Hz"));
+    mode_rate(rate,0);assert(!strcmp(rate,"Default"));
+    Bounds bar=display_controls(body(),display_map(body()));
+    assert(timing.count==5&&!mode_pending());
+    key_event(HID_H,MOD_SHIFT);assert(timing.choice==3);
+    key_event(HID_V,0);assert(timing.choice==1);
+    key_event(HID_H,0);assert(timing.choice==1&&displays.message);
+    click_rect(button_rect(bar,mode_buttons[MODE_RES_NEXT]));
+    assert(timing.choice==0&&!mode_pending());
+    click_rect(button_rect(bar,mode_button(bar,MODE_HZ_NEXT)));assert(timing.choice==2);
+    mock_refused=1;key_event(HID_ENTER,0);assert(!mock_trial&&displays.message);
+    mock_refused=0;
+    click_rect(button_rect(bar,mode_button(bar,MODE_TRY)));
+    assert(mock_trial==15&&timing.remaining==15&&mock_current==2);
+    redraw();
+    mock_trial=8;device_sync();assert(timing.remaining==8&&desk.dirty);
+    select_section(SEC_DEVICES);
+    assert(desk.section==SEC_DISPLAY&&!settings_enabled(NAV_ACTION));
+    click_rect(button_rect(body(),display_buttons[DISP_DETECT]));assert(!mock_detected);
+    key_event(HID_K,KEY_REPEAT);key_event(HID_H,0);key_event(HID_ENTER,0);
+    assert(!mock_keep&&mock_trial&&timing.choice==2);
+    mock_refused=1;key_event(HID_K,0);assert(mock_trial&&displays.message);mock_refused=0;
+    key_event(HID_ESC,0);assert(!mock_trial&&!mock_current&&!timing.remaining);
+    key_event(HID_H,0);key_event(HID_ENTER,0);
+    click_rect(button_rect(bar,mode_buttons[MODE_KEEP]));
+    assert(mock_keep==1&&mock_current==2&&!mock_trial);
+    key_event(HID_H,0);key_event(HID_ENTER,0);assert(mock_trial);
+    click_rect(button_rect(bar,mode_buttons[MODE_REVERT]));
+    assert(!mock_trial&&mock_current==2);
+    key_event(HID_H,0);key_event(HID_ENTER,0);assert(mock_trial);
+    assert(ui_confirm_mode(0));device_sync();assert(!timing.remaining&&mock_current==2);
+    key_event(HID_H,0);key_event(HID_ENTER,0);assert(mock_trial);
+    assert(settings_close()&&!timing.remaining&&!mock_trial&&mock_current==2);
+    key_event(HID_H,0);assert(mode_pending());
+    mock_revision++;mode_apply();assert(!mode_pending()&&!mock_trial);
+    key_event(HID_RIGHT,0);key_event(HID_H,0);assert(!timing.count&&displays.message);
+    key_event(HID_LEFT,0);assert(timing.count==5);
+    mock_current=0;mock_mode_count=0;mock_revision++;device_sync();
+    for(int width=512;width<900;width++){
+        Bounds base={40,30,width,258};
+        for(int action=0;action<=MODE_TRY;action++){
+            Bounds r=button_rect(base,mode_button(base,action));
+            assert(r.x>=base.x&&r.x+r.w<=base.x+base.w);
+            if(action<MODE_TRY)assert(r.x+r.w<button_rect(base,mode_button(base,action+1)).x);
+        }
+    }
+    puts("PASS per-output modes, paired refresh rates, stale and busy rejection, Keep, Revert and timeout");
+}
 static void test_layout(void){
     char value[64];
     assert(displays.count==4&&!displays.selected);
@@ -120,6 +178,6 @@ int main(void){
     mock_outputs[3]=(UiMonitor){.id=13,.name="HDMI D"};
     mock_heads=4;mock_revision++;
     desktop_start();nav_open(GO_SETTINGS+SEC_DISPLAY);redraw();
-    test_layout();test_hotplug();test_scale();
+    test_modes();test_layout();test_hotplug();test_scale();
     free(screen.pixels);free(arena);
 }
