@@ -1,6 +1,6 @@
-# Native
+# NativeOS source map
 
-Native is a freestanding x86-64 EFI application. The boot menu and Windows loader are separate. See the [project guide](../../README.md) for the build commands, key setup, console commands and recovery steps.
+NativeOS runs as a freestanding x86-64 EFI application. The boot menu and Windows loader are separate. See the [setup guide](../../GUIDE.md) for builds, VM tests, remote access and recovery.
 
 ## Startup
 

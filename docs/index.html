@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#f8f8f6">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>Native — A bare-metal desktop for your PC</title>
-  <meta name="description" content="Boot into Native or Windows on a Dell OptiPlex 3050. Tour the built-in apps, check hardware support and explore the Native source code on GitHub.">
+  <title>NativeOS — A bare-metal desktop for x86-64 PCs</title>
+  <meta name="description" content="NativeOS is a lightweight desktop for x86-64 PCs with UEFI. Explore the built-in apps, see which devices have drivers and follow development of the live ISO.">
   <link rel="canonical" href="https://terrafirma2026.github.io/nativeos/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Native — A bare-metal desktop for your PC">
-  <meta property="og:description" content="A second desktop alongside Windows, built for the Dell OptiPlex 3050. Take the tour.">
+  <meta property="og:title" content="NativeOS — A bare-metal desktop for x86-64 PCs">
+  <meta property="og:description" content="A desktop that runs directly on PC hardware. Explore the apps, drivers and plans for a portable live ISO.">
   <meta property="og:url" content="https://terrafirma2026.github.io/nativeos/">
   <meta property="og:image" content="https://terrafirma2026.github.io/nativeos/assets/together.webp">
-  <meta property="og:image:alt" content="Computer and Monitor windows on the Native desktop">
+  <meta property="og:image:alt" content="Computer and Monitor windows on the NativeOS desktop">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/home.webp" as="image">
-  <link rel="stylesheet" href="style.css?v=22.4">
-  <script src="app.js?v=22.2" defer></script>
+  <link rel="stylesheet" href="style.css?v=23">
+  <script src="app.js?v=23" defer></script>
 </head>
 <body id="overview">
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -41,11 +41,11 @@
   <a class="skip" href="#main">Skip to content</a>
   <header>
     <div class="wrap bar">
-      <a class="brand" href="#overview"><img src="favicon.svg" alt="" width="34" height="34">Native</a>
+      <a class="brand" href="#overview"><img src="favicon.svg" alt="" width="34" height="34">NativeOS</a>
       <nav id="nav" aria-label="Main">
         <a href="#overview" aria-current="location">Overview</a>
         <a href="#desktop">Desktop</a>
-        <a href="#why">Why Native</a>
+        <a href="#why">Why NativeOS</a>
         <a href="#source">Source code</a>
         <a href="#hardware">Hardware</a>
       </nav>
@@ -57,9 +57,9 @@
     <section class="hero" aria-labelledby="headline">
       <div class="wrap hero-inner">
         <div class="intro">
-          <p class="eyebrow version">Native 20.22</p>
+          <p class="eyebrow version">x86-64 PCs · UEFI</p>
           <h1 id="headline">Your PC,<br>on bare metal<span>.</span></h1>
-          <p class="lead">Native runs directly on the Dell OptiPlex 3050. Boot into a lightweight desktop with its own apps, or choose Windows at startup.</p>
+          <p class="lead">NativeOS boots straight into a lightweight desktop. Browse files, edit text and watch each CPU core at work, all without a host operating system.</p>
           <div class="actions">
             <a class="button" href="#desktop">Explore the desktop <svg><use href="#arrow"/></svg></a>
             <button id="watch"><svg><use href="#play"/></svg>Watch boot</button>
@@ -67,8 +67,8 @@
         </div>
         <div class="product">
           <div class="foot" aria-hidden="true"></div><div class="neck" aria-hidden="true"></div>
-          <button class="screen" aria-label="Enlarge the Native desktop preview" data-preview="home">
-            <img src="assets/home.webp" width="1200" height="675" fetchpriority="high" alt="Native desktop with the Start menu open over the Alpine wallpaper">
+          <button class="screen" aria-label="Enlarge the NativeOS desktop preview" data-preview="home">
+            <img src="assets/home.webp" width="1200" height="675" fetchpriority="high" alt="NativeOS desktop with the Start menu open over the Alpine wallpaper">
             <span class="chin" aria-hidden="true"><i></i></span>
           </button>
         </div>
@@ -94,21 +94,21 @@
           <p id="app-description" aria-live="polite">See internal storage and attached USB drives in one window. Check free space and find out which volumes you can write to.</p>
         </div>
       </div>
-      <small>Native 20.22 desktop renders with sample data. <span>Function keys open these apps on the PC.</span></small>
+      <small>Desktop previews use sample data. <span>Use the function keys shown to launch each app.</span></small>
     </section>
     <section id="why" class="wrap section why" aria-labelledby="why-title">
       <div>
         <p class="eyebrow">Bare metal</p>
-        <h2 id="why-title">Why choose Native?</h2>
+        <h2 id="why-title">Why choose NativeOS?</h2>
         <p class="distinction">No host kernel. <span>No general-purpose scheduler.</span></p>
-        <p><a href="https://docs.kernel.org/scheduler/sched-design-CFS.html">Linux</a>, <a href="https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/always-preemptible-and-always-interruptible">Windows</a> and <a href="https://docs.oracle.com/cd/E36784_01/html/E36868/gen-51573.html">Unix</a> use a kernel to share CPU time. In Native, core 0 runs the desktop. You assign jobs to cores 1–3.</p>
+        <p><a href="https://docs.kernel.org/scheduler/sched-design-CFS.html">Linux</a>, <a href="https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/always-preemptible-and-always-interruptible">Windows</a> and <a href="https://docs.oracle.com/cd/E36784_01/html/E36868/gen-51573.html">Unix</a> use a kernel to share CPU time. In NativeOS, core 0 runs the desktop and handles device events. You decide which cores run extra jobs.</p>
       </div>
       <figure class="timing">
         <h3>One million timer checks</h3>
-        <img src="assets/timing.svg" width="498" height="225" loading="lazy" alt="On the OptiPlex 3050, group medians ranged from 328 to 333 nanoseconds over ten runs with three workers active.">
+        <img src="assets/timing.svg" width="498" height="225" loading="lazy" alt="Timer response under load. Group medians ranged from 328 to 333 nanoseconds across ten runs.">
         <figcaption>
           <div class="scale" aria-hidden="true">328 ns <span></span> 333 ns</div>
-          Each square shows the median timer response for 1,000 checks under load. Just 5 ns separates the darkest and lightest squares.
+          Each square shows the median response for 1,000 checks on our reference PC, a Dell OptiPlex 3050 with three worker cores active.
         </figcaption>
       </figure>
     </section>
@@ -116,12 +116,13 @@
       <div class="wrap section project-inner">
         <div>
           <p class="eyebrow">Source code</p>
-          <h2 id="project-title">Native on GitHub.</h2>
-          <p>Follow Native from the UEFI boot menu to the desktop. Browse the code, read the build guide or explore how the drivers talk to the hardware.</p>
+          <h2 id="project-title">NativeOS on GitHub.</h2>
+          <p>Follow the code from UEFI startup to the first desktop frame, or see how a device interrupt wakes the event loop.</p>
           <a class="button repo" href="https://github.com/terrafirma2026/nativeos"><svg><use href="#github"/></svg>terrafirma2026/nativeos <svg><use href="#out"/></svg></a>
         </div>
         <div class="paths">
-          <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/menu">Boot menu <span>source/menu</span><svg><use href="#out"/></svg></a>
+          <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot">UEFI startup <span>source/native/boot</span><svg><use href="#out"/></svg></a>
+          <a href="https://github.com/terrafirma2026/nativeos/blob/main/source/native/core/ENGINE.md">Event engine <span>source/native/core</span><svg><use href="#out"/></svg></a>
           <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/ui">Desktop and apps <span>source/native/ui</span><svg><use href="#out"/></svg></a>
           <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/drivers">Device drivers <span>source/native/drivers</span><svg><use href="#out"/></svg></a>
         </div>
@@ -130,26 +131,27 @@
     <section class="wrap section hardware" id="hardware" aria-labelledby="hardware-title">
       <div>
         <p class="eyebrow">Hardware</p>
-        <h2 id="hardware-title">Can I run Native?</h2>
-        <p>Native is an experimental desktop built for the Dell OptiPlex 3050. Once UEFI hands over control, Native uses its own drivers. Your hardware and disk layout need to match what those drivers support.</p>
-        <a class="button" href="https://github.com/terrafirma2026/nativeos#build-and-test">Read the build guide <svg><use href="#out"/></svg></a>
+        <h2 id="hardware-title">Will it run on my PC?</h2>
+        <p>NativeOS targets x86-64 PCs with UEFI. It detects devices at startup and uses its own drivers. The desktop works offline, even without a supported Ethernet adapter.</p>
+        <p>A bootable ISO is in development. The plan is to let you try NativeOS in RAM before choosing whether to install it.</p>
+        <a class="button" href="https://github.com/terrafirma2026/nativeos/blob/main/source/native/design/README.md#build-order-and-acceptance-gates">Explore the roadmap <svg><use href="#out"/></svg></a>
       </div>
       <div class="specs">
-        <h3>Dell OptiPlex 3050</h3>
+        <h3>Current hardware support</h3>
         <dl>
-          <div><dt>Processor</dt><dd>Intel Core i5-6500T · 4 cores</dd></div>
-          <div><dt>Memory</dt><dd>16 GB DDR4</dd></div>
-          <div><dt>Ethernet</dt><dd>Realtek RTL8168H · 1 Gbps</dd></div>
-          <div><dt>Display</dt><dd>1920 × 1080 · CPU rendered</dd></div>
-          <div><dt>Native.efi</dt><dd>1.02 MiB · desktop binary only</dd></div>
+          <div><dt>Startup</dt><dd>64-bit UEFI</dd></div>
+          <div><dt>Display</dt><dd>UEFI framebuffer</dd></div>
+          <div><dt>Input</dt><dd>USB keyboard and mouse via xHCI</dd></div>
+          <div><dt>Storage</dt><dd>USB drives and NVMe</dd></div>
+          <div><dt>Ethernet</dt><dd>Realtek RTL8168H</dd></div>
         </dl>
-        <p>Building Native for your own 3050? Configure its disk and partition IDs to enable NVMe writes. <a href="https://github.com/terrafirma2026/nativeos#hardware-discovery-and-portability">Check compatibility</a>.</p>
+        <p>NVMe access requires a matching disk profile. You can try the current build in QEMU with a virtual disk. <a href="https://github.com/terrafirma2026/nativeos#build-and-test">Read the build guide</a>.</p>
       </div>
     </section>
   </main>
   <footer>
     <div class="wrap bar">
-      <a class="brand" href="#overview"><img src="favicon.svg" width="28" height="28" alt="">Native</a>
+      <a class="brand" href="#overview"><img src="favicon.svg" width="28" height="28" alt="">NativeOS</a>
       <a href="https://github.com/terrafirma2026/nativeos">GitHub repository <svg><use href="#out"/></svg></a>
       <a href="https://github.com/terrafirma2026/nativeos#desktop">Desktop guide <svg><use href="#out"/></svg></a>
       <a href="#overview">Back to top <svg class="up"><use href="#arrow"/></svg></a>
@@ -157,12 +159,12 @@
   </footer>
   <dialog id="viewer" aria-labelledby="preview-title">
     <div class="viewer-title">
-      <h2 id="preview-title">Native desktop</h2>
+      <h2 id="preview-title">NativeOS desktop</h2>
       <button id="zoom" hidden>Zoom in</button>
       <button class="close" aria-label="Close preview" autofocus><svg><use href="#cross"/></svg></button>
     </div>
     <div class="pan"><img alt="" width="1200" height="675"></div>
-    <video hidden muted controls playsinline preload="none" poster="assets/boot.webp" aria-label="Native startup logo animation, silent">
+    <video hidden muted controls playsinline preload="none" poster="assets/boot.webp" aria-label="NativeOS startup logo animation, silent">
       <source src="assets/boot.mp4" type="video/mp4">
       <source src="assets/boot.webm" type="video/webm">
     </video>

@@ -46,7 +46,7 @@ function markSection() {
 
 function oldBookmark() {
   const fragment = location.hash;
-  const target = /^#benchmarks(?:\/|$)/.test(fragment) ? '#source'
+  const target = /^#benchmarks(?:\/|$)/.test(fragment) ? '#why'
     : fragment === '#system' ? '#desktop' : fragment === '#manifesto' ? '#overview' : null;
   if (target) {
     history.replaceState(null, '', target);
@@ -106,8 +106,8 @@ frame.addEventListener('click', () => setScale(false));
 function preview(button) {
   const name = button.dataset.preview;
   const movie = !name;
-  title.textContent = movie ? 'Native startup animation'
-    : name === 'home' ? 'Native desktop' : document.querySelector('.apps [aria-pressed=true] span').textContent;
+  title.textContent = movie ? 'NativeOS startup animation'
+    : name === 'home' ? 'NativeOS desktop' : document.querySelector('.apps [aria-pressed=true] span').textContent;
   video.hidden = !movie;
   zoom.hidden = pan.hidden = movie;
   if (!movie) {
