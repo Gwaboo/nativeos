@@ -11,12 +11,11 @@ int main(void){
     n[8]=(HDNode){.caps=0x10051b,.count=1,.link={0x23}};
     n[0x23]=(HDNode){.caps=0x20010b,.count=7,.link={0x18,0x19,0x1a,0x1b,0x1d,0xb,0x12}};
     n[0x19]=n[0x1a]=(HDNode){.caps=0x40048b,.config=0x411111f0,.pin=0x3724};
-    SoundChannel *in=&sound.channels[1];
     ha_ports(2,0x24,10,"Microphone");
-    assert(!in->count);
+    assert(!codec.ports[1]);
     codec.combo=1;
     ha_ports(2,0x24,10,"Microphone");
-    assert(in->count==2&&in->muted);
+    assert(codec.ports[1]==2&&sound.channels[1].muted);
     for(unsigned i=0;i<2;i++){
         HDRoute *r=&codec.routes[1][i];
         assert(r->count==3&&r->node[0]==8&&r->node[2]==0x19+i&&r->sel[1]==1+i);
@@ -27,7 +26,7 @@ int main(void){
     static int16_t samples[16384];
     int prev=-1;
     for(unsigned v=0;v<=100;v+=10){
-        ha_ping(samples,v);
+        pcm_ping(samples,0,PCM_FRAMES,2,v);
         int peak=0;
         for(unsigned i=0;i<16384;i+=2){
             assert(samples[i]==samples[i+1]);

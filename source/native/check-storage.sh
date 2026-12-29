@@ -73,6 +73,7 @@ for i in $(seq 1 720);do
 count=$(wc -c <"$d/debug")
 if [ "$count" -gt "$sent" ];then
   case "$(tail -c1 "$d/debug")" in
+    '|') echo "device_del headset";;
     '#') echo "device_del leaf9";;
     '$') echo "device_add usb-hub,id=leaf9,bus=peer9.0,port=3";;
     '~') echo "device_del hub2";;
@@ -110,6 +111,7 @@ echo "screendump $d/screen.ppm"; sleep .3; echo quit
 -device qemu-xhci,addr=5,id=x -device usb-kbd,id=keyboard,bus=x.0,port=1 -drive if=none,file="$d/usb.img",id=stick,format=raw \
 -drive if=none,file="$d/second.img",id=second,format=raw,readonly=on "${peers[@]}" -device usb-storage,id=drive3,drive=second,bus=peer1.0,port=2 \
 -drive if=none,file="$d/next.img",id=next,format=raw -device usb-hub,id=hub,bus=x.0,port=3 \
+-audiodev wav,id=usbwave,path="$d/usb.wav",out.frequency=48000 -device usb-audio,id=headset,audiodev=usbwave,bus=peer8.0,port=1 \
 -device usb-hub,id=sibling,bus=x.0,port=3.1 -device usb-hub,id=hub2,bus=x.0,port=3.2 \
 -device usb-hub,id=hub3,bus=x.0,port=3.2.3 -device usb-hub,id=hub4,bus=x.0,port=3.2.3.4 \
 -device usb-hub,id=hub5,bus=x.0,port=3.2.3.4.5 -device usb-mouse,id=mouse,bus=x.0,port=3.2.3.4.5.1 \
@@ -119,10 +121,16 @@ python3 - <<'PY'
 from pathlib import Path
 import zlib,os
 b=Path("source/native/build/native.efi").read_bytes()
-n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>;:&[]=(_){#$").partition("!")[0].split()[:16]]
+n=[int(x,16) for x in (Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>;:&[]=(_){#$|").partition("!")[0].split()[:16]]
 print(n)
 assert len(n)==16 and n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
 print("PASS 64-bit worker startup, per-core SIMD validation, timers and dispatch",os.environ.get("NATIVE_VM_CPU","qemu64"))
+import wave,array
+with wave.open(str(Path(os.environ["LAB_TEST_DIR"])/"usb.wav"),"rb") as wav:
+    assert wav.getframerate()==48000 and wav.getnchannels()==2 and wav.getsampwidth()==2
+    samples=array.array("h",wav.readframes(wav.getnframes()))
+    assert len(samples)>16000 and max(map(abs,samples))>50, "Silent USB audio output"
+print("PASS USB audio playback, repeated preview, PCM in WAV sink, mute and unplug")
 print("PASS HD Audio codec discovery, DMA, volume preview, output and microphone mute")
 print("PASS desktop offline, left/right Windows key, Win+D, Shift, Caps Lock, Left, End, numpad, HID F5 Settings, F2 Files, context menu and USB text preview")
 print("PASS relocated NVMe controller, MSI-X delivery, DMA32 and normal pages")

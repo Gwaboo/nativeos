@@ -15,7 +15,7 @@ for src in tests/{audio,network,cpu,memory,timers,ui,usb}/*_test.c; do
   # Driver tests include native.c. Discard unreachable UI callback tables
   # before ASan registers globals so isolated tests need no storage or EFI stubs.
   flags=()
-  case "$t" in iwl_transport_test|codec_test|ring_test|mouse_ring_test|cache_test|latency_test) flags=(-flto);; esac
+  case "$t" in iwl_transport_test|codec_test|usb_audio_test|ring_test|mouse_ring_test|cache_test|latency_test) flags=(-flto);; esac
   gcc "${flags[@]}" -I. -Ibuild -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -O2 -fshort-wchar \
   -ffunction-sections -fdata-sections -Wl,--gc-sections \
   -fsanitize=undefined,address -no-pie "$src" -o "build/$t"

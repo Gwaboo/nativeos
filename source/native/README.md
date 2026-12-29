@@ -57,7 +57,19 @@ Run `mem latency` over SSH. This is an on-demand core 0 test. The desktop and ne
 
 The [report](services/reports/latency.h) lists data and unified cache capacities from [CPUID leaf 4](https://cdrdv2-public.intel.com/821612/248966-Optimization-Reference-Manual-V1-050.pdf#page=354). Working sets probe the hierarchy indirectly. The timings include any hits in other levels and address translation overhead. For a comparison, repeat with the same desktop and CPU settings, first with idle workers and then with workers running a defined workload.
 
-## HD Audio
+## Sound
+
+[Sound routing](drivers/audio/router.h) dispatches the selected input and output independently. Both backends share the [PCM generator and peak meter](drivers/audio/pcm.h), Sound controls and console inventory. The list holds 32 ports per direction. Leaving Sound stops capture. Removing a selected microphone mutes the input before any replacement can be used.
+
+### USB audio
+
+The [configuration walker](drivers/usb/config.h) checks each interface and alternate setting once. The [USB Audio Class 1 parser](drivers/usb/audio_format.h) selects an independently switchable Type I PCM alternate with 48 kHz in its discrete list or continuous range. Full-speed and high-speed endpoints must have a 1 ms interval, 16-bit mono or stereo frames and a maximum packet size of 256 bytes or less. Output supports adaptive and synchronous sinks. Input supports asynchronous and synchronous sources. Feedback-dependent modes and other class versions are skipped. On a composite headset the audio binding takes priority over HID buttons.
+
+The [isochronous transport](drivers/usb/iso.h) allocates a transfer ring and a 4 KiB data page on first use per direction. The [USB stream code](drivers/usb/audio.h) generates each preview packet directly in a DMA slice and meters completed input packets in place. Sixteen service intervals can be outstanding. A stop drops the endpoint and returns the interface to alternate zero. The pages are reused for subsequent previews and released after Disable Slot on unplug. Errors leave unconfirmed DMA memory pinned.
+
+[Host tests](tests/audio/usb_audio_test.c) exercise descriptors, short input packets, ring wrap, metering and disconnect. The VM checks repeated output and active removal using QEMU's USB audio device and a WAV sink separate from HDA.
+
+### HD Audio
 
 The [HD Audio driver](drivers/audio/hda.h) starts on first use. It queries the codec through the immediate command interface while CORB and RIRB are stopped. The [route builder](drivers/audio/codec.h) traces analog pin connections to DACs and ADCs with explicit bounds on depth and work. The UI operates on channel state, with separate input and output selection and mute. `audio pins` reports the discovered graph. The [Dell ALC255 combo-jack wiring](https://github.com/torvalds/linux/blob/v6.12/sound/pci/hda/patch_realtek.c#L11361-L11364) is recognized only for subsystem 07a3:1028 and the corresponding pin map. The two modes share a physical jack. Use Headset mic for CTIA and Mic jack for a microphone-only plug. The [codec test](tests/audio/codec_test.c) checks the mixer selectors, cycle handling and preview levels.
 

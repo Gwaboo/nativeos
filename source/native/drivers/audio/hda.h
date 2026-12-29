@@ -1,4 +1,5 @@
 #include "control.h"
+#include "pcm.h"
 #include "codec.h"
 #include "stream.h"
 static void audio_probe(void){
@@ -32,7 +33,7 @@ static int ha_init(void){
     int found=ha_discover(mask);
     hd.deadline=0;
     if(!found){sound.status="No supported analog path";hd.fault=1;return 0;}
-    if(!hd.stream[0])sound.channels[1].count=0;
+    if(!hd.stream[0])hd.codec->ports[1]=0;
     hd.dma=(void *)(UINTN)pages_get(HA_PAGES,1);
     if(!hd.dma||!cache_dma(hd.dma,HA_PAGES*4096))goto failed;
     zero(hd.dma,HA_PAGES*4096);
@@ -40,33 +41,14 @@ static int ha_init(void){
     if((pci_read(hd.dev->key,4)&6)!=6)goto failed;
     if(clock_ready)hd.irq=device_vector(hd.dev,VECTOR_AUDIO);
     if(hd.irq)unmask_device_vector(hd.dev,hd.irq);
+    for(unsigned in=0;in<2;in++)
+        for(unsigned j=0;j<hd.codec->ports[in];j++)
+            sound_add(in,hd.codec->labels[in][j],NULL,j);
     hd.started=1;
     sound.status=hd.irq?"48 kHz stereo   /   DMA + MSI":"48 kHz stereo   /   DMA + timer";
     return 1;
 failed:
     hd.fault=1;sound.status="HD Audio initialization failed";return 0;
-}
-static void sound_action(unsigned action,unsigned in,unsigned value){
-    if(action==SOUND_CLOSE){
-        if(sound.listening)ha_stop(1);
-        sound.channels[1].muted=1;return;
-    }
-    if(in>1||!ha_init()||action==SOUND_OPEN)return;
-    SoundChannel *c=&sound.channels[in];
-    if(!c->count)return;
-    if(action==SOUND_VOLUME){
-        c->level=value>100?100:value;
-        if(!in){if(sound.playing)ha_stop(0);return;}
-    }
-    if(action==SOUND_MUTE)c->muted=!c->muted;
-    if((in?sound.listening:sound.playing)&&!ha_stop(in))goto failed;
-    if(action==SOUND_SELECT)c->selected=(c->selected+1)%c->count;
-    if(!c->muted&&c->level&&(in||action==SOUND_PREVIEW))
-        if(!ha_start(in))goto failed;
-    return;
-failed:
-    if(in)c->muted=1;
-    sound.status="Audio stream unavailable";
 }
 #undef HA8
 #undef HA16

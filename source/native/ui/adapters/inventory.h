@@ -24,6 +24,7 @@ static const char *device_usb_type(UsbInfo u){
     if(u.cls==3&&u.protocol==3)return "Keyboard + Mouse";
     if(u.cls==3&&u.protocol==2)return "Mouse";
     if(u.cls==3&&u.protocol==1)return "Keyboard";
+    if(u.cls==1)return "USB audio";
     if(u.cls==9)return "Hub";
     if(u.cls==8)return "Storage";
     return "USB device";

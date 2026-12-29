@@ -5,7 +5,9 @@ typedef struct { UINT32 caps,pin,config;UINT8 count,link[HD_LINKS]; } HDNode;
 typedef struct { UINT8 count,node[HD_HOPS],sel[HD_HOPS]; } HDRoute;
 typedef struct {
     HDNode node[HD_NODES];
-    HDRoute routes[2][SOUND_PORTS];
+    HDRoute routes[2][HA_PORTS];
+    unsigned ports[2];
+    const char *labels[2][HA_PORTS];
     unsigned address,group,id,combo;
     UINT16 old_coef[4];
 } HDCodec;
@@ -78,18 +80,18 @@ static int ha_combo(HDCodec *c){
 }
 static void ha_ports(unsigned first,unsigned end,unsigned kind,const char *name){
     unsigned in=kind>=8;
-    SoundChannel *ch=&sound.channels[in];
-    for(unsigned n=first;n<end&&ch->count<SOUND_PORTS;n++){
+    unsigned *count=hd.codec->ports+in;
+    for(unsigned n=first;n<end&&*count<HA_PORTS;n++){
         HDNode *w=hd.codec->node+n;
         int jack=hd.codec->combo&&kind==10&&(n==0x19||n==0x1a);
         if(ha_type(n)!=4||!(w->pin&(in?32:16)))continue;
         if(!jack&&((w->config>>30)==1||((w->config>>20)&15)!=kind))continue;
-        HDRoute *r=&hd.codec->routes[in][ch->count];
+        HDRoute *r=&hd.codec->routes[in][*count];
         unsigned budget=512;
         if(!in)ha_path(r,n,0,0,&budget);
         else for(unsigned j=first;j<end;j++)
             if(ha_type(j)==1&&ha_path(r,j,n,0,&budget))break;
-        if(r->count)ch->label[ch->count++]=jack?(n==0x19?"Headset mic":"Mic jack"):name;
+        if(r->count)hd.codec->labels[in][(*count)++]=jack?(n==0x19?"Headset mic":"Mic jack"):name;
     }
 }
 static int ha_discover(unsigned mask){
@@ -117,7 +119,7 @@ static int ha_discover(unsigned mask){
         ha_ports(first,end,1,"Speakers");ha_ports(first,end,2,"Headphones");
         ha_ports(first,end,0,"Line out");
         ha_ports(first,end,10,"Microphone");ha_ports(first,end,8,"Line in");
-        if(sound.channels[0].count||sound.channels[1].count)return 1;
+        if(c->ports[0]||c->ports[1])return 1;
     }
     return 0;
 }
@@ -149,7 +151,7 @@ static void ha_jack(unsigned pin,int on){
 static void ha_route(unsigned in,int on){
     SoundChannel *ch=&sound.channels[in];
     if(!ch->count)return;
-    HDRoute *r=&hd.codec->routes[in][ch->selected];
+    HDRoute *r=&hd.codec->routes[in][ch->ports[ch->selected].route];
     unsigned pin=r->node[in?r->count-1:0],converter=r->node[in?0:r->count-1];
     unsigned caps=hd.codec->node[pin].pin;
     if(!on){

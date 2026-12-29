@@ -56,7 +56,7 @@ static void draw_sound(Bounds b){
         label(b.x,y+19,b.x+112,17,i==sound_focus?DESK_ACCENT:FG,i?"Input":"Output");
         if(!c->count){label(b.x+124,y+19,end,16,DESK_DIM,"Unavailable");continue;}
         char v[52];
-        char *p=append_text(v,c->label[c->selected]);
+        char *p=append_text(v,c->ports[c->selected].label);
         if(c->count>1)number(append_text(number(append_text(p,"  "),c->selected+1),"/"),c->count);
         paint_button(b,sound_pick(i),v,0);
         paint_button(b,sound_mute(i),c->muted?"Unmute":"Mute",c->muted);

@@ -35,6 +35,7 @@ static void fence(void){__asm__ volatile("mfence":::"memory");}
 #include "drivers/wifi/iwl8265.h"
 #include "filesystem/ntfs/native.h"
 #include "drivers/usb/xhci.h"
+#include "drivers/audio/router.h"
 #include "ui/adapters/usb.h"
 #include "ui/adapters/native.h"
 #include "boot/display_cache.h"

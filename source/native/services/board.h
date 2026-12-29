@@ -152,13 +152,13 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
         if(hd.started){
             SAY("Codec ");HEX(hd.codec->id,8);SAY(" | IRQs ");DEC(audio_irqs);
             SAY(" | previews ");DEC(hd.complete);SAY(" | input buffers ");DEC(hd.captures);ENDL();
-            for(unsigned i=0;i<2;i++){
-                SoundChannel *c=sound.channels+i;
-                SAY(i?"Input ":"Output ");SAY(c->count?c->label[c->selected]:"unavailable");
-                SAY(" | ");DEC(c->level);SAY(c->muted?"% muted":"%");ENDL();
-                for(unsigned j=0;j<c->count;j++){
-                    SAY(j==c->selected?"  * ":"    ");DEC(j+1);SAY(" ");SAY(c->label[j]);ENDL();
-                }
+        }
+        for(unsigned i=0;i<2;i++){
+            SoundChannel *c=sound.channels+i;
+            SAY(i?"Input ":"Output ");SAY(c->count?c->ports[c->selected].label:"unavailable");
+            SAY(" | ");DEC(c->level);SAY(c->muted?"% muted":"%");ENDL();
+            for(unsigned j=0;j<c->count;j++){
+                SAY(j==c->selected?"  * ":"    ");DEC(j+1);SAY(" ");SAY(c->ports[j].label);ENDL();
             }
         }
         break;

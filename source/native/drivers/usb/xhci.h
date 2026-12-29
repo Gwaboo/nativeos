@@ -9,8 +9,9 @@ typedef volatile UINT32 XTrb[4];
 typedef struct {XTrb *p;unsigned tail,cycle;} XRing;
 enum {X_MOUNTS=8}; // Filesystem volume names are independent of controller slots.
 typedef struct XHost XHost;
-typedef struct {
+typedef struct XSlot {
     XHost *host;
+    struct UsbAudio *audio;
     unsigned diag,slot,port,speed,vid,pid,cls,protocol,in,out,ready,keys;
     UINT64 capacity;
     UINT32 sector_size,tag;
@@ -165,11 +166,13 @@ static void ui_locks(unsigned locks){
         for(unsigned i=0;i<hc->used;i++)if(hc->slots_used[i]&&hc->slots_used[i]->ready)xled(hc->slots_used[i]);
     }
 }
+static void ua_event(XSlot *,UINT64,unsigned,unsigned);
 static void xinput_event(XHost *hc,UINT64 ptr,unsigned slot,unsigned result,unsigned left){
     for(unsigned i=0;i<hc->used;i++){
         XSlot *s=hc->slots_used[i];
         if(!s)continue;
         if(s->slot!=slot||!ptr||s->retiring)continue;
+        if(s->audio){ua_event(s,ptr,result,left);return;}
         if(s->led_pending==ptr){
             if(result==1){s->led_pending=0;xled(s);}
             return;
@@ -304,9 +307,11 @@ static int xstart(XHost *hc,Device *d){
 static int xctrl(XSlot *s,unsigned req,unsigned val,unsigned index,unsigned len){
     XHost *hc=s->host;
     UINT64 setup=req|((UINT64)val<<16)|((UINT64)index<<32)|((UINT64)len<<48);
-    xpush(&s->ep0,setup,8,(2<<10)|64|(len?3<<16:0));
-    if(len)xpush(&s->ep0,(UINTN)s->data,len,(3<<10)|(1<<16));
-    UINT64 p=xpush(&s->ep0,0,0,(4<<10)|32|(len?0:1<<16));
+    unsigned input=len&&(req&128);
+    unsigned transfer=len?(input?3u:2u):0;
+    xpush(&s->ep0,setup,8,(2<<10)|64|(transfer<<16));
+    if(len)xpush(&s->ep0,(UINTN)s->data,len,(3<<10)|(input<<16));
+    UINT64 p=xpush(&s->ep0,0,0,(4<<10)|32|(input?0:1<<16));
     xwr(hc->db,s->slot*4,1);
     return xevent(hc,p,32,NULL,NULL)==1;
 }
@@ -326,6 +331,7 @@ static UINT32 *xcontext(XSlot *s,unsigned first,unsigned second){
     slot[0]=s->route|(s->speed<<20)|(last<<27);slot[1]=s->port<<16;slot[2]=s->tt;
     return slot;
 }
+#include "audio.h"
 #include "bind_hid.h"
 #include "mass_storage.h"
 static int xconfigure(XSlot *s){
@@ -339,6 +345,7 @@ static int xconfigure(XSlot *s){
     UsbInterface f=config.function;
     if(!f.cls){s->cls=3;return xhid(s,&config,cfg);}
     s->cls=f.cls;s->in=f.in;s->out=f.out;s->protocol=f.protocol;
+    if(s->cls==1)return ua_bind(s,config.audio,cfg);
     if(!xring(&s->rx))return 0;
     if(s->cls==9)s->packet=f.bytes<2?f.bytes:2;
     else if(!xring(&s->tx))return 0;
@@ -422,6 +429,7 @@ static void xattach(XHost *hc,unsigned port){
 static void xdetach(XHost *hc,unsigned index){
     XSlot *s=hc->slots_used[index];
     unsigned id=s->slot;
+    if(s->audio)ua_disconnect(s);
     if(s->mouse){panel.pointer=panel.buttons=0;desktop_mouse(panel.mx,panel.my,0,0);}
     for(unsigned i=0;i<X_MOUNTS;i++)if(s==usb_disk[i]){
         ws_usb_remove(i);usb_disk[i]=NULL;
@@ -433,6 +441,7 @@ static void xdetach(XHost *hc,unsigned index){
         s->retiring=2; s->port=256;hc->quarantined++;return;
     }
     if(id){hc->dcbaa[id]=0;fence();}
+    if(s->audio)for(unsigned in=0;in<2;in++)pages_put((UINTN)s->audio->stream[in].pipe.dma);
     pages_put((UINTN)s->input);
     pages_put((UINTN)s->data);pages_put((UINTN)s->ep0.p);
     pages_put((UINTN)s->rx.p);pages_put((UINTN)s->tx.p);

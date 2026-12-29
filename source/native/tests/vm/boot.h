@@ -91,6 +91,44 @@ static void vm_check(void){
         UINT64 wait=usb_delay(t,hub_end-t);
         if(wait){clock_arm(wait);clock_wait(1);clock_arm(0);}
     }
+    // A separate USB sink captures only USB samples, never HDA.
+    SoundChannel *out=sound.channels;
+    for(unsigned k=0;k<out->count&&!sound_usb(0);k++)sound_action(SOUND_SELECT,0,0);
+    XSlot *headset=sound_usb(0);
+    if(!headset||!headset->audio||!out->muted)stop("VM USB audio discovery");
+    sound_action(SOUND_PREVIEW,0,0);
+    if(sound.playing)stop("VM USB mute");
+    sound_action(SOUND_MUTE,0,0);
+    UsbPcm *pcm=headset->audio->stream;
+    for(int pass=0;pass<2;pass++){
+        sound_action(SOUND_PREVIEW,0,0);
+        if(!sound.playing)stop("VM ISO start");
+        audio_end=ticks()+2*hz;
+        while(sound.playing&&ticks()<audio_end){
+            service_local();network_wait(audio_end,0);
+        }
+        if(sound.playing||pcm->packets!=171||pcm->error||pcm->pipe.fault||pcm->pipe.configured)
+        {
+            char reason[192],*r=number(append_text(reason,"VM ISO pass "),pass);
+            r=number(append_text(r," packets "),pcm->packets);
+            r=number(append_text(r," error "),pcm->error);
+            r=number(append_text(r," pipe "),pcm->pipe.fault);
+            r=number(append_text(r," code "),headset->host->code);
+            append_text(append_text(r," "),sound.status);
+            stop(reason);
+        }
+    }
+    sound_action(SOUND_PREVIEW,0,0);
+    if(!sound.playing)stop("VM ISO restart");
+    unsigned ports=out->count;
+    UINT64 audio_free=available;
+    __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'|'));
+    audio_end=ticks()+3*hz;
+    while(out->count==ports&&ticks()<audio_end){
+        service_local();network_wait(audio_end,0);
+    }
+    if(sound_usb(0)||sound.playing||out->count+1!=ports||available!=audio_free+6)
+        stop("VM USB audio detach");
     nav_open(GO_SETTINGS+SEC_DEVICES);
     desktop_tick();
     unsigned initial_devices=manager.usb;

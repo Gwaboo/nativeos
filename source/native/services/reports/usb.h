@@ -43,6 +43,16 @@ static void usb_host_report(Report *r,Device *d){
                     SAY(" | queued buffers ");DEC(m->depth);
                 }
             }
+            else if(s->audio){
+                SAY(" USB audio 48 kHz");
+                for(unsigned in=0;in<2;in++){
+                    UsbPcm *a=s->audio->stream+in;
+                    if(!a->fmt.alt)continue;
+                    SAY(in?" | input ":" | output ");DEC(a->fmt.channels);
+                    SAY(" ch packets ");DEC(a->packets);
+                    if(a->error){SAY(" error ");DEC(a->error);}
+                }
+            }
             else if(s->cls==9){SAY(" hub | ports ");DEC(s->ports);}
             else if(s->cls==8){
                 SAY(" storage | MiB ");DEC(s->capacity>>20);
