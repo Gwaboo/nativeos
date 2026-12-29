@@ -213,6 +213,17 @@ static void nv_post(unsigned pos,unsigned phase,UINT16 cid,unsigned status){
     volatile UINT32 *cq=nv.dma->q[1].cq[pos];
     cq[2]=1<<16;cq[3]=(status<<17)|(phase<<16)|cid;
 }
+// Return only the commands behind this doorbell. A future group's
+// completion before submission would be a malformed queue.
+static int nv_complete_batch(IoRequest *r){
+    assert(r->step==nv_client_step&&nv.reserved);
+    Cursor *c=&nv.cursor[1];
+    unsigned tail=reg_get(0x1008);
+    assert(c->head<tail&&tail<=6&&tail==c->tail);
+    for(unsigned i=c->head;i<tail;i++)nv_post(i,1,tail+c->head-i,0);
+    Engine e={ticks(),hz};
+    return io_resume(r,&e);
+}
 static void nv_batch(void){
     nv_fixture();
     static UINT8 dst[41*512+1];
@@ -241,17 +252,16 @@ static void nv_batch(void){
     // The caller sees LBA order even if each group completes in reverse.
     nv_fixture();
     for(unsigned i=0;i<sizeof nv.dma->data;i++)nv.dma->data[i]=1+i/512;
-    for(unsigned i=0;i<6;i++)nv_post(i,1,i<4?4-i:10-i,0);
+    io_park=nv_complete_batch;
     assert(lab_blocks(0,20,41,dst)&&!dst[41*512]&&nv_io.lease.generation==2);
     for(unsigned i=0;i<41*512;i++)assert(dst[i]==1+(i/512)%32);
     nv_fixture();
-    nv_post(0,1,1,0);nv_post(1,1,2,0);
     assert(lab_blocks(1,0,9,dst)&&nv_io.lease.generation==2);
     assert(nv.dma->q[1].sq[0][12]==((1u<<30)|7)&&nv.dma->q[1].sq[1][12]==(1u<<30));
     assert(nv.dma->data[0]==dst[4096]);
     nv_fixture();
-    nv_post(0,1,1,0);nv_post(1,1,2,0);
     assert(esp_blocks(0,0,9,dst)&&nv_io.lease.generation==2);
+    io_park=NULL;
     puts("PASS NVMe read groups, range gates, partial final page, out-of-order CQ and CID wrap");
 }
 static void nv_batch_errors(void){
