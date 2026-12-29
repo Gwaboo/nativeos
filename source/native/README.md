@@ -35,6 +35,10 @@ The boot processor owns packet processing and display updates. Interrupts wake i
 
 ### Timer deadlines and synchronous work
 
+[Core 0](core/timers/clock.h) keeps the Native interrupt table active after verifying the local timer. [Device vectors](core/interrupts/vectors.h) use APIC priority class E and the local timer uses class F. The [assembly handlers](core/interrupts/irq.S) allow a timer to preempt a device handler before its end-of-interrupt acknowledgement. Their only application state is counters and a pending-work flag. Drivers retain ownership of their rings. [UEFI runtime calls](https://uefi.org/specs/UEFI/2.10/08_Services_Runtime_Services.html) temporarily run with the firmware interrupt table and maskable interrupts disabled.
+
+The [VM harness](tests/vm/boot.h) checks timer delivery during active execution, restoration after a firmware time read, a timer nested inside a simulated Ethernet interrupt, and the pending-work check before sleep. Only the instrumented VM handler extends the test window. The VM has no physical Realtek controller.
+
 The SSH commands `jitter` and `limits` return to the executor between observations. An absolute 100 µs schedule skips missed periods. The [sample window](core/timers/sample.h) tracks deadlines and the [percentile calculation](core/timers/gap.h) keeps full-width TSC differences. Clock requests and worker jobs publish once and return on acknowledgement or timeout. RAM benchmarks service the desktop and network between timed batches.
 
 The [I/O dispatcher](services/io.h) lets TCP and independent USB event rings advance while a device is pending. The active xHCI owner alone consumes its completions. The dispatcher does not re-enter an SSH command, a file operation or the desktop during a device transaction. NVMe, USB, Wi-Fi and audio operations can still delay their callers. A synchronous filesystem call keeps its buffer until the driver finishes.

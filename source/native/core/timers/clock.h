@@ -3,17 +3,14 @@
 // See Intel SDM vol. 3A, Local APIC timer and interrupt delivery.
 #ifndef LAB_CLOCK_H
 #define LAB_CLOCK_H
-#define VECTOR_CLOCK 0xe0
-#define VECTOR_WIFI 0xe5
-#define VECTOR_AUDIO 0xe4
-#define VECTOR_USB 0xe3
-#define VECTOR_NV 0xe2
-#define VECTOR_ETHER 0xe1
-#define VECTOR_SPURIOUS 0xff
+#include "../interrupts/vectors.h"
 typedef struct __attribute__((packed)){UINT16 limit;UINT64 base;} TablePtr;
 static UINT32 bsp_vectors[256][4] __attribute__((aligned(16)));
 static UINT32 ap_vectors[3][256][4] __attribute__((aligned(16)));
-static TablePtr native_table;
+static TablePtr native_table,firmware_table;
+volatile UINT32 device_pending,irq_waiting;
+volatile UINT64 foreground_irqs;
+static UINT64 command_due;
 extern void wifi_vector(void),audio_vector(void),usb_vector(void),nv_vector(void),clock_vector(void),ether_vector(void),other_vector(void),spurious_vector(void);
 volatile UINT64 wifi_irqs,audio_irqs,usb_irqs,nv_irqs,clock_irqs,ether_irqs,other_irqs;
 int irq_x2;
@@ -44,15 +41,57 @@ static void clock_arm(UINT64 delta){
         apic_write(0x380,delta&&!n?1:(UINT32)n);
     }
 }
-// Expose only our vectors during the idle window. Firmware runtime calls
-// retain the original IDT and run outside that window with IF clear.
-static inline void clock_wait(int halt){
-    TablePtr old;
-    __asm__ volatile("sidt %0":"=m"(old));
-    __asm__ volatile("lidt %0"::"m"(native_table):"memory");
-    if(halt)__asm__ volatile("sti;hlt;cli":::"memory");
-    else __asm__ volatile("sti;nop;cli":::"memory");
-    __asm__ volatile("lidt %0"::"m"(old):"memory");
+static int interrupts_enabled(void){
+    UINT64 flags;
+    __asm__ volatile("pushfq;popq %0":"=r"(flags)::"memory");
+    return !!(flags&512);
+}
+// A command can become due while the executor is still servicing a frame.
+// Its absolute deadline is authoritative even if the timer is borrowed
+// for an earlier DMA watchdog or the client cancels the request.
+static void command_timer(UINT64 deadline){
+    if(deadline==command_due)return;
+    command_due=deadline;
+    if(!clock_ready)return;
+    UINT64 now=ticks();
+    clock_arm(deadline>now?deadline-now:0);
+}
+// The BSP owns its IDT throughout Native execution. Keep the original
+// firmware call environment for runtime services and restore IF on return.
+static inline void firmware_enter(void){
+    if(clock_ready)__asm__ volatile("cli;lidt %0"::"m"(firmware_table):"memory");
+}
+static inline void firmware_leave(void){
+    if(clock_ready)__asm__ volatile("lidt %0;sti"::"m"(native_table):"memory");
+}
+static int firmware_time(EFI_TIME *t){
+    if(!RT||!RT->GetTime)return 0;
+    firmware_enter();
+    EFI_STATUS status=RT->GetTime(t,NULL);
+    firmware_leave();
+    return !EFI_ERROR(status);
+}
+// With IF clear, consume an already delivered wake or commit to sleep.
+// STI's interrupt shadow covers HLT. Pending hardware wakes it immediately.
+// Nothing in an ISR borrows the foreground's buffers or changes its timer.
+static int clock_sleep(UINT64 start,UINT64 delay){
+    int slept=0;
+    __asm__ volatile("cli":::"memory");
+    UINT64 now=ticks(),elapsed=now-start;
+    if(!device_pending&&elapsed<delay){
+        UINT64 delta=delay-elapsed;
+        if(command_due>now&&command_due-now<delta)delta=command_due-now;
+        irq_waiting=1;
+        clock_arm(delta);
+        __asm__ volatile("sti;hlt;cli":::"memory");
+        irq_waiting=0;
+        now=ticks();
+        clock_arm(command_due>now?command_due-now:0);
+        slept=1;
+    }
+    device_pending=0;
+    __asm__ volatile("sti":::"memory");
+    return slept;
 }
 static void clock_setup(void){
     TablePtr old; UINT16 cs;
@@ -91,10 +130,16 @@ static void clock_setup(void){
     apic_write(0x320,VECTOR_CLOCK|(tsc_mode?0x40000:0));
     fence();
     // Prove delivery with a bounded spin before ever using HLT.
+    firmware_table=old;
+    __asm__ volatile("lidt %0"::"m"(native_table):"memory");
     UINT64 start=ticks();clock_arm(hz/500);
-    while(!clock_irqs&&ticks()-start<hz/10)clock_wait(0);
+    __asm__ volatile("sti":::"memory");
+    while(!clock_irqs&&ticks()-start<hz/10)__asm__ volatile("pause");
     clock_arm(0);
-    if(!clock_irqs)return;
+    if(!clock_irqs){
+        __asm__ volatile("cli;lidt %0"::"m"(firmware_table):"memory");
+        return;
+    }
     clock_ready=1;
     // APs enter the 64-bit code segment (selector 24) before LIDT.
     for(unsigned k=0;k<3;k++){

@@ -1,4 +1,33 @@
 // Instrumented VM build only. Never run these writes against real disks.
+volatile UINT32 vm_nest;
+static void vm_irq_check(void){
+    if(!clock_ready||!interrupts_enabled())stop("VM foreground IRQs disabled");
+    EFI_TIME t;
+    if(!firmware_time(&t)||!interrupts_enabled())stop("VM runtime IRQ restore");
+    // No HLT or explicit yield here. The timer must preempt foreground code.
+    UINT64 before=clock_irqs,start=ticks();
+    uint64_t sample[13]={0};
+    if(lab_sample(2,sample,1)!=-1)stop("VM foreground timer request");
+    while(clock_irqs==before&&ticks()-start<hz/10)__asm__ volatile("pause");
+    command_timer(0);
+    if(clock_irqs==before)stop("VM busy timer");
+    // The self IPI enters the same handler as a physical Ethernet MSI.
+    // A higher-priority timer must nest before the device sends its EOI.
+    UINT64 active=foreground_irqs;
+    before=ether_irqs;
+    vm_nest=1;
+    clock_arm(hz/200);
+    if(wide_apic)apic_write(0x3f0,VECTOR_ETHER);
+    else apic_write(0x300,(1u<<18)|VECTOR_ETHER);
+    start=ticks();
+    while(ether_irqs==before&&ticks()-start<hz/10)__asm__ volatile("pause");
+    clock_arm(0);
+    if(ether_irqs==before||vm_nest!=2||foreground_irqs==active)stop("VM nested timer");
+    vm_nest=0;
+    if(!device_pending||clock_sleep(ticks(),hz/10)||device_pending||!interrupts_enabled())
+        stop("VM sleep lost IRQ");
+    if(!clock_sleep(ticks(),hz/500)||!interrupts_enabled())stop("VM sleep wake");
+}
 static int vm_core(unsigned k,unsigned op,uint64_t *v){
     uint64_t ticket[2]={0};
     int rc;
@@ -6,10 +35,11 @@ static int vm_core(unsigned k,unsigned op,uint64_t *v){
         service_local();
         network_wait(command_due,0);
     }
-    command_due=0;
+    command_timer(0);
     return rc;
 }
 static void vm_check(void){
+    vm_irq_check();
     unsigned features=SIMD_SSE2;
     if(cpu_leaf(1,0).c&(1u<<28)){
         features|=SIMD_AVX;
@@ -65,7 +95,8 @@ static void vm_check(void){
     if(msi_live||!clock_ready)stop("VM unexpected IRQ mode");
     UINT64 initial_naps=naps;
     ring->r[rd].flags=OWN;
-    service_local();network_wait(ticks()+hz,1);
+    service_local();
+    for(unsigned attempt=0;attempt<8&&naps==initial_naps;attempt++)network_wait(ticks()+hz,1);
     if(naps!=initial_naps+1)stop("VM timer-only RX sleep");
     ring->r[rd].flags=0;
     network_wait(ticks()+hz,1);
@@ -139,7 +170,7 @@ static void vm_check(void){
         UINT64 t=ticks();
         if(t>=hub_end){zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);}
         UINT64 wait=usb_delay(t,hub_end-t);
-        if(wait){clock_arm(wait);clock_wait(1);clock_arm(0);}
+        if(wait)idle_window(ticks(),wait,0);
     }
     // A separate USB sink captures only USB samples, never HDA.
     SoundChannel *out=sound.channels;
@@ -205,7 +236,7 @@ static void vm_check(void){
                 zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);
             }
             UINT64 wait=usb_delay(t,until-t);
-            if(wait){clock_arm(wait);clock_wait(1);clock_arm(0);}
+            if(wait)idle_window(ticks(),wait,0);
         }
         if(usb_irqs==before)stop("No USB IRQ wake");
         desktop_tick();
@@ -220,7 +251,7 @@ static void vm_check(void){
     while(!panel.pointer||panel.mx==(int)screen.width/2){
         UINT64 t=ticks();
         if(t>=m_end)stop("Mouse motion failed");
-        clock_arm(m_end-t);clock_wait(1);clock_arm(0);usb_service();
+        idle_window(t,m_end-t,0);usb_service();
     }
     desktop_tick();
     if(!panel.identify||desk.errors||desk.drops)stop("Desktop identification");
@@ -244,7 +275,7 @@ static void vm_check(void){
             if(ticks()>=end)stop(((const char*[]){"Left Windows key","Right Windows key",
                 "No Settings key","Win+D failed","No Files key","No context menu",
                 "Shift or numpad","Caps or Left arrow","End or Caps release"})[phase]);
-            clock_arm(hz/30);clock_wait(1);clock_arm(0);
+            idle_window(ticks(),hz/30,0);
         }
     }
     // Route a real emulated HID wheel report through xHCI to About.
@@ -262,7 +293,7 @@ static void vm_check(void){
         if(ticks()>=wheel_end){
             zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);
         }
-        clock_arm(hz/30);clock_wait(1);clock_arm(0);
+        idle_window(ticks(),hz/30,0);
     }
     if(desk.section!=SEC_ABOUT||desk.errors)stop("About scroll");
     win_action(APP_SETTINGS,WIN_CLOSE);
@@ -307,7 +338,7 @@ static void vm_check(void){
             UINT64 now=ticks();
             if(now>=end)stop("Peer USB hotplug");
             UINT64 wait=usb_delay(now,end-now);
-            if(wait){clock_arm(wait);clock_wait(1);clock_arm(0);}
+            if(wait)idle_window(ticks(),wait,0);
         }
     }
     if(available!=free_usb||peer->removed!=1||peer->quarantined)stop("Peer DMA reuse");
@@ -339,7 +370,7 @@ static void vm_check(void){
                 zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);
             }
             UINT64 delay=usb_delay(t,deadline-t);
-            if(delay){clock_arm(delay);clock_wait(1);clock_arm(0);}
+            if(delay)idle_window(ticks(),delay,0);
         }
     }
     if(!ws_io(uf,0,0,ub,7,&ud)||!ws_close(uf))stop("Stale USB file handle");
@@ -378,7 +409,7 @@ static void vm_check(void){
     while((ack=lab_speed_ack(target_state,&until_ack))==2){
         service_local();network_wait(command_due,0);
     }
-    command_due=0;
+    command_timer(0);
     if(ack!=1||target_state[2]!=4)stop("VM frequency completion");
     uint64_t result[9]={0};
     #define CHECKJOB(cond) do{if(!(cond)){ \
@@ -390,14 +421,7 @@ static void vm_check(void){
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'!'));stop("Job test failed");}}while(0)
     CHECKJOB(clock_ready&&clock_irqs);
     for(unsigned j=0;j<3;j++)CHECKJOB(speed_pages[j][0x220/4]>0);
-    UINT64 irq_before=clock_irqs;clock_arm(hz/500);clock_wait(1);
-    CHECKJOB(clock_irqs>irq_before);
-    UINT32 target=cpu_leaf(1,0).b>>24;
-    (void)target;
-    if(wide_apic)apic_write(0x3f0,VECTOR_ETHER);
-    else apic_write(0x300,(1u<<18)|VECTOR_ETHER);
-    clock_arm(hz/100);clock_wait(1);clock_arm(0);
-    CHECKJOB(ether_irqs>0);
+    CHECKJOB(interrupts_enabled()&&ether_irqs>0);
     CHECKJOB(!vm_core(0,1,result)&&!vm_core(4,0,result));
     for(unsigned k=1;k<=3;k++)
         CHECKJOB(vm_core(k,k,result)==1&&result[2]==k&&result[4]>0);

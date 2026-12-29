@@ -21,8 +21,8 @@ static int await_worker(uint64_t *until){
     uint64_t now=ticks();
     if(!*until)*until=now+hz/10;
     if(now>=*until)return -2;
-    command_due=now+hz/10000;
-    if(command_due>*until)command_due=*until;
+    uint64_t due=now+hz/10000;
+    command_timer(due>*until?*until:due);
     return 2;
 }
 int lab_speed_ack(uint32_t *state,uint64_t *until){

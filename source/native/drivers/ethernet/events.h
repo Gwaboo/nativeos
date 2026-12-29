@@ -1,5 +1,5 @@
 // RTL8168H on a discovered PCI function. DMA ownership and protocol
-// processing stay on the boot CPU. Interrupts only wake the idle loop.
+// processing stay on the boot CPU. The ISR records work even during rendering.
 #ifndef LAB_EVENTS_H
 #define LAB_EVENTS_H
 #include "core/timers/deadlines.h"
@@ -32,10 +32,14 @@ static void ether_events(void){
     if(pci_read(nic_key,at+4)!=address||(pci_read(nic_key,data)&65535)!=VECTOR_ETHER)return;
     pci_write16(nic_key,at+2,(control&~0x70u)|1);
     msi_live=(pci_read(nic_key,at)>>16)&1;
-    if(msi_live)irq_stage=4;
+    if(msi_live){
+        // RX OK, RX error and link change stay enabled while core 0 works.
+        // receive() and link_changed() acknowledge the device status.
+        R16(0x3c)=0x23;
+        if((R16(0x3c)&0x23)==0x23)irq_stage=4;
+        else{R16(0x3c)=0;msi_live=0;}
+    }
 }
-// Called with IF clear after servicing the socket. Arm, then recheck RX.
-// An event between the last check and HLT stays pending until STI.
 static UINT64 wifi_delay(UINT64 now,UINT64 delay);
 static UINT64 audio_delay(UINT64 now,UINT64 delay);
 static UINT64 usb_delay(UINT64 now,UINT64 delay);
@@ -61,18 +65,11 @@ static void idle_window(UINT64 start,UINT64 delay,int enabled){
     }
     int irq=enabled&&msi_live;
     if(enabled&&!irq&&delay>hz/10000)delay=hz/10000;
-    if(irq){
-        R16(0x3c)=0x23;
-        fence();
-    }
-    if(!irq||(!(R16(0x3e)&0x23)&&(ring->r[rd].flags&OWN))){
-        clock_arm(delay);
-        clock_wait(1);
-        clock_arm(0);
+    if(irq&&((R16(0x3e)&0x23)||!(ring->r[rd].flags&OWN)))return;
+    if(clock_sleep(start,delay)){
         UINT64 elapsed=ticks()-start;
         nap_ticks+=elapsed;wait_ticks+=elapsed;naps++;
     }
-    if(irq){R16(0x3c)=0;(void)R16(0x3c);}
 }
 void lab_wait(uint64_t tcp_us){
     if(!tcp_us)return;
@@ -92,5 +89,6 @@ void lab_irqs(uint64_t *v){
     if(speed_ready)for(unsigned i=0;i<3;i++)v[3+i]=speed_pages[i][0x220/4];
     v[6]=ether_irqs;v[7]=other_irqs;v[8]=irq_stage;
     v[9]=naps;v[10]=nap_ticks/(hz/1000);v[11]=empty_waits;v[12]=usb_irqs;
+    v[13]=clock_ready&&interrupts_enabled();v[14]=foreground_irqs;
 }
 #endif

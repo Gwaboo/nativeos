@@ -72,7 +72,7 @@ static void ui_metrics(void){
 // to its final allocation. Other modes resample once and free the source.
 static unsigned desktop_wallpaper(EFI_LOADED_IMAGE *loaded){
     EFI_TIME t={0};
-    if(RT&&RT->GetTime&&!EFI_ERROR(RT->GetTime(&t,NULL))){
+    if(firmware_time(&t)){
         time_known=1;rtc_start=t.Hour*3600u+t.Minute*60u+t.Second;
     }
     enum { PIXELS=1920*1080, BYTES=PIXELS*4 };

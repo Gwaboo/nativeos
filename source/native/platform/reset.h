@@ -47,7 +47,9 @@ static void power_action(int off){
     }
     if(off){
         note("Powering off");
+        firmware_enter();
         RT->ResetSystem(EfiResetShutdown,EFI_SUCCESS,0,NULL);
+        firmware_leave();
     }else{
         note("Restarting   /   ACPI reset");
         __asm__ volatile("outb %0,%w1"::"a"(reset_value),"d"(0xb2):"memory");

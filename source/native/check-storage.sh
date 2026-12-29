@@ -18,7 +18,7 @@ cp -r "$s/"{boot,core,platform,drivers,filesystem,network,tests,ui,native.c,buil
 cp -r "$s/services/"{*.h,reports} "$d/services/"
 cp -r "$s/services/console/"{Cargo.lock,Cargo.toml,src,vendor} "$d/services/console/"
 # Only the isolated copy receives the VM harness.
-sed -i '1i#define NATIVE_VM_TEST 1' "$d/native.c"
+sed -i '1i#define NATIVE_VM_TEST 1' "$d/native.c" "$d/core/interrupts/irq.S"
 bash "$d/build.sh" 2>"$d/buildlog" || { tail -14 "$d/buildlog";exit 1; }
 truncate -s 32M "$d/second.img"
 mkfs.fat -F16 "$d/second.img" >/dev/null
@@ -143,7 +143,7 @@ print("PASS USB mouse movement, visible cursor and About wheel")
 print("PASS two USB mounts, preserved open directory across replacement")
 print("PASS USB MBR exFAT and GPT NTFS read/write/flush, eject, read-only guard, replacement disk and stale handle rejection")
 print("PASS xHCI command ring, HID F1 key and USB BOT READ CAPACITY")
-print("PASS timers on 4 CPUs, HLT wake and simulated Ethernet interrupt delivery")
+print("PASS timers on 4 CPUs, busy-core IRQ, timer preemption of Ethernet ISR and sleep race")
 print("PASS concurrent AP jobs, speed change, stops and timed completion")
 print("PASS post-EBS NVMe GPT FAT32 Native CRC32 %08x"%n[14])
 PY

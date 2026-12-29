@@ -55,7 +55,7 @@ static int memory_check(void){
 }
 static void rtc_report(Report *r){
     EFI_TIME t={0};
-    if(!RT||!RT->GetTime||EFI_ERROR(RT->GetTime(&t,NULL))){SAY("RTC unavailable\r\n");return;}
+    if(!firmware_time(&t)){SAY("RTC unavailable\r\n");return;}
     SAY("RTC ");DEC(t.Year);SAY("-");rnumber(r,t.Month,10,2);SAY("-");rnumber(r,t.Day,10,2);
     SAY(" ");rnumber(r,t.Hour,10,2);SAY(":");rnumber(r,t.Minute,10,2);SAY(":");rnumber(r,t.Second,10,2);
     SAY(" (firmware time)\r\n");

@@ -99,6 +99,7 @@ static void online_loop(void){
         panel.ssh=-1;desktop_draw();
         while(lab_read(NULL)>=0)lab_wait(200000);
     }
+    command_timer(0);
     lab_listen(); // Forget the return hop, including on a lost link.
     extern void ws_end(void);
     ws_end();

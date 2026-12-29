@@ -13,7 +13,9 @@ int lab_boot_read(unsigned kind,unsigned id,UINT8 *buf,unsigned cap,UINT32 *attr
     if(kind>3||id>65535||cap>4096)return -2;
     CHAR16 name[16];boot_name(kind,id,name);
     UINTN size=cap;
+    firmware_enter();
     EFI_STATUS s=RT->GetVariable(name,&boot_global,attr,&size,buf);
+    firmware_leave();
     if(s==EFI_NOT_FOUND)return -1;
     return EFI_ERROR(s)||size>cap?-2:(int)size;
 }
@@ -32,7 +34,9 @@ int lab_boot_write(unsigned kind,const UINT8 *buf,unsigned size){
     int existing=lab_boot_read(kind,0,old,sizeof(old),&oldattr);
     if(existing< -1)return 3;
     if(!size&&existing==-1)return 0;
+    firmware_enter();
     EFI_STATUS s=RT->SetVariable(name,&boot_global,size?7:0,size,(VOID*)buf);
+    firmware_leave();
     if(EFI_ERROR(s))return 3;
     UINT8 check[128];attr=0;
     int n=lab_boot_read(kind,0,check,sizeof(check),&attr);

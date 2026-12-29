@@ -77,7 +77,6 @@ static void cpu_report(uint64_t *v,uint8_t *brand,CpuId vendor,CpuId cpu,
 // Only one SSH command is active. The next request resets this state even
 // if a disconnect dropped the previous future. No client pointers survive.
 #include "../timers/sample.h"
-static uint64_t command_due;
 static struct {
     SampleWindow window;
     Gaps late;
@@ -85,7 +84,7 @@ static struct {
     int supported;
 } timed_sample;
 static int sample_pending(void){
-    command_due=timed_sample.window.next;
+    command_timer(timed_sample.window.next);
     return -1;
 }
 // A negative result yields to the TCP executor. Zero means unavailable.
@@ -121,7 +120,7 @@ int lab_sample(unsigned mode,uint64_t *v,int first){
         v[8]=reasons>>16;v[9]=status&0xffff;
     }
     if(w->left)return sample_pending();
-    command_due=0;
+    command_timer(0);
     v[12]=(now-w->start)*1000000/hz;
     if(mode==2){
         Gaps *g=&timed_sample.late;

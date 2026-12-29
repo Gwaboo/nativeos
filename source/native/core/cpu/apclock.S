@@ -1,3 +1,4 @@
+#include "../interrupts/vectors.h"
 # Interrupts can land inside C with any register values and a high stack.
 # Resolve this AP's page from RIP. No vector state is touched by these stubs.
 .org speed_start+0x800
@@ -54,7 +55,7 @@
     movl $3,%eax
     call .Llocal_write
     movl $0x832,%ecx
-    movl $0xe0,%eax
+    movl $VECTOR_CLOCK,%eax
     cmpl $2,0x218(%rsi)
     jne .Lset_lvt
     orl $0x40000,%eax
