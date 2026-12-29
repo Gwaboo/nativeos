@@ -8,8 +8,11 @@ typedef struct {
     EFI_HANDLE device;
     NativeProfile profile;
     UINTN bus,slot,function;
-    UINT32 media;
+    UINT32 media,unit;
 } InstallTarget;
+#include "panel.h"
+static EFI_HANDLE setup_source;
+#include "disk/device.h"
 static EFI_BLOCK_IO *setup_disk;
 static UINT32 setup_media;
 static UINT8 setup_buffer[4096] __attribute__((aligned(4096)));
@@ -43,17 +46,10 @@ static int empty_target(EFI_HANDLE device){
 static int setup_target(EFI_HANDLE device,InstallTarget *out){
     EFI_BLOCK_IO *part=setup_io(device,1);
     if(!part)return 0;
-    EFI_DEVICE_PATH *path=DevicePathFromHandle(device),*node=path;
-    EFI_HANDLE ctl=NULL,disk=NULL;
-    EFI_PCI_IO_PROTOCOL *pci=NULL;
-    UINT32 id[3];UINTN seg;
-    if(!path||EFI_ERROR(BS->LocateDevicePath(&PciIoProtocol,&node,&ctl))||
-       EFI_ERROR(BS->HandleProtocol(ctl,&PciIoProtocol,(VOID**)&pci))||!pci||
-       EFI_ERROR(pci->GetLocation(pci,&seg,&out->bus,&out->slot,&out->function))||seg||
-       EFI_ERROR(pci->Pci.Read(pci,EfiPciIoWidthUint32,0,3,id))||(id[2]>>8)!=0x010802||
-       node->Type!=MESSAGING_DEVICE_PATH||node->SubType!=0x17||DevicePathNodeLength(node)!=16)return 0;
-    UINT32 ns=u32le((UINT8*)node+4);
-    node=NextDevicePathNode(node);
+    EFI_DEVICE_PATH *path=DevicePathFromHandle(device),*node=setup_controller(path,out);
+    EFI_HANDLE disk=NULL;
+    if(!node)return 0;
+    UINT32 ns=out->profile.ns;
     if(node->Type!=MEDIA_DEVICE_PATH||node->SubType!=MEDIA_HARDDRIVE_DP||
        DevicePathNodeLength(node)!=42||!IsDevicePathEnd(NextDevicePathNode(node)))return 0;
     const UINT8 *hd=(const UINT8*)node;
@@ -70,7 +66,7 @@ static int setup_target(EFI_HANDLE device,InstallTarget *out){
     EFI_DEVICE_PATH *rest=copy;
     int ok=!EFI_ERROR(BS->LocateDevicePath(&BlockIoProtocol,&rest,&disk))&&rest==end;
     FreePool(copy);
-    if(!ok)return 0;
+    if(!ok||!setup_other_disk(disk))return 0;
     setup_disk=setup_io(disk,0);
     if(!setup_disk)return 0;
     d.blocks=setup_disk->Media->LastBlock+1;
@@ -80,10 +76,7 @@ static int setup_target(EFI_HANDLE device,InstallTarget *out){
     setup_disk=NULL;
     if(!ok)return 0;
     NativeProfile *m=&out->profile;
-    *m=(NativeProfile){.magic={'N','A','T','I','V','E','0','1'},.first=d.first,.count=d.count,
-                      .part=d.part,.serial=serial,.ns=ns};
-    cp(m->guid,d.guid,16);
-    m->crc=~crc_feed(~0u,(const UINT8*)m,offsetof(NativeProfile,crc));
+    setup_profile(m,&d,ns,serial);
     out->device=device;
     out->media=part->Media->MediaId;
     return profile_matches(&d,m);
@@ -120,6 +113,7 @@ static int write_new(EFI_FILE_HANDLE root,CHAR16 *path,const void *bytes,UINTN s
 }
 static CHAR16 setup_key(UINT64 timeout);
 static void setup_title(CHAR16 *heading);
+#include "choice.h"
 #include "update.h"
 
 static int install_copy(EFI_LOADED_IMAGE *src,InstallTarget *selected){
@@ -131,7 +125,8 @@ static int install_copy(EFI_LOADED_IMAGE *src,InstallTarget *selected){
     int ok=0;
     InstallTarget fresh={0};
     if(!app||!wall||!read_local(src,BOOT_FILE,app,app_max,&app_n)||
-       !system_base(src,app,app_n,&base)||!install_target(selected->device,&fresh)||
+       !system_base(src,app,app_n,&base)||!setup_loadable(src,app,app_n)||
+       !install_target(selected->device,&fresh)||
        fresh.media!=selected->media||!eq((UINT8*)&fresh.profile,(UINT8*)&selected->profile,
           sizeof(fresh.profile)))goto finish;
     int wallpaper=read_local(src,PLATFORM_WALLPAPER,wall,wall_max,&wall_n)&&wall_n==wall_max;
@@ -152,26 +147,34 @@ finish:
     if(wall)FreePool(wall);
     return ok;
 }
-static CHAR16 setup_key(UINT64 timeout){
+static CHAR16 setup_read(void){
     EFI_INPUT_KEY key;
-    EFI_STATUS s=WaitForSingleEvent(ST->ConIn->WaitForKey,timeout);
-    if(s==EFI_TIMEOUT)return 0;
-    if(EFI_ERROR(s)||EFI_ERROR(ST->ConIn->ReadKeyStroke(ST->ConIn,&key))||key.ScanCode==SCAN_ESC)return 27;
+    if(EFI_ERROR(ST->ConIn->ReadKeyStroke(ST->ConIn,&key))||key.ScanCode==SCAN_ESC)return 27;
+    if(key.ScanCode==SCAN_UP||key.ScanCode==SCAN_DOWN)return (CHAR16)(0x100+key.ScanCode);
     CHAR16 c=key.UnicodeChar;
     if(c>='a'&&c<='z')c-=32;
     return c?c:27;
 }
+static CHAR16 setup_key(UINT64 timeout){
+    if(!timeout)setup_panel();
+    EFI_STATUS s=WaitForSingleEvent(ST->ConIn->WaitForKey,timeout);
+    return s==EFI_TIMEOUT?0:EFI_ERROR(s)?27:setup_read();
+}
 static void setup_title(CHAR16 *heading){
     ST->ConOut->SetAttribute(ST->ConOut,EFI_LIGHTGRAY);
     ST->ConOut->ClearScreen(ST->ConOut);
+    setup_page(heading);
     ST->ConOut->SetAttribute(ST->ConOut,EFI_LIGHTCYAN);
     Print(L"\r\n   NativeOS  " NATIVE_VERSION_W L"       /       %s\r\n\r\n",heading);
     ST->ConOut->SetAttribute(ST->ConOut,EFI_LIGHTGRAY);
+    Print(L"   Secure Boot   %s\r\n\r\n",setup_secure==1?L"On":setup_secure==0?L"Off":L"Unknown");
 }
+#include "disk/menu.h"
+#include "screen.h"
 static void setup_install(EFI_LOADED_IMAGE *src){
     setup_title(L"Install");
     if(!store_seed_ok(seed_data,seed_size)){
-        Print(L"   Invalid signed Store catalogue. No changes made.\r\n"
+        setup_note(L"   Invalid signed Store catalogue. No changes made.\r\n"
               L"   Press any key to return.\r\n");
         setup_key(0);return;
     }
@@ -184,72 +187,84 @@ static void setup_install(EFI_LOADED_IMAGE *src){
             if(volumes[i]==src->DeviceHandle||!install_target(volumes[i],targets+found))continue;
             const InstallTarget *t=targets+found;
             found++;
-            Print(L"   [%d]  NVMe %02x:%02x.%x   NS %d   partition %d   %ld MiB\r\n",
-                found,t->bus,t->slot,t->function,t->profile.ns,t->profile.part,t->profile.count/2048);
+            setup_note(L"   [%d]  ",found);
+            setup_identity(t);
+            setup_note(L"   partition %d   %ld MiB\r\n",t->profile.part,t->profile.count/2048);
         }
         FreePool(volumes);
     }
     if(!found){
-        Print(L"   No eligible target. No changes made.\r\n\r\n"
-              L"   Use an empty FAT32 EFI partition labelled NATIVEOS on a GPT NVMe\r\n"
-              L"   drive with 512-byte sectors. Minimum 64 MiB. No formatting here.\r\n"
-              L"   Press any key to return.\r\n");
-        setup_key(0);return;
-    }
-    Print(L"\r\n   Select an empty partition by number. Esc cancels.\r\n");
+        setup_note(L"   No eligible target. No changes made.\r\n\r\n"
+              L"   Prepared volumes need an empty FAT32 ESP labelled NATIVEOS.\r\n");
+    }else setup_note(L"\r\n   Select an empty partition by number.\r\n");
+    setup_note(L"   [D] Partition a drive    [Esc] Cancel\r\n");
     CHAR16 key=setup_key(0);
+    if(key=='D'){drive_install(src);return;}
     if(key<'1'||key>'0'+found)return;
     InstallTarget *t=targets+(key-'1');
-    Print(L"\r\n   Target %c   NATIVEOS    %g\r\n"
+    setup_note(L"\r\n   Target %c   NATIVEOS    %g\r\n"
           L"   Create EFI\\BOOT\\BOOTX64.EFI, EFI\\NativeOS and workspace.\r\n"
-          L"   Existing partitions and boot order stay unchanged.\r\n"
-          L"   Type INSTALL to confirm. Any other key cancels.\r\n   > ",key,t->profile.guid);
-    const CHAR16 *confirm=L"INSTALL";
-    while(*confirm){
-        if(setup_key(0)!=*confirm)return;
-        Print(L"%c",*confirm++);
+          L"   Existing partitions and boot order stay unchanged.\r\n",key,t->profile.guid);
+    if(!setup_confirm(L"INSTALL"))return;
+    setup_title(L"Install   /   Save");
+    setup_note(L"\r\n   Copying and verifying...\r\n");
+    setup_panel();
+    if(install_copy(src,t))setup_complete(&t->profile);
+    else{
+        setup_note(L"   Install stopped. Inspect the target for incomplete files.\r\n"
+              L"   Press any key to return.\r\n");
+        setup_key(0);
     }
-    Print(L"\r\n\r\n   Copying and verifying...\r\n");
-    if(install_copy(src,t)){
-        Print(L"   Install verified. Remove the media and boot the selected NVMe.\r\n");
-    }else Print(L"   Install failed. Inspect the target for incomplete files.\r\n");
-    Print(L"   Press any key to return.\r\n");
-    setup_key(0);
 }
 static EFI_STATUS portable_select(EFI_HANDLE image,EFI_LOADED_IMAGE *src){
-    if(!src)return EFI_UNSUPPORTED;
+    if(!src||!src->DeviceHandle)return EFI_UNSUPPORTED;
+    setup_source=src->DeviceHandle;
+    setup_image=image;
+    setup_secure=setup_flag(L"SecureBoot");
+    if(setup_secure==1&&setup_flag(L"SetupMode")!=0)setup_secure=-1;
     UINTN n=0;
     UINT8 flag[8];
+    BS->SetWatchdogTimer(0,0,0,NULL);
     if(!read_local(src,MEDIA_FLAG,flag,sizeof flag,&n)){
         if(!read_local(src,PROFILE_FILE,(UINT8*)&binding,sizeof binding,&n)||
            n!=sizeof binding||!profile_valid(&binding))return EFI_LOAD_ERROR;
-        system_boot(image,src);
-        // No installed countdown. Accept an explicit pending U at startup.
-        EFI_INPUT_KEY key;
-        if(!EFI_ERROR(ST->ConIn->ReadKeyStroke(ST->ConIn,&key))&&
-           (key.UnicodeChar=='u'||key.UnicodeChar=='U'))net_collect();
+        if(!system_child(src)){
+            EFI_STATUS choice=installed_choice();
+            if(choice!=EFI_SUCCESS)return choice;
+            system_boot(image,src);
+        }
         return EFI_SUCCESS;
     }
     if(n!=sizeof flag||!eq(flag,(const UINT8*)"NATIVE21",8))return EFI_LOAD_ERROR;
     if(read_local(src,MEDIA_CATALOG,seed_data,SEED_MAX,&n))seed_size=(unsigned)n;
     live_mode=1;
-    BS->SetWatchdogTimer(0,0,0,NULL);
-    UINT64 timeout=80000000;
+    unsigned timeout=8;
     for(;;){
         setup_title(L"UEFI x86-64");
         Print(L"   [Enter]  Run Live     Desktop and files in RAM\r\n"
               L"   [U]      Live online  Check the app catalogue with firmware HTTPS\r\n"
-              L"   [I]      Install      Choose a dedicated empty NVMe partition\r\n"
+              L"   [D]      Install      Choose space on an NVMe or SATA drive\r\n"
+              L"   [I]      Prepared     Choose an empty NATIVEOS partition\r\n"
               L"   [A]      Update       Apply a signed system release\r\n"
               L"   [R]      Roll back    Return to the previous system release\r\n"
               L"   [Esc]    Exit         Return to firmware\r\n\r\n");
         if(timeout)Print(L"   Live starts in 8 seconds. Internal disks stay untouched.\r\n");
-        CHAR16 key=setup_key(timeout);
+        form.title[0]=0;
+        CHAR16 key=setup_choice(1,0,timeout);
         if(!key||key=='\r'||key=='L')return EFI_SUCCESS;
         if(key=='U'){net_collect();return EFI_SUCCESS;}
         if(key==27)return EFI_ABORTED;
         timeout=0;
+        if(key=='D')drive_install(src);
         if(key=='I')setup_install(src);
+        if(setup_restart){
+            setup_note(L"\r\n   Remove the installation media before restarting.\r\n\r\n"
+                       L"   [R] Restart\r\n"
+                       L"   [Esc] Return to firmware\r\n");
+            do{key=setup_key(0);}while(key!='R'&&key!=27);
+            if(key=='R')RT->ResetSystem(EfiResetCold,EFI_SUCCESS,0,NULL);
+            return EFI_ABORTED;
+        }
         if(key=='A'||key=='R')setup_system(src,key=='R');
     }
 }

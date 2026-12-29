@@ -1,10 +1,12 @@
 # NativeOS source map
 
-NativeOS runs as a freestanding x86-64 EFI application. The boot menu and Windows loader are separate. See the [setup guide](../../GUIDE.md) for builds, VM tests, remote access and recovery.
+NativeOS runs as a freestanding x86-64 EFI application. The portable boot menu can launch an existing Windows Boot Manager through UEFI. See the [setup guide](../../GUIDE.md) for builds, VM tests, remote access and recovery.
 
 ## Boot profiles
 
 The [portable chooser](boot/install.h) runs before the firmware handoff. Its default Live path uses a RAM workspace with internal storage disabled and read-only removable data. Installed mode checks the [dedicated volume](platform/portable.h) at every startup. The optional [firmware HTTPS request](boot/catalogue.h) only stages a bounded catalogue in memory. The Store authenticates it after storage starts. The [runtime client](network/https/README.md) can also download updates after handoff without SSH. The original Dell profile still builds separately.
+
+The [partition planner](boot/disk/plan.h) checks the whole drive through UEFI Block I/O and describes each proposed GPT edit before saving. A [bounded adapter](boot/disk/firmware.h) exposes only the new volume to [FatFs](filesystem/install_fat.h). The optional [boot entry](boot/choice.h) is appended after readback. The [startup menu](boot/screen.h) uses the shared renderer and independent firmware events for the animation and the countdown.
 
 ## Startup
 
@@ -19,7 +21,7 @@ The [portable chooser](boot/install.h) runs before the firmware handoff. Its def
 | --- | --- |
 | [platform](platform) | PCI discovery, reset and board policy. Check [optiplex.h](platform/optiplex.h) before changing disk or power settings. |
 | [core](core) | [Memory allocation, caching and copies](core/memory), [CPU workers](core/cpu), interrupt delivery and timer deadlines |
-| [drivers](drivers) | Ethernet, NVMe, USB, HD Audio and Intel 8265 bring-up |
+| [drivers](drivers) | Ethernet, NVMe, SATA AHCI, USB, HD Audio and Intel 8265 bring-up |
 | [GPU](drivers/gpu/README.md) | Skylake connector sensing, DisplayPort timing trials, QEMU Standard VGA modes, desktop layout and pointer routing |
 | [display](../display) | Shared graphics output, font rasterization, scene recording and strip composition |
 | [network](network) | Ethernet frames, ARP, ICMP, DHCP and the current TCP connection's return address |

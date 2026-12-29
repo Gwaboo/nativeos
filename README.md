@@ -14,11 +14,21 @@ The [event engine](source/native/core/ENGINE.md) runs the desktop and device eve
 
 ## Hardware
 
-NativeOS discovers devices at boot. The desktop works offline. Current [drivers](source/native/drivers) include xHCI for USB, Realtek RTL8168H Ethernet and NVMe storage. The Dell OptiPlex 3050 is the reference PC for hardware measurements.
+NativeOS discovers devices at boot. The desktop works offline. Current [drivers](source/native/drivers) include xHCI for USB, Realtek RTL8168H Ethernet and portable storage on NVMe and SATA AHCI. The Dell OptiPlex 3050 is the reference PC for hardware measurements.
 
-## Try the 21.4 preview
+## Try the 21.5 preview
 
-Boot the [portable image](source/native/media/README.md) in a UEFI virtual machine. Press Enter or wait eight seconds for **Run Live**. The desktop works offline in a 32 MiB RAM workspace. Live changes disappear at shutdown. The optional installer only accepts a dedicated, empty FAT32 EFI partition labelled NATIVEOS on a compatible NVMe drive. Leave existing Windows partitions alone.
+Boot the [portable image](source/native/media/README.md) in a UEFI virtual machine. Press Enter or wait eight seconds for **Run Live**. The desktop works offline in a 32 MiB RAM workspace. Live changes disappear at shutdown. Press **D** to install to a drive. See the [illustrated installation guide](https://terrafirma2026.github.io/nativeos/install.html).
+
+### Install alongside an existing system
+
+Choose a fixed NVMe or direct SATA AHCI drive with 512-byte logical sectors. The [installer](source/native/media/README.md#install-to-a-drive) lists the partitions on that drive and previews the exact space it would use. A blank drive or an unallocated gap on a standard GPT disk needs no preparation. NativeOS creates its own FAT32 EFI partition. Existing NTFS, Linux and EFI partitions can stay in place.
+
+If you need to make room, the installer can shrink a supported FAT32 data partition with a free tail. For NTFS or ext4 use the [offline helper](source/native/media/partition/README.md) from Ubuntu Live. **Back up your files and recovery keys before changing partitions.** Check the drive identity and size, then type the requested confirmation. The installer reads back the disk layout and files. Adding a UEFI boot entry needs separate approval.
+
+Choose NativeOS from firmware to see the two-second startup menu. It can also launch Windows when one Windows Boot Manager is detected on a supported fixed EFI partition. Existing Windows and GRUB entries retain their order. For [Secure Boot](GUIDE.md#secure-boot), the PC must trust the signer of each EFI image.
+
+### On the desktop
 
 Open **Start → Store**. Install and open Elapsed, then launch a second timer from Start. Install **Counter**, choose **Edit** and press **F5** in Notepad. The program sums 1 through 10 and returns 55. Change 10 to 20 and run it again for 210.
 
@@ -26,7 +36,7 @@ Press **F3**, enter `app c` and choose **Run → Run x86-64** in Notepad. Space 
 
 Press **F3** and enter `driver check` to compile and test the bundled read-only PCI drivers. Open `driver example pci` in Console to edit a [local C driver](source/native/drivers/modules/README.md) in Notepad. Use `dma` to see the active channels, quarantined devices and DMA isolation status. The EDU transfer example requires a [supported QEMU Q35 remapper](source/native/drivers/iommu/README.md).
 
-With wired Ethernet online, press **U** inside Store to [check for a catalogue](source/native/network/https/README.md). The bundled [Store](source/native/packages/README.md) includes Elapsed, Counter, a Dell ALC255 profile and an HDA preview filter. The audio extension only activates on matching hardware. The EFI image is unsigned and experimental. Use trusted local apps in a disposable VM.
+With wired Ethernet online, press **U** inside Store to [check for a catalogue](source/native/network/https/README.md). The bundled [Store](source/native/packages/README.md) includes Elapsed, Counter, a Dell ALC255 profile and an HDA preview filter. The audio extension only activates on matching hardware. Development builds are experimental and unsigned by default. Try them in a disposable VM first.
 
 ## Build and test
 

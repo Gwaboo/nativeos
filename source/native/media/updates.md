@@ -7,13 +7,38 @@ These steps are for the release owner.
 ## Create release media
 
 Build the portable application once. Keep the exact bytes until packaging is
-complete. A build without a detached signature still supports Live and Install.
-It cannot offer an OS update.
+complete. A build without a detached release signature can run Live and
+Install if firmware accepts it. It cannot offer an OS update.
+
+For a Secure Boot release, use a signing certificate trusted by your target
+firmware. Set `NATIVE_SB_KEY` and `NATIVE_SB_CERT` to paths outside the
+checkout and output directories. The first packaging pass runs `sbsign`
+and leaves the signed EFI application in the build directory. Keep the
+private key off the ISO. The installer never enrolls keys or changes the
+firmware's Secure Boot settings.
+
+```sh
+cd source/native
+out=build/portable
+export NATIVE_SB_KEY=/secure/owner.key
+export NATIVE_SB_CERT=/secure/owner.crt
+unset NATIVE_UPDATE_MANIFEST
+BUILD_DIR="$out" bash media/pack.sh
+unset NATIVE_SB_KEY NATIVE_SB_CERT
+```
+
+If firmware signing is unnecessary, use this build step instead.
 
 ```sh
 cd source/native
 out=build/portable
 NATIVE_PORTABLE=1 BUILD_DIR="$out" bash build.sh
+```
+
+Now prepare the Ed25519 release record from the **final EFI bytes**.
+Signing the EFI file again after this step would change those bytes.
+
+```sh
 python3 -B media/update.py prepare "$out/native.efi" "$out/message.bin" --generation 21020001
 ```
 
@@ -36,11 +61,13 @@ in the `NATIVE_OWNER_VAULT` environment variable.
 python -B media/update.py sign build/portable/native.efi build/portable/Update.sig --generation 21020001 --vault $env:NATIVE_OWNER_VAULT
 ```
 
-Return to the original build environment. Pack the existing EFI file and
-its signature. Building a different executable invalidates the signature.
+Return to the original build environment in `source/native`. Use
+`--pack-only` to package the same EFI file and its detached release
+signature. Publish only this final ISO.
 
 ```sh
 out=build/portable
+unset NATIVE_SB_KEY NATIVE_SB_CERT
 python3 -B media/update.py verify "$out/native.efi" "$out/Update.sig"
 NATIVE_UPDATE_MANIFEST="$out/Update.sig" BUILD_DIR="$out" bash media/pack.sh --pack-only
 python3 -B media/check.py "$out/NativeOS.iso"

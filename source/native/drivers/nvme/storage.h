@@ -1,4 +1,5 @@
-// Boot-namespace NVMe I/O limited to the pinned LABDATA and boot ESP partitions.
+// Boot storage. The reference profile pins NVMe LABDATA and the boot ESP.
+// Portable installations bind a single GPT/FAT volume on NVMe or SATA.
 #ifndef LAB_STORAGE_H
 #define LAB_STORAGE_H
 #include "core/dma.h"
@@ -7,6 +8,8 @@
 #include "platform/pci_config.h"
 #ifdef NATIVE_PORTABLE
 #include "platform/portable.h"
+#include "drivers/ahci/command.h"
+static struct {unsigned selected,index,active;} ahci;
 #else
 #include "platform/optiplex.h"
 #include "filesystem/labdisk.h"
@@ -30,7 +33,11 @@ typedef struct {
     UINT8 cq_pad[4096-QDEPTH*16];
 } QueuePages;
 typedef struct {
+#ifdef NATIVE_PORTABLE
+    union {QueuePages q[2];AhciSlot sata;};
+#else
     QueuePages q[2];
+#endif
     UINT8 data[2*NV_GROUP_BYTES];
 } StoragePages;
 _Static_assert(sizeof(StoragePages)==(4+2*NV_READ_PAGES)*4096,"NVMe DMA pages");
@@ -69,10 +76,21 @@ static void storage_prepare(EFI_LOADED_IMAGE *image){
     if(!node||EFI_ERROR(BS->LocateDevicePath(&PciIoProtocol,&node,&ctl))||
        EFI_ERROR(BS->HandleProtocol(ctl,&PciIoProtocol,(VOID**)&io))||!io)return;
     nv.stage=2;
-    if(node->Type!=MESSAGING_DEVICE_PATH||node->SubType!=0x17||DevicePathNodeLength(node)!=16)return;
-    nv.ns=u32le((UINT8 *)node+4);
+    if(node->Type!=MESSAGING_DEVICE_PATH)return;
+#ifdef NATIVE_PORTABLE
+    if(node->SubType==0x12&&DevicePathNodeLength(node)==10){
+        if(!ahci_direct((const UINT8 *)node))return;
+        ahci.index=u16le((const UINT8 *)node+4);
+        ahci.selected=1;
+    }else
+#endif
+    {
+        if(node->SubType!=0x17||DevicePathNodeLength(node)!=16)return;
+        nv.ns=u32le((UINT8 *)node+4);
+        if(!nv.ns||nv.ns==0xffffffff)return;
+    }
     node=NextDevicePathNode(node);
-    if(!nv.ns||nv.ns==0xffffffff||node->Type!=MEDIA_DEVICE_PATH||
+    if(node->Type!=MEDIA_DEVICE_PATH||
        node->SubType!=MEDIA_HARDDRIVE_DP||DevicePathNodeLength(node)!=42)return;
     const UINT8 *hd=(const UINT8 *)node;
     if(hd[40]!=2||hd[41]!=2||!IsDevicePathEnd(NextDevicePathNode(node)))return;
@@ -83,17 +101,32 @@ static void storage_prepare(EFI_LOADED_IMAGE *image){
     if(EFI_ERROR(BS->HandleProtocol(image->DeviceHandle,&BlockIoProtocol,(VOID**)&block))||
        !block||!block->Media||!block->Media->LogicalPartition||!block->Media->MediaPresent||
        block->Media->LastBlock+1!=d->count)return;
+#ifdef NATIVE_PORTABLE
+    if(block->Media->ReadOnly||block->Media->RemovableMedia)return;
+#endif
     d->bytes=block->Media->BlockSize;
     if(d->bytes!=512&&d->bytes!=4096)return;
     nv.stage=3;
     UINTN seg,b,dev,fn;
     UINT32 pci[6];
     if(EFI_ERROR(io->GetLocation(io,&seg,&b,&dev,&fn))||seg||b>255||dev>31||fn>7||
-       EFI_ERROR(io->Pci.Read(io,EfiPciIoWidthUint32,0,6,pci))||
-       (pci[2]>>8)!=0x010802||(pci[4]&3))return;
-    nv.mmio=pci[4]&~15u;
-    if(pci[4]&4)nv.mmio|=(UINT64)pci[5]<<32;
-    if(nv.mmio<0x100000||nv.mmio>0x00007fffffff0000ULL||(nv.mmio&4095))return;
+       EFI_ERROR(io->Pci.Read(io,EfiPciIoWidthUint32,0,6,pci)))return;
+#ifdef NATIVE_PORTABLE
+    if(ahci.selected){
+        UINT32 abar;
+        if((pci[2]>>8)!=0x010601||d->bytes!=512||
+           EFI_ERROR(io->Pci.Read(io,EfiPciIoWidthUint32,0x24,1,&abar))||(abar&7))return;
+        nv.mmio=abar&~15u;
+        if(nv.mmio&1023)return;
+    }else
+#endif
+    {
+        if((pci[2]>>8)!=0x010802||(pci[4]&3))return;
+        nv.mmio=pci[4]&~15u;
+        if(pci[4]&4)nv.mmio|=(UINT64)pci[5]<<32;
+        if(nv.mmio&4095)return;
+    }
+    if(nv.mmio<0x100000||nv.mmio>0x00007fffffff0000ULL)return;
     nv.id=pci[0];nv.pci=0x80000000u|(b<<16)|(dev<<11)|(fn<<8);
     nv.stage=4;
     EFI_PHYSICAL_ADDRESS pa=0xffffffff;
@@ -157,6 +190,9 @@ static inline void nv_slot(Cursor *c,UINT32 *sq,UINTN buf){
     c->tail=(c->tail+1)%QDEPTH;
 }
 static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
+#ifdef NATIVE_PORTABLE
+    if(ahci.selected||live_mode)return 0; // includes raw NVMe diagnostic callers
+#endif
     if(channel_busy(&g->lease)||(g==&nv_peer&&op!=LAB_READ))return 0;
     if((op==LAB_WRITE||op==ESP_WRITE)!=!!src)return 0;
     if(nv.err||(nv.stage!=20&&ticks()-nv.started>=8*hz))return 0;
@@ -477,6 +513,9 @@ static int nv_blocks(enum Operation op,uint32_t rel,unsigned count,uint8_t *buf)
     if(nv.first)io_again=1;
     return !count;
 }
+#ifdef NATIVE_PORTABLE
+#include "drivers/ahci/storage.h"
+#endif
 int lab_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
     if(!lab_enabled||!buf||!lab_range(rel,count))return 0;
 #ifdef NATIVE_PORTABLE
@@ -487,6 +526,7 @@ int lab_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
         else cp(buf,memory,count*512);
         return 1;
     }
+    if(ahci.selected)return ahci_blocks(wr,rel,count,buf);
 #endif
     return nv_blocks(wr?LAB_WRITE:LAB_READ,rel,count,buf);
 }
@@ -499,6 +539,15 @@ static const uint8_t *storage_sector(uint64_t lba){
     nv.read_count++;
     return nv.dma->data;
 }
+#ifdef NATIVE_PORTABLE
+static void portable_mount(BootDisk *d){
+    uint32_t serial;
+    if(!portable_layout(d,&serial)||serial!=binding.serial){nv.stage=14;return;}
+    nv.stage=20;
+    lab_enabled=1;
+    if(!ws_mount())lab_enabled=0;
+}
+#endif
 static __attribute__((cold)) void storage_start(void){
 #ifdef NATIVE_PORTABLE
     if(live_mode){
@@ -517,6 +566,12 @@ static __attribute__((cold)) void storage_start(void){
     BootDisk *d=&nv.vol.disk;
     if(!platform_boot_disk(d))return;
     nv.stage=6;
+#ifdef NATIVE_PORTABLE
+    if(ahci.selected){
+        if(ahci_start(d))portable_mount(d);
+        return;
+    }
+#endif
     if(pci_read(nv.pci,0)!=nv.id||pci_read(nv.pci,8)>>8!=0x010802)return;
     UINT32 bar0=pci_read(nv.pci,16);
     UINT64 base=bar0&~15u;
@@ -567,11 +622,7 @@ static __attribute__((cold)) void storage_start(void){
     nvme_events();
     d->read_one=storage_sector;
 #ifdef NATIVE_PORTABLE
-    uint32_t serial;
-    if(!portable_layout(d,&serial)||serial!=binding.serial){nv.stage=14;return;}
-    nv.stage=20;
-    lab_enabled=1;
-    if(!ws_mount())lab_enabled=0;
+    portable_mount(d);
 #else
     unsigned check=check_volume(&nv.vol);
     nv.stage=check?13+check:20;

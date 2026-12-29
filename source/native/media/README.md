@@ -1,6 +1,90 @@
 # NativeOS for x86-64 UEFI
 
-Run Live starts automatically after eight seconds. Enter starts immediately.
+Boot the ISO in UEFI mode. Press **D** to install to a drive, or press
+**Enter** to try NativeOS without installing. The live desktop starts
+after eight seconds if you leave the menu alone. In the graphical menu
+use Up and Down to pause the countdown and select an option. Esc returns
+to firmware. The animated NativeOS mark and countdown share the same
+startup timer window. Pressing Enter starts the selected choice immediately.
+
+## Install to a drive
+
+**Back up your files to another drive and check that you can restore them.**
+Use reliable power. Losing power during partition or filesystem changes
+can cause data loss. Keep your [BitLocker recovery key](https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/recovery-overview)
+available before changing how Windows starts. Firmware or boot changes
+can trigger recovery.
+
+1. Press **D** and choose the drive by number. Check the capacity, PCI
+   address and NVMe namespace or SATA port. Match the model and serial
+   number when shown. The installer lists fixed NVMe
+   and direct SATA AHCI drives with 512-byte logical sectors. It excludes
+   the drive you booted from and removable media. Press **R** to refresh.
+2. Review the partition list and choose where to install. Use unallocated
+   space when available. On a blank drive the installer checks every sector
+   for zeros before creating a [GPT](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html).
+   An existing drive needs matching primary and backup GPTs with 128
+   entries of 128 bytes and an unused entry. A supported FAT32 data
+   partition can also be shortened from the end if its last clusters
+   are free. Its start and files stay in place. The installer skips
+   protected volumes, inconsistent layouts and resizes that need file moves.
+3. Enter a whole number of MiB, at least 64, or press Enter for the
+   suggestion. Check the disk GUID, new partition number, size, first
+   and last sector (LBA). For a resize also check the original and new
+   end sectors and the unchanged start. **Esc cancels before saving.**
+4. Type **INSTALL** to use free space or a blank drive, or **RESIZE** to
+   shorten FAT32 and install. The last letter confirms the operation.
+   The installer rechecks the plan, saves and reads back the partition
+   changes, then formats only the new EFI System Partition as FAT32.
+   It verifies the installed files and refreshed layout. Keep power
+   connected until it finishes.
+
+If saving fails, read the reported status. Where safe the installer
+tries to restore the original partition metadata. This cannot recover
+lost files. If the state is uncertain or power was interrupted, stop
+and inspect both the partition table and filesystem before retrying.
+
+### If you need space from NTFS or ext4
+
+Boot [Try Ubuntu](https://ubuntu.com/desktop/docs/en/latest/tutorial/try-ubuntu-desktop/)
+from separate live media. Use [GParted](https://gparted.org/display-doc.php?name=help-manual)
+or follow the [offline helper instructions](partition/README.md) on
+this ISO to shorten a supported, unmounted, unencrypted partition.
+For encrypted volumes use the owning operating system's supported tools.
+Leave the space unallocated. Complete any Windows filesystem checks,
+shut down fully, then boot this ISO and press **D** to review the gap.
+
+### If you already prepared an empty partition
+
+Press **I** for an existing dedicated, empty FAT32 EFI System Partition
+labelled `NATIVEOS` with two FATs and at least 64 MiB. Check the drive,
+partition number and GUID, then type **INSTALL**. This path copies files
+without repartitioning or formatting. Never relabel the Windows EFI
+partition. Inspect any incomplete copy before retrying.
+
+## Start the installed system
+
+After verification, press **B** and type **BOOT** to register NativeOS
+in the [UEFI boot manager](https://uefi.org/specs/UEFI/2.10/03_Boot_Manager.html),
+or press Esc to skip. A new entry goes **last**. Existing entries keep
+their order. Remove the media and restart. After partition changes,
+press **R** at the restart prompt to refresh firmware's view of the disk.
+Choose NativeOS from the firmware boot menu. If necessary, select
+`\EFI\BOOT\BOOTX64.EFI` on the new partition. To start NativeOS by
+default, make it first in firmware setup.
+
+Once firmware launches NativeOS, the installed menu waits **two seconds**.
+Enter starts NativeOS. **W** appears only when exactly one eligible fixed
+EFI partition has `\EFI\Microsoft\Boot\bootmgfw.efi`. It asks firmware
+to launch that Windows Boot Manager. If the choice is missing, select
+Windows directly from firmware. Windows files stay in place.
+
+Installed files persist in `/workspace` on the dedicated partition.
+The installation records the partition GUID, geometry, FAT serial and
+storage binding.
+
+## Try NativeOS
+
 The desktop, files, settings and optional apps use a 32 MiB RAM volume.
 Changes disappear at power off. Live mode has no SSH keys or writable
 internal drive. USB data media mount read-only. Use an xHCI keyboard and
@@ -38,40 +122,26 @@ This requires a supported NIC, DHCP with DNS, a valid clock and RDSEED.
 Choose Install or Update after the catalogue is checked. Hardware packages
 are applied only when the local device matches.
 
-For a separate firmware check, press U in the boot menu. On the installed
-image, U must be pending at startup. This requests the app catalogue from
+For a separate firmware check, press U in the live or installed boot
+menu. This requests the app catalogue from
 terrafirma2026.github.io using the first firmware HTTP service. It needs
 working IPv4 settings, DNS, HTTPS and firmware trust. Failure leaves
 the offline catalogue available. The desktop validates the signed bundle
 before accepting it. This does not update the operating system.
 
-Press I at the boot menu to see eligible install targets. Use a separate empty FAT32 EFI
-System Partition labelled NATIVEOS on a GPT NVMe drive with 512-byte
-sectors, at least 64 MiB. Use a conventional 128-entry GPT and two FATs.
-Do not relabel a Windows partition. Native does not format, resize or
-delete partitions. Select the listed target and check the PCI location,
-namespace, partition and GUID. Type INSTALL only to approve that target.
-Any different key cancels. If interrupted, inspect the partition before
-retrying. There is no automatic deletion of incomplete files.
-
-After verification, remove the boot media and select the NVMe UEFI boot
-option. Firmware must support the default EFI/BOOT/BOOTX64.EFI path on
-that drive. This installer does not change BootOrder. The installed
-workspace lives in /workspace on the selected dedicated partition. It
-is bound to the partition GUID, namespace, geometry and FAT serial.
-
 ## Offline system updates
 
 Use trusted release media. Confirm the ISO checksum through an independent
-trusted channel before booting it. The firmware sees an unsigned EFI
-application. A detached Ed25519 signature on the OS update is checked
-separately, once that application is running.
+trusted channel before booting it. With Secure Boot enabled, firmware
+must trust the EFI application. The installer never changes Secure Boot
+settings or enrolls keys. NativeOS checks a separate Ed25519 signature
+on each system update.
 
 For installations created with 21.2 or later, boot a newer signed release
 and press A. Pick the installation by number. Confirm the partition GUID
 and the old and new generations. Type UPDATE to apply it. Development
-images have generation zero. Unsigned media cannot supply an update.
-Remove the media and boot the NVMe drive after verification. The updater
+images have generation zero. Updates require the detached release signature.
+Remove the media and boot the installed system after verification. The updater
 preserves the original EFI boot file, workspace, settings and app packages.
 Use the Store separately to update installed apps.
 

@@ -14,6 +14,18 @@ cmp packages/seed/native.cat ../../docs/catalog/native.cat
 grep -aq NATIVE01 "$out/native.efi" || { echo 'Expected the portable EFI profile'; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
+# Sign the final PE before generating a release manifest. Never add
+# private keys or signing credentials to the ISO staging directory.
+if [[ -n ${NATIVE_SB_KEY:-} || -n ${NATIVE_SB_CERT:-} ]]; then
+    : "${NATIVE_SB_KEY:?Set both NATIVE_SB_KEY and NATIVE_SB_CERT}"
+    : "${NATIVE_SB_CERT:?Set both NATIVE_SB_KEY and NATIVE_SB_CERT}"
+    if [[ ${1:-} == --pack-only ]]; then
+        echo "Pack-only keeps the signed EFI unchanged. Unset NATIVE_SB_KEY and NATIVE_SB_CERT." >&2
+        exit 1
+    fi
+    sbsign --key "$NATIVE_SB_KEY" --cert "$NATIVE_SB_CERT" --output "$tmp/boot.efi" "$out/native.efi"
+    cp "$tmp/boot.efi" "$out/native.efi"
+fi
 img="$tmp/esp.img"
 mkdir "$tmp/iso"
 truncate -s 24M "$img"
@@ -35,6 +47,8 @@ fi
 fsck.fat -n "$img"
 cp media/README.md "$tmp/iso/README.TXT"
 cp media/updates.md "$tmp/iso/updates.md"
+mkdir "$tmp/iso/partition"
+cp media/partition/{README.md,resize.py} "$tmp/iso/partition/"
 mkdir "$tmp/iso/licenses"
 cp network/https/BearSSL-LICENSE.txt "$tmp/iso/licenses/BearSSL.txt"
 cp dev/tiny/vendor/COPYING "$tmp/iso/licenses/TinyCC.txt"

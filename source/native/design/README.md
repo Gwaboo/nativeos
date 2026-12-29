@@ -156,7 +156,7 @@ The optional U key uses [UEFI HTTP over HTTPS](../boot/catalogue.h) before hando
 
 ### Phase 7 · Live or installed
 
-The [portable image](../media/README.md) starts offline with a RAM workspace. In Live mode the taskbar displays **Live / RAM** and Computer reports RAM for the workspace. App installs last until power off. Persistent installation requires a dedicated empty partition and explicit confirmation. The original Dell boot policy remains separate.
+The [portable image](../media/README.md) starts offline with a RAM workspace. In Live mode the taskbar displays **Live / RAM** and Computer reports RAM for the workspace. App installs last until power off. The [drive planner](../boot/disk/menu.h) can create a dedicated partition from free space on an NVMe or SATA drive, prepare a blank drive, or shrink an eligible FAT32 data partition. Every save needs explicit confirmation. The [offline helper](../media/partition/README.md) handles NTFS and ext4 from Ubuntu Live. The original Dell boot policy remains separate.
 
 ### Phase 8 · Native development
 

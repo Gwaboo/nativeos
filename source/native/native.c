@@ -134,7 +134,7 @@ static void boot_devices(void){
     settings_load();
 #ifdef NATIVE_PORTABLE
     if(!lab_enabled){
-        settings_warning="Installed volume unavailable. Check NVMe and partition identity.";
+        settings_warning="Installed volume unavailable. Check drive and partition identity.";
         store_status="Installed volume unavailable. No changes saved.";
     }
 #endif

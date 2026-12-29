@@ -15,13 +15,28 @@ cd source/native
 bash media/pack.sh
 bash packages/check.sh
 python3 media/check.py build/portable/NativeOS.iso --screens build/proof
+python3 media/check-install.py build/portable/NativeOS.iso --screens build/installer
 ```
 
-The [portable guide](source/native/media/README.md) covers Live, install requirements and recovery. The ISO uses a shared FAT boot partition for optical and USB boot. The readme sits in the optical filesystem. Use a UEFI VM with 512 MiB or more and an xHCI keyboard. The image is unsigned. Confirm its SHA-256 against the separately supplied checksum before booting it. The optional 1920 × 1080 wallpaper is loaded from `build/Alpine.bgrx` or the file named by `NATIVE_WALLPAPER`. A clean source checkout uses a solid background if the asset is absent.
+The [portable guide](source/native/media/README.md) covers Live, install requirements and recovery. The ISO uses a shared FAT boot partition for optical and USB boot. The readme sits in the optical filesystem. Use a UEFI VM with 512 MiB or more and an xHCI keyboard. The default image is unsigned. Confirm its SHA-256 against the separately supplied checksum before booting it. The optional 1920 × 1080 wallpaper is loaded from `build/Alpine.bgrx` or the file named by `NATIVE_WALLPAPER`. A clean source checkout uses a solid background if the asset is absent.
 
 The production test creates its own files in a temporary directory. It runs a Live session, cancels an installation, verifies the original disk hash, installs to an empty partition, checks for rejected repeat installs, installs both apps, the audio profile and the HDA filter, exercises TinyCC and a local C window, restarts without the ISO and checks adjacent bytes and the FAT filesystem. It does not mount a host drive or use the network.
 
 See [Store signing](source/native/packages/README.md) before making a release. Version 21.1 pins the owner’s public key. Keep the signing file outside the repository and retain a protected backup of the signing account. Verify live downloads with the optional [network test](source/native/network/https/README.md). The manual [release workflow](.github/workflows/native-preview.yml) on the 2026 mirror builds and tests on main. It stages an ISO, catalogue and checksums for review in a draft release. Ordinary main pushes keep using the separate source mirror workflow.
+
+### Install to a drive
+
+Press **D** on the ISO. Check the drive model, serial when available, capacity and partition map. **R** refreshes the list. Select an unallocated gap, a blank drive or an eligible FAT32 partition with unused space at the end. The confirmation screen shows the exact sectors. Read the [installation guide](source/native/media/README.md) before saving. NativeOS uses a separate EFI partition and can coexist with NTFS and Linux partitions on the same physical disk. The existing firmware order is preserved when you opt to append the NativeOS entry.
+
+For plain NTFS or ext4, the [Ubuntu Live helper](source/native/media/partition/README.md) on the ISO can create a gap offline. Back up important files and keep recovery keys available. For encrypted disks, use the owning operating system's disk tools. The installer supports standard 128-entry GPT and 512-byte logical sectors on NVMe or direct SATA AHCI. RAID, VMD and 4Kn are outside this preview.
+
+### Secure Boot
+
+An EFI image must be accepted by the [firmware's Secure Boot policy](https://uefi.org/specs/UEFI/2.10/32_Secure_Boot_and_Driver_Signing.html). A self-signed build only works where that signer is already trusted. NativeOS leaves platform keys and firmware security settings alone. It cannot display a message before firmware allows the first image to run.
+
+With `sbsigntool` installed, pass paths to your authorized signing key and certificate in `NATIVE_SB_KEY` and `NATIVE_SB_CERT` for the build. For OS updates, sign the EFI first and then prepare the separate [release signature](source/native/media/updates.md). Keep keys outside the checkout.
+
+To exercise firmware rejection, acceptance, installation and a second EFI loader in a disposable VM, build an unsigned ISO and run `bash media/check-secure.sh` from `source/native`. This requires OpenSSL, sbsigntool, virt-fw-vars and Secure Boot capable OVMF. The test creates its own temporary keys and variable store. It uses a test application in the Windows boot path.
 
 ### Try the desktop in QEMU
 

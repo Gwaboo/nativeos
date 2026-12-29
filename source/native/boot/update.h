@@ -110,12 +110,14 @@ static int system_scan(EFI_FILE_HANDLE root,UINT8 *efi,SystemBanks *out){
 }
 // The parent always supplies the checked bytes to LoadImage. Do not reopen
 // by filename between verification and execution. Keep the volume device
-// path for the child's independent NVMe binding checks. Its load option
+// path for the child's independent drive binding checks. Its load option
 // only suppresses recursive chaining and confers no write permission.
+static UINT8 child_tag[8]={'N','S','L','O','T','0','1',0};
+static int system_child(const EFI_LOADED_IMAGE *src){
+    return src->LoadOptionsSize==sizeof child_tag&&src->LoadOptions&&
+           eq(src->LoadOptions,child_tag,sizeof child_tag);
+}
 static void system_boot(EFI_HANDLE image,EFI_LOADED_IMAGE *src){
-    static UINT8 child_tag[8]={'N','S','L','O','T','0','1',0};
-    if(src->LoadOptionsSize==sizeof child_tag&&src->LoadOptions&&
-       eq(src->LoadOptions,child_tag,sizeof child_tag))return;
     EFI_FILE_HANDLE root=LibOpenRoot(src->DeviceHandle);
     if(!root)return;
     // Read only the two small commitments on a normal boot. Allocate and
@@ -217,7 +219,8 @@ static int system_commit(EFI_LOADED_IMAGE *src,const InstallTarget *selected,con
         UINTN size;
         if(!system_signed(update)||update->release.generation<=now.base.generation||
            update->release.generation<=now.generation[0]||update->release.generation<=now.generation[1]||
-           !read_local(src,BOOT_FILE,efi,SYSTEM_MAX,&size)||!system_verify(&update->release,efi,size))return 0;
+           !read_local(src,BOOT_FILE,efi,SYSTEM_MAX,&size)||!system_verify(&update->release,efi,size)||
+           !setup_loadable(src,efi,size))return 0;
     }
     EFI_FILE_HANDLE root=LibOpenRoot(fresh.device);
     if(!root)return 0;
@@ -247,14 +250,14 @@ static void setup_system(EFI_LOADED_IMAGE *src,int rollback){
     UINT8 *efi=AllocatePool(SYSTEM_MAX);
     UINTN size;
     SystemRelease update;
-    if(!efi){Print(L"   Insufficient memory. No changes made.\r\n");goto done;}
+    if(!efi){setup_note(L"   Insufficient memory. No changes made.\r\n");goto done;}
     if(!rollback){
         if(!read_local(src,SYSTEM_UPDATE,(UINT8*)&update,sizeof update,&size)||size!=sizeof update||
            !system_signed(&update)||!read_local(src,BOOT_FILE,efi,SYSTEM_MAX,&size)||
            !system_verify(&update.release,efi,size)){
-            Print(L"   No valid signed system release. No changes made.\r\n");goto done;
+            setup_note(L"   No valid signed system release. No changes made.\r\n");goto done;
         }
-        Print(L"   Verified release generation %d\r\n\r\n",update.release.generation);
+        setup_note(L"   Verified release generation %d\r\n\r\n",update.release.generation);
     }
     EFI_HANDLE *volumes=NULL;
     UINTN count=0;
@@ -276,30 +279,32 @@ static void setup_system(EFI_LOADED_IMAGE *src,int rollback){
                 if(to<=from)continue;
             }
             found++;
-            Print(L"   [%d] NVMe %02x:%02x.%x   NS %d   partition %d   %d -> %d\r\n",
-                found,t->bus,t->slot,t->function,t->profile.ns,t->profile.part,from,to);
+            setup_note(L"   [%d] ",found);
+            setup_identity(t);
+            setup_note(L"   partition %d   %d -> %d\r\n",t->profile.part,from,to);
         }
         FreePool(volumes);
     }
-    if(!found){Print(L"   No eligible installed release. No changes made.\r\n");goto done;}
-    Print(L"\r\n   Select an installation by number. Esc cancels.\r\n");
+    if(!found){setup_note(L"   No eligible installed release. No changes made.\r\n");goto done;}
+    setup_note(L"\r\n   Select an installation by number. Esc cancels.\r\n");
     CHAR16 key=setup_key(0);
     if(key<'1'||key>'0'+found)goto cancel;
     unsigned index=key-'1';
     const CHAR16 *confirm=rollback?L"ROLLBACK":L"UPDATE";
-    Print(L"\r\n   NATIVEOS   %g\r\n"
+    setup_note(L"\r\n   NATIVEOS   %g\r\n"
           L"   Your workspace and the original boot file stay in place.\r\n"
           L"   Type %s to confirm. Any other key cancels.\r\n   > ",targets[index].profile.guid,confirm);
     while(*confirm){
         if(setup_key(0)!=*confirm)goto cancel;
-        Print(L"%c",*confirm++);
+        setup_note(L"%c",*confirm++);
     }
-    Print(L"\r\n\r\n   Checking the selected installation...\r\n");
+    setup_note(L"\r\n\r\n   Checking the selected installation...\r\n");
+    setup_panel();
     if(system_commit(src,targets+index,states+index,rollback?NULL:&update,efi))
-        Print(L"   %s verified. Remove media and boot the selected NVMe.\r\n",rollback?L"Rollback":L"Update");
-    else Print(L"   Verification failed. Check the installation before retrying.\r\n");
+        setup_note(L"   %s verified. Remove media and boot the selected drive.\r\n",rollback?L"Rollback":L"Update");
+    else setup_note(L"   Verification failed. Check the installation before retrying.\r\n");
 done:
-    Print(L"   Press any key to return.\r\n");
+    setup_note(L"   Press any key to return.\r\n");
     setup_key(0);
 cancel:
     if(efi)FreePool(efi);

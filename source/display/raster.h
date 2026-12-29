@@ -29,6 +29,11 @@ static void label(int x,int y,int end,int size,uint32_t c,const char *text){
         const Glyph *g=&glyphs[glyph];
         int xx=(pen+g->left*em+32)/64,yy=base+(g->top*em-32)/64;
         int w=(g->w*em+63)/64,h=(g->h*em+63)/64;
+        if(em<48){
+            // Pixel coverage is referenced to the same baseline for every letter.
+            yy=base+((g->top*em)>>6);
+            h=base+(((g->top+g->h)*em+63)>>6)-yy;
+        }
         if(xx+w>limit)break;
         emit_op(xx,yy,w,h,LETTER,(em<<7)|glyph,display_color(c));
         pen+=g->advance*em;
@@ -45,6 +50,32 @@ static void letter_span(const DrawOp *op,int x,int y,int n,uint32_t *dst){
         g+=(em-10)*96;
         const unsigned char *row=coverage+g->at+(y-op->y)*g->w+(x-op->x);
         for(int i=0;i<n;i++)if(row[i])dst[i]=tint(dst[i],op->ink,row[i]);
+        return;
+    }
+    // A single bilinear sample misses entire stems when the source is
+    // several times larger than the output. Integrate a 4x4 coverage grid
+    // over each destination pixel. The small hinted sizes above stay direct.
+    if(em<48){
+        unsigned step=65536u/(unsigned)em;
+        int v=(y-op->y)*(int)step+(int)(step/8)-(int)(((g->top*em)&63)*step/64);
+        unsigned u=(x-op->x)*step+step/8;
+        const unsigned char *rows[4];
+        for(int j=0;j<4;j++,v+=(int)(step/4))
+            rows[j]=((unsigned)v>>10)<(unsigned)g->h?coverage+g->at+(v>>10)*g->w:NULL;
+        for(int i=0;i<n;i++,u+=step){
+            unsigned sum=0;
+            for(int k=0;k<4;k++){
+                unsigned col=(u+k*(step/4))>>10;
+                if(col>=(unsigned)g->w)break;
+                for(int j=0;j<4;j++)if(rows[j])sum+=rows[j][col];
+            }
+            unsigned m=(sum+8)>>4;
+            // Lift partial coverage for light text on dark backgrounds.
+            if(m){
+                if((op->ink&0xff00)>(dst[i]&0xff00))m+=m*(255-m)>>8;
+                dst[i]=tint(dst[i],op->ink,m);
+            }
+        }
         return;
     }
     int v=(2*(y-op->y)+1)*8192/em-128,b=v>>8,t=v&255;

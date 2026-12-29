@@ -39,11 +39,14 @@ def digest(path, pos=0, limit=None):
     return h.digest()
 
 class Guest:
-    def __init__(self, root, disk, medium, boot_media=iso):
+    def __init__(self, root, disk, medium, boot_media=iso, *, sata=False, reuse_vars=False):
         self.medium = medium
         self.serial = root / (medium + ".log")
         var = root / (medium + ".fd")
-        shutil.copyfile(variables,var)
+        if not reuse_vars:
+            shutil.copyfile(variables,var)
+        else:
+            assert var.is_file()
         self.screens = args.screens or root
         cmd = ["qemu-system-x86_64","-L",qdata,"-machine","q35","-accel","tcg",
                "-cpu","max","-smp","4","-rtc","base=2027-01-01T00:00:00","-m","512","-nic","none","-display","none",
@@ -54,6 +57,12 @@ class Guest:
                "-device","usb-mouse,bus=x.0,port=2",
                "-drive",f"if=none,format=raw,id=int,file={disk}",
                "-device","nvme,drive=int,serial=NativeTest,addr=7,bootindex=2"]
+        if sata:
+            cmd[-1] = "ide-hd,bus=ide.0,drive=int,bootindex=2"
+        if os.environ.get("NATIVE_TEST_SECURE") == "1":
+            cmd[cmd.index("q35")] = "q35,smm=on"
+            cmd += ["-global","driver=cfi.pflash01,property=secure,value=on",
+                    "-global","ICH9-LPC.disable_s3=1"]
         if medium == "usb":
             cmd += ["-drive",f"if=none,id=media,format=raw,readonly=on,file={boot_media}",
                     "-device","usb-storage,bus=x.0,port=3,drive=media,bootindex=1"]

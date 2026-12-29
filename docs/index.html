@@ -7,11 +7,11 @@
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>NativeOS — A bare-metal desktop for x86-64 PCs</title>
-  <meta name="description" content="NativeOS is a lightweight desktop for x86-64 PCs with UEFI. Explore the built-in apps, see which devices have drivers and follow development of the live ISO.">
+  <meta name="description" content="NativeOS is a lightweight desktop for x86-64 PCs with UEFI. Explore the built-in apps, see which devices have drivers and try the live ISO.">
   <link rel="canonical" href="https://terrafirma2026.github.io/nativeos/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="NativeOS — A bare-metal desktop for x86-64 PCs">
-  <meta property="og:description" content="A desktop that runs directly on PC hardware. Explore the apps, drivers and plans for a portable live ISO.">
+  <meta property="og:description" content="A desktop that runs directly on PC hardware. Explore the apps, drivers and portable installer.">
   <meta property="og:url" content="https://terrafirma2026.github.io/nativeos/">
   <meta property="og:image" content="https://terrafirma2026.github.io/nativeos/assets/together.webp">
   <meta property="og:image:alt" content="Computer and Monitor windows on the NativeOS desktop">
@@ -133,8 +133,8 @@
         <p class="eyebrow">Hardware</p>
         <h2 id="hardware-title">Will it run on my PC?</h2>
         <p>NativeOS targets x86-64 PCs with UEFI. It detects devices at startup and uses its own drivers. The desktop works offline, even without a supported Ethernet adapter.</p>
-        <p>A bootable ISO is in development. The plan is to let you try NativeOS in RAM before choosing whether to install it.</p>
-        <a class="button" href="https://github.com/terrafirma2026/nativeos/blob/main/source/native/design/README.md#build-order-and-acceptance-gates">Explore the roadmap <svg><use href="#out"/></svg></a>
+        <p>Boot the ISO and press Enter to try the desktop in RAM. Press D to choose a drive, review its partitions and see exactly where NativeOS would go. You can keep Windows and Linux on the same disk.</p>
+        <a class="button" href="install.html">Read the installation guide <svg><use href="#out"/></svg></a>
       </div>
       <div class="specs">
         <h3>Current hardware support</h3>
@@ -142,10 +142,10 @@
           <div><dt>Startup</dt><dd>64-bit UEFI</dd></div>
           <div><dt>Display</dt><dd>UEFI framebuffer</dd></div>
           <div><dt>Input</dt><dd>USB keyboard and mouse via xHCI</dd></div>
-          <div><dt>Storage</dt><dd>USB drives and NVMe</dd></div>
+          <div><dt>Storage</dt><dd>NVMe, SATA AHCI and USB drives</dd></div>
           <div><dt>Ethernet</dt><dd>Realtek RTL8168H</dd></div>
         </dl>
-        <p>NVMe access requires a matching disk profile. You can try the current build in QEMU with a virtual disk. <a href="https://github.com/terrafirma2026/nativeos#build-and-test">Read the build guide</a>.</p>
+        <p>Install to a fixed NVMe or SATA drive with 512-byte logical sectors. Choose a blank drive or free space on a GPT disk. Secure Boot requires a signer your PC trusts. <a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md#secure-boot">Build and signing guide</a>.</p>
       </div>
     </section>
   </main>

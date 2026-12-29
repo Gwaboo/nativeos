@@ -58,7 +58,7 @@ static void power_action(void){
     ws_disable();
     note("Closing storage");
     if(!power_storage()){
-        power_failed("NVMe shutdown unconfirmed. Reset cancelled.");
+        power_failed("Storage shutdown unconfirmed. Reset cancelled.");
         return;
     }
     power_active=POWER_POSTED;

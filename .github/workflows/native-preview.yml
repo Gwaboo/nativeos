@@ -18,7 +18,7 @@ jobs:
       - name: Install build and virtual machine tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld llvm make ca-certificates gnu-efi gcc binutils file python3-cryptography xorriso dosfstools mtools gdisk qemu-system-x86 ovmf
+          sudo apt-get install -y clang lld llvm make ca-certificates gnu-efi gcc binutils file python3-cryptography xorriso dosfstools mtools gdisk fdisk e2fsprogs ntfs-3g qemu-system-x86 ovmf
       - name: Check the desktop, app ABI, Store and production media
         working-directory: source/native
         run: |
@@ -27,6 +27,8 @@ jobs:
           bash packages/check.sh
           bash media/pack.sh
           python3 media/check.py build/portable/NativeOS.iso
+          python3 media/check-install.py build/portable/NativeOS.iso
+          python3 -B media/partition/check.py
           mkdir -p release
           cp build/portable/NativeOS.iso packages/seed/native.cat release/
           cd release

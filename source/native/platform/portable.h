@@ -5,7 +5,7 @@
 typedef struct {
     uint8_t magic[8],guid[16];
     uint64_t first,count;
-    uint32_t part,serial,ns,crc;
+    uint32_t part,serial,ns,crc; // ns=0 for direct SATA, otherwise NVMe NSID
 } NativeProfile;
 _Static_assert(sizeof(NativeProfile)==56,"on-disk volume binding");
 enum { LIVE_SECTORS=65536, SEED_MAX=8192 };
@@ -19,7 +19,7 @@ unsigned portable_seed(const uint8_t **out){*out=seed_data;return seed_size;}
 static int profile_valid(const NativeProfile *m){
     static const uint8_t blank[16];
     return same_bytes(m->magic,(const uint8_t*)"NATIVE01",8)&&
-        !same_bytes(m->guid,blank,16)&&m->part&&m->ns&&m->ns!=UINT32_MAX&&
+        !same_bytes(m->guid,blank,16)&&m->part&&m->ns!=UINT32_MAX&&
         m->first>=34&&m->count>=131072&&m->count<=UINT32_MAX&&m->first<=UINT64_MAX-m->count&&
         m->crc==~crc_feed(~0u,(const uint8_t*)m,offsetof(NativeProfile,crc));
 }

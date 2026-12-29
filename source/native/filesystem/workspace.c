@@ -15,21 +15,44 @@ void slice_fault(unsigned i){slice_fail(media+i);}
 static const char *const usb_name[USB_MOUNTS]={
     "/usb","/usb2","/usb3","/usb4","/usb5","/usb6","/usb7","/usb8"
 };
+#ifdef NATIVE_PORTABLE
+#include "../boot/disk/target.h"
+static InstallSink *format_target;
+static DRESULT format_io(int writing,BYTE *b,LBA_t s,UINT n){
+    InstallSink *t=format_target;
+    if(!n||s>=t->sectors||n>t->sectors-s)return RES_PARERR;
+    return t->transfer(t->ctx,writing,s,n,b)?RES_OK:RES_ERROR;
+}
+#endif
 DSTATUS disk_initialize(BYTE p){
     if(p>=2&&p<FF_VOLUMES)return usb_present[p-2]?(media[p-2].rw?0:STA_PROTECT):STA_NOINIT;
     return p>1?STA_NOINIT:0;
 }
 DSTATUS disk_status(BYTE p){return disk_initialize(p);}
 DRESULT disk_ioctl(BYTE p,BYTE cmd,void *b){
+#ifdef NATIVE_PORTABLE
+    if(!p&&format_target){
+        if(cmd==CTRL_SYNC)return format_target->sync(format_target->ctx)?RES_OK:RES_ERROR;
+        if(cmd==GET_SECTOR_COUNT){*(LBA_t*)b=format_target->sectors;return RES_OK;}
+        if(cmd==GET_BLOCK_SIZE){*(DWORD*)b=1;return RES_OK;}
+        return RES_PARERR;
+    }
+#endif
     (void)b;
     if(p>=2&&p<FF_VOLUMES&&cmd==CTRL_SYNC)return slice_sync(p-2)?RES_OK:RES_ERROR;
     return p<=1&&cmd==CTRL_SYNC?RES_OK:RES_PARERR; // synchronous FUA writes
 }
 DRESULT disk_read(BYTE p,BYTE *b,LBA_t s,UINT n){
+#ifdef NATIVE_PORTABLE
+    if(!p&&format_target)return format_io(0,b,s,n);
+#endif
     if(p>=2&&p<FF_VOLUMES)return slice_io(p-2,0,s,n,b)?RES_OK:RES_ERROR;
     return (p==0?lab_blocks(0,s,n,b):p==1?esp_blocks(0,s,n,b):0)?RES_OK:RES_ERROR;
 }
 DRESULT disk_write(BYTE p,const BYTE *b,LBA_t s,UINT n){
+#ifdef NATIVE_PORTABLE
+    if(!p&&format_target)return format_io(1,(BYTE*)b,s,n);
+#endif
     if(p>=2){
         if(p>=FF_VOLUMES||!usb_writable(p-2)||media[p-2].nt)return RES_WRPRT;
         return slice_io(p-2,1,s,n,(BYTE*)b)?RES_OK:RES_ERROR;
@@ -75,6 +98,7 @@ static int code(FRESULT r){
     }
 }
 #ifdef NATIVE_PORTABLE
+#include "install_fat.h"
 extern int portable_live(void);
 extern unsigned portable_seed(const uint8_t **);
 #endif

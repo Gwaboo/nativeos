@@ -158,13 +158,15 @@ static void test_binding(void){
     assert(!lab_range(0,0)&&!lab_range(COUNT-1,2)&&!lab_range(UINT64_MAX,1));
     NativeProfile copy=binding;
     copy.serial++;assert(!profile_valid(&copy));
+    copy=binding;copy.ns=0;sign_profile(&copy);
+    assert(profile_matches(&disk,&copy)); // AHCI binds the same partition identity
     for(unsigned i=0;i<8;i++){
         copy=binding;
         switch(i){
         case 0: copy.magic[0]=0;break;
         case 1: memset(copy.guid,0,16);break;
         case 2: copy.part=0;break;
-        case 3: copy.ns=0;break;
+        case 3: copy.count=131071;break;
         case 4: copy.ns=UINT32_MAX;break;
         case 5: copy.first=UINT64_MAX-10;break;
         case 6: copy.first=33;break;

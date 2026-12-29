@@ -93,6 +93,9 @@ static int drive_rows(Bounds b,int x,int y,int edge){
         const char *media=i>=2?"USB":"NVMe";
 #ifdef NATIVE_PORTABLE
         if(!i&&portable_live())media="RAM";
+#ifdef NATIVE_AHCI_STORAGE_H
+        else if(!i&&ahci.selected)media="SATA";
+#endif
 #endif
         label(r-92,top+67,r,15,DESK_DIM,media);
         if(body_pause(row+1))return 0;

@@ -21,6 +21,9 @@ static PciInfo hw_pci(unsigned i){
         p.status=panel.mbps?DEVICE_LINK:DEVICE_NO_LINK;
     }else if(d->key==nv.pci&&d->id==nv.id){
         p.driver="Native NVMe";p.irq=nv_irq_mode;
+#ifdef NATIVE_PORTABLE
+        if(ahci.selected)p.driver="Native AHCI";
+#endif
         p.status=nv.stage==20?DEVICE_READY:DEVICE_FAILED;
     }else if(hc){
         p.driver="Native xHCI";p.irq=hc->mode;p.ports=hc->ports;
