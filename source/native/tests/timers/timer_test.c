@@ -101,6 +101,12 @@ int main(void){
     puts("PASS worst timer retains callback across ties and rearm without extra TSC reads");
     now=UINT64_MAX-2;runs=0;
     assert(timer_after_ticks(3,&a)&&a.due==0);
+    turn_budget=2;
+    assert(!timer_near(now+1)&&timer_near(0));
+    draw_budget=turn_budget;
+    assert(!timer_near(now)&&timer_near(now+1)&&timer_near(0)&&timer_near(1));
+    assert(!timer_dispatch(now+1)&&armed==0&&timers.head==&a);
+    draw_budget=turn_budget=0;
     assert(timer_after_ticks(4,&b)&&timer_after_ticks(2,&c));
     assert(timer_delay(now,9)==2);
     now=UINT64_MAX;timer_dispatch(now);
@@ -116,7 +122,7 @@ int main(void){
     assert(wake_at_ticks(8)&&timer_cancel(&command_wake)&&armed==8);
     now=7;timer_dispatch(now);assert(!timers.woke&&armed==8);
     now=42;assert(timer_dispatch(now)==TIMER_WOKE&&timers.woke&&!timers.head);
-    // RX can bypass sleep. An uncleared sleep latch must not suppress
+    // RX can bypass idle. An uncleared wake latch must not suppress
     // the next turn when only a regular callback fired.
     assert(timer_at_ticks(now,&a)&&timer_dispatch(now)==TIMER_RAN);
     assert(timers.woke&&!timer_dispatch(now));

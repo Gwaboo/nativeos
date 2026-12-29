@@ -2,8 +2,9 @@
 static int engine_dispatch(void){
     // A wake-only timer has no callback to rearm it. Give its owner
     // this turn before starting a frame. Idle may be skipped on RX,
-    // so only a fresh wake can defer service, never the sleep latch.
-    if(timer_dispatch(ticks())==TIMER_WOKE)return 1;
+    // so only a fresh wake can defer service, never the wake latch.
+    int dispatched=timer_dispatch(ticks());
+    if(dispatched==TIMER_WOKE)return 1;
     audio_service();wifi_service();usb_service();
     if(refresh_status){
         refresh_status=paint_charts=0;
@@ -14,9 +15,18 @@ static int engine_dispatch(void){
         desk.dirty=1;
     }
     desktop_tick();
-    // A timer may have interrupted a device turn or a frame. The owner
-    // will rearm or cancel its own deadline when the executor resumes it.
-    return timers.head==&command_wake&&!tick_before(ticks(),command_wake.due);
+    // A callback may have become due ahead of the waiting command during
+    // a device turn. Keep the limit of one callback batch per dispatch.
+    if(!timers.head)return 0;
+    UINT64 now=ticks();
+    if(tick_before(now,timers.head->due))return 0;
+    if(timers.head==&command_wake)return 1;
+    return !dispatched&&timer_dispatch(now)==TIMER_WOKE;
+}
+static UINT64 device_delay(UINT64 now,UINT64 delay,int reserve){
+    delay=usb_window(now,delay,reserve);
+    delay=audio_delay(now,delay);
+    return wifi_delay(now,delay);
 }
 static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
     if(timers.woke){timers.woke=0;return 0;}
@@ -24,12 +34,9 @@ static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
     Engine e={now,timer_delay(now,hz)};
     engine_due(&e,until);
     engine_due(&e,lease_due);
-    e.delay=usb_delay(now,e.delay);
-    e.delay=audio_delay(now,e.delay);
-    return wifi_delay(now,e.delay);
+    return device_delay(now,e.delay,0);
 }
-// Only the final readiness check belongs here. The IRQ latch covers
-// delivery between a device check and the atomic STI/HLT pair.
+// All core 0 waits, including suspended I/O, use the same IRQ path.
 static void engine_idle(UINT64 start,UINT64 delay,int network){
     if(!delay)return;
     if(network){
@@ -39,17 +46,46 @@ static void engine_idle(UINT64 start,UINT64 delay,int network){
         if(!delay){transport_due=0;return;}
     }
     if(!clock_ready){
+        // The delivery probe itself cannot rely on an interrupt.
         __asm__ volatile("pause");
-        wait_ticks+=ticks()-start;empty_waits++;return;
+        probe_waits++;
+        return;
     }
-    if(clock_sleep(start,delay)){
-        UINT64 elapsed=ticks()-start;
-        nap_ticks+=elapsed;wait_ticks+=elapsed;naps++;
-    }
+    UINT64 elapsed=clock_wait(start,delay);
+    if(elapsed){idle_ticks+=elapsed;wait_ticks+=elapsed;idle_waits++;}
 }
 static void engine_wait(UINT64 until,int network){
     UINT64 now=ticks();
     engine_idle(now,engine_delay(now,until,0),network);
+}
+// Admit ordinary work only if a whole turn fits. A device interrupt may
+// wake us early. Never extend the first deadline across such a wake.
+static UINT64 deferred_until,tcp_due;
+static int defer_turn(void){
+    if(!timers.head||!turn_budget||timers.woke||rx_held||session_ended)return 0;
+    UINT64 now=ticks(),due=timers.head->due,left=due-now;
+    if(!left||left>turn_budget)return 0;
+    if(deferred_until&&tick_before(deferred_until,due))return 0;
+    if(remaining(now,left,lease_due)<left||remaining(now,left,tcp_due)<left||
+       device_delay(now,left,1)<left)return 0;
+    deferred_until=due;
+    // One active wait, interruptible by any device. No PCIe register access here.
+    engine_idle(now,left,0);
+    return 1;
+}
+// -1 restarts the outer executor, 1 hands an expired timer to its owner
+// immediately. Neither path may run inside the borrowed transport callback.
+int lab_service(int resume){
+    if(resume&&defer_turn())return -1;
+    // Only the owner that can defer a packet may yield a frame early.
+    draw_budget=resume?turn_budget:0;
+    int wake=engine_dispatch();
+    draw_budget=0;
+    if(resume&&!wake&&defer_turn())return -1;
+    deferred_until=tcp_due=0;
+    if(!wake||!resume)return 0;
+    timers.woke=0;
+    return 1;
 }
 static inline UINT64 tcp_retry(UINT64 us){
     // A runnable socket with no TX credit cannot make progress by spinning.
@@ -60,6 +96,7 @@ void lab_wait(uint64_t tcp_us){
     tcp_us=tcp_retry(tcp_us);
     if(!tcp_us)return;
     UINT64 now=ticks(),tcp=now+ticks_us(tcp_us<1000000?tcp_us:1000000);
+    tcp_due=tcp;
     UINT64 delay=engine_delay(now,tcp,lease_due);
     engine_idle(now,delay,1);
 }
@@ -67,7 +104,7 @@ uint32_t lab_irqs(uint64_t *v){
     v[0]=clock_ready?(tsc_mode?2:1):0;v[1]=hz;v[2]=clock_irqs;
     for(unsigned i=0;i<3;i++)v[3+i]=speed_ready?speed_pages[i][AP_TIMER_COUNT/4]:0;
     v[6]=ether_irqs;v[7]=other_irqs;v[8]=irq_stage;
-    v[9]=naps;v[10]=nap_ticks/(hz/1000);v[11]=empty_waits;v[12]=usb_irqs;
+    v[9]=idle_waits;v[10]=idle_ticks/(hz/1000);v[11]=probe_waits;v[12]=usb_irqs;
     v[13]=clock_ready&&interrupts_enabled();v[14]=foreground_irqs;
     v[15]=timers.fired;v[16]=timers.last_late;v[17]=timers.worst_late;v[18]=worker_irqs;
     // Resolve only for a report. No addresses or timer references cross the ABI.

@@ -65,7 +65,7 @@ static void desktop_resume(void){
             desktop_present(present_start(&frame_work,!panel_valid,raster_span,live_frames));
             return;
         }
-    }while(!live_frames||DISPLAY_WAKE()==frame_work.cursor.wake);
+    }while(!live_frames||(DISPLAY_WAKE()==frame_work.cursor.wake&&!DISPLAY_DUE()));
 }
 static void desktop_draw(void){
     if(!desk.showing)return;

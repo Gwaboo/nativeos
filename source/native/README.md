@@ -31,7 +31,7 @@ Register each window once in [apps.h](ui/apps/apps.h). Its [WindowView](ui/windo
 
 A window can supply a fixed menu or choose one for the current folder. Each [popup](ui/desktop/menu.h) binds its rows to named commands when it opens. Files uses the same command handler for the [context menu](ui/apps/files/context.h), menu bar, toolbar and keyboard. The [layout tests](tests/ui/layout_test.c) exercise all four paths. A modal dialog receives primary clicks and prevents gestures from reaching controls behind it. The close handler can defer closing until the user resolves unsaved changes.
 
-The boot processor owns packet processing and display updates. Interrupts wake it. The earliest timer deadline covers charts, telemetry, USB, DHCP or TCP. Link changes invalidate the old lease and session. Native reads the NIC's own MAC from hardware. The workstation authenticates with its Ed25519 key and can change adapters without updating the Dell.
+The boot processor owns packet processing and display updates. Device interrupts and one-shot timer deadlines trigger service. Link changes invalidate the old lease and session. Native reads the NIC's own MAC from hardware. The workstation authenticates with its Ed25519 key and can change adapters without updating the Dell.
 
 ### Native event engine
 
@@ -39,11 +39,13 @@ The [execution design](core/ENGINE.md) defines ownership, work limits, wakeups a
 
 [Core 0](core/timers/clock.h) keeps the Native interrupt table active after verifying the local timer. [Device vectors](core/interrupts/vectors.h) use APIC priority class E and the local timer uses class F. The [assembly handlers](core/interrupts/irq.S) allow a timer to preempt a device handler before its end-of-interrupt acknowledgement. Their only application state is counters and a pending-work flag. Drivers retain ownership of their rings. [UEFI runtime calls](https://uefi.org/specs/UEFI/2.10/08_Services_Runtime_Services.html) temporarily run with the firmware interrupt table and maskable interrupts disabled.
 
-The [VM harness](tests/vm/boot.h) checks timer delivery during active execution, restoration after a firmware time read, a timer nested inside a simulated Ethernet interrupt, and the pending-work check before sleep. Only the instrumented VM handler extends the test window. The VM has no physical Realtek controller.
+The [VM harness](tests/vm/boot.h) checks timer delivery during active execution, restoration after a firmware time read, a timer nested inside a simulated Ethernet interrupt, and the pending-work check before waiting. Only the instrumented VM handler extends the test window. The VM has no physical Realtek controller.
 
 The SSH commands `jitter` and `limits` return to the executor between observations. An absolute 100 µs schedule skips missed periods. The [sample window](core/timers/sample.h) tracks deadlines and the [percentile calculation](core/timers/gap.h) keeps full-width TSC differences. Clock requests and worker jobs publish once and return on acknowledgement or timeout. RAM benchmarks service the desktop and network between timed batches.
 
-The [engine](core/engine.h) uses two 64-bit values per pass, the current timestamp and the time until the next wake. The [dispatcher](core/dispatch.h) combines the earliest queued timer with USB, audio, Wi-Fi, DHCP, TCP and lease deadlines on core 0. An interrupt latch protects the final transition into sleep. Each worker keeps its own local timer and uses the same [queue implementation](core/timers/queue.h) as core 0. A turn takes up to eight due timers. Remaining due work keeps the CPU runnable.
+The [engine](core/engine.h) uses two 64-bit values per pass, the current timestamp and the time until the next deadline. The [dispatcher](core/dispatch.h) combines the earliest queued timer with USB, audio, Wi-Fi, DHCP, TCP and lease deadlines on core 0. Each worker has a local timer and uses the same [queue implementation](core/timers/queue.h). A turn takes up to eight due timers. Remaining due work keeps the CPU runnable.
+
+In 20.22 core 0 stays awake between events. It executes `PAUSE` and checks volatile interrupt latches until a one-shot timer or device interrupt signals work. This wait never polls device registers or rings. The `irq` report and load charts count it as logical idle time. The active clock and RAPL package power readings include it. The `irq latency` command measures timer interrupt entry to foreground resumption during this wait.
 
 #### Scheduling a one-shot
 
@@ -67,7 +69,7 @@ static int request_sample(void){
 - The queue uses 48 bytes of shared state and 24 bytes per timer on x86-64. The [alarm cache](core/timers/alarm.h) uses another 16 bytes. There is no heap allocation. Submission and cancellation can walk the list. Checking the earliest deadline takes constant time.
 - Keep callbacks short. Equal deadlines run in submission order. A callback can cancel another ready timer or reschedule itself for a later pass. It runs with interrupts enabled. Keep the timer alive until it is cancelled or the callback returns, longer if rearmed.
 
-The initial TSC probe can defer work if it observes an older timestamp. Ordered reads anchor relative requests, measure lateness just before each callback and check the deadline after programming the hardware before sleep. An unchanged deadline reuses the existing alarm until a timer interrupt invalidates it. A short request can already be due by the time scheduling finishes. In that case Native skips sleep. The SSH `irq` report gives the worker reply interrupt count, core 0 callback count and last and worst dispatch lateness in TSC ticks and nanoseconds. These include any foreground delay. The requested unit does not guarantee response time.
+The initial TSC probe can defer work if it observes an older timestamp. Ordered reads anchor relative requests, measure lateness just before each callback and check the deadline after programming the hardware. An unchanged deadline reuses the existing alarm until a timer interrupt invalidates it. If the deadline is already due, Native skips the wait. The SSH `irq` report gives the worker reply interrupt count, core 0 callback count and last and worst dispatch lateness in TSC ticks and nanoseconds. These include any foreground delay. The requested unit does not guarantee response time.
 
 See the [queue tests](tests/timers/timer_test.c), [register access tests](tests/timers/alarm_test.c) and [VM checks](tests/vm/boot.h) for rounding, cancellation, rearming, counter wraparound and unrelated device interrupts.
 
@@ -77,7 +79,7 @@ A scheduled operation saves its state and returns. A later pass checks it when i
 
 [NVMe](drivers/nvme/storage.h) separates submission from completion. Its [DMA lease](core/dma.h) protects the data page until verified retirement. A timeout or controller fault quarantines the page. A timed-out USB endpoint retires its branch before reuse.
 
-The [I/O helpers](core/io.h) return immediately on a ready probe. A pending request switches to the [event loop](core/reactor.h) on one shared 32 KiB stack. The caller retains its buffers. Each pass checks the request and due timers. Independent USB rings, borrowed TCP transport and eligible audio and radio work can progress. A ready USB batch or pending interrupt prevents sleep. The [assembly switch](boot/stack.S) resumes the caller on completion or timeout.
+The [I/O helpers](core/io.h) return immediately on a ready probe. A pending request switches to the [event loop](core/reactor.h) on one shared 32 KiB stack. The caller retains its buffers. Each pass checks the request and due timers. Independent USB rings, borrowed TCP transport and eligible audio and radio work can progress. A ready USB batch or pending interrupt keeps the dispatcher running. The [assembly switch](boot/stack.S) resumes the caller on completion or timeout.
 
 Only one caller can park. Keep timer callbacks free of file operations and device waits. During a wait the [desktop](ui/input/progress.h) can process menus, local edits, window motion and charts from cached state. Actions that need a second file or device transaction stay queued in order. A run of ready NVMe or USB storage commands gives the dispatcher a turn every eight tags. SFTP yields between 32 KiB chunks of large writes, between reads and during directory scans. The local and remote clients have independent file and directory handles. They can access unrelated files on a FAT volume between chunks. An active NTFS volume stays with one client. The next TCP deadline, incoming packets and free TX descriptors can all wake the transport.
 
@@ -85,7 +87,7 @@ The `io test` and `check /usb` commands return to the SSH executor between read 
 
 The [VM test](tests/vm/boot.h) checks timer delivery before mounting storage, stack lifetime and timeout. It holds NVMe reads while USB audio streams and while a keyboard opens and closes Start. The isolated SSH and SFTP harnesses exercise the production stack switch with received data and batches of directory entries.
 
-Startup still synchronizes with hardware. Early storage and [clock setup](core/timers/clock.h) run before Native can rely on timer interrupts. Once the timer passes its delivery check, the boot processor can sleep between worker startup signals and acknowledgement checks.
+[Clock setup](core/timers/clock.h) verifies timer interrupt delivery before storage startup. Core 0 uses the same active wait for worker startup signals and acknowledgement deadlines.
 
 ### Hardware inventory and power
 
@@ -167,7 +169,7 @@ Each secondary processor starts in a [private startup page](core/cpu/speed.S). T
 
 Run `simd` over SSH for per-core boot checks. Each core verifies a 256-bit copy if supported and compares the [five-tap FIR](core/cpu/fir.h) paths against a scalar checksum. Five timed batches of eight 1,024-input blocks choose the fastest verified implementation on that core. The report uses the median time per block. The boot core may run at a lower frequency before the speed request takes effect. Compare paths within each row. These timings exclude input generation and job reporting.
 
-Job placement is unchanged. Core 0 services the console and devices. Each worker accepts only its own commands. The filter keeps its history across blocks, and Xorshift32 preserves the original dependent sequence.
+Core 0 services the console and devices. The caller selects each worker explicitly. A worker stays awake while it has a job or a queued local timer. Only when both are absent does it park using `MONITOR/MWAIT` or `STI/HLT` with an IPI. The filter keeps its history across blocks, and Xorshift32 preserves the original dependent sequence.
 
 ## RAM copies
 

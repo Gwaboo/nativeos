@@ -81,5 +81,26 @@ int main(void){
     assert(worker_step(page)&&arrivals==1);
     assert(!worker_step(page)&&arrivals==3&&!local->queue.head);
     puts("PASS idle worker overlapping deadlines and immediate rearm");
+    // No APIC, APIC countdown and TSC deadline must make the same park
+    // decision, even if an early IRQ arrives or the assigned job stops.
+    uint32_t *irq=(uint32_t *)(page+AP_TIMER_COUNT);
+    for(unsigned mode=0;mode<=2;mode++){
+        *(uint32_t *)(page+0x218)=mode;
+        NativeTimer wake={0};
+        uint64_t due=now+12;
+        assert(queue_set(&local->queue,now,due,&wake));
+        assert(worker_step(page)&&local->alarm==due&&!w->active);
+        ++*irq;
+        assert(worker_step(page)&&local->alarm==due&&local->irq==*irq);
+        *cmd=((*cmd+256)&~255u)|JOB_PRNG;
+        assert(worker_step(page)&&w->ack==*cmd&&w->active==JOB_PRNG);
+        *cmd=((*cmd+256)&~255u)|JOB_STOP;
+        assert(worker_step(page)&&w->ack==*cmd&&!w->active&&now<due);
+        now=due-2;
+        assert(worker_step(page)&&now==due-1);
+        assert(!worker_step(page)&&now==due&&!local->queue.head&&!local->alarm);
+        assert(!worker_step(page)&&now==due);
+    }
+    puts("PASS APs stay awake on pending deadlines, park only after jobs and timers drain");
     puts("PASS independent worker job lifecycle, FIR reference, timing and auto-stop");
 }

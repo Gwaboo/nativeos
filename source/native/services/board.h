@@ -65,7 +65,7 @@ static void board_report(Report *r){
     SAY("PCI functions ");DEC(device_count);SAY(" | Ethernet ");if(nic_key)bdf(r,pci_device(nic_key));
     SAY(" | NVMe ");if(nv.stage==20&&pci_device(nv.pci))bdf(r,pci_device(nv.pci));ENDL();
     SAY("NVMe ");SAY(nv_irq_mode==2?"MSI-X":nv_irq_mode?"MSI":"poll");
-    SAY(" | IRQ ");DEC(nv_irqs);SAY(" | sleeps ");DEC(nv_sleeps);SAY(" | timeouts ");DEC(nv_timeouts);ENDL();
+    SAY(" | IRQ ");DEC(nv_irqs);SAY(" | idle waits ");DEC(nv_waits);SAY(" | timeouts ");DEC(nv_timeouts);ENDL();
     SAY("xHCI ");
     unsigned found=0;
     for(unsigned i=0;i<device_count;i++)if((devices[i].class_rev>>8)==0x0c0330){

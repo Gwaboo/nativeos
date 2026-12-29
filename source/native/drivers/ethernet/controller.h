@@ -75,19 +75,22 @@ static unsigned link_mbps(void){
     UINT8 link=R8(0x6c);
     return link==255||!(link&2)?0:link&16?1000:link&8?100:10;
 }
-// Both receive loops check link changes first. Reuse this status read for
-// the empty-ring acknowledgement. Keep RX interrupts coalesced while
-// descriptors remain queued and always preserve a newly arriving link edge.
-static int link_changed(void){
-    UINT16 flags=R16(0x3e);
+#ifndef RTL_INTR_STATUS
+#define RTL_INTR_STATUS() R16(0x3e)
+#define RTL_INTR_ACK(bits) (R16(0x3e)=(bits))
+#endif
+// Only acknowledge observed bits. Leave overflow accounting to the empty
+// ring and never erase a link edge that wasn't present in this read.
+static int link_status(UINT16 flags){
     if(flags==0xffff)return -1; // Inaccessible. Never trust a cached link.
     if(!flags)return 0;
     if(ring->r[rd].flags&OWN){
         if(flags&0x50)overflows++;
-        R16(0x3e)=flags;
-    }else if(flags&0x20)R16(0x3e)=0x20;
+        RTL_INTR_ACK(flags);
+    }else if(flags&0x20)RTL_INTR_ACK(0x20);
     return !!(flags&0x20);
 }
+static int link_changed(void){return link_status(RTL_INTR_STATUS());}
 // With bus mastering still off, require snooped PCIe traffic before using
 // the Intel WB fast path. Only change Device Control, never its W1C status.
 static int nic_snooped(void){

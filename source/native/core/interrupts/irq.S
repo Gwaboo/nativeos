@@ -9,7 +9,7 @@ clock_vector:
     jmp .Leoi
 .Lmeasure:
     # Reuse the normal EOI saves. Capture only the first timer in this
-    # halt window, even when it preempts another interrupt handler.
+    # idle window, even when it preempts another interrupt handler.
     push %rax
     push %rdx
     lfence

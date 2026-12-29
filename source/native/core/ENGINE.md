@@ -22,16 +22,16 @@ values between CPUs. Pass relative durations or a command with local timing rule
 
 1. Observe pending work and sample the local TSC. Take the earliest due timers in
    stable order, up to eight. A callback may cancel a peer or rearm itself. Work
-   submitted during dispatch is eligible on the next turn. An overdue head prevents
-   sleep. A large due list cannot consume an entire series of turns by recursion.
+   submitted during dispatch is eligible on the next turn. An overdue head keeps
+   the dispatcher runnable. A large due list cannot monopolize turns by recursion.
    A batch that releases a wake-only timer returns control to its owner before
-   a redraw. This decision uses the current batch result. The separate sleep
+   a redraw. This decision uses the current batch result. The separate wake
    latch may still be set if a received packet bypassed the previous wait.
 2. Probe the completion state for notified devices and outstanding watchdogs.
    Acknowledge descriptors only after the owner has captured the result. Give
    each ready owner one bounded service turn before revisiting a busy owner.
 3. Advance input, transport and application continuations. Batch display changes.
-   If a command timer wakes during dispatch or reaches the head and expires
+   If a command timer expires during dispatch or reaches the head and expires
    during device or desktop work, the executor can resume its owner once
    before the next direct transport turn. This extra poll is bounded so that
    a chain of short timers cannot starve packet processing. An immediate
@@ -39,14 +39,48 @@ values between CPUs. Pass relative durations or a command with local timing rule
    idle check.
    A worker processes at most one 1,024-sample batch before checking control and
    time again. Stop and control requests take precedence over another batch.
-4. Recheck runnable work. A ready continuation, pending IRQ, ready descriptor or
-   expired deadline prevents sleep. Otherwise arm the earliest local deadline.
-   The boot core checks again with maskable interrupts disabled before STI/HLT.
-   Each worker rechecks the command, speed word and timer count before MWAIT.
-   Without MONITOR, it rechecks with interrupts disabled and uses STI/HLT.
-   The boot CPU sends a targeted IPI after publishing a command to a halted
-   worker. One group IPI wakes the workers for a shared speed change.
-   An unrelated wake never moves a deadline.
+4. Recheck runnable work. A ready continuation, pending IRQ, ready descriptor
+   or expired deadline skips the ordinary idle wait. Otherwise core 0 arms
+   the earliest one-shot deadline and stays awake. It checks pending work
+   and the deadline with interrupts masked, then enables interrupts. The
+   `PAUSE` loop reads only the volatile timer IRQ count and device event
+   latch in RAM. It never polls device registers or DMA rings. An unrelated
+   interrupt never moves a deadline.
+5. A worker stays awake while a job is active or its local timer queue has
+   an entry. It checks the TSC for pending deadlines between jobs. When both
+   the job and timer queue are clear it rechecks the command, speed word and
+   timer count before `MWAIT`. Without `MONITOR` it rechecks with interrupts
+   disabled and uses `STI/HLT`. Core 0 sends a targeted IPI after publishing
+   a command to a halted worker. A shared speed change uses a group IPI
+   if any worker needs one.
+
+## Reserving time for a foreground deadline
+
+The outer executor checks the first timer before device work and again
+before transport when it can resume a waiting command. A packet and redraw
+turn on the 3050 previously overlapped deadlines by up to 7,340 ns. The
+executor reserves 8,000 ns in TSC ticks. This is a measured scheduling
+budget, independent of the timer period. The programmed deadline stays
+unchanged. No timer can fire early.
+
+When less than a turn remains, the executor can postpone the packet, try
+one interruptible wait and return to the top. An early interrupt leaves the
+same absolute limit in force. A new timer cannot extend the deferral. The
+executor honours earlier device, TCP and lease deadlines and never defers
+with a borrowed receive buffer. A newly signalled USB event can stay queued
+until the imminent timer. Each host retains its own IRQ count. A known USB
+backlog, earlier host timeout or earlier key repeat still takes precedence.
+During ordinary idle even a single new USB interrupt ends the wait.
+
+Only an executor that can perform this wait enables early display yields.
+Offline rendering and borrowed I/O use the actual deadline. If the initial
+timer check found no work, the dispatcher can take its one batch after a
+device or frame step before admitting a packet.
+
+The target for each foreground observation is below 1,000 ns. Count every
+sample at or above that threshold and report skipped periods separately.
+Also test with parked workers. Interrupt delivery, simultaneous deadlines
+and long driver steps can exceed the target.
 
 The fixed sequence avoids a general task scheduler. The local timer IRQ can
 preempt a device IRQ. Device and worker notification handlers only latch work,
@@ -67,6 +101,11 @@ Core 0 verifies interrupt delivery before storage startup, independently of
 worker availability. It enables NVMe notifications after queue creation,
 before reading the volumes. The APs start work while core 0 verifies delivery
 of their test alarms.
+
+Core 0 counts time awaiting an interrupt as logical idle time in `irq`
+and the load charts. It remains active throughout the wait. The APERF/MPERF
+clock sample and RAPL package energy include this interval. Use `sensors`
+for average package power. Idle time cannot establish hardware sleep residency.
 
 ## Event delivery
 
@@ -145,7 +184,7 @@ durations upward once. Zero is a valid queued timestamp. The older deadline fold
 reserves zero for absent external hints. Count callback lateness at dispatch.
 For each new driver choose a service limit from ring capacity and measured cost.
 For a stream, remaining buffered frames divided by sample rate gives the time to
-underrun. Subtract measured worst service and wake latency plus a safety margin.
+underrun. Subtract measured worst service and interrupt latency plus a safety margin.
 If slack is exhausted, report the overrun and service or recover immediately.
 The scheduler cannot guarantee uninterrupted execution.
 
@@ -158,20 +197,20 @@ a physical interrupt bound.
 The SSH command `irq latency` requests 100 µs timer intervals for 100 ms.
 It reports the median, p99 and maximum in TSC ticks and nanoseconds. During
 `io test` the same probe runs alongside NVMe, USB and desktop work. Both use
-the first 1,000 qualifying wakes at most and share the existing jitter buffer.
+up to 1,000 qualifying interrupts and share the existing jitter buffer.
 The mixed test disarms its sampling alarm when the buffer fills, while
 the read workload continues. The separate `irq` maximum labels the first
 callback to set the current lateness record. This identifies the affected
 callback. It cannot identify the source of the delay.
 
-Core 0 timestamps the first local timer interrupt in each halt window after
-checking the measurement flag and saving two registers. The second timestamp
-comes immediately after the foreground resumes and checks the sample flag
-with interrupts masked. The interval includes instrumentation, interrupt
+Core 0 timestamps the first local timer interrupt in each active wait after
+checking the measurement flag and saving two registers. The foreground
+timestamps its return from the wait immediately after masking interrupts,
+before it checks the sample flag. The interval includes instrumentation, interrupt
 acknowledgement, return and any intervening handler work. A timer that
-preempts a device handler during wake also counts. The interval excludes
-time before vector entry, including delivery and CPU wake latency. A pure
-device wake contributes no sample. Outside a measurement the handler skips
+preempts a device handler during the wait also counts. The interval excludes
+time before vector entry, including interrupt delivery. A device interrupt
+alone contributes no sample. Outside a measurement the handler skips
 the TSC read. Use `jitter` separately for deadline-to-observation lateness.
 It converts the 1, 10 and 100 microsecond thresholds to ticks independently
 at the start of each window. The 100 microsecond threshold matches the period
@@ -189,13 +228,13 @@ not switch tasks. A stack marker is checked before the caller resumes.
 Each turn samples the TSC, probes the active request once and dispatches due
 timers even if the request just completed. If work remains, the engine services
 independent events and combines the next retry, device watchdogs and timer
-queue head into a one-shot wake. A pending IRQ or batch of ready USB events
+queue head into a one-shot deadline. A pending IRQ or batch of ready USB events
 keeps the core runnable. Only the active owner consumes its completion ring.
 Callbacks must never start a second wait. The dispatcher rejects nested parking.
 
 | Area | During a wait | Limit |
 | --- | --- | --- |
-| Timer queues | Up to eight due callbacks per turn on each CPU | Measure wake and dispatch latency on the physical Dell |
+| Timer queues | Up to eight due callbacks per turn on each CPU | Measure interrupt and dispatch latency on the physical Dell |
 | Workers | Explicit core selection, local alarms and reply interrupts | A missing reply still needs a bounded timeout |
 | NVMe | One submitted command holds the shared data page | An unverified retirement quarantines the page until reboot |
 | USB | Drain up to 32 events per host and preserve remaining work. The active host also routes unrelated events | A timed-out transfer retires its branch. Only confirmed Disable Slot releases its pages |
@@ -235,7 +274,11 @@ packet, interrupt or expired deadline ends this shortcut. The deadline is
 bounded by the lease deadline and the next PHY check. A network event
 requires an interrupt status read, including the link change bit. With MSI
 the link speed register is sampled at most 100 ms apart even in continuous
-traffic. Unrelated timer wakes cannot postpone this check.
+traffic. Unrelated timer interrupts cannot postpone this check.
+For a single ready RX descriptor with transmit credit and a valid PHY check,
+the driver acknowledges RX only and flushes the posted write with the link
+status read. Interrupt generation and both DMA cursors are checked again
+before waiting. A queued burst keeps the coalesced RX notification.
 
 The desktop processes at most eight input events per turn. Queued events
 keep the foreground runnable. USB topology changes advance a revision,
@@ -250,7 +293,7 @@ same two immutable scene lists. New invalidations carry over to the next frame.
 When a suspended UI action resumes, it can discard unsubmitted preparation
 before modifying window order. A frame already submitting pixels must finish.
 The front list changes only after the last row. The menu and initial boot frames
-still run in a single pass. An unfinished desktop frame prevents idle sleep.
+still run in a single pass. An unfinished desktop frame keeps the dispatcher runnable.
 
 ## Remaining limits
 
@@ -258,7 +301,7 @@ A parked call keeps its stack and its device buffers. Another filesystem or
 control operation must wait for it to return. Operations that stay in CPU code
 between checkpoints run cooperatively. If the first interrupt has not arrived,
 core 0 checks for it for up to 100 ms. Without a verified alarm the engine
-continues servicing events and uses PAUSE instead of halting. Hardware
+returns to event dispatch after each `PAUSE`. Hardware
 recovery can require timed probes even with a reliable alarm. Neither callback
 latency nor time to completion has a hard real-time guarantee.
 

@@ -8,7 +8,7 @@
 #include "filesystem/labdisk.h"
 extern int ws_mount(void);
 static unsigned nv_irq_mode,nv_timeouts;
-static UINT64 nv_sleeps;
+static UINT64 nv_waits;
 static void nv_prepare_irq(void);
 static void nvme_events(void);
 static int lab_enabled;
@@ -111,7 +111,7 @@ enum Operation {IDENTIFY_CTRL,IDENTIFY_NS,CREATE_CQ,CREATE_SQ,READ_SECTOR,LAB_RE
 // including the IRQ watchdog. Never retain a filesystem caller's pointer.
 static struct {
     DmaLease lease;
-    UINT64 watchdog,seen,slept;
+    UINT64 watchdog,seen,waits;
     unsigned q,checks;
 } nv_io;
 static UINT32 nv_begin(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
@@ -160,7 +160,7 @@ static UINT32 nv_begin(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src)
     nv_io.checks=q&&nv_irq_mode?3:0;
     if(nv_io.checks){
         nv_io.watchdog=now+ticks_ms(10);
-        nv_io.seen=nv_irqs;nv_io.slept=naps;
+        nv_io.seen=nv_irqs;nv_io.waits=idle_waits;
     }
     sq[0]|=(UINT32)(++c->cid)<<16;
     sq[6]=(UINT32)buf;sq[7]=buf>>32;
@@ -184,8 +184,8 @@ static int nv_step(void *ctx,Engine *e){
         UINT64 seen=nv_irqs;
         if(seen!=nv_io.seen)nv_timeouts=0;
         if(rc==IO_PENDING&&!tick_before(e->now,nv_io.watchdog)){
-            if(seen==nv_io.seen&&naps!=nv_io.slept&&++nv_timeouts>=3)nv_irq_mode=0;
-            nv_io.seen=seen;nv_io.slept=naps;
+            if(seen==nv_io.seen&&idle_waits!=nv_io.waits&&++nv_timeouts>=3)nv_irq_mode=0;
+            nv_io.seen=seen;nv_io.waits=idle_waits;
             nv_io.checks--;
             nv_io.watchdog=e->now+ticks_ms(10);
         }
@@ -215,9 +215,9 @@ static int nv_step(void *ctx,Engine *e){
 static int submit_nv(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
     UINT32 id=nv_begin(op,lba,n,src);
     if(!id)return 0;
-    UINT64 before=naps;
+    UINT64 before=idle_waits;
     int rc=io_await(nv_step,&id,&nv,hz);
-    if(nv_io.q&&nv_irq_mode)nv_sleeps+=naps-before;
+    if(nv_io.q&&nv_irq_mode)nv_waits+=idle_waits-before;
     io_batch(&nv,id);
     return rc==IO_DONE;
 }

@@ -491,14 +491,14 @@ fn interrupt_report(out: &mut Reply) -> fmt::Result {
     )?;
     writeln!(
         out,
-        "Core 0 sleeps {} | asleep {} ms | poll waits {}\r",
+        "Core 0 always awake | IRQ waits {} | idle {} ms | fallback waits {}\r",
         a[9], a[10], a[11]
     )
 }
 
 // Drop an unfinished read-only command if its SSH future is cancelled.
 // A pending batch has more work ready, so pump the desktop and TCP without
-// sleeping. No C pointer into the reply is retained across polls.
+// waiting. No C pointer into the reply is retained across polls.
 async fn board_reply(code: u32, out: &mut Reply, runnable: &core::cell::Cell<bool>) {
     struct Pending(u32);
     impl Drop for Pending {
@@ -557,7 +557,7 @@ async fn answer(cmd: Command, runnable: &core::cell::Cell<bool>) -> Reply {
   Command::Status|Command::Net=>stats_reply(cmd,&mut out),
   Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
-  Command::Help=>out.write_str("desktop  Display state or files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\nio test  One second of paired read-only NVMe and USB checks\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Hardware clock\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\nirq latency    Timer IRQ to foreground after halt, 100 ms\r\njitter   100 ms live timer lateness and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
+  Command::Help=>out.write_str("desktop  Display state or files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\nio test  One second of paired read-only NVMe and USB checks\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Hardware clock\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\nirq latency    Timer IRQ to foreground while awake, 100 ms\r\njitter   100 ms live timer lateness and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
   Command::Boot(b,n)=>boot::answer(&b[..n],&mut out),
   Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out,runnable).await{out.status=1;}Ok(())},
   Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},
@@ -691,7 +691,7 @@ fn with_transport<R>(iface: &mut Interface, set: &RefCell<SocketSet<'_>>, work: 
     (result, p.received)
 }
 
-// Run at most one RX turn. The caller owns sleeping and lease checks.
+// Run at most one RX turn. The caller owns idle and lease checks.
 fn transport(iface: &mut Interface, set: &RefCell<SocketSet<'_>>, received: &mut bool) -> Option<u64> {
     let mut pkt = core::ptr::null();
     let n = unsafe { lab_read(&mut pkt) };
@@ -804,13 +804,17 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
         loop {
             let (result, received) = with_transport(&mut iface, &set, || {
                 let result = fut.as_mut().poll(&mut ctx);
+                if result.is_ready() { return Some(result); }
                 // Give a due continuation one turn before the next packet.
-                // A second wake waits until after transport, even under load.
-                if result.is_pending() && unsafe { lab_service((!runnable.get()) as i32) } != 0 {
-                    return fut.as_mut().poll(&mut ctx);
+                // A short, interruptible deferral returns through with_transport
+                // first, so no callback can retain the previous stack frame.
+                match unsafe { lab_service((!runnable.get()) as i32) } {
+                    -1 => None,
+                    1 => Some(fut.as_mut().poll(&mut ctx)),
+                    _ => Some(result),
                 }
-                result
             });
+            let Some(result) = result else { continue };
             if result.is_ready() {
                 break;
             }

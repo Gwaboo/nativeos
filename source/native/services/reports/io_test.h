@@ -9,7 +9,7 @@ static struct {
 static void io_test_alarm(NativeTimer *t,uint64_t late){
     // Only the first 1,000 wakes fit. Stop scheduling measurement IRQs
     // once the buffer fills. The read workload continues for the full second.
-    if(irq_sleep_state!=IRQ_MEASURE)return;
+    if(irq_wait_mode!=IRQ_MEASURE)return;
     uint64_t now=t->due+late;
     timer_set(now,now+ticks_us(100),t);
 }
@@ -17,7 +17,7 @@ static void io_test_cancel(void){
     if(!io_test.alarm.fire)return;
     timer_cancel(&io_test.alarm);
     io_test.alarm.fire=NULL;
-    irq_sleep_state=IRQ_SLEEP;
+    irq_wait_mode=IRQ_IDLE;
 }
 // Return zero between pairs, a signed report length on completion or error.
 static int io_test_report(Report *r){

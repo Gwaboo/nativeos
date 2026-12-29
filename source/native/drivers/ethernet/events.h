@@ -4,7 +4,7 @@
 #define LAB_EVENTS_H
 static unsigned msi_cap,msi_live,irq_stage,tx_blocked;
 static UINT64 quiet_until,quiet_irq,phy_due;
-enum { RTL_RX_LINK=0x23,RTL_TX=0x0c }; // RTL8168 IntrMask / IntrStatus
+enum { RTL_RX=0x03,RTL_RX_LINK=RTL_RX|0x20,RTL_TX=0x0c }; // RTL8168 IntrMask / IntrStatus
 static void ether_events(void){
     if(!clock_ready||pci_read(nic_key,0)!=RTL_ID||!(pci_read(nic_key,4)&(1u<<20)))return;
     irq_stage=1;
@@ -43,14 +43,14 @@ static void ether_events(void){
 // smoltcp must be able to pair RX with a TX token. Enable TxOK / TxErr
 // only when it cannot claim that token. Do not consume or recycle the RX.
 static void tx_resume(void){
-    if(msi_live){R16(0x3c)=RTL_RX_LINK;R16(0x3e)=RTL_TX;}
+    if(msi_live){R16(0x3c)=RTL_RX_LINK;RTL_INTR_ACK(RTL_TX);}
     tx_blocked=0;
 }
 static inline int tx_credit(void){
     if(ring->t[wr].flags&OWN){
         quiet_until=0;
         if(msi_live){
-            R16(0x3e)=RTL_TX;
+            RTL_INTR_ACK(RTL_TX);
             if(!tx_blocked)R16(0x3c)=RTL_RX_LINK|RTL_TX;
             (void)R16(0x3c);
         }
@@ -65,9 +65,24 @@ static inline int tx_credit(void){
 // would force a second PCIe round trip. Validate the level periodically
 // even on a busy link, and at every check when MSI is unavailable.
 static inline int ether_online(UINT64 now){
-    if(link_changed())return 0;
-    if(msi_live&&phy_due&&tick_before(now,phy_due))return 1;
-    if(!link_mbps())return 0;
+    if(msi_live&&phy_due&&tick_before(now,phy_due)){
+        // The last ready descriptor proves RX work. Acknowledge RX only,
+        // then flush that posted write with the required link status read.
+        // Delay and the next receive both recheck DMA and the IRQ count.
+        if(!tx_blocked&&!(ring->r[rd].flags&OWN)&&
+           (ring->r[(rd+1)%NR].flags&OWN)&&!(ring->t[wr].flags&OWN)){
+            UINT64 irq=ether_irqs;
+            RTL_INTR_ACK(RTL_RX);
+            UINT16 status=RTL_INTR_STATUS();
+            if(!(status&~RTL_TX)&&irq==ether_irqs){
+                quiet_irq=irq;
+                quiet_until=tick_before(phy_due,lease_due)?phy_due:lease_due;
+            }
+            return !link_status(status);
+        }
+        return !link_changed();
+    }
+    if(link_changed()||!link_mbps())return 0;
     phy_due=now+ticks_ms(100);
     return 1;
 }
@@ -89,13 +104,13 @@ static UINT64 ether_delay(UINT64 start,UINT64 delay){
     if(!(ring->r[rd].flags&OWN))return 0;
     if(!msi_live)return delay>ticks_us(100)?ticks_us(100):delay;
     if(quiet_until)return ether_irqs==quiet_irq?remaining(start,delay,quiet_until):0;
-    // Take the counter before the final IntrStatus read. The sleep latch
-    // covers an MSI arriving between the recheck and STI/HLT.
+    // Take the counter before the final IntrStatus read. The device latch
+    // covers an MSI arriving between the recheck and the active wait.
     UINT64 irq=ether_irqs;
-    UINT16 status=R16(0x3e);
+    UINT16 status=RTL_INTR_STATUS();
     // An inaccessible device reads back all ones, never a runnable packet.
     if(status==0xffff)return delay>ticks_ms(100)?ticks_ms(100):delay;
-    if((status&RTL_RX_LINK)||!(ring->r[rd].flags&OWN)||irq!=ether_irqs)return 0;
+    if((status&(RTL_RX_LINK|0x50))||!(ring->r[rd].flags&OWN)||irq!=ether_irqs)return 0;
     if(!lease_due||session_ended||(status&~RTL_TX))return delay;
     // Bound a lost link interrupt. Timer wakes must not slide this deadline.
     UINT64 cap=remaining(start,ticks_ms(100),lease_due);

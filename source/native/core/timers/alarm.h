@@ -28,7 +28,7 @@ static void timer_rearm(void){
     uint64_t when=timers.head->due;
     if(clock_armed(when))return;
     // A stale probe can only request an extra interrupt. Dispatch checks
-    // the due tick again and sleep has its own ordered final check.
+    // the due tick again and idle entry has its own ordered final check.
     uint64_t now=ticks();
     // Overdue work is already runnable. Leave any future alarm intact.
     if(tick_before(now,when))clock_until(now,when);

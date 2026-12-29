@@ -3,11 +3,68 @@
 #include <stdio.h>
 #include <assert.h>
 #include <string.h>
+static uint16_t intr_read(void);
+static void intr_ack(uint16_t);
+#define RTL_INTR_STATUS() intr_read()
+#define RTL_INTR_ACK(bits) intr_ack(bits)
 #include "native.c"
 #include "nic.h"
 static Area simulated __attribute__((aligned(4096)));
 static UINT16 registers[56];
 
+static unsigned reads,acks_rx,race_irq;
+static UINT16 race_status;
+static void intr_ack(uint16_t bits){
+    if(bits==RTL_RX)acks_rx++;
+    if(R16(0x3e)!=0xffff)R16(0x3e)&=~bits;
+}
+static uint16_t intr_read(void){
+    reads++;
+    // Events can race the posted acknowledgement and its read-back.
+    if(race_irq){ether_irqs++;race_irq=0;}
+    R16(0x3e)|=race_status;
+    race_status=0;
+    return R16(0x3e);
+}
+static void rx_test(void){
+    UINT64 now=1000;
+    msi_live=1;lease_due=now+500;phy_due=now+400;
+    ring->r[rd].flags=SINGLE|64;
+    R16(0x3e)=RTL_RX|RTL_TX;reads=acks_rx=0;
+    assert(ether_online(now)&&R16(0x3e)==RTL_TX&&acks_rx==1&&reads==1);
+    assert(!ether_delay(now,1000));
+    UINT8 *p;
+    assert(receive(&p)==60);
+    release_rx();
+    assert(ether_delay(now,1000)==400&&ether_quiet(now+1)&&reads==1);
+    // An arriving packet is visible even before the interrupt.
+    ring->r[rd].flags=SINGLE|64;
+    assert(!ether_quiet(now+2));
+    race_irq=1;R16(0x3e)=RTL_RX;
+    assert(ether_online(now+2)&&!quiet_until);
+    race_status=0x20;
+    assert(!ether_online(now+2)&&!quiet_until&&!R16(0x3e));
+    R16(0x3e)=0xffff;
+    assert(!ether_online(now+2)&&!quiet_until);
+    R16(0x3e)=0x51;
+    assert(ether_online(now+2)&&R16(0x3e)==0x50&&!quiet_until);
+    assert(receive(&p)==60);
+    release_rx();
+    assert(!ether_delay(now+2,300)&&!link_changed()&&overflows==1&&!R16(0x3e));
+    // A burst or a busy TX slot must keep the original coalesced RX edge.
+    ring->r[rd].flags=ring->r[rd+1].flags=SINGLE|64;
+    R16(0x3e)=RTL_RX;
+    assert(ether_online(now+2)&&R16(0x3e)==RTL_RX&&!quiet_until);
+    ring->r[rd+1].flags=OWN;ring->t[wr].flags=OWN;
+    assert(ether_online(now+2)&&R16(0x3e)==RTL_RX&&!quiet_until);
+    ring->t[wr].flags=0;
+    lease_due=now+30;race_status=RTL_RX;
+    assert(ether_online(now+2)&&R16(0x3e)==RTL_RX&&!quiet_until);
+    assert(ether_online(now+2)&&quiet_until==lease_due);
+    quiet_until=phy_due=lease_due=0;frames=overflows=0;
+    ring_init();
+    puts("PASS single-read RX acknowledgement, raced MSI, link, overflow, burst and TX credit");
+}
 static void quiet_test(void){
     UINT8 *packet;
     UINT64 now=1000;
@@ -112,18 +169,19 @@ int main(int argc,char **argv){
     dma_coherent=1;flush_lines=frames=0;
     ring_init();unique_slots();
     quiet_test();
+    rx_test();
     R16(0x3e)=0xffff;
     assert(link_changed()<0&&!overflows);
     assert(ether_delay(0,1000000)==100000&&ether_delay(0,45)==45);
     R16(0x3e)=RTL_RX_LINK;
     assert(ether_delay(0,1000000)==0);
-    // The simulated register retains the W1C write for inspection.
+    // W1C clears only the bits acknowledged by the driver.
     R16(0x3e)=0x71;
-    assert(link_changed()&&R16(0x3e)==0x71&&overflows==1);
+    assert(link_changed()&&!R16(0x3e)&&overflows==1);
     assert(!receive(&p)&&overflows==1);
     ring->r[rd].flags=SINGLE|64;
     R16(0x3e)=0x71;
-    assert(link_changed()&&R16(0x3e)==0x20&&overflows==1);
+    assert(link_changed()&&R16(0x3e)==0x51&&overflows==1);
     R16(0x3e)=0x51;
     assert(!link_changed()&&R16(0x3e)==0x51&&overflows==1);
     puts("PASS shared link and empty-ring acknowledgement, deferred RX with queued data");

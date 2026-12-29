@@ -55,13 +55,6 @@ static void *transport_arg;
 void lab_transport(TransportStep fn,void *arg){
     transport_step=fn;transport_arg=arg;transport_due=0;
 }
-int lab_service(int resume){
-    if(!engine_dispatch()||!resume)return 0;
-    // The caller will poll the owner immediately, before another packet or
-    // sleep. Only consume this latch here. Later wakes set it again.
-    timers.woke=0;
-    return 1;
-}
 int lab_read(const UINT8 **dst){
     if(!dst)engine_dispatch();
     if(session_ended)return -1;

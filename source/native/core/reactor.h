@@ -39,10 +39,14 @@ static int io_service(Engine *e,void *owner,unsigned backlog){
     }
     // Desktop work uses cached state and never enters a second device
     // call. A full input batch keeps the engine runnable.
-    return desktop_progress()||usb_more;
+    uint64_t outer=draw_budget;
+    draw_budget=0;
+    int runnable=desktop_progress()||usb_more;
+    draw_budget=outer;
+    return runnable;
 }
 // A long stream of immediately ready requests can bypass parking entirely.
-// Yield once per batch on the caller's stack, with no sleep or resubmission.
+// Yield once per batch on the caller's stack, without waiting or resubmitting.
 static void io_turn(void *owner){
     Engine e={ticks(),0};
     unsigned backlog=usb_more;

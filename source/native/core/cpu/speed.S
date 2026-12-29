@@ -164,6 +164,8 @@ speed_start:
 .Lcheck_speed:
     cmpl %ebp,0x280(%rsi)
     jne .Lapply
+    # worker_step stays runnable for a job or any queued local deadline.
+    # Still accept a speed change before starting the next turn.
     test %eax,%eax
     jne .Lwork
     cmpl $-1,%r13d

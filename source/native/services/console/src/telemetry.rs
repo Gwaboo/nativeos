@@ -215,11 +215,11 @@ pub async fn answer(cmd: Command, out: &mut Reply) -> fmt::Result {
         }
         Command::IrqLatency => {
             if v[2] == 0 {
-                return out.write_str("No timer IRQs observed during halt.\r\n");
+                return out.write_str("No timer IRQs observed during active wait.\r\n");
             }
             writeln!(
                 out,
-                "Core 0 | timer IRQ to foreground after halt | {} samples in {} us\r",
+                "Core 0 | timer IRQ to foreground while awake | {} samples in {} us\r",
                 v[2], v[12]
             )?;
             writeln!(

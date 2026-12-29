@@ -18,6 +18,11 @@ static void host_deadlines(void){
     assert(usb_delay(100,500)==20);
     b->due=0;assert(usb_delay(100,500)==400);
     b->seen=1;assert(!usb_delay(100,500));
+    assert(usb_window(100,500,1)==400&&b->seen==1);
+    assert(usb_window(100,8,1)==8&&!usb_delay(100,8));
+    b->due=104;assert(usb_window(100,8,1)==4);
+    usb_more=1;assert(!usb_window(100,8,1));
+    usb_more=0;b->due=0;
     b->seen=0;b->mode=0;a->due=0;
     assert(usb_delay(100,hz)==hz/1000);
     xhosts=NULL;xhost_count=0;

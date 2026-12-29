@@ -84,7 +84,7 @@ static void cpu_report(uint64_t *v,uint8_t *brand,CpuId vendor,CpuId cpu,
 }
 // A connection can close while a measurement future is suspended.
 void lab_sample_cancel(void){
-    irq_sleep_state=IRQ_SLEEP;
+    irq_wait_mode=IRQ_IDLE;
     timer_cancel(&command_wake);
 }
 // Only one console command can own this scratch space. These two
@@ -93,10 +93,10 @@ void lab_sample_cancel(void){
 static inline void irq_measure_start(void){
     Gaps *g=&timed_sample.late;
     g->count=g->worst=0;
-    irq_sleep_state=IRQ_MEASURE;
+    irq_wait_mode=IRQ_MEASURE;
 }
 static inline void irq_measure_finish(uint64_t out[4]){
-    irq_sleep_state=IRQ_SLEEP;
+    irq_wait_mode=IRQ_IDLE;
     Gaps *g=&timed_sample.late;
     out[0]=g->count;out[1]=percentile(g,50);out[2]=percentile(g,99);out[3]=g->worst;
 }

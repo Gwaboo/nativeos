@@ -10,7 +10,7 @@
 #include "core/io.h"
 extern volatile UINT64 clock_irqs,foreground_irqs;
 #define DISPLAY_WAKE() (clock_irqs+foreground_irqs)
-#define DISPLAY_DUE() (timers.head&&!tick_before(ordered_time(),timers.head->due))
+#define DISPLAY_DUE() (timers.head&&timer_near(ticks()))
 #include "ui/panel.h"
 
 static void stop(const char *why) __attribute__((noreturn));
@@ -67,10 +67,10 @@ static void run(void){
     turbo_state=start_turbo(platform_power_allowed(nv.stage,nv.id));
     cpu_monitor_start();
 #ifdef NATIVE_VM_TEST
-    UINT64 before_ap=naps;
+    UINT64 before_ap=idle_waits;
     if(!clock_ready||!before_ap||!nv_irqs)stop("VM storage before alarm or MSI");
     speed_init(1);
-    if(naps==before_ap)stop("VM AP timer wake");
+    if(idle_waits==before_ap)stop("VM AP timer wake");
 #else
     speed_init(0);
 #endif

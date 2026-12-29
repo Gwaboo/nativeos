@@ -37,7 +37,7 @@ static void probe_paths(void){
     desk.tail=1;
     assert(!engine_delay(100,0,0));
     desk.tail=0;
-    puts("PASS pending desktop input prevents idle sleep between batches");
+    puts("PASS pending desktop input prevents idle waiting between batches");
     UINT64 saved_rate=hz;
     hz=1000000000;
     UINT64 start=UINT64_MAX-2000000000,renew=renewal_tick(start,11);

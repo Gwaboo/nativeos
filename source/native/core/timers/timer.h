@@ -7,6 +7,12 @@ static TimerQueue timers;
 static TimerCallback worst_callback;
 static NativeTimer wake_timer,command_wake;
 static void timer_rearm(void);
+// Measured budget for one ordinary foreground turn, in TSC ticks.
+// Zero until the boot core has verified interrupt delivery.
+static uint64_t turn_budget,draw_budget;
+static inline int timer_near(uint64_t now){
+    return timers.head&&(int64_t)(timers.head->due-now)<=(int64_t)draw_budget;
+}
 
 static int timer_cancel(NativeTimer *t){
     int rc=queue_cancel(&timers,t);

@@ -62,6 +62,7 @@ printf 'freq 1200\nfreq max\nfreq\nexit\n' | client -i good lab@192.0.2.2 > spee
 grep 'Target 1200 MHz' speed
 test "$(grep -c 'Target 3100 MHz' speed)" = 2
 client -i good lab@192.0.2.2 irq >irqs
+grep -F 'Core 0 always awake | IRQ waits 0 | idle 0 ms | fallback waits 0' irqs
 grep 'core 0 12 | core 1 1 | core 2 3 | core 3 7' irqs
 grep 'Core 0 foreground IRQs enabled | device and worker interrupts while active 73' irqs
 grep 'worker reply IRQs 16' irqs
@@ -91,7 +92,7 @@ grep 'Max 10000 ns (25000 TSC ticks)' gaps
 grep 'SMIs during sample 2' gaps
 echo 'PASS telemetry over SSH'
 client -i good lab@192.0.2.2 irq latency >irq-latency
-grep -F 'timer IRQ to foreground after halt | 945 samples in 100001 us' irq-latency
+grep -F 'timer IRQ to foreground while awake | 945 samples in 100001 us' irq-latency
 grep -F 'Median 500 ticks (200 ns) | p99 1550 ticks (620 ns) | max 1830 ticks (732 ns)' irq-latency
 echo 'PASS paired timer wake reporting over SSH'
 client -i good lab@192.0.2.2 limits >limits

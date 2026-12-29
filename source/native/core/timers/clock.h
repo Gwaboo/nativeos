@@ -11,9 +11,9 @@ static UINT32 ap_vectors[3][256][4] __attribute__((aligned(16)));
 static TablePtr native_table,firmware_table;
 volatile UINT32 device_pending,irq_waiting;
 volatile UINT64 irq_stamp;
-static uint32_t irq_sleep_state=IRQ_SLEEP;
+static uint32_t irq_wait_mode=IRQ_IDLE;
 volatile UINT64 foreground_irqs;
-static UINT64 naps,nap_ticks,empty_waits;
+static UINT64 idle_waits,idle_ticks,probe_waits;
 extern void worker_vector(void),wifi_vector(void),audio_vector(void),usb_vector(void),nv_vector(void),clock_vector(void),ether_vector(void),other_vector(void),spurious_vector(void);
 volatile UINT64 worker_irqs,wifi_irqs,audio_irqs,usb_irqs,nv_irqs,clock_irqs,ether_irqs,other_irqs;
 int irq_x2;
@@ -59,44 +59,44 @@ static int firmware_time(EFI_TIME *t){
     firmware_leave();
     return !EFI_ERROR(status);
 }
-// With IF clear, consume an already delivered wake or commit to sleep.
-// STI's interrupt shadow covers HLT. Pending hardware wakes it immediately.
-// Nothing in an ISR borrows the foreground's buffers or changes its timer.
-static int clock_sleep(UINT64 start,UINT64 delay){
-    int slept=0;
+// Core 0 stays awake. Only the foreground owns the timer queue and APIC
+// programming. While idle, observe the two IRQ notifications in RAM.
+// The boot probe must verify timer delivery before entering this path.
+static UINT64 clock_wait(UINT64 start,UINT64 delay){
+    UINT64 elapsed=0;
     __asm__ volatile("cli":::"memory");
     if(device_pending)goto out;
     UINT64 now=ticks();
     if(now-start>=delay)goto out;
     UINT64 when=start+delay;
-    // Share the alarm with a parked device owner. Never sleep over an
-    // earlier callback, even if it fell due while preparing to halt.
     if(timers.head&&tick_before(timers.head->due,when)){
         when=timers.head->due;
         if(!tick_before(now,when))goto out;
     }
-    // Recheck after programming, with interrupts still masked.
     if(!clock_armed(when))when=clock_until(now,when);
-    if(tick_before(ordered_time(),when)){
-        irq_waiting=irq_sleep_state;
-        __asm__ volatile("sti;hlt;cli":::"memory");
-        // IF is clear until the pair is consumed. A pure device wake
-        // cannot reuse a timestamp from a previous halt.
+    UINT64 entered=ordered_time();
+    if(tick_before(entered,when)){
+        UINT64 before=clock_irqs;
+        irq_waiting=irq_wait_mode;
+        __asm__ volatile("sti":::"memory");
+        while(!device_pending&&clock_irqs==before)__asm__ volatile("pause");
+        __asm__ volatile("cli":::"memory");
+        UINT64 resumed=ordered_time();
+        elapsed=resumed-entered;
+        // A device IRQ alone cannot complete a timer measurement.
         if(__builtin_expect(irq_waiting==IRQ_STAMPED,0)){
-            uint64_t resumed=ordered_time();
             store_gap(&timed_sample.late,resumed-irq_stamp);
-            if(timed_sample.late.count==GAP_SAMPLES)irq_sleep_state=IRQ_SLEEP;
+            if(timed_sample.late.count==GAP_SAMPLES)irq_wait_mode=IRQ_IDLE;
         }
         irq_waiting=0;
-        slept=1;
     }
-    // An absolute TSC alarm survives an early device wake. A borrowed
-    // deadline or a calibrated countdown may still need restoration.
+    // Restore the queue alarm after borrowing the timer for a device.
     if(!tsc_mode||!timers.head||timers.head->due!=when)timer_rearm();
 out:
+    // Clear the latch before STI. A later IRQ belongs to the next turn.
     device_pending=0;
     __asm__ volatile("sti":::"memory");
-    return slept;
+    return elapsed;
 }
 static int clock_delivered(void *ctx){
     (void)ctx;
@@ -111,7 +111,7 @@ static void clock_proof(void){
     clock_until(start,start+ticks_us(10));
     __asm__ volatile("sti":::"memory");
 }
-// Core 0 must be able to sleep even if this board has no eligible APs or
+// Core 0 needs its own one-shot timer even if this board has no eligible APs or
 // frequency controls. Overlap the first alarm or calibration with display
 // and device discovery. IF stays clear until the Native IDT is installed.
 static void clock_begin(void){
@@ -163,7 +163,7 @@ static void clock_prepare(void){
         lapic_hz=(UINT32)rate;
         clock_proof();
     }
-    // HLT is safe only after proof. On a deadline CPU the probe normally
+    // An IRQ-only wait requires proof. On a deadline CPU the probe normally
     // arrived during the first frame, so no extra clock read is needed.
     if(!clock_irqs)io_probe(clock_delivered,NULL,NULL,ticks()+ticks_ms(100),hz);
     clock_disarm();
@@ -171,6 +171,9 @@ static void clock_prepare(void){
         __asm__ volatile("cli;lidt %0"::"m"(firmware_table):"memory");
         return;
     }
+    // A packet or redraw on the 3050 spanned up to 7340 ns of a wake.
+    // Reserve enough room before a deadline, never advance the alarm.
+    turn_budget=ticks_ns(8000);
     clock_ready=1;
 }
 static void worker_clocks(void){

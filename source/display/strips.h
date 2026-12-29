@@ -65,7 +65,7 @@ static inline int compose_slice(Strips *work,const uint32_t *base,
                     display_span(x,y,work->after,previous?old:0,n);
                     x+=n;
                     changed=1;
-                    if(cursor&&x<e&&DISPLAY_WAKE()!=cursor->wake){
+                    if(cursor&&x<e&&(DISPLAY_WAKE()!=cursor->wake||DISPLAY_DUE())){
                         cursor->region=i;
                         cursor->row=y;
                         cursor->column=x;
@@ -75,7 +75,7 @@ static inline int compose_slice(Strips *work,const uint32_t *base,
                 }
             }
             // Even entirely covered rows must let the dispatcher run.
-            if(cursor&&DISPLAY_WAKE()!=cursor->wake){
+            if(cursor&&(DISPLAY_WAKE()!=cursor->wake||DISPLAY_DUE())){
                 cursor->region=i;
                 cursor->row=y+1;
                 if(changed)display_finish();

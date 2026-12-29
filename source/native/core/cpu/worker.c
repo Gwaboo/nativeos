@@ -83,7 +83,9 @@ static int worker_timers(uint8_t *page,WorkerPrivate *local,uint64_t now){
     }
     if(q->head&&(!tick_before(now,q->head->due)||now==UINT64_MAX))return 1;
     worker_arm(page,local,now);
-    return q->head&&!*(const uint32_t *)(page+0x218);
+    // Keep checking the TSC between jobs even with a hardware one-shot.
+    // The AP may park only after the last local deadline leaves the queue.
+    return q->head!=NULL;
 }
 unsigned worker_step(uint8_t *page){
     Worker *w=(Worker *)(page+JOB_REPLY);
@@ -117,7 +119,7 @@ unsigned worker_step(uint8_t *page){
         }
         w->ack=cmd;
     }
-    int ready=0;
+    int pending=0;
     if(w->active){
         uint64_t prev=w->elapsed;
         process(w,local,(const Simd *)(page+JOB_SIMD));
@@ -125,10 +127,10 @@ unsigned worker_step(uint8_t *page){
         w->busy+=w->elapsed-prev;
         if(w->elapsed-prev>w->worst)w->worst=w->elapsed-prev;
         if(local->queue.head){
-            ready=worker_timers(page,local,w->started+w->elapsed);
+            pending=worker_timers(page,local,w->started+w->elapsed);
             if(w->active==JOB_BENCH&&local->expired)w->active=0;
         }
-    }else if(local->queue.head)ready=worker_timers(page,local,ordered_time());
+    }else if(local->queue.head)pending=worker_timers(page,local,ordered_time());
     unsigned running=w->active;
     unsigned seq=dest->seq;
     __atomic_store_n(&dest->seq,seq+1,__ATOMIC_RELAXED);
@@ -137,5 +139,5 @@ unsigned worker_step(uint8_t *page){
     w->seq=seq+1;
     *dest=*w;
     __atomic_store_n(&dest->seq,seq+2,__ATOMIC_RELEASE);
-    return running||ready;
+    return running||pending;
 }

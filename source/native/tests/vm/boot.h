@@ -22,9 +22,12 @@ static void vm_irq_check(void){
     clock_disarm();
     if(ether_irqs==before||vm_nest!=2||foreground_irqs==active)stop("VM nested timer");
     vm_nest=0;
-    if(!device_pending||clock_sleep(ticks(),hz/10)||device_pending||!interrupts_enabled())
-        stop("VM sleep lost IRQ");
-    if(!clock_sleep(ticks(),hz/500)||!interrupts_enabled())stop("VM sleep wake");
+    if(!device_pending||clock_wait(ticks(),hz/10)||device_pending||!interrupts_enabled())
+        stop("VM pending IRQ ignored");
+    // A device can also wake this pass. Its latch and the measurement
+    // state must be ready for the next wait.
+    if(!clock_wait(ticks(),hz/500)||!interrupts_enabled()||irq_waiting)
+        stop("VM active wait");
 }
 static unsigned vm_fired;
 static void vm_timeout(NativeTimer *t,uint64_t late){
@@ -34,11 +37,11 @@ static void vm_timeout(NativeTimer *t,uint64_t late){
 }
 static void vm_timer_check(void){
     NativeTimer alarm={.fire=vm_timeout},cancelled={.fire=vm_timeout};
-    UINT64 slept=naps;
+    UINT64 prior=idle_waits;
     if(!timer_after_ns(10,&alarm)||vm_fired)stop("VM timer ran inline");
     engine_wait(0,0);
     engine_dispatch();
-    if(vm_fired!=1||naps!=slept)stop("VM short wait slept");
+    if(vm_fired!=1||idle_waits!=prior)stop("VM expired timer waited");
 
     // An unrelated device IRQ must leave a future wake intact.
     if(!timer_after_ms(20,&alarm)||!timer_after_us(500,&cancelled)||
@@ -213,17 +216,17 @@ static void vm_check(void){
     if(!panel_valid||panel.phase!=NET_START||panel.ip||panel.ssh)stop("Initial desktop");
     ui_network(NET_LINK,0);
     unsigned points=panel.points;
-    // A controller without MSI sleeps on a bounded timer with an empty
-    // ring, but an already completed RX descriptor skips the sleep.
+    // A controller without MSI uses a bounded timer when the ring is
+    // empty. A completed RX descriptor must bypass the wait.
     if(msi_live||!clock_ready)stop("VM unexpected IRQ mode");
-    UINT64 initial_naps=naps;
+    UINT64 initial_waits=idle_waits;
     ring->r[rd].flags=OWN;
     engine_dispatch();
-    for(unsigned attempt=0;attempt<8&&naps==initial_naps;attempt++)engine_wait(ticks()+hz,1);
-    if(naps!=initial_naps+1)stop("VM timer-only RX sleep");
+    for(unsigned attempt=0;attempt<8&&idle_waits==initial_waits;attempt++)engine_wait(ticks()+hz,1);
+    if(idle_waits!=initial_waits+1)stop("VM timer-only RX wait");
     ring->r[rd].flags=0;
     engine_wait(ticks()+hz,1);
-    if(naps!=initial_naps+1)stop("VM pending RX slept");
+    if(idle_waits!=initial_waits+1)stop("VM pending RX waited");
     // The deadline expired between the last poll and the queued redraw.
     // A fresh wake gets first turn, then the redraw must make progress.
     paint_charts=1;
@@ -234,6 +237,22 @@ static void vm_check(void){
         stop("VM immediate continuation");
     engine_dispatch();
     if(paint_charts)stop("VM deferred redraw lost");
+    // Stretch the admission budget for TCG. An early device wake must
+    // preserve the timer, and a later replacement cannot slide the guard.
+    UINT64 budget=turn_budget;
+    turn_budget=ticks_ms(10);
+    UINT64 deadline=ticks()+ticks_ms(4);
+    if(!timer_at_ticks(deadline,&command_wake))stop("VM guard setup");
+    tcp_due=deadline-ticks_ms(1);
+    if(defer_turn())stop("VM guard over TCP");
+    tcp_due=0;
+    device_pending=1;
+    if(!defer_turn()||device_pending||timers.head!=&command_wake||
+       command_wake.due!=deadline||deferred_until!=deadline)stop("VM guard early IRQ");
+    if(!timer_at_ticks(deadline+ticks_ms(1),&command_wake)||defer_turn()||
+       !timer_cancel(&command_wake))stop("VM guard extension");
+    deferred_until=0;
+    turn_budget=budget;
     uint64_t sample[13]={0};
     uint8_t model[48]={0};
     if(!lab_telemetry(0,sample,model)||!sample[6]||
@@ -245,15 +264,15 @@ static void vm_check(void){
     }
     if(!yields||!sample[2]||sample[5]<sample[3]||sample[2]+sample[11]!=1000||timer_cancel(&command_wake))
         stop("VM live timer sampling");
-    if(lab_sample(4,sample,1)!=-1||irq_sleep_state!=IRQ_MEASURE)stop("VM trace arm");
+    if(lab_sample(4,sample,1)!=-1||irq_wait_mode!=IRQ_MEASURE)stop("VM trace arm");
     lab_sample_cancel();
-    if(irq_sleep_state!=IRQ_SLEEP||timer_cancel(&command_wake))stop("VM trace cancel");
+    if(irq_wait_mode!=IRQ_IDLE||timer_cancel(&command_wake))stop("VM trace cancel");
     if(lab_sample(4,sample,1)!=-1)stop("VM trace restart");
     while(lab_sample(4,sample,0)<0){
         engine_dispatch();engine_wait(0,0);
     }
     if(!sample[2]||sample[2]>GAP_SAMPLES||!sample[3]||sample[3]>sample[4]||
-       sample[4]>sample[5]||sample[5]>sample[1]||irq_waiting||irq_sleep_state!=IRQ_SLEEP)
+       sample[4]>sample[5]||sample[5]>sample[1]||irq_waiting||irq_wait_mode!=IRQ_IDLE)
         stop("VM timer wake timing");
     UINT64 offline_end=ticks()+hz/2;
     while(ticks()<offline_end){engine_dispatch();engine_wait(offline_end,0);}
@@ -465,14 +484,14 @@ static void vm_check(void){
     if(lab_board(52,us,1023)||lab_board(52,us,1023)||io_test.good!=1||
        nv_io.lease.state!=DMA_FREE)stop("VM storage step");
     lab_board_cancel(52);
-    if(irq_sleep_state!=IRQ_SLEEP||io_test.alarm.fire||timer_cancel(&io_test.alarm))
+    if(irq_wait_mode!=IRQ_IDLE||io_test.alarm.fire||timer_cancel(&io_test.alarm))
         stop("VM storage cancel");
     int mixed;
     while(!(mixed=lab_board(52,us,1023))){
         if(nv_io.lease.state!=DMA_FREE)stop("VM outstanding ticket");
         engine_dispatch();
     }
-    if(mixed<0||io_test.alarm.fire||irq_sleep_state!=IRQ_SLEEP||
+    if(mixed<0||io_test.alarm.fire||irq_wait_mode!=IRQ_IDLE||
        desk.presents==draws||desk.errors||!ws_idle())stop("VM mixed storage load");
     // A slice can now defer before its first row if the clock expired.
     while(painting){timer_dispatch(ticks());desktop_resume();}
@@ -574,7 +593,7 @@ static void vm_check(void){
        ws_open("/efi/EFI/NVTest.txt",1,&h) ||
        ws_io(h,0,0,readback,7,&done) || done!=7 ||
        ws_close(h) || !eq(payload,readback,7))stop("NVMe write test failed");
-    if(!nv_irqs)stop(nv_sleeps?"No NVMe interrupts":"No NVMe sleeps");
+    if(!nv_irqs)stop(nv_waits?"No NVMe interrupts":"No NVMe waits");
     if(!nv_irq_mode)stop("NVMe IRQ timeout");
     if(speed_confirmed(31)!=4 || !speed_all(12)||speed_confirmed(12)!=4||
        !speed_all(31)||speed_confirmed(31)!=4){

@@ -351,9 +351,11 @@ static void retire_slots(XHost *hc){
         xdetach(hc,next);
     }
 }
-static UINT64 xdelay(XHost *hc,UINT64 now,UINT64 delay){
+static UINT64 xdelay(XHost *hc,UINT64 now,UINT64 delay,int reserve){
     if(hc->state!=X_RUNNING)return delay;
-    if(hc->seen!=usb_irqs)return 0;
+    // An IRQ is sticky in the per-host sequence until usb_events drains it.
+    // An imminent timer can go first. Keep all actual deadlines below.
+    if(!reserve&&hc->seen!=usb_irqs)return 0;
     if(!hc->mode&&delay>ticks_ms(1))delay=ticks_ms(1);
     return remaining(now,delay,hc->due);
 }
@@ -398,11 +400,14 @@ static void usb_events(XHost *hc){
 }
 // A shared wake vector only increments usb_irqs. Each host observes that
 // sequence independently and consumes only its own event ring on core 0.
-static UINT64 usb_delay(UINT64 now,UINT64 delay){
+static inline UINT64 usb_window(UINT64 now,UINT64 delay,int reserve){
     if(usb_more)return 0;
     delay=remaining(now,delay,repeat_due);
-    for(unsigned i=0;i<xhost_count&&delay;i++)delay=xdelay(xhosts+i,now,delay);
+    for(unsigned i=0;i<xhost_count&&delay;i++)delay=xdelay(xhosts+i,now,delay,reserve);
     return delay;
+}
+static inline UINT64 usb_delay(UINT64 now,UINT64 delay){
+    return usb_window(now,delay,0);
 }
 // A caller waiting for a specific TRB owns that ring exclusively.
 static void usb_progress(void *owner){
