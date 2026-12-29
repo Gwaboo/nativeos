@@ -115,10 +115,7 @@ int lab_sample(unsigned mode,uint64_t *v,int first){
         // Mode 4 reuses the jitter scratch space for paired IRQ timestamps.
         if(mode!=3){
             if(mode==4)irq_measure_start();
-            else{
-                Gaps *g=&timed_sample.late;
-                g->count=g->worst=g->us1=g->us10=g->us100=0;
-            }
+            else gap_reset(&timed_sample.late,hz);
             if(timed_sample.supported)timed_sample.smi=cpu_counter(0x34);
         }
         timed_sample.window=sample_window(ordered_time(),hz,mode==3?100:GAP_SAMPLES);
@@ -128,7 +125,7 @@ int lab_sample(unsigned mode,uint64_t *v,int first){
     uint64_t now=ordered_time(),late;
     if(!w->left)return 0;
     if(!sample_take(w,now,&late))return -1; // Earlier IRQ, same wake remains armed.
-    if(mode==2)add_gap(&timed_sample.late,late,(hz+999999)/1000000);
+    if(mode==2)add_gap(&timed_sample.late,late);
     else if(mode==3){
         uint32_t reasons=cpu_counter(0x64f),status=cpu_counter(0x19c);
         v[0]+=reasons&1;

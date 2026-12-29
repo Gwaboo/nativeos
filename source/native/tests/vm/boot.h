@@ -224,6 +224,15 @@ static void vm_check(void){
     ring->r[rd].flags=0;
     engine_wait(ticks()+hz,1);
     if(naps!=initial_naps+1)stop("VM pending RX slept");
+    // The deadline expired between the last poll and the queued redraw.
+    // A fresh wake gets first turn, then the redraw must make progress.
+    paint_charts=1;
+    if(!timer_at_ticks(ordered_time(),&command_wake))stop("VM wake queue");
+    engine_dispatch();
+    if(!paint_charts||!timers.woke||engine_delay(ticks(),0,0)||timers.woke)
+        stop("VM redraw before continuation");
+    engine_dispatch();
+    if(paint_charts)stop("VM deferred redraw lost");
     uint64_t sample[13]={0};
     uint8_t model[48]={0};
     if(!lab_telemetry(0,sample,model)||!sample[6]||
@@ -465,7 +474,8 @@ static void vm_check(void){
     if(mixed<0||io_test.alarm.fire||irq_sleep_state!=IRQ_SLEEP||
        desk.presents==draws||desk.errors||!ws_idle())stop("VM mixed storage load");
     live_frames=0;
-    while(painting)desktop_resume();
+    // A slice can now defer before its first row if the clock expired.
+    while(painting){timer_dispatch(ticks());desktop_resume();}
     conceal();desktop_draw();
     unsigned uf=0,ud=0;UINT8 ub[7]={0};
     cp(ub,(const UINT8*)"NVMEOK",7);

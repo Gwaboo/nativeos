@@ -7,8 +7,9 @@
 #include <string.h>
 #include <time.h>
 #define PANEL_TEST
-static unsigned wake,yields,slicing;
+static unsigned wake,yields,slicing,due;
 #define DISPLAY_WAKE() (++wake/7)
+#define DISPLAY_DUE() due
 #include "../../../display/strips.h"
 
 typedef struct { Damage window,pointer; } Scene;
@@ -45,6 +46,14 @@ static void move(const Scene *a,const Scene *b){
     StripCursor cursor={0};
     do{
         cursor.wake=DISPLAY_WAKE();
+        // Pre-existing timer delivery cannot be seen by comparing IRQs.
+        // The initial slice and every resumption must retain the cursor.
+        StripCursor saved=cursor;
+        unsigned painted=calls;
+        due=1;
+        assert(!compose_slice(&tmp,background,draw,a,b,areas,count,&cursor));
+        assert(calls==painted&&cursor.row==saved.row&&cursor.region==saved.region);
+        due=0;
         if(compose_slice(&tmp,background,draw,a,b,areas,count,&cursor))break;
         yields++;
         assert(cursor.row&&yields<1000000);

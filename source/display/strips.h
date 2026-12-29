@@ -14,10 +14,16 @@ typedef void (*Layers)(const void *scene,unsigned x,unsigned y,unsigned n,uint32
 #ifndef DISPLAY_WAKE
 #define DISPLAY_WAKE() 0
 #endif
+#ifndef DISPLAY_DUE
+#define DISPLAY_DUE() 0
+#endif
 typedef struct {unsigned region,row;uint64_t wake;} StripCursor;
 static inline int compose_slice(Strips *work,const uint32_t *base,
                                 Layers paint,const void *previous,const void *next,
                                 const Damage *regions,unsigned count,StripCursor *cursor){
+    // A timer may have fired before the caller captured the IRQ counters.
+    // Check once per slice. Later arrivals are caught at the row boundary.
+    if(cursor&&DISPLAY_DUE())return 0;
     Damage full={0,0,(int)screen.width,(int)screen.height};
     if(!previous){regions=&full;count=1;}
     int changed=0;

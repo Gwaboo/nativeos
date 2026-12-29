@@ -5,9 +5,12 @@
 #include "../display/gop.h"
 #include "core/engine.h"
 #include "core/timers/tsc.h"
+#include "core/timers/ordered.h"
+#include "core/timers/timer.h"
 #include "core/io.h"
 extern volatile UINT64 clock_irqs,foreground_irqs;
 #define DISPLAY_WAKE() (clock_irqs+foreground_irqs)
+#define DISPLAY_DUE() (timers.head&&!tick_before(ordered_time(),timers.head->due))
 #include "ui/panel.h"
 
 static void stop(const char *why) __attribute__((noreturn));

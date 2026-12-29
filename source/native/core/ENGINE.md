@@ -24,6 +24,9 @@ values between CPUs. Pass relative durations or a command with local timing rule
    stable order, up to eight. A callback may cancel a peer or rearm itself. Work
    submitted during dispatch is eligible on the next turn. An overdue head prevents
    sleep. A large due list cannot consume an entire series of turns by recursion.
+   A batch that releases a wake-only timer returns control to its owner before
+   a redraw. This decision uses the current batch result. The separate sleep
+   latch may still be set if a received packet bypassed the previous wait.
 2. Probe the completion state for notified devices and outstanding watchdogs.
    Acknowledge descriptors only after the owner has captured the result. Give
    each ready owner one bounded service turn before revisiting a busy owner.
@@ -164,6 +167,9 @@ preempts a device handler during wake also counts. The interval excludes
 time before vector entry, including delivery and CPU wake latency. A pure
 device wake contributes no sample. Outside a measurement the handler skips
 the TSC read. Use `jitter` separately for deadline-to-observation lateness.
+It converts the 1, 10 and 100 microsecond thresholds to ticks independently
+at the start of each window. The 100 microsecond threshold matches the period
+even when the clock has a fractional number of ticks per microsecond.
 
 ## How a pending call resumes
 
@@ -218,8 +224,10 @@ correct bit within the directory index bitmap byte.
 
 The desktop processes at most eight input events per turn. Queued events
 keep the foreground runnable. USB topology changes advance a revision,
-so polling for UI changes no longer traverses all hosts. Desktop
-presentation checks the timer and foreground interrupt counts after
+so polling for UI changes no longer traverses all hosts. Before drawing or
+resuming a frame, the desktop snapshots the interrupt counters and checks
+the earliest queued deadline. A deadline that already passed defers the
+slice. Presentation checks the timer and foreground interrupt counts after
 each damaged row. If either changed, the renderer preserves the region and
 row, returns to the dispatcher and resumes the same two immutable scene lists.
 The front list changes only after the last row. The menu and initial boot frames

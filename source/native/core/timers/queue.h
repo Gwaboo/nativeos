@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include "units.h"
 enum { TIMER_BATCH=8, TIMER_CHANGED=2 };
+enum { TIMER_RAN=1, TIMER_WOKE=2 };
 typedef struct NativeTimer NativeTimer;
 typedef void (*TimerCallback)(NativeTimer *self,uint64_t late_ticks);
 struct NativeTimer {
@@ -56,12 +57,13 @@ static inline int queue_take(TimerQueue *q,uint64_t now){
     q->head=tail->next;tail->next=NULL;
     return 1;
 }
-static inline void queue_run_tracked(TimerQueue *q,uint64_t (*stamp)(void),TimerCallback *worst){
+static inline int queue_run_tracked(TimerQueue *q,uint64_t (*stamp)(void),TimerCallback *worst){
+    int result=TIMER_RAN;
     while(q->ready){
         NativeTimer *t=q->ready;
         q->ready=t->next;t->next=NULL;
         TimerCallback fire=t->fire;
-        if(!fire){q->woke=1;continue;}
+        if(!fire){q->woke=1;result=TIMER_WOKE;continue;}
         uint64_t late=stamp()-t->due;
         q->fired++;q->last_late=late;
         if(late>q->worst_late){
@@ -72,6 +74,7 @@ static inline void queue_run_tracked(TimerQueue *q,uint64_t (*stamp)(void),Timer
         fire(t,late);
     }
     q->dispatching=0;
+    return result;
 }
 static inline void queue_run(TimerQueue *q,uint64_t (*stamp)(void)){
     queue_run_tracked(q,stamp,NULL);

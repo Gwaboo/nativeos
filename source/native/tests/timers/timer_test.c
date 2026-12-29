@@ -115,7 +115,11 @@ int main(void){
     assert(timer_at_ticks(4,&command_wake)&&wake_cancel()&&armed==4);
     assert(wake_at_ticks(8)&&timer_cancel(&command_wake)&&armed==8);
     now=7;timer_dispatch(now);assert(!timers.woke&&armed==8);
-    now=42;timer_dispatch(now);assert(timers.woke&&!timers.head);
+    now=42;assert(timer_dispatch(now)==TIMER_WOKE&&timers.woke&&!timers.head);
+    // RX can bypass sleep. An uncleared sleep latch must not suppress
+    // the next turn when only a regular callback fired.
+    assert(timer_at_ticks(now,&a)&&timer_dispatch(now)==TIMER_RAN);
+    assert(timers.woke&&!timer_dispatch(now));
     assert(worst_callback==change&&timers.worst_late==13);
     puts("PASS tick-zero rollover, wake-only replacement and independent SSH timer");
 }

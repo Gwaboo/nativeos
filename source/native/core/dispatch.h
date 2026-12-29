@@ -1,6 +1,9 @@
 // Driver bindings for the boot CPU. Direct calls keep this table-free.
 static void engine_dispatch(void){
-    timer_dispatch(ticks());
+    // A wake-only timer has no callback to rearm it. Give its owner
+    // this turn before starting a frame. Idle may be skipped on RX,
+    // so only a fresh wake can defer service, never the sleep latch.
+    if(timer_dispatch(ticks())==TIMER_WOKE)return;
     audio_service();wifi_service();usb_service();
     if(refresh_status){
         refresh_status=paint_charts=0;
@@ -13,8 +16,8 @@ static void engine_dispatch(void){
     desktop_tick();
 }
 static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
-    if(painting||desk.head!=desk.tail||refresh_status||paint_charts)return 0;
     if(timers.woke){timers.woke=0;return 0;}
+    if(painting||desk.head!=desk.tail||refresh_status||paint_charts)return 0;
     Engine e={now,timer_delay(now,hz)};
     engine_due(&e,until);
     engine_due(&e,lease_due);
