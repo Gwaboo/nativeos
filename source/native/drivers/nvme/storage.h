@@ -6,7 +6,8 @@
 #include "platform/pci_config.h"
 #include "filesystem/labdisk.h"
 extern int ws_mount(void);
-static int nv_irq_wait(void);
+static unsigned nv_irq_mode,nv_timeouts;
+static UINT64 nv_sleeps;
 static void nv_prepare_irq(void);
 static int lab_enabled;
 static int esp_enabled;
@@ -85,15 +86,22 @@ static void reg_set(unsigned offset,UINT32 value){
 static void queue_addr(unsigned at,UINTN value){
     reg_set(at,(UINT32)value);reg_set(at+4,(UINT32)(value>>32));
 }
+static int nv_ready(void *ctx){
+    UINT32 status=reg_get(0x1c),ready=*(UINT32 *)ctx;
+    if(status==~0u||(ready&&(status&2)))return IO_FAILED;
+    return (status&1)==ready;
+}
 static int wait_ready(UINT32 ready){
-    UINT64 start=ticks();
-    do{
-        UINT32 status=reg_get(0x1c);
-        if(status==0xffffffff||(ready&&(status&2)))return 0;
-        if((status&1)==ready)return 1;
-        io_yield(NULL,ticks()+hz/10000);
-    }while(ticks()-start<5*hz);
-    return 0;
+    return engine_finish(nv_ready,&ready,NULL,ticks()+5*hz,hz/10000)==IO_DONE;
+}
+typedef struct {
+    volatile UINT32 *entry;
+    UINT32 phase;
+} NvCompletion;
+static int nv_complete(void *ctx){
+    NvCompletion *c=ctx;
+    if(((c->entry[3]>>16)&1)==c->phase)return IO_DONE;
+    return (reg_get(0x1c)&2)?IO_FAILED:IO_PENDING;
 }
 // No general command interface. All queue parameters and transfer lengths are fixed.
 enum Operation {IDENTIFY_CTRL,IDENTIFY_NS,CREATE_CQ,CREATE_SQ,READ_SECTOR,LAB_READ,LAB_WRITE,ESP_READ,ESP_WRITE};
@@ -140,11 +148,23 @@ static int submit_nv(enum Operation op,UINT64 lba,unsigned n){
     unsigned db=0x1000+2*q*nv.stride;
     fence();reg_set(db,c->tail);
     volatile UINT32 *cq=page->cq[c->head];
-    UINT64 start=ticks();
-    while(((cq[3]>>16)&1)!=c->phase){
-        if(ticks()-start>2*hz||(reg_get(0x1c)&2)){nv.err=0x10000;return 0;}
-        if(!q||!nv_irq_wait())io_yield(NULL,ticks()+hz/50000);
+    NvCompletion pending={cq,c->phase};
+    UINT64 end=ticks()+2*hz;
+    int result=IO_PENDING;
+    // An unrelated interrupt cannot extend a watchdog. Keep polling the
+    // same submission after a missed wake, never issue the command twice.
+    for(unsigned i=0;q&&nv_irq_mode&&i<3;i++){
+        UINT64 seen=nv_irqs,before=naps,now=ticks();
+        UINT64 watch=remaining(now,hz/100,end);
+        result=engine_finish(nv_complete,&pending,NULL,now+watch,watch);
+        nv_sleeps+=naps-before;
+        if(seen!=nv_irqs)nv_timeouts=0;
+        else if(naps!=before&&ticks()-now>=hz/100&&++nv_timeouts>=3)nv_irq_mode=0;
+        if(result!=IO_TIMEOUT)break;
     }
+    if(result==IO_PENDING||result==IO_TIMEOUT)
+        result=engine_finish(nv_complete,&pending,NULL,end,hz/50000);
+    if(result!=IO_DONE){nv.err=0x10000;return 0;}
     fence();
     UINT32 info=cq[3];
     if((info&65535)!=c->cid||(cq[2]>>16)!=q){nv.err=0x10001;return 0;}
@@ -181,7 +201,7 @@ static const uint8_t *storage_sector(uint64_t lba){
     nv.read_count++;
     return nv.dma->data;
 }
-static void storage_start(void){
+static __attribute__((cold)) void storage_start(void){
     if(nv.stage!=5)return;
     // Keep write authorization tied to the boot partition, never its bus or controller.
     BootDisk *d=&nv.vol.disk;

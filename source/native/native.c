@@ -3,7 +3,9 @@
 #include <efilib.h>
 #include "network/wire.h"
 #include "../display/gop.h"
+#include "core/engine.h"
 #include "core/timers/tsc.h"
+#include "core/io.h"
 #include "ui/panel.h"
 
 static void stop(const char *why) __attribute__((noreturn));
@@ -40,8 +42,8 @@ static void fence(void){__asm__ volatile("mfence":::"memory");}
 #include "ui/adapters/native.h"
 #include "boot/display_cache.h"
 #include "services/board.h"
+#include "core/dispatch.h"
 #include "network/dhcp.h"
-#include "services/io.h"
 #ifdef NATIVE_VM_TEST
 #include "tests/vm/boot.h"
 #endif
@@ -56,8 +58,8 @@ static void run(void){
     storage_start();
     turbo_state=start_turbo(platform_power_allowed(nv.stage,nv.id));
     cpu_monitor_start();
-    // idle_window checks clock_ready before allowing the first HLT.
-    io_step=service_io;
+    // Early handoff and calibration precede the first verified timer wake.
+    io_step=engine_progress;
 #ifdef NATIVE_VM_TEST
     speed_init(1);
     if(!naps)stop("VM AP timer wake");

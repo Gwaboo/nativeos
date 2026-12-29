@@ -23,12 +23,7 @@ static struct {
 #define HA16(off) (*(volatile UINT16 *)(hd.regs+(off)))
 #define HA32(off) (*(volatile UINT32 *)(hd.regs+(off)))
 static int ha_wait(unsigned off,unsigned mask,unsigned want){
-    UINT64 until=ticks()+hz/100;
-    do{
-        if((HA8(off)&mask)==want)return 1;
-        io_yield(NULL,ticks()+hz/100000);
-    }while(ticks()<until);
-    return 0;
+    return register_wait(hd.regs+off,1,mask,want,hz/100,hz/100000);
 }
 static UINT32 ha_cmd(unsigned node,unsigned payload){
     if(hd.fault)return 0;

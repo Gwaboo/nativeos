@@ -2,9 +2,7 @@
 // processing stay on the boot CPU. The ISR records work even during rendering.
 #ifndef LAB_EVENTS_H
 #define LAB_EVENTS_H
-#include "core/timers/deadlines.h"
 static unsigned msi_cap,msi_live,irq_stage;
-static UINT64 naps,nap_ticks,empty_waits;
 static void ether_events(void){
     if(!clock_ready||pci_read(nic_key,0)!=RTL_ID||!(pci_read(nic_key,4)&(1u<<20)))return;
     irq_stage=1;
@@ -40,55 +38,10 @@ static void ether_events(void){
         else{R16(0x3c)=0;msi_live=0;}
     }
 }
-static UINT64 wifi_delay(UINT64 now,UINT64 delay);
-static UINT64 audio_delay(UINT64 now,UINT64 delay);
-static UINT64 usb_delay(UINT64 now,UINT64 delay);
-// Before DMA starts, only the local timer and USB can wake us.
-// Once started, link changes and RX use the same wake path as SSH.
-static void idle_window(UINT64,UINT64,int);
-static void network_wait(UINT64 until,int enabled){
-    UINT64 start=ticks();
-    Deadlines tasks={chart_time+hz/5,paint+hz,until,0};
-    UINT64 delay=usb_delay(start,next_wait(start,tasks,hz/5));
-    delay=audio_delay(start,delay);
-    delay=wifi_delay(start,delay);
-    idle_window(start,delay,enabled);
-}
-static void idle_window(UINT64 start,UINT64 delay,int enabled){
-    if(!delay)return;
-    if(enabled&&!(ring->r[rd].flags&OWN))return;
-    if(!clock_ready){
-        // No timer can wake HLT. Yield one instruction before servicing
-        // devices again rather than spinning through the whole interval.
-        __asm__ volatile("pause");
-        wait_ticks+=ticks()-start;empty_waits++;return;
-    }
-    int irq=enabled&&msi_live;
-    if(enabled&&!irq&&delay>hz/10000)delay=hz/10000;
-    if(irq&&((R16(0x3e)&0x23)||!(ring->r[rd].flags&OWN)))return;
-    if(clock_sleep(start,delay)){
-        UINT64 elapsed=ticks()-start;
-        nap_ticks+=elapsed;wait_ticks+=elapsed;naps++;
-    }
-}
-void lab_wait(uint64_t tcp_us){
-    if(!tcp_us)return;
-    UINT64 deadline=lease_start+hz*(lease/2);
-    if(tcp_us<=200000){
-        UINT64 tcp=ticks()+tcp_us*hz/1000000;
-        if(tcp<deadline)deadline=tcp;
-    }
-    // A pending SSH operation supplies a one-shot hint on each poll.
-    // Consuming it here avoids a stale deadline after session cancellation.
-    if(command_due&&command_due<deadline)deadline=command_due;
-    command_due=0;
-    network_wait(deadline,1);
-}
-void lab_irqs(uint64_t *v){
-    v[0]=clock_ready?(tsc_mode?2:1):0;v[1]=hz;v[2]=clock_irqs;
-    if(speed_ready)for(unsigned i=0;i<3;i++)v[3+i]=speed_pages[i][0x220/4];
-    v[6]=ether_irqs;v[7]=other_irqs;v[8]=irq_stage;
-    v[9]=naps;v[10]=nap_ticks/(hz/1000);v[11]=empty_waits;v[12]=usb_irqs;
-    v[13]=clock_ready&&interrupts_enabled();v[14]=foreground_irqs;
+// A queued descriptor or latched link event always wins over sleep.
+static UINT64 ether_delay(UINT64 delay){
+    if(!(ring->r[rd].flags&OWN))return 0;
+    if(!msi_live)return delay>hz/10000?hz/10000:delay;
+    return (R16(0x3e)&0x23)||!(ring->r[rd].flags&OWN)?0:delay;
 }
 #endif

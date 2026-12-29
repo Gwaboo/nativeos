@@ -6,11 +6,7 @@ static UINT32 nic_key;
 // Extended MAC registers on the RTL8168H. No NVM or PHY writes.
 static unsigned chip,method;
 static int eri_ready(int reading){
-    for(int i=0;i<100;i++){
-        if((R32(0x74)>>31)==(UINT32)reading)return 1;
-        settle_for(hz/10000);
-    }
-    return 0;
+    return register_wait(&R32(0x74),4,1u<<31,(UINT32)reading<<31,hz/100,hz/10000);
 }
 static int eri_set(UINT32 at,UINT32 mask,UINT32 value){
     R32(0x70)=value;
@@ -54,7 +50,7 @@ static void one_frame_mode(void){
     (void)mac_read(0xe63e);
 }
 #include "rtl8168h.h"
-static UINT16 nic_prepare(void){
+static __attribute__((cold)) UINT16 nic_prepare(void){
     if(!cache_supported())stop("Unsupported CPU cache line");
     if(pci_read(nic_key,0)!=RTL_ID||
        (pci_read(nic_key,8)&255)!=RTL_REV||(pci_read(nic_key,0x18)&~15u)!=bar||
@@ -105,7 +101,7 @@ static int nic_snooped(void){
     }
     return 0;
 }
-static void nic_enable(UINT16 cmd){
+static __attribute__((cold)) void nic_enable(UINT16 cmd){
     soft_reset();
     queue_setup();
     dma_coherent=nic_snooped();

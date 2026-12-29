@@ -28,30 +28,32 @@ static void iwl_recycle(void){
     wifi.events++;wifi.offset=0;
     if(!(wifi.events&7)){fence();IW(0x1bc8)=(wifi.events-8)&255;}
 }
-static const UINT8 *iwl_next(UINT64 until){
+static int iwl_receive(void *ctx){
     volatile UINT16 *closed=(void *)(wifi.dma+1024);
-    do{
-        unsigned bits=IW(8);wifi.csr|=bits;
-        if(bits&0x22000000)return NULL;
-        if(bits){IW(8)=bits;if(bits&0x80000008)IW(16)=0x40030000;}
-        unsigned count=*closed&255;
-        fence();
-        while((wifi.events&255)!=count){
-            unsigned off=wifi.offset;
-            const UINT8 *p=wifi.dma+IWL_RX*4096+4096*(wifi.events&255)+off;
-            unsigned word=iwl_le(p);
-            if(!word||word==0x55550000){iwl_recycle();continue;}
-            unsigned len=word&0x3fff;
-            if(len<4||len>4092-off)return NULL;
-            wifi.offset+=((len+4+63)&~63u);
-            if(wifi.offset==4096)iwl_recycle();
-            wifi.last=u16le(p+4);wifi.seq=u16le(p+6);wifi.pkt_len=len;
-            return p;
-        }
-        if(!until)break;
-        io_yield(NULL,ticks()+hz/200);
-    }while(ticks()<until);
-    return NULL;
+    unsigned bits=IW(8);wifi.csr|=bits;
+    if(bits&0x22000000)return IO_FAILED;
+    if(bits){IW(8)=bits;if(bits&0x80000008)IW(16)=0x40030000;}
+    unsigned count=*closed&255;
+    fence();
+    while((wifi.events&255)!=count){
+        unsigned off=wifi.offset;
+        const UINT8 *p=wifi.dma+IWL_RX*4096+4096*(wifi.events&255)+off;
+        unsigned word=iwl_le(p);
+        if(!word||word==0x55550000){iwl_recycle();continue;}
+        unsigned len=word&0x3fff;
+        if(len<4||len>4092-off)return IO_FAILED;
+        wifi.offset+=((len+4+63)&~63u);
+        if(wifi.offset==4096)iwl_recycle();
+        wifi.last=u16le(p+4);wifi.seq=u16le(p+6);wifi.pkt_len=len;
+        *(const UINT8 **)ctx=p;return IO_DONE;
+    }
+    return IO_PENDING;
+}
+static const UINT8 *iwl_next(UINT64 until){
+    const UINT8 *packet=NULL;
+    if(until)engine_finish(iwl_receive,&packet,NULL,until,hz/200);
+    else iwl_receive(&packet);
+    return packet;
 }
 static int iwl_post(unsigned code,const UINT8 *payload,unsigned n){
     if(wifi.commands>=5||n>12)return 0;

@@ -32,8 +32,8 @@ static int vm_core(unsigned k,unsigned op,uint64_t *v){
     uint64_t ticket[2]={0};
     int rc;
     while((rc=lab_core(k,op,v,ticket))==2){
-        service_local();
-        network_wait(command_due,0);
+        engine_dispatch();
+        engine_wait(command_due,0);
     }
     command_timer(0);
     return rc;
@@ -65,7 +65,7 @@ static void vm_check(void){
     sound_action(SOUND_PREVIEW,0,0);
     if(!sound.playing)stop("VM sound start");
     UINT64 audio_end=ticks()+hz;
-    while(sound.playing&&ticks()<audio_end){audio_service();network_wait(audio_end,0);}
+    while(sound.playing&&ticks()<audio_end){audio_service();engine_wait(audio_end,0);}
     if(!hd.complete||sound.playing)stop("VM sound DMA");
     if(!hd.irq||!audio_irqs)stop("VM audio interrupt");
     sound_action(SOUND_MUTE,0,0);sound_action(SOUND_PREVIEW,0,0);
@@ -73,7 +73,7 @@ static void vm_check(void){
     sound_action(SOUND_MUTE,1,0);
     if(!sound.listening)stop("VM input DMA start");
     audio_end=ticks()+hz;
-    while(!hd.captures&&ticks()<audio_end){audio_service();network_wait(audio_end,0);}
+    while(!hd.captures&&ticks()<audio_end){audio_service();engine_wait(audio_end,0);}
     if(!hd.captures)stop("VM input DMA timeout");
     sound_action(SOUND_CLOSE,1,0);
     if(sound.listening||!sound.channels[1].muted)stop("VM mic mute");
@@ -95,11 +95,11 @@ static void vm_check(void){
     if(msi_live||!clock_ready)stop("VM unexpected IRQ mode");
     UINT64 initial_naps=naps;
     ring->r[rd].flags=OWN;
-    service_local();
-    for(unsigned attempt=0;attempt<8&&naps==initial_naps;attempt++)network_wait(ticks()+hz,1);
+    engine_dispatch();
+    for(unsigned attempt=0;attempt<8&&naps==initial_naps;attempt++)engine_wait(ticks()+hz,1);
     if(naps!=initial_naps+1)stop("VM timer-only RX sleep");
     ring->r[rd].flags=0;
-    network_wait(ticks()+hz,1);
+    engine_wait(ticks()+hz,1);
     if(naps!=initial_naps+1)stop("VM pending RX slept");
     uint64_t sample[13]={0};
     uint8_t model[48]={0};
@@ -108,12 +108,12 @@ static void vm_check(void){
         stop("VM telemetry failed");
     unsigned yields=0;
     while(lab_sample(2,sample,0)<0){
-        yields++;service_local();network_wait(command_due,0);
+        yields++;engine_dispatch();engine_wait(command_due,0);
     }
     if(!yields||!sample[2]||sample[5]<sample[3]||sample[2]+sample[11]!=1000||command_due)
         stop("VM live timer sampling");
     UINT64 offline_end=ticks()+hz/2;
-    while(ticks()<offline_end){service_local();network_wait(offline_end,0);}
+    while(ticks()<offline_end){engine_dispatch();engine_wait(offline_end,0);}
     if(panel.points<points+2||panel.ip||panel.ssh||panel.phase!=NET_LINK)stop("Offline desktop");
     if(!pci_device(nv.pci)||nv.pci!=0x80003800)stop("PCI location");
     UINT8 us[1024]={0};
@@ -122,7 +122,7 @@ static void vm_check(void){
     UINT64 root_end=ticks()+3*hz;
     unsigned passes=0;
     for(;;){
-        service_local();passes++;
+        engine_dispatch();passes++;
         unsigned pending=0;
         for(unsigned h=0;h<xhost_count;h++){
             XHost *c=xhosts+h;
@@ -135,7 +135,7 @@ static void vm_check(void){
         }
         if(!pending&&usb_disk[0]&&usb_disk[1])break;
         if(ticks()>=root_end){zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);}
-        network_wait(root_end,0);
+        engine_wait(root_end,0);
     }
     if(passes<3)stop("VM USB missed deadlines");
     XHost *primary=usb_disk[0]->host,*peer=xhost_for(pci_device(0x80008000));
@@ -170,7 +170,7 @@ static void vm_check(void){
         UINT64 t=ticks();
         if(t>=hub_end){zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);}
         UINT64 wait=usb_delay(t,hub_end-t);
-        if(wait)idle_window(ticks(),wait,0);
+        if(wait)engine_idle(ticks(),wait,0);
     }
     // A separate USB sink captures only USB samples, never HDA.
     SoundChannel *out=sound.channels;
@@ -186,7 +186,7 @@ static void vm_check(void){
         if(!sound.playing)stop("VM ISO start");
         audio_end=ticks()+2*hz;
         while(sound.playing&&ticks()<audio_end){
-            service_local();network_wait(audio_end,0);
+            engine_dispatch();engine_wait(audio_end,0);
         }
         if(sound.playing||pcm->packets!=171||pcm->error||pcm->pipe.fault||pcm->pipe.configured)
         {
@@ -206,7 +206,7 @@ static void vm_check(void){
     __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'|'));
     audio_end=ticks()+3*hz;
     while(out->count==ports&&ticks()<audio_end){
-        service_local();network_wait(audio_end,0);
+        engine_dispatch();engine_wait(audio_end,0);
     }
     if(sound_usb(0)||sound.playing||out->count+1!=ports||available!=audio_free+6)
         stop("VM USB audio detach");
@@ -236,7 +236,7 @@ static void vm_check(void){
                 zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);
             }
             UINT64 wait=usb_delay(t,until-t);
-            if(wait)idle_window(ticks(),wait,0);
+            if(wait)engine_idle(ticks(),wait,0);
         }
         if(usb_irqs==before)stop("No USB IRQ wake");
         desktop_tick();
@@ -251,7 +251,7 @@ static void vm_check(void){
     while(!panel.pointer||panel.mx==(int)screen.width/2){
         UINT64 t=ticks();
         if(t>=m_end)stop("Mouse motion failed");
-        idle_window(t,m_end-t,0);usb_service();
+        engine_idle(t,m_end-t,0);usb_service();
     }
     desktop_tick();
     if(!panel.identify||desk.errors||desk.drops)stop("Desktop identification");
@@ -275,7 +275,7 @@ static void vm_check(void){
             if(ticks()>=end)stop(((const char*[]){"Left Windows key","Right Windows key",
                 "No Settings key","Win+D failed","No Files key","No context menu",
                 "Shift or numpad","Caps or Left arrow","End or Caps release"})[phase]);
-            idle_window(ticks(),hz/30,0);
+            engine_idle(ticks(),hz/30,0);
         }
     }
     // Route a real emulated HID wheel report through xHCI to About.
@@ -293,7 +293,7 @@ static void vm_check(void){
         if(ticks()>=wheel_end){
             zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);
         }
-        idle_window(ticks(),hz/30,0);
+        engine_idle(ticks(),hz/30,0);
     }
     if(desk.section!=SEC_ABOUT||desk.errors)stop("About scroll");
     win_action(APP_SETTINGS,WIN_CLOSE);
@@ -338,7 +338,7 @@ static void vm_check(void){
             UINT64 now=ticks();
             if(now>=end)stop("Peer USB hotplug");
             UINT64 wait=usb_delay(now,end-now);
-            if(wait)idle_window(ticks(),wait,0);
+            if(wait)engine_idle(ticks(),wait,0);
         }
     }
     if(available!=free_usb||peer->removed!=1||peer->quarantined)stop("Peer DMA reuse");
@@ -370,7 +370,7 @@ static void vm_check(void){
                 zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);
             }
             UINT64 delay=usb_delay(t,deadline-t);
-            if(delay)idle_window(ticks(),delay,0);
+            if(delay)engine_idle(ticks(),delay,0);
         }
     }
     if(!ws_io(uf,0,0,ub,7,&ud)||!ws_close(uf))stop("Stale USB file handle");
@@ -407,7 +407,7 @@ static void vm_check(void){
     if(!speed_post(31))stop("VM frequency post");
     int ack;
     while((ack=lab_speed_ack(target_state,&until_ack))==2){
-        service_local();network_wait(command_due,0);
+        engine_dispatch();engine_wait(command_due,0);
     }
     command_timer(0);
     if(ack!=1||target_state[2]!=4)stop("VM frequency completion");

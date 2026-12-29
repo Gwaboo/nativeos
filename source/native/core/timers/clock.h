@@ -10,7 +10,7 @@ static UINT32 ap_vectors[3][256][4] __attribute__((aligned(16)));
 static TablePtr native_table,firmware_table;
 volatile UINT32 device_pending,irq_waiting;
 volatile UINT64 foreground_irqs;
-static UINT64 command_due;
+static UINT64 command_due,naps,nap_ticks,empty_waits;
 extern void wifi_vector(void),audio_vector(void),usb_vector(void),nv_vector(void),clock_vector(void),ether_vector(void),other_vector(void),spurious_vector(void);
 volatile UINT64 wifi_irqs,audio_irqs,usb_irqs,nv_irqs,clock_irqs,ether_irqs,other_irqs;
 int irq_x2;

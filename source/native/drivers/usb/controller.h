@@ -7,14 +7,7 @@ static void xaddr(volatile UINT8 *p,unsigned off,UINT64 val){
     xwr(p,off,val);xwr(p,off+4,val>>32);
 }
 static int xwait(volatile UINT8 *p,unsigned off,UINT32 mask,UINT32 want){
-    UINT64 t=ticks();
-    do{
-        UINT32 x=mm32(p,off);
-        if(x==0xffffffff)return 0;
-        if((x&mask)==want)return 1;
-        io_yield(NULL,ticks()+hz/10000);
-    }while(ticks()-t<hz);
-    return 0;
+    return register_wait(p+off,4,mask,want,hz,hz/10000);
 }
 static void *xpage(unsigned n){
     UINT8 *p=(void *)(UINTN)pages_get(n,1);
@@ -47,17 +40,17 @@ static void xkick(XSlot *s,unsigned ep){
 static volatile UINT8 *xport(XHost *hc,unsigned port){
     return hc->op+0x400+(port-1)*16;
 }
-static unsigned xevent_limit(XHost *hc,UINT64 target,unsigned type,unsigned *slot,unsigned *residual,UINT64 limit){
-    UINT64 t=ticks();
-    for(unsigned scanned=0;scanned<256;){
+typedef struct {
+    XHost *hc;
+    UINT64 target;
+    unsigned type,*slot,*residual;
+} XCompletion;
+static int xdrain(void *ctx){
+    XCompletion *c=ctx;
+    XHost *hc=c->hc;
+    for(unsigned scanned=0;scanned<256;scanned++){
         volatile UINT32 *p=hc->events[hc->head];
-        if((p[3]&1)!=hc->cycle){
-            if(!target||ticks()-t>limit)return 0;
-            // Only this owner can consume the command or transfer we await.
-            UINT64 wake=ticks()+(hc->mode?hz/1000:hz/50000);
-            io_yield(hc,wake<t+limit?wake:t+limit);
-            continue;
-        }
+        if((p[3]&1)!=hc->cycle)return IO_PENDING;
         fence();
         UINT64 ptr=p[0]|((UINT64)p[1]<<32);
         unsigned kind=p[3]>>10&63,id=p[3]>>24,status=p[2],result=status>>24;
@@ -69,15 +62,20 @@ static unsigned xevent_limit(XHost *hc,UINT64 target,unsigned type,unsigned *slo
             if(mm32(hc->intr,0)&1)xwr(hc->intr,0,3);
         }
         xaddr(hc->intr,24,(UINTN)&hc->events[hc->head]|8);
-        scanned++;
-        if(target&&ptr==target&&kind==type){
-            if(slot)*slot=id;
-            if(residual)*residual=status&0xffffff;
-            hc->code=result;return result;
+        if(c->target&&ptr==c->target&&kind==c->type){
+            if(c->slot)*c->slot=id;
+            if(c->residual)*c->residual=status&0xffffff;
+            hc->code=result;return result?(int)result:IO_FAILED;
         }
         if(kind==32)xinput_event(hc,ptr,id,result,status&0xffffff);
     }
-    return 0;
+    return IO_PENDING;
+}
+static unsigned xevent_limit(XHost *hc,UINT64 target,unsigned type,unsigned *slot,unsigned *residual,UINT64 limit){
+    XCompletion c={hc,target,type,slot,residual};
+    if(!target){xdrain(&c);return 0;}
+    int rc=engine_finish(xdrain,&c,hc,ticks()+limit,hc->mode?hz/1000:hz/50000);
+    return rc>0?(unsigned)rc:0;
 }
 static unsigned xevent(XHost *hc,UINT64 target,unsigned type,unsigned *slot,unsigned *residual){
     return xevent_limit(hc,target,type,slot,residual,hz/2);

@@ -36,17 +36,8 @@ void lab_fault(void) __attribute__((noreturn));
 void lab_fault(void){stop("Console stopped. Power cycle for Windows.");}
 
 #include "network/return_path.h"
-// Process ARP, ping and counters even while waiting for SSH client input.
-static void usb_online(void);
-static void usb_service(void);
-static void wifi_service(void);
-static void audio_service(void);
-static void service_local(void){
-    audio_service();wifi_service();
-    usb_service();
-    desktop_tick();
-    ui_tick();
-}
+static void engine_dispatch(void);
+void lab_wait(uint64_t tcp_us);
 // Only the current executor frame can register a transport callback.
 typedef void (*TransportStep)(void *);
 static TransportStep transport_step;
@@ -54,9 +45,9 @@ static void *transport_arg;
 void lab_transport(TransportStep fn,void *arg){
     transport_step=fn;transport_arg=arg;
 }
-void lab_service(void){service_local();}
+void lab_service(void){engine_dispatch();}
 int lab_read(const UINT8 **dst){
-    if(!dst)service_local();
+    if(!dst)engine_dispatch();
     if(session_ended)return -1;
     if(link_changed()||!link_mbps()||(ticks()-lease_start)/hz>=lease/2){
         session_ended=1;

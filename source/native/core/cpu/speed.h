@@ -47,12 +47,7 @@ static void speed_prepare(void){
 }
 static int speed_icr_idle(void){
     if(wide_apic)return 1;
-    UINT64 t=ticks();
-    while(local_apic[0x300/4]&4096){
-        if(ticks()-t>hz/100)return 0;
-        io_yield(NULL,ticks()+hz/50000);
-    }
-    return 1;
+    return register_wait(local_apic+0x300/4,4,4096,0,hz/100,hz/50000);
 }
 static int speed_ipi(UINT32 dest,UINT32 vector){
     if(dest>=255||dest==(cpu_leaf(1,0).b>>24)||!speed_icr_idle())return 0;
@@ -76,11 +71,7 @@ static int speed_send(volatile UINT32 *p,UINT32 word){
         waitms(1);
         if(p[0x300/4]!=word&&!speed_ipi(id,0x4600|((UINTN)p>>12)))return 0;
     }
-    UINT64 t=ticks();
-    while(p[0x300/4]!=word){
-        if(ticks()-t>hz/10)return 0;
-        io_yield(NULL,ticks()+hz/50000);
-    }
+    if(!register_wait(p+0x300/4,4,~0u,word,hz/10,hz/50000))return 0;
     return p[0x308/4]==id&&p[0x304/4]==(word&255);
 }
 static int speed_all(unsigned ratio){
@@ -157,7 +148,7 @@ static int worker_mapping(void){
     }
     return 1;
 }
-static void speed_init(int test){
+static __attribute__((cold)) void speed_init(int test){
     if(!speed_pages[2]||!(cpu_leaf(1,0).d&512))return;
     if(!test && ((perf_result&255)!=PERF_REQUEST||!(perf_result>>24)||
        (turbo_state!=TURBO_ENABLED && turbo_state!=TURBO_ALREADY)))return;

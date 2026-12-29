@@ -33,7 +33,7 @@ A window can supply a fixed menu or choose one for the current folder. Each [pop
 
 The boot processor owns packet processing and display updates. Interrupts wake it. The earliest timer deadline covers charts, telemetry, USB, DHCP or TCP. Link changes invalidate the old lease and session. Native reads the NIC's own MAC from hardware. The workstation authenticates with its Ed25519 key and can change adapters without updating the Dell.
 
-### Timer deadlines and synchronous work
+### Native event engine
 
 [Core 0](core/timers/clock.h) keeps the Native interrupt table active after verifying the local timer. [Device vectors](core/interrupts/vectors.h) use APIC priority class E and the local timer uses class F. The [assembly handlers](core/interrupts/irq.S) allow a timer to preempt a device handler before its end-of-interrupt acknowledgement. Their only application state is counters and a pending-work flag. Drivers retain ownership of their rings. [UEFI runtime calls](https://uefi.org/specs/UEFI/2.10/08_Services_Runtime_Services.html) temporarily run with the firmware interrupt table and maskable interrupts disabled.
 
@@ -41,7 +41,11 @@ The [VM harness](tests/vm/boot.h) checks timer delivery during active execution,
 
 The SSH commands `jitter` and `limits` return to the executor between observations. An absolute 100 µs schedule skips missed periods. The [sample window](core/timers/sample.h) tracks deadlines and the [percentile calculation](core/timers/gap.h) keeps full-width TSC differences. Clock requests and worker jobs publish once and return on acknowledgement or timeout. RAM benchmarks service the desktop and network between timed batches.
 
-The [I/O dispatcher](services/io.h) lets TCP and independent USB event rings advance while a device is pending. The active xHCI owner alone consumes its completions. The dispatcher does not re-enter an SSH command, a file operation or the desktop during a device transaction. NVMe, USB, Wi-Fi and audio operations can still delay their callers. A synchronous filesystem call keeps its buffer until the driver finishes.
+The [engine](core/engine.h) uses two 64-bit values per pass, the current timestamp and the time until the next wake. It needs no heap, timer queue or per-device allocation. Each source can shorten the delay. The [dispatcher](core/dispatch.h) combines the desktop, USB, audio, Wi-Fi, DHCP, TCP, lease and command deadlines on core 0. The hardware interrupt latch protects the final transition into sleep.
+
+A scheduled operation saves its state and returns. A later pass checks it when its deadline arrives or its device signals completion. An early wake alone cannot complete the operation. The [engine tests](tests/timers/deadlines_test.c) cover independent probes, cancellation, wraparound and completion at the deadline.
+
+For existing synchronous device interfaces, [engine_finish](core/io.h) repeats the same single-pass readiness check until success, error or timeout. That caller stays on the stack. The dispatcher lets TCP and independent USB event rings advance while a device is pending. The active xHCI owner alone consumes its completions. The dispatcher does not re-enter an SSH command, a file operation or the desktop during a device transaction. NVMe, USB, Wi-Fi and audio operations can still delay their callers. A synchronous filesystem call keeps its buffer until the driver finishes.
 
 Startup still synchronizes with hardware. Early storage and [clock setup](core/timers/clock.h) run before Native can rely on timer interrupts. Once the timer passes its delivery check, the boot processor can sleep between worker startup signals and acknowledgement checks.
 

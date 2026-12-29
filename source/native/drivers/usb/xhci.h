@@ -383,6 +383,14 @@ static UINT64 usb_delay(UINT64 now,UINT64 delay){
     for(unsigned i=0;i<xhost_count&&delay;i++)delay=xdelay(xhosts+i,now,delay);
     return delay;
 }
+// A caller waiting for a specific TRB owns that ring exclusively.
+static void usb_progress(void *owner){
+    for(unsigned i=0;i<xhost_count;i++){
+        XHost *hc=xhosts+i;
+        if(hc==owner||hc->state!=X_RUNNING)continue;
+        if((hc->events[hc->head][3]&1)==hc->cycle)xevent(hc,0,0,NULL,NULL);
+    }
+}
 static void usb_service(void){
     for(unsigned i=0;i<xhost_count;i++)xservice(xhosts+i);
 }

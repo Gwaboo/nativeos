@@ -9,18 +9,19 @@ static void soft_reset(void){
     R32(0x44)&=~0x3fu;
     R8(0xf2)|=8;
     waitms(2);
-    for(int i=0;i<10&&!(R32(0x40)&0x800);i++)delay100();
-    for(int i=0;i<10&&(R8(0xd3)&0x30)!=0x30;i++)delay100();
+    (void)register_wait(&R32(0x40),4,0x800,0x800,hz/1000,hz/10000);
+    (void)register_wait(&R8(0xd3),1,0x30,0x30,hz/1000,hz/10000);
     waitms(2);
     R8(0x37)=0x10;
-    for(int i=0;i<100;i++){delay100();if(!(R8(0x37)&0x10))break;}
+    delay100();
+    (void)register_wait(&R8(0x37),1,0x10,0,99*(hz/10000),hz/10000);
     if(R8(0x37)&0x1c)stop("RTL8168 reset timeout");
     R32(0x44)=7u<<8;
     R16(0x3c)=0;R16(0x3e)=0xffff;
 }
 static int fifo_ready(void){
-    for(int i=0;i<42;i++){delay100();if(R8(0xd3)&2)return 1;}
-    return 0;
+    delay100();
+    return register_wait(&R8(0xd3),1,2,2,41*(hz/10000),hz/10000);
 }
 static void shared_fifo(void){
     soft_reset();

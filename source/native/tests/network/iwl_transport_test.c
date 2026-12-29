@@ -116,6 +116,14 @@ int main(void){
     assert(lease_request(wire,0,radio,1,other)==342);
     assert(eq(wire+6,radio,6)&&eq(wire+70,radio,6)&&get32(wire+46)==other.xid);
     assert(!xid&&!addr&&!server&&!lease&&!direct);
+    const UINT8 *alive=NULL;
+    wifi.events=0;csr[2]=0;dma[1024]=0;
+    assert(iwl_alive(&alive)==IO_PENDING&&!alive);
+    dma[1024]=1;reply[0]=8;reply[4]=1;reply[5]=0;reply[8]=0xfe;reply[9]=0xca;
+    assert(iwl_alive(&alive)==IO_DONE&&alive==reply);
+    csr[2]=0x22000000;
+    assert(iwl_alive(&alive)==IO_FAILED&&iwl_dma_done(NULL)==IO_FAILED);
+    puts("PASS 8265 pending, completed and failed firmware events");
     puts("PASS 8265 RX wrap, RSN compatibility and isolated WLAN DHCP identity");
     puts("PASS passive channel map, beacon bounds, duplicate and control-byte filtering");
     puts("PASS runtime paging layout, wide header, split DMA and oversize rejection");

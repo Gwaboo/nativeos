@@ -6,26 +6,26 @@ static void network_loop(void){
     if(!bar){
         ui_network(NET_ABSENT,0);
         usb_online();
-        for(;;){service_local();network_wait(0,0);}
+        for(;;){engine_dispatch();engine_wait(0,0);}
     }
     UINT16 cmd=nic_prepare();
     UINT64 settled=ticks()+hz*3/4,limit=settled+5*hz;
     usb_online();
     while(ticks()<limit){
-        service_local();
+        engine_dispatch();
         UINT64 t=ticks();
         if(t>=settled){
             if(link_mbps())break;
             ui_network(NET_LINK,0);
         }
-        network_wait(t<settled?settled:limit,0);
+        engine_wait(t<settled?settled:limit,0);
     }
     nic_enable(cmd);
     ether_events();
     Acquisition a;
     forget_lease(&a);
     for(;;){
-        service_local();
+        engine_dispatch();
         int changed=link_changed();
         unsigned speed=link_mbps();
         if(!speed||changed)forget_lease(&a);
@@ -41,6 +41,6 @@ static void network_loop(void){
             continue;
         }
         ui_network(a.phase,speed);
-        if(!n)network_wait(a.deadline,1);
+        if(!n)engine_wait(a.deadline,1);
     }
 }

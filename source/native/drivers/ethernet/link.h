@@ -2,12 +2,9 @@
 static int phyop(unsigned reg,int write,unsigned val){
     if(chip!=RTL_XID || reg>31)return -1;
     R32(0xb8)=((0xa400u+2*reg)<<15)|(write?(0x80000000u|(val&65535)):0);
-    for(int i=0;i<100;i++){
-        UINT32 v=R32(0xb8);
-        if(v!=0xffffffffu && (int)(v>>31)!=write)return v&65535;
-        settle_for(hz/100000);
-    }
-    return -1;
+    RegisterCheck r={&R32(0xb8),1u<<31,write?0:1u<<31,4,0};
+    if(engine_finish(register_probe,&r,NULL,ticks()+hz/1000,hz/100000)!=IO_DONE)return -1;
+    return r.value&65535;
 }
 static void relink(void){
     if(chip!=RTL_XID)return;

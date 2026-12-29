@@ -47,14 +47,7 @@ static void wifi_probe(void){
     }
 }
 static int iwl_wait(unsigned reg,unsigned mask,unsigned value,unsigned ms){
-    UINT64 start=ticks();
-    do{
-        unsigned v=IW(reg);
-        if(v==~0u)return 0;
-        if((v&mask)==value)return 1;
-        io_yield(NULL,ticks()+hz/50000);
-    }while(ticks()-start<(hz/1000)*ms);
-    return 0;
+    return register_wait(wifi.regs+reg,4,mask,value,(hz/1000)*ms,hz/50000);
 }
 static void wifi_quiesce(void){
     if(!wifi.owned)return;
@@ -115,7 +108,7 @@ static int iwl_radio_on(void){
     if(wifi.blocked)wifi.status="Radio blocked";
     return !wifi.blocked;
 }
-static int iwl_ready(unsigned phy){
+static __attribute__((cold)) int iwl_ready(unsigned phy){
     if(wifi.owned||wifi.dma||!wifi.regs||!policy.root||!clock_ready)return 0;
     if(!iwl_radio_on())return 0;
     Device *d=wifi.dev;
@@ -170,24 +163,22 @@ static int iwl_ready(unsigned phy){
     iwl_write_peripheral(0x300c,1u<<24);
     return 1;
 }
+static int iwl_dma_done(void *unused){
+    (void)unused;
+    unsigned bits=IW(8);
+    if(bits&0x22000000){wifi.csr=bits;return IO_FAILED;}
+    return !!(bits&0x08000000);
+}
 static int iwl_chunk(unsigned address,const UINT8 *src,unsigned n){
     cp(wifi.dma+4096,src,n);fence();
     IW(0x1e20)=0;
     IW(0x19c8)=address;
     IW(0x1948)=(UINTN)(wifi.dma+4096);IW(0x194c)=n;
     IW(0x1e28)=0x101003;IW(0x1e20)=0x80100000;
-    UINT64 end=ticks()+hz/20;
-    do{
-        unsigned bits=IW(8);
-        if(bits&0x22000000){wifi.csr=bits;return 0;}
-        if(bits&0x08000000){
-            IW(8)=0x08000000;IW(16)=3;
-            (void)IW(8); // flush acknowledgements before reusing the stage
-            wifi.loaded+=n;return 1;
-        }
-        io_yield(NULL,ticks()+hz/500);
-    }while(ticks()<end);
-    return 0;
+    if(engine_finish(iwl_dma_done,NULL,NULL,ticks()+hz/20,hz/500)!=IO_DONE)return 0;
+    IW(8)=0x08000000;IW(16)=3;
+    (void)IW(8); // flush acknowledgements before reusing the stage
+    wifi.loaded+=n;return 1;
 }
 // LMPM_CHICK is a peripheral register, addressed via the 8265 HBUS
 // 20-bit address window with a four-byte transfer width.
@@ -201,7 +192,31 @@ static int iwl_transfer(unsigned addr,const UINT8 *src,unsigned n){
     return ok;
 }
 #include "commands.h"
-static int iwl_boot(const IwlBundle *fw){
+static int iwl_alive(void *ctx){
+    volatile UINT16 *closed=(void *)(wifi.dma+1024);
+    unsigned bits=IW(8);wifi.csr|=bits;
+    if(bits==~0u){wifi.status="Controller inaccessible";return IO_FAILED;}
+    if(bits&0x22000000){wifi.status="Firmware error";return IO_FAILED;}
+    if(bits){
+        IW(8)=bits;
+        if(bits&0x80000008)IW(16)=0x40030000;
+        if(bits&0x08000000)IW(16)=3;
+    }
+    unsigned count=*closed&4095;
+    fence();
+    if(count>IWL_RX_PAGES-8){wifi.status="Invalid RX index";return IO_FAILED;}
+    while(wifi.events<count){
+        const UINT8 *p=wifi.dma+IWL_RX*4096+4096*wifi.events++;
+        unsigned len=iwl_le(p)&0x3fff;
+        if(len<8||len>4092)continue;
+        wifi.last=u16le(p+4);
+        if(p[4]==1&&p[5]<=1&&u16le(p+8)==0xcafe){
+            *(const UINT8 **)ctx=p;return IO_DONE;
+        }
+    }
+    return IO_PENDING;
+}
+static __attribute__((cold)) int iwl_boot(const IwlBundle *fw){
     if(!iwl_ready(fw->phy))return 0;
     const IwlImage *image=wifi.runtime?&fw->runtime:&fw->init;
     UINT64 deadline=ticks()+hz*2;
@@ -221,42 +236,24 @@ static int iwl_boot(const IwlBundle *fw){
     }
     if(!iwl_radio_on())return 0;
     // Hold the MAC request until we finish reading INIT notifications.
-    deadline=ticks()+hz*2;
-    volatile UINT16 *closed=(void *)(wifi.dma+1024);
-    while(ticks()<deadline){
-        unsigned bits=IW(8);wifi.csr|=bits;
-        if(bits==~0u){wifi.status="Controller inaccessible";break;}
-        if(bits&0x22000000){wifi.status="Firmware error";break;}
-        if(bits){
-            IW(8)=bits;
-            if(bits&0x80000008)IW(16)=0x40030000;
-            if(bits&0x08000000)IW(16)=3;
+    const UINT8 *p=NULL;
+    int rc=engine_finish(iwl_alive,&p,NULL,ticks()+2*hz,hz/200);
+    if(rc==IO_DONE){
+        unsigned len=iwl_le(p)&0x3fff;
+        if(wifi.runtime){
+            wifi.runtime_alive=1;
+            wifi.status="Runtime ALIVE / bad scheduler";
+            if(len>=72&&iwl_scheduler(iwl_le(p+48)))iwl_runtime(fw);
+            return 1;
         }
-        unsigned count=*closed&4095;
-        fence();
-        if(count>IWL_RX_PAGES-8){wifi.status="Invalid RX index";return 0;}
-        while(wifi.events<count){
-            const UINT8 *p=wifi.dma+IWL_RX*4096+4096*wifi.events++;
-            unsigned len=iwl_le(p)&0x3fff;
-            if(len<8||len>4092)continue;
-            wifi.last=u16le(p+4);
-            if(p[4]==1&&p[5]<=1&&u16le(p+8)==0xcafe){
-                if(wifi.runtime){
-                    wifi.runtime_alive=1;
-                    wifi.status="Runtime ALIVE / bad scheduler";
-                    if(len>=72&&iwl_scheduler(iwl_le(p+48)))iwl_runtime(fw);
-                    return 1;
-                }
-                wifi.alive=1;wifi.status="INIT firmware responded";
-                if(len>=72&&fw->dqa){
-                    iwl_inventory(iwl_le(p+48));
-                    if(wifi.replies==3)iwl_calibrate(fw);
-                }
-                return 1;
-            }
+        wifi.alive=1;wifi.status="INIT firmware responded";
+        if(len>=72&&fw->dqa){
+            iwl_inventory(iwl_le(p+48));
+            if(wifi.replies==3)iwl_calibrate(fw);
         }
-        io_yield(NULL,ticks()+hz/200);
+        return 1;
     }
+    if(rc==IO_FAILED)return 0;
     wifi.control=IW(0x24);
     iwl_settle();
     if(iwl_wait(0x24,17,1,20)){
@@ -269,7 +266,7 @@ static int iwl_boot(const IwlBundle *fw){
 }
 // Read the original Intel image into ordinary RAM. Only a single checked
 // chunk at a time is made available to the adapter through the service DMA.
-static void wifi_load(int start){
+static __attribute__((cold)) void wifi_load(int start){
     if(!wifi.dev||!wifi.regs||wifi.owned||wifi.dma)return;
     if(wifi.attempted){
         if(start!=2)return;
