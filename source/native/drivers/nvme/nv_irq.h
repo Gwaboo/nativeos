@@ -5,11 +5,12 @@ static UINT64 nv_sleeps;
 static int nv_irq_wait(void){
     if(!nv_irq_mode)return 0;
     UINT64 before=clock_irqs,seen=nv_irqs;
-    clock_arm(hz/100);
-    clock_wait(1);
-    clock_arm(0);
-    nv_sleeps++;
-    if(before!=clock_irqs&&seen==nv_irqs&&++nv_timeouts>=3)nv_irq_mode=0;
+    UINT64 end=ticks()+hz/100;
+    io_yield(NULL,end);
+    if(before!=clock_irqs||seen!=nv_irqs)nv_sleeps++;
+    // Unrelated early wakeups do not count against the controller.
+    if(seen!=nv_irqs)nv_timeouts=0;
+    else if(ticks()>=end&&++nv_timeouts>=3)nv_irq_mode=0;
     return 1;
 }
 static unsigned nv_prepared;

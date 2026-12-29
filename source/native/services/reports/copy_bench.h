@@ -28,14 +28,20 @@ static int copy_report(Report *r){
             void *(*fn)(void *,const void *,UINTN)=kind==2?__wrap_memcpy:kind==1?copy_sse2:byte_copy;
             for(unsigned j=0;j<n;j++)src[j]=(UINT8)(j+trial+t);
             zero(dst,n);
-            fence();
-            UINT64 start=ordered_time();
-            for(unsigned i=0;i<count;i++){
-                fn(dst,src,n);
-                __asm__ volatile("":::"memory");
+            UINT64 delta=0;
+            unsigned batch=65536/n;
+            for(unsigned i=0;i<count;){
+                unsigned end=count-i<batch?count:i+batch;
+                fence();
+                UINT64 start=ordered_time();
+                for(;i<end;i++){
+                    fn(dst,src,n);
+                    __asm__ volatile("":::"memory");
+                }
+                fence();
+                delta+=ordered_time()-start;
+                bench_yield();
             }
-            fence();
-            UINT64 delta=ordered_time()-start;
             if(!eq(dst,src,n)||delta>hz/2)ok=0;
             unsigned i=trial;
             while(i&&times[kind][i-1]>delta){times[kind][i]=times[kind][i-1];i--;}

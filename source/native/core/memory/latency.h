@@ -11,11 +11,17 @@ _Static_assert(sizeof(LatencyLine)==CACHE_LINE,"one pointer per line");
 enum { LATENCY_BATCHES=8,LATENCY_MAX_KIB=32768 };
 typedef struct { uint64_t low,median,high; unsigned loads; } LoadTimes;
 
+// The VM and native image install a callback at runtime. Standalone
+// allocator tests can use the same computation without any device state.
+static void (*bench_turn)(void);
+static inline void bench_yield(void){if(bench_turn)bench_turn();}
+enum { WALK_SLICE=2048 };
 // Sattolo shuffle of the identity permutation. Each new line splices
 // into the existing cycle, so the walk visits every line once per lap.
 static void latency_link(LatencyLine *p,unsigned lines,uint32_t seed){
     p[0].next=p;
     for(unsigned i=1;i<lines;i++){
+        if(!(i%WALK_SLICE))bench_yield();
         seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;
         unsigned j=((uint64_t)seed*i)>>32;
         p[i].next=p[j].next;
@@ -43,13 +49,21 @@ static int latency_sample(LatencyLine *base,unsigned kib,uint32_t seed,LoadTimes
     if(loads<16384)loads=16384;
     latency_link(base,lines,seed|1u);
     fence();
-    LatencyLine *p=latency_walk(base,lines);
+    LatencyLine *p=base;
+    for(unsigned n=0;n<lines;n+=WALK_SLICE){
+        p=latency_walk(p,lines-n<WALK_SLICE?lines-n:WALK_SLICE);
+        bench_yield();
+    }
     if(p!=base)return 0;
     uint64_t samples[LATENCY_BATCHES];
     for(unsigned i=0;i<LATENCY_BATCHES;i++){
-        uint64_t begin=ordered_time();
-        p=latency_walk(p,loads);
-        uint64_t elapsed=ordered_time()-begin;
+        uint64_t elapsed=0;
+        for(unsigned n=0;n<loads;n+=WALK_SLICE){
+            uint64_t begin=ordered_time();
+            p=latency_walk(p,WALK_SLICE);
+            elapsed+=ordered_time()-begin;
+            bench_yield();
+        }
         if(!elapsed||elapsed>hz/2)return 0;
         uint64_t ps=latency_ps(elapsed,loads,hz);
         unsigned j=i;

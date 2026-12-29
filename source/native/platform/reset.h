@@ -43,7 +43,7 @@ static void power_action(int off){
         note("Closing NVMe");
         reg_set(0x14,reg_get(0x14)|(1u<<14));
         UINT64 t=ticks();
-        while((reg_get(0x1c)&12)!=8&&ticks()-t<5*hz)__asm__ volatile("pause");
+        while((reg_get(0x1c)&12)!=8&&ticks()-t<5*hz)io_yield(NULL,ticks()+hz/1000);
     }
     if(off){
         note("Powering off");

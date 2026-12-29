@@ -6,6 +6,8 @@
 enum { N=LATENCY_MAX_KIB*(1024/CACHE_LINE) };
 static LatencyLine lines[N] __attribute__((aligned(CACHE_LINE)));
 static uint8_t seen[N];
+static unsigned turns;
+static void observe(void){turns++;}
 int main(void){
     assert(latency_ps(16384,16384,800000000)==1250);
     assert(latency_ps(131072,32768,2500000000ULL)==1600);
@@ -26,7 +28,9 @@ int main(void){
     hz=2500000000ULL;
     assert(!latency_sample(lines,0,1,&t)&&!latency_sample(lines,48,1,&t));
     assert(!latency_sample(lines,65536,1,&t));
+    bench_turn=observe;
     assert(latency_sample(lines,128,1,&t)&&t.loads==16384);
+    assert(turns==1+LATENCY_BATCHES*(t.loads/WALK_SLICE));
     assert(t.low&&t.low<=t.median&&t.median<=t.high);
     // A failed allocation must not consume any pages or return timings.
     unsigned char buf[128];

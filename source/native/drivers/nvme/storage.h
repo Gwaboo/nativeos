@@ -91,7 +91,7 @@ static int wait_ready(UINT32 ready){
         UINT32 status=reg_get(0x1c);
         if(status==0xffffffff||(ready&&(status&2)))return 0;
         if((status&1)==ready)return 1;
-        __asm__ volatile("pause");
+        io_yield(NULL,ticks()+hz/10000);
     }while(ticks()-start<5*hz);
     return 0;
 }
@@ -140,11 +140,10 @@ static int submit_nv(enum Operation op,UINT64 lba,unsigned n){
     unsigned db=0x1000+2*q*nv.stride;
     fence();reg_set(db,c->tail);
     volatile UINT32 *cq=page->cq[c->head];
-    if(q)nv_irq_wait();
     UINT64 start=ticks();
     while(((cq[3]>>16)&1)!=c->phase){
         if(ticks()-start>2*hz||(reg_get(0x1c)&2)){nv.err=0x10000;return 0;}
-        if(!q||!nv_irq_wait())__asm__ volatile("pause");
+        if(!q||!nv_irq_wait())io_yield(NULL,ticks()+hz/50000);
     }
     fence();
     UINT32 info=cq[3];

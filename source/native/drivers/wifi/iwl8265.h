@@ -52,7 +52,7 @@ static int iwl_wait(unsigned reg,unsigned mask,unsigned value,unsigned ms){
         unsigned v=IW(reg);
         if(v==~0u)return 0;
         if((v&mask)==value)return 1;
-        __asm__ volatile("pause");
+        io_yield(NULL,ticks()+hz/50000);
     }while(ticks()-start<(hz/1000)*ms);
     return 0;
 }
@@ -106,8 +106,7 @@ static int iwl_claim(void){
     return 1;
 }
 static void iwl_settle(void){
-    UINT64 ready=ticks()+hz/500000;
-    while(ticks()<ready)__asm__ volatile("pause");
+    settle_for(hz/500000);
 }
 static int iwl_radio_on(void){
     wifi.control=IW(0x24);
@@ -186,7 +185,7 @@ static int iwl_chunk(unsigned address,const UINT8 *src,unsigned n){
             (void)IW(8); // flush acknowledgements before reusing the stage
             wifi.loaded+=n;return 1;
         }
-        clock_arm(hz/500);clock_wait(1);clock_arm(0);
+        io_yield(NULL,ticks()+hz/500);
     }while(ticks()<end);
     return 0;
 }
@@ -256,7 +255,7 @@ static int iwl_boot(const IwlBundle *fw){
                 return 1;
             }
         }
-        clock_arm(hz/200);clock_wait(1);clock_arm(0);
+        io_yield(NULL,ticks()+hz/200);
     }
     wifi.control=IW(0x24);
     iwl_settle();

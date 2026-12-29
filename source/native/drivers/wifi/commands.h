@@ -49,7 +49,7 @@ static const UINT8 *iwl_next(UINT64 until){
             return p;
         }
         if(!until)break;
-        clock_arm(hz/200);clock_wait(1);clock_arm(0);
+        io_yield(NULL,ticks()+hz/200);
     }while(ticks()<until);
     return NULL;
 }

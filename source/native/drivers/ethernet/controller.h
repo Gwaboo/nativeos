@@ -8,7 +8,7 @@ static unsigned chip,method;
 static int eri_ready(int reading){
     for(int i=0;i<100;i++){
         if((R32(0x74)>>31)==(UINT32)reading)return 1;
-        UINT64 t=ticks();while(ticks()-t<hz/10000)__asm__ volatile("pause");
+        settle_for(hz/10000);
     }
     return 0;
 }

@@ -5,7 +5,7 @@ static int phyop(unsigned reg,int write,unsigned val){
     for(int i=0;i<100;i++){
         UINT32 v=R32(0xb8);
         if(v!=0xffffffffu && (int)(v>>31)!=write)return v&65535;
-        UINT64 t=ticks();while(ticks()-t<hz/100000)__asm__ volatile("pause");
+        settle_for(hz/100000);
     }
     return -1;
 }

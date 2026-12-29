@@ -26,7 +26,7 @@ static int ha_wait(unsigned off,unsigned mask,unsigned want){
     UINT64 until=ticks()+hz/100;
     do{
         if((HA8(off)&mask)==want)return 1;
-        __asm__ volatile("pause");
+        io_yield(NULL,ticks()+hz/100000);
     }while(ticks()<until);
     return 0;
 }

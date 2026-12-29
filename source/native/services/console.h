@@ -47,8 +47,17 @@ static void service_local(void){
     desktop_tick();
     ui_tick();
 }
+// Only the current executor frame can register a transport callback.
+typedef void (*TransportStep)(void *);
+static TransportStep transport_step;
+static void *transport_arg;
+void lab_transport(TransportStep fn,void *arg){
+    transport_step=fn;transport_arg=arg;
+}
+void lab_service(void){service_local();}
 int lab_read(const UINT8 **dst){
-    service_local();
+    if(!dst)service_local();
+    if(session_ended)return -1;
     if(link_changed()||!link_mbps()||(ticks()-lease_start)/hz>=lease/2){
         session_ended=1;
         return -1;

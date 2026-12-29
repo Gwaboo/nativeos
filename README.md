@@ -78,7 +78,7 @@ Boot **Bare Metal** and wait for **Port 2222** on the Dell. On the Windows works
 | `pci` or `pci bars` | PCI functions, class, revision, interrupt capabilities or assigned resources |
 | `simd` | [Per-core instruction checks and FIR timings](source/native/README.md#64-bit-workers-and-simd) from boot |
 | `mem copy` | Compare [scalar, SSE2 and Native copies](source/native/README.md#ram-copies) on warm RAM. Five trials per size. |
-| `mem latency` | [Core 0 dependent reads](source/native/README.md#dependent-read-latency) across 16 KiB to 32 MiB. Briefly pauses desktop and network service. |
+| `mem latency` | [Core 0 dependent reads](source/native/README.md#dependent-read-latency) across 16 KiB to 32 MiB. Services the desktop and network between timed slices. |
 | `mem` or `mem test` | Managed pages, effective cache types and worker reply size. `mem test` also checks allocation and readback. |
 | `rtc` | Current firmware clock through the UEFI runtime time service |
 | `sensors` | CPU and chipset temperature, sampled package power and SMBIOS inventory |
@@ -206,7 +206,7 @@ freq 2400
 freq max
 ```
 
-Use whole MHz from 800 to 3100 in 100 MHz steps. A request stays in effect across SSH connections until changed or rebooted. The next Native boot starts at maximum. The command checks the target readback and samples the actual frequency over 10 ms. It also shows the CPU's Turbo ratios by active core count. A single running Native thread does not guarantee the processor counts only one core as active. See [Intel power management](https://cdrdv2-public.intel.com/850979/253669-087-sdm-vol-3b.pdf#page=6) and [Skylake Turbo limit status](https://www.intel.com/content/dam/develop/external/us/en/documents/335592-sdm-vol-4.pdf#page=289).
+Use whole MHz from 800 to 3100 in 100 MHz steps. A request stays in effect across SSH connections until changed or rebooted. The next Native boot starts at maximum. The command verifies the target on each core and displays the latest desktop clock sample. That sample can predate a new request. It also shows the CPU's Turbo ratios by active core count. A single running Native thread does not guarantee the processor counts only one core as active. See [Intel power management](https://cdrdv2-public.intel.com/850979/253669-087-sdm-vol-3b.pdf#page=6) and [Skylake Turbo limit status](https://www.intel.com/content/dam/develop/external/us/en/documents/335592-sdm-vol-4.pdf#page=289).
 
 ## CPU measurements
 

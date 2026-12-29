@@ -21,10 +21,10 @@ static int latency_report(Report *r){
     if(!policy.root||!hz||!cache_supported()){
         SAY("Latency needs verified WB memory, timer and 64-byte lines.");ENDL();return 0;
     }
-    UINT64 before=available,base=pages_get(LATENCY_MAX_KIB/4,0);
+    UINT64 base=pages_get(LATENCY_MAX_KIB/4,0);
     if(!base){SAY("No contiguous 32 MiB WB allocation available.");ENDL();return 0;}
     latency_geometry(r);
-    SAY("Core 0 | dependent reads | 8 batch averages per size | TSC ");DEC(hz);SAY(" Hz");ENDL();
+    SAY("Core 0 | dependent reads | 8 batch averages per size | 2048 loads/slice | TSC ");DEC(hz);SAY(" Hz");ENDL();
     SAY("KiB | loads/batch | min ns | median ns | max ns");ENDL();
     UINT64 start=ordered_time();
     int ok=1;
@@ -34,8 +34,13 @@ static int latency_report(Report *r){
         DEC(kib);SAY(" | ");DEC(t.loads);SAY(" | ");latency_ns(r,t.low);
         SAY(" | ");latency_ns(r,t.median);SAY(" | ");latency_ns(r,t.high);ENDL();
     }
-    zero((UINT8 *)(UINTN)base,LATENCY_MAX_KIB*1024);
-    if(!pages_put(base)||available!=before||!ok){
+    for(unsigned off=0;off<LATENCY_MAX_KIB*1024;off+=65536){
+        zero((UINT8 *)(UINTN)base+off,65536);
+        bench_yield();
+    }
+    // Hot-plug may allocate other pages during a sweep.
+    UINT64 before=available;
+    if(!pages_put(base)||available-before!=LATENCY_MAX_KIB/4||!ok){
         SAY("Latency test incomplete. Discard results.");ENDL();return 0;
     }
     SAY("Temporary pages released | elapsed ms ");DEC((ordered_time()-start)/(hz/1000));ENDL();

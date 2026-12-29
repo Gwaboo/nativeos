@@ -2,7 +2,7 @@
 // Reference: Realtek r8168 8.057.00, rtl8168_exit_oob,
 // rtl8168_nic_reset, rtl8168_hw_config and rtl8168_set_rx_q_num.
 static void delay100(void){
-    UINT64 t=ticks();while(ticks()-t<hz/10000)__asm__ volatile("pause");
+    settle_for(hz/10000);
 }
 static void soft_reset(void){
     R16(0x3c)=0; R16(0x3e)=0xffff;

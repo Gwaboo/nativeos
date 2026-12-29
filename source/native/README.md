@@ -41,7 +41,9 @@ The [tree control](ui/controls/tree.h) stores a bounded preorder index with stab
 
 Core 0 schedules USB attachment on the existing one-shot timer. Root ports debounce for 100 ms. A reset completion event starts 20 ms of recovery, with a one-second timeout if the event is lost. Each controller reserves address zero for one root or downstream port at a time. After addressing, the device waits 5 ms before descriptor reads. Storage devices settle for 50 ms and get at most eight readiness attempts, 100 ms apart. The [drive probe test](tests/usb/storage_probe_test.c) checks the retry limit, delayed success, absent media and unplug. A disconnect cancels pending probes before releasing the slot.
 
-These intervals return control to the event loop. Individual xHCI commands, control and bulk transfers, and filesystem mounts still complete synchronously.
+These intervals return control to the event loop. Individual device transactions and filesystem calls still finish in order. The [I/O dispatcher](services/io.h) lets TCP and independent USB event rings advance while a device is pending. The active xHCI owner alone consumes its completions. The dispatcher does not re-enter an SSH command, a file operation or the desktop during a device transaction. A slow transaction can still delay the caller and desktop input handling.
+
+The SSH commands `jitter` and `limits` return to the executor at each sample. An absolute 100 µs schedule skips missed periods. The report includes elapsed time and sample count. Clock requests and worker jobs publish once and return on acknowledgement or timeout. Startup still has bounded hardware synchronization before the interrupt timer is available.
 
 The [controller code](drivers/usb/controller.h) starts each host and owns its command and event rings. The [endpoint helpers](drivers/usb/endpoints.h) build control transfers and endpoint contexts for [HID](drivers/usb/bind_hid.h), [hubs](drivers/usb/hub.h), [storage](drivers/usb/mass_storage.h) and [audio](drivers/usb/audio.h). Each driver configures its own interfaces. The [endpoint tests](tests/usb/endpoint_test.c) cover both context sizes, keyboard LEDs and independent playback and capture endpoints.
 
@@ -59,7 +61,7 @@ The [line allocator](core/memory/lines.h) gives controller-lifetime USB tables s
 
 ## Dependent read latency
 
-Run `mem latency` over SSH. This is an on-demand core 0 test. The desktop and network service pause during the sweep. It uses 32 MiB of temporary write-back memory and releases it before returning. No addresses or test sizes are accepted from the client.
+Run `mem latency` over SSH. This is an on-demand core 0 test. Every 2,048 timed loads the benchmark checks whether desktop and network service are due. The time spent servicing them is excluded from the average. Cache disturbance and timestamp overhead can still change the result. It uses 32 MiB of temporary write-back memory and releases it before returning. No addresses or test sizes are accepted from the client.
 
 [The benchmark](core/memory/latency.h) links one pointer per 64-byte line in a shuffled cycle. For each power of two from 16 KiB to 32 MiB it warms one complete lap. It then measures eight consecutive batches using fenced TSC reads and the boot-calibrated timer frequency. Each batch contains at least 16,384 dependent loads. The three values are the minimum, median and maximum of eight **batch averages** in ns per load. Loop and timestamp overhead are included. The timer is separate from the active CPU clock.
 

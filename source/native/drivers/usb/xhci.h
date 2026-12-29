@@ -426,6 +426,7 @@ static void usb_quiesce(void){
     for(unsigned i=0;i<xhost_count;i++){
         XHost *hc=xhosts+i;
         if(hc->state<5)continue;
+        hc->state=0;
         xwr(hc->op,0,0);
         xwait(hc->op,4,1,1);
     }

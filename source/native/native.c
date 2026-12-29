@@ -41,6 +41,7 @@ static void fence(void){__asm__ volatile("mfence":::"memory");}
 #include "boot/display_cache.h"
 #include "services/board.h"
 #include "network/dhcp.h"
+#include "services/io.h"
 #ifdef NATIVE_VM_TEST
 #include "tests/vm/boot.h"
 #endif
@@ -60,9 +61,11 @@ static void run(void){
 #else
     speed_init(0);
 #endif
+    io_step=service_io;
     nvme_events();
     places_start();
     ui_begin();
+    bench_turn=benchmark_turn;
 #ifdef NATIVE_VM_TEST
     vm_check();
 #endif

@@ -12,7 +12,7 @@ static int xwait(volatile UINT8 *p,unsigned off,UINT32 mask,UINT32 want){
         UINT32 x=mm32(p,off);
         if(x==0xffffffff)return 0;
         if((x&mask)==want)return 1;
-        __asm__ volatile("pause");
+        io_yield(NULL,ticks()+hz/10000);
     }while(ticks()-t<hz);
     return 0;
 }
@@ -53,7 +53,10 @@ static unsigned xevent_limit(XHost *hc,UINT64 target,unsigned type,unsigned *slo
         volatile UINT32 *p=hc->events[hc->head];
         if((p[3]&1)!=hc->cycle){
             if(!target||ticks()-t>limit)return 0;
-            __asm__ volatile("pause");continue;
+            // Only this owner can consume the command or transfer we await.
+            UINT64 wake=ticks()+(hc->mode?hz/1000:hz/50000);
+            io_yield(hc,wake<t+limit?wake:t+limit);
+            continue;
         }
         fence();
         UINT64 ptr=p[0]|((UINT64)p[1]<<32);

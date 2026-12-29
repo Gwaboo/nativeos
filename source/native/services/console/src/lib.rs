@@ -50,6 +50,8 @@ unsafe extern "C" {
     fn lab_board(code: u32, dst: *mut u8, cap: u32) -> i32;
     fn lab_irqs(data: *mut u64);
     fn lab_listen();
+    fn lab_service();
+    fn lab_transport(step: Option<unsafe extern "C" fn(*mut ())>, arg: *mut ());
     fn lab_read(dst: *mut *const u8) -> i32;
     fn lab_release();
     fn lab_tx() -> *mut u8;
@@ -502,7 +504,7 @@ async fn answer(cmd: Command) -> Reply {
   Command::Net=>write!(out,"RTL8168H | {} Mbps | DHCP {} | ACKs {}\r\nRX {} | TX {} | Bad {} | Overrun {} | Ping replies {}\r\nDMA {} | RX/TX swaps {} | lines flushed {} | TX busy {}\r\n",s[4],ip,s[5],s[6],s[7],s[8],s[9],s[10],if s[12]!=0{"coherent"}else{"explicit sync"},s[13],s[14],s[15]),
   Command::Identify=>{display(2);out.write_str("Identification banner on Dell display.\r\n")},
   Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
-  Command::Help=>out.write_str("desktop  Display state or files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (pauses network service)\r\nrtc      Hardware clock\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\njitter   100 ms loop gaps and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
+  Command::Help=>out.write_str("desktop  Display state or files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Hardware clock\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (N = 1..3)\r\nfreq [MHz|max]    Read or request 800-3100 MHz in 100 MHz steps\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\njitter   100 ms live timer lateness and SMI count\r\nboot     UEFI boot settings, read/write/verify\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart Dell\r\npoweroff Shut down\r\nidentify Show a banner on the Dell\r\nclear    Remove the banner\r\nexit     Close console\r\n"),
   Command::Boot(b,n)=>boot::answer(&b[..n],&mut out),
   Command::Files(b,n)=>{if !files::cli(&b[..n],&mut out){out.status=1;}Ok(())},
   Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},
@@ -598,6 +600,31 @@ async fn serve<'a, 'b>(
 // The sole executor and poll loop. Each call services a single accepted
 // connection. Recreate the socket after close to avoid a long TIME_WAIT.
 fn pump(iface: &mut Interface, set: &RefCell<SocketSet<'_>>) -> bool {
+    with_transport(iface, set, || unsafe { lab_service() });
+    transport(iface, set, true)
+}
+
+// The boot CPU borrows this callback for one synchronous call. It never
+// polls the SSH future recursively or retains a reference past that call.
+struct Progress<'a, 'b> {
+    iface: &'a mut Interface,
+    set: &'a RefCell<SocketSet<'b>>,
+}
+unsafe extern "C" fn progress(arg: *mut ()) {
+    let p = &mut *arg.cast::<Progress<'_, '_>>();
+    if p.set.try_borrow_mut().is_ok() {
+        transport(p.iface, p.set, false);
+    }
+}
+fn with_transport<R>(iface: &mut Interface, set: &RefCell<SocketSet<'_>>, work: impl FnOnce() -> R) -> R {
+    let mut p = Progress { iface, set };
+    unsafe { lab_transport(Some(progress), core::ptr::addr_of_mut!(p).cast()) };
+    let result = work();
+    unsafe { lab_transport(None, core::ptr::null_mut()) };
+    result
+}
+
+fn transport(iface: &mut Interface, set: &RefCell<SocketSet<'_>>, idle: bool) -> bool {
     let mut pkt = core::ptr::null();
     let n = unsafe { lab_read(&mut pkt) };
     if n < 0 {
@@ -617,6 +644,7 @@ fn pump(iface: &mut Interface, set: &RefCell<SocketSet<'_>>) -> bool {
         unsafe { lab_release() };
     } else {
         iface.poll(now(), &mut Link(None), &mut set.borrow_mut());
+        if !idle { return true; }
         let sockets = set.borrow();
         let delay = iface
             .poll_delay(now(), &sockets)
@@ -707,7 +735,7 @@ pub unsafe extern "C" fn console_run(ip: u32, keys: *const [u8; 64], seed: *cons
         let mut fut = core::pin::pin!(serve(&opened, &reboot, session));
         let started = now();
         loop {
-            if fut.as_mut().poll(&mut ctx).is_ready() {
+            if with_transport(&mut iface, &set, || fut.as_mut().poll(&mut ctx)).is_ready() {
                 break;
             }
             if !pump(&mut iface, &set) {
