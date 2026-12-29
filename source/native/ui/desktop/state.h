@@ -24,7 +24,7 @@ static struct {
     int errors,events,drops,full_mask,locks,icon,key_test;
     char held_keys[180];
     char time[10];
-    unsigned rx,tx,acks,up;
+    unsigned rx,tx,acks,up,presents;
     const uint32_t *wall;
     UiInput queue[INPUT_QUEUE];
     unsigned head,tail;

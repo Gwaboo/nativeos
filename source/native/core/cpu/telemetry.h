@@ -50,6 +50,14 @@ static void write_speed_request(uint64_t desired){
     __asm__ volatile("wrmsr"::"c"(0x774u),"a"((uint32_t)desired),
                       "d"((uint32_t)(desired>>32)):"memory");
 }
+// The sole SSH command owns the scratch buffer, including on a timer wake.
+#include "../timers/sample.h"
+static struct {
+    SampleWindow window;
+    Gaps late;
+    uint32_t smi;
+    int supported;
+} timed_sample;
 #include "turbo.h"
 static uint32_t monitor_mhz;
 static PackagePower package_power;
@@ -74,15 +82,24 @@ static void cpu_report(uint64_t *v,uint8_t *brand,CpuId vendor,CpuId cpu,
     v[7]=ext>=0x80000007 && (cpu_leaf(0x80000007,0).d&(1u<<8));
     if(supported&&(power.c&1))v[8]=monitor_mhz;
 }
-// Only one SSH command is active. The next request resets this state even
-// if a disconnect dropped the previous future. No client pointers survive.
-#include "../timers/sample.h"
-static struct {
-    SampleWindow window;
-    Gaps late;
-    uint32_t smi;
-    int supported;
-} timed_sample;
+// A connection can close while a measurement future is suspended.
+void lab_sample_cancel(void){
+    irq_sleep_state=IRQ_SLEEP;
+    timer_cancel(&command_wake);
+}
+// Only one console command can own this scratch space. These two
+// helpers also pair foreground timestamps during mixed I/O tests.
+// Scheduling any wakeups is the caller's responsibility.
+static inline void irq_measure_start(void){
+    Gaps *g=&timed_sample.late;
+    g->count=g->worst=0;
+    irq_sleep_state=IRQ_MEASURE;
+}
+static inline void irq_measure_finish(uint64_t out[4]){
+    irq_sleep_state=IRQ_SLEEP;
+    Gaps *g=&timed_sample.late;
+    out[0]=g->count;out[1]=percentile(g,50);out[2]=percentile(g,99);out[3]=g->worst;
+}
 static int sample_pending(uint64_t now){
     timer_set(now,timed_sample.window.next,&command_wake);
     return -1;
@@ -92,14 +109,19 @@ static int sample_pending(uint64_t now){
 int lab_sample(unsigned mode,uint64_t *v,int first){
     if(first){
         CpuId vendor=cpu_leaf(0,0),cpu=cpu_leaf(1,0);
-        if((mode!=2&&mode!=3)||!(cpu.d&16)||hz<1000000||hz>TSC_MAX_HZ)return 0;
+        if(mode<2||mode>4||!(cpu.d&16)||hz<1000000||hz>TSC_MAX_HZ)return 0;
         timed_sample.supported=dell_skylake(vendor,cpu);
         if(mode==3&&(!timed_sample.supported||vendor.a<6||!(cpu_leaf(6,0).a&1)))return 0;
-        if(mode==2){
-            timed_sample.late=(Gaps){0};
+        // Mode 4 reuses the jitter scratch space for paired IRQ timestamps.
+        if(mode!=3){
+            if(mode==4)irq_measure_start();
+            else{
+                Gaps *g=&timed_sample.late;
+                g->count=g->worst=g->us1=g->us10=g->us100=0;
+            }
             if(timed_sample.supported)timed_sample.smi=cpu_counter(0x34);
         }
-        timed_sample.window=sample_window(ordered_time(),hz,mode==2?GAP_SAMPLES:100);
+        timed_sample.window=sample_window(ordered_time(),hz,mode==3?100:GAP_SAMPLES);
         return sample_pending(timed_sample.window.start);
     }
     SampleWindow *w=&timed_sample.window;
@@ -107,7 +129,7 @@ int lab_sample(unsigned mode,uint64_t *v,int first){
     if(!w->left)return 0;
     if(!sample_take(w,now,&late))return -1; // Earlier IRQ, same wake remains armed.
     if(mode==2)add_gap(&timed_sample.late,late,(hz+999999)/1000000);
-    else{
+    else if(mode==3){
         uint32_t reasons=cpu_counter(0x64f),status=cpu_counter(0x19c);
         v[0]+=reasons&1;
         v[1]+=(status>>2)&1;
@@ -120,15 +142,15 @@ int lab_sample(unsigned mode,uint64_t *v,int first){
         v[8]=reasons>>16;v[9]=status&0xffff;
     }
     if(w->left)return sample_pending(now);
-    timer_cancel(&command_wake);
+    lab_sample_cancel();
     v[12]=(now-w->start)*1000000/hz;
-    if(mode==2){
+    if(mode!=3){
         Gaps *g=&timed_sample.late;
-        v[0]=hz;v[1]=now-w->start;v[2]=g->count;
-        v[3]=percentile(g,50);v[4]=percentile(g,99);
-        v[5]=g->worst;v[6]=g->us1;v[7]=g->us10;v[8]=g->us100;
         v[9]=timed_sample.supported;
         if(timed_sample.supported)v[10]=(uint32_t)(cpu_counter(0x34)-timed_sample.smi);
+        v[0]=hz;v[1]=now-w->start;
+        irq_measure_finish(v+2);
+        if(mode==2){v[6]=g->us1;v[7]=g->us10;v[8]=g->us100;}
         v[11]=GAP_SAMPLES-w->count;
     }else{
         v[10]=monitor_mhz;

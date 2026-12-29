@@ -93,19 +93,31 @@ static int layer_matches(const SceneList *a,const SceneList *b,unsigned i){
     }
     return 1;
 }
-static int present_frame(int all,Layers paint){
+typedef struct { StripCursor cursor;unsigned count;int all; } FrameWork;
+// Only commit the new front list after the last row has been submitted.
+static inline int present_continue(FrameWork *f,Layers paint,int sliced){
+    const SceneList *old=f->all?NULL:&surface->frames[surface->front];
+    if(!compose_slice(&surface->strips,surface->base,paint,old,recording,
+                      surface->dirty,f->count,sliced?&f->cursor:NULL))return -1;
+    surface->front^=1;surface->valid=1;
+    return 1;
+}
+static inline int present_start(FrameWork *f,int all,Layers paint,int sliced){
     if(recording->failed)return 0; // Never submit a partial frame.
     const SceneList *old=&surface->frames[surface->front];
     unsigned n=0;
-    if(!surface->valid||all)old=0;
-    if(old)for(unsigned i=0;i<old->nlayers||i<recording->nlayers;i++){
+    f->all=all||!surface->valid;
+    if(!f->all)for(unsigned i=0;i<old->nlayers||i<recording->nlayers;i++){
         if(layer_matches(old,recording,i))continue;
         const Layer *a=old->layers+i,*b=recording->layers+i;
         if(i<old->nlayers&&a->count)surface->dirty[n++]=a->bounds;
         if(i<recording->nlayers&&b->count)surface->dirty[n++]=b->bounds;
     }
-    compose_strips(&surface->strips,surface->base,paint,old,recording,surface->dirty,n);
-    surface->front^=1;surface->valid=1;
-    return 1;
+    f->count=n;
+    return present_continue(f,paint,sliced);
+}
+static int present_frame(int all,Layers paint){
+    FrameWork f={0};
+    return present_start(&f,all,paint,0);
 }
 #endif

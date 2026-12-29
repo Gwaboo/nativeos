@@ -8,10 +8,14 @@ typedef struct {
     uint64_t count, worst, us1, us10, us100;
 } Gaps;
 
-static inline void add_gap(Gaps *g,uint64_t d,uint64_t per_us){
-    if(g->count==GAP_SAMPLES)return;
+static inline int store_gap(Gaps *g,uint64_t d){
+    if(g->count==GAP_SAMPLES)return 0;
     g->values[g->count++]=d;
     if(d>g->worst)g->worst=d;
+    return 1;
+}
+static inline void add_gap(Gaps *g,uint64_t d,uint64_t per_us){
+    if(!store_gap(g,d))return;
     g->us1+=d>=per_us;
     g->us10+=d>=10*per_us;
     g->us100+=d>=100*per_us;

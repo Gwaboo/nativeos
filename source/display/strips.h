@@ -2,6 +2,7 @@
 // and new scene snapshots plus all dirty regions (old and new bounds).
 #ifndef LAB_STRIPS_H
 #define LAB_STRIPS_H
+#include <stddef.h>
 #include "span.h"
 enum { STRIP_WIDTH=256 };
 typedef struct { uint32_t before[STRIP_WIDTH],after[STRIP_WIDTH]; } Strips;
@@ -10,13 +11,17 @@ typedef void (*Layers)(const void *scene,unsigned x,unsigned y,unsigned n,uint32
 
 // No hardware framebuffer reads. Reconstruct both strips from RAM.
 // Omit previous for the initial full paint or when the static base changes.
-static inline void compose_strips(Strips *work,const uint32_t *base,
-                                  Layers paint,const void *previous,const void *next,
-                                  const Damage *regions,unsigned count){
+#ifndef DISPLAY_WAKE
+#define DISPLAY_WAKE() 0
+#endif
+typedef struct {unsigned region,row;uint64_t wake;} StripCursor;
+static inline int compose_slice(Strips *work,const uint32_t *base,
+                                Layers paint,const void *previous,const void *next,
+                                const Damage *regions,unsigned count,StripCursor *cursor){
     Damage full={0,0,(int)screen.width,(int)screen.height};
     if(!previous){regions=&full;count=1;}
     int changed=0;
-    for(unsigned i=0;i<count;i++){
+    for(unsigned i=cursor?cursor->region:0;i<count;i++){
         Damage r=regions[i];
         int64_t l=r.x,t=r.y,b=t+r.h,e=l+r.w;
         if(l<0)l=0;
@@ -24,6 +29,7 @@ static inline void compose_strips(Strips *work,const uint32_t *base,
         if(e>screen.width)e=screen.width;
         if(b>screen.height)b=screen.height;
         if(l>=e||t>=b)continue;
+        if(cursor&&cursor->row){t=cursor->row;cursor->row=0;}
         for(unsigned y=t;y<b;y++){
             unsigned x=l;
             while(x<e){
@@ -54,8 +60,22 @@ static inline void compose_strips(Strips *work,const uint32_t *base,
                 }
                 changed=1;
             }
+            // The CPU checks two interrupt counters once per damage row.
+            // The immutable scene pair and its damage list survive the yield.
+            if(cursor&&DISPLAY_WAKE()!=cursor->wake){
+                cursor->region=i;
+                cursor->row=y+1;
+                if(changed)display_finish();
+                return 0;
+            }
         }
     }
     if(changed)display_finish();
+    return 1;
+}
+static inline void compose_strips(Strips *work,const uint32_t *base,
+                                  Layers paint,const void *previous,const void *next,
+                                  const Damage *regions,unsigned count){
+    compose_slice(work,base,paint,previous,next,regions,count,NULL);
 }
 #endif

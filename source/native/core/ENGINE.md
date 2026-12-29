@@ -143,8 +143,23 @@ The scheduler cannot guarantee uninterrupted execution.
 Measure on the target with idle, sustained traffic, storage and audio separately
 and together. Record requested tick, interrupt count, dispatch tick and completion
 tick. Compare median, p99, maximum, skipped periods, underruns and timeouts against
-the same workload. Keep instrumentation outside the release IRQ path. A host
-benchmark with simulated registers cannot establish a physical interrupt bound.
+the same workload. A host benchmark with simulated registers cannot establish
+a physical interrupt bound.
+
+The SSH command `irq latency` requests 100 µs timer intervals for 100 ms.
+It reports the median, p99 and maximum in TSC ticks and nanoseconds. During
+`io test` the same probe runs alongside NVMe, USB and desktop work. Both use
+the first 1,000 qualifying wakes at most and share the existing jitter buffer.
+
+Core 0 timestamps the first local timer interrupt in each halt window after
+checking the measurement flag and saving two registers. The second timestamp
+comes immediately after the foreground resumes and checks the sample flag
+with interrupts masked. The interval includes instrumentation, interrupt
+acknowledgement, return and any intervening handler work. A timer that
+preempts a device handler during wake also counts. The interval excludes
+time before vector entry, including delivery and CPU wake latency. A pure
+device wake contributes no sample. Outside a measurement the handler skips
+the TSC read. Use `jitter` separately for deadline-to-observation lateness.
 
 ## How a pending call resumes
 
@@ -172,7 +187,7 @@ Callbacks must never start a second wait. The dispatcher rejects nested parking.
 | Wi-Fi | Collect beacons and acknowledgements during storage and xHCI requests | Keep a pending station transition on its RX page until control resumes |
 | Ethernet | Service the next TCP deadline and ready packets. Enable TX interrupts while waiting for a descriptor | A missing TX wake or NIC without MSI gets a 100 µs retry |
 | Desktop | Handle up to eight safe events in order and draw one frame from cached state | An action needing a device, file or command at the head of the queue defers later input |
-| Files | Yield at packet boundaries after 32 KiB or eight small operations, including skipped directory entries | A packet can exceed the byte threshold. Only one filesystem caller owns the stack |
+| Files | Split SFTP writes at 32 KiB, cap reads at 32 KiB and yield after eight small operations, including skipped directory entries | A single filesystem call owns the stack until it returns |
 
 Continuous ready traffic also needs a service turn. Native reuses the NVMe
 generation and USB storage command tag to run independent work every eight
@@ -180,6 +195,19 @@ operations, even when no request parks. A Wi-Fi command yields every 32
 received notifications. Keyboard repeat tracks the earliest active deadline.
 When the entropy source is busy, the console retains completed words and
 retries on a timer for up to 10 ms. Failure leaves the listener disabled.
+
+The desktop and the console own separate file and directory handles. Each
+remote write validates the remaining range before writing a chunk. At chunk
+boundaries the desktop can open unrelated files and directories on the same
+FAT volume. Object locks protect aliases and active writers. The NTFS adapter
+reserves each busy volume for one client. Eject, hot removal and shutdown
+check both owners. Disconnect drops the remote handles.
+
+Desktop presentation checks the timer and foreground interrupt counts after
+each damaged row. If either changed, the renderer preserves the region and
+row, returns to the dispatcher and resumes the same two immutable scene lists.
+The front list changes only after the last row. The menu and initial boot frames
+still run in a single pass. An unfinished desktop frame prevents idle sleep.
 
 ## Remaining limits
 

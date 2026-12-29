@@ -5,6 +5,7 @@ static void engine_dispatch(void){
     if(refresh_status){
         refresh_status=paint_charts=0;
         ui_update();
+        desk.dirty=1;
     }else if(paint_charts){
         paint_charts=0;
         desk.dirty=1;
@@ -12,7 +13,7 @@ static void engine_dispatch(void){
     desktop_tick();
 }
 static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
-    if(refresh_status||paint_charts)return 0;
+    if(painting||refresh_status||paint_charts)return 0;
     if(timers.woke){timers.woke=0;return 0;}
     Engine e={now,timer_delay(now,hz)};
     engine_due(&e,until);

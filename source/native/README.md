@@ -79,7 +79,7 @@ A scheduled operation saves its state and returns. A later pass checks it when i
 
 The [I/O helpers](core/io.h) return immediately on a ready probe. A pending request switches to the [event loop](core/reactor.h) on one shared 32 KiB stack. The caller retains its buffers. Each pass checks the request and due timers. Independent USB rings, borrowed TCP transport and eligible audio and radio work can progress. A ready USB batch or pending interrupt prevents sleep. The [assembly switch](boot/stack.S) resumes the caller on completion or timeout.
 
-Only one caller can park. Keep timer callbacks free of file operations and device waits. During a wait the [desktop](ui/input/progress.h) can process menus, local edits, window motion and charts from cached state. Actions that need a second file or device transaction stay queued in order. A run of ready NVMe or USB storage commands gives the dispatcher a turn every eight tags. File commands yield between packets or directory entries. The next TCP deadline, incoming packets and free TX descriptors can all wake the transport.
+Only one caller can park. Keep timer callbacks free of file operations and device waits. During a wait the [desktop](ui/input/progress.h) can process menus, local edits, window motion and charts from cached state. Actions that need a second file or device transaction stay queued in order. A run of ready NVMe or USB storage commands gives the dispatcher a turn every eight tags. SFTP yields between 32 KiB chunks of large writes, between reads and during directory scans. The local and remote clients have independent file and directory handles. They can access unrelated files on a FAT volume between chunks. An active NTFS volume stays with one client. The next TCP deadline, incoming packets and free TX descriptors can all wake the transport.
 
 The [VM test](tests/vm/boot.h) checks timer delivery before mounting storage, stack lifetime and timeout. It holds NVMe reads while USB audio streams and while a keyboard opens and closes Start. The isolated SSH and SFTP harnesses exercise the production stack switch with received data and batches of directory entries.
 
@@ -188,6 +188,8 @@ Run [check.sh](check.sh) for host checks including DHCP retries, delayed replies
 [Desktop](ui/desktop/desktop.h) composes the shell, windows, controls, input and applications as one freestanding C translation unit. The same composition runs in host tests. The xHCI path queues HID input. Core 0 drains it outside the controller handler so opening a folder cannot recursively enter the USB driver. A single window per app shares focus, title bar, taskbar, resize and menu handling. The US keyboard map covers printable ASCII. The clock advances from firmware time sampled at launch.
 
 [Vertical scrolling](ui/controls/scroll.h) uses one row range, track and thumb for drawing and input. Use `scroll_rows` for a viewport and connect it in `app_scroll`. Console stores its distance from the end to follow new output. Files and About store the top row. [About](ui/apps/settings/about.h) uses font advances to wrap text and draws visible lines only. It advances on the existing desktop tick when requested.
+
+The live [strip compositor](../display/strips.h) checks for timer and device interrupts between damaged rows. It resumes at the saved position on the next turn. Both scene lists stay intact until the frame has finished. The desktop command reports successful presentations in addition to drawing command count.
 
 ### USB input
 

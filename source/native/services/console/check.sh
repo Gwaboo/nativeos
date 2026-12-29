@@ -88,6 +88,10 @@ grep 'median 20 ns | p99 5000 ns' gaps
 grep 'Max 10000 ns (25000 TSC ticks)' gaps
 grep 'SMIs during sample 2' gaps
 echo 'PASS telemetry over SSH'
+client -i good lab@192.0.2.2 irq latency >irq-latency
+grep -F 'timer IRQ to foreground after halt | 945 samples in 100001 us' irq-latency
+grep -F 'Median 500 ticks (200 ns) | p99 1550 ticks (620 ns) | max 1830 ticks (732 ns)' irq-latency
+echo 'PASS paired timer wake reporting over SSH'
 client -i good lab@192.0.2.2 limits >limits
 grep 'Live limits | 100/100 samples' limits
 grep 'External PROCHOT limit 0 ' limits

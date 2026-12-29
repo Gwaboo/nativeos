@@ -6,6 +6,8 @@
 #include "core/engine.h"
 #include "core/timers/tsc.h"
 #include "core/io.h"
+extern volatile UINT64 clock_irqs,foreground_irqs;
+#define DISPLAY_WAKE() (clock_irqs+foreground_irqs)
 #include "ui/panel.h"
 
 static void stop(const char *why) __attribute__((noreturn));
@@ -75,6 +77,7 @@ static void run(void){
 #ifdef NATIVE_VM_TEST
     vm_check();
 #endif
+    live_frames=1;
     network_loop();
 }
 #include "boot/entry.h"

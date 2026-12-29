@@ -234,14 +234,14 @@ int nt_open(unsigned i,const char *p,unsigned flags){
     rc=release(&e,rc);
     return write&&rc?finish(m,rc):rc;
 }
-int nt_io(unsigned i,int write,uint64_t pos,uint8_t *b,unsigned n,unsigned *done){
+int nt_io(unsigned i,int write,uint64_t pos,uint8_t *b,unsigned remaining,unsigned n,unsigned *done){
     Mount *m=mounts+i;
     nt_heap(i);
     if(!m->data||m->broken)return 4;
     uint64_t len=m->data->data_size;
     if(write&&(m->mode&4))pos=len;
     if(!write&&pos>=len)return 1;
-    if(pos>len||pos>(uint64_t)INT64_MAX-n)return 4;
+    if(n>remaining||pos>len||pos>(uint64_t)INT64_MAX-remaining)return 4;
     if(!n)return 0;
     s64 r=write?ntfs_attr_pwrite(m->data,pos,n,b):ntfs_attr_pread(m->data,pos,n,b);
     if(r<0||(write&&r!=n))return write?fault(m):4;

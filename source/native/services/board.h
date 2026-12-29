@@ -79,6 +79,7 @@ static void board_report(Report *r){
 #include "reports/desktop.h"
 #include "reports/usb.h"
 #include "reports/latency.h"
+#include "reports/io_test.h"
 #include "reports/copy_bench.h"
 #include "reports/simd_report.h"
 __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned cap){
@@ -88,6 +89,7 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
     case 36:if(!latency_report(r))return -(int)r->n;break;
     case 37:if(!copy_report(r))return -(int)r->n;break;
     case 38:simd_report(r);break;
+    case 52:if(!io_test_report(r))return -(int)r->n;break;
     case 44:case 45:case 46:case 50:
         if(code!=44)wifi_load(code==50?2:code==46);
         SAY(wifi.status);ENDL();

@@ -29,6 +29,7 @@ static void desktop_report(Report *r,unsigned request){
     SAY(" | events ");DEC(desk.events);
     SAY(" | dropped ");DEC(desk.drops);
     SAY(" | render errors ");DEC(desk.errors);
+    SAY(" | presents ");DEC(desk.presents);
     SAY(" | commands ");DEC(surface->frames[surface->front].used);
     if(id==APP_FILES){SAY(" | entries ");DEC(browser.count);}
     SAY(" | desktop items ");DEC(folder.count);

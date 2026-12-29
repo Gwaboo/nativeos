@@ -42,7 +42,6 @@ static void ui_update(void){
         if(!volume_space(i,&panel.total[i],&panel.available[i]))
             panel.total[i]=panel.available[i]=0;
     }
-    desktop_draw();
 }
 static void ui_first_frame(void){
     desktop_start();
@@ -74,5 +73,6 @@ static void ui_begin(void){
     timer_set(chart_time,chart_time+ticks_ms(200),&chart);
     timer_set(chart_time,chart_time+hz,&stats);
     ui_update();
+    desktop_draw();
 }
 #endif

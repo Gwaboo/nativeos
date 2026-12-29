@@ -235,6 +235,16 @@ static void vm_check(void){
     }
     if(!yields||!sample[2]||sample[5]<sample[3]||sample[2]+sample[11]!=1000||timer_cancel(&command_wake))
         stop("VM live timer sampling");
+    if(lab_sample(4,sample,1)!=-1||irq_sleep_state!=IRQ_MEASURE)stop("VM trace arm");
+    lab_sample_cancel();
+    if(irq_sleep_state!=IRQ_SLEEP||timer_cancel(&command_wake))stop("VM trace cancel");
+    if(lab_sample(4,sample,1)!=-1)stop("VM trace restart");
+    while(lab_sample(4,sample,0)<0){
+        engine_dispatch();engine_wait(0,0);
+    }
+    if(!sample[2]||sample[2]>GAP_SAMPLES||!sample[3]||sample[3]>sample[4]||
+       sample[4]>sample[5]||sample[5]>sample[1]||irq_waiting||irq_sleep_state!=IRQ_SLEEP)
+        stop("VM timer wake timing");
     UINT64 offline_end=ticks()+hz/2;
     while(ticks()<offline_end){engine_dispatch();engine_wait(offline_end,0);}
     if(panel.points<points+2||panel.ip||panel.ssh||panel.phase!=NET_LINK)stop("Offline desktop");
@@ -438,6 +448,15 @@ static void vm_check(void){
         stop("Desktop file preview");
     conceal();desktop_draw();
     if(desk.errors||desk.drops||foreground()!=-1||!ws_idle())stop("Desktop cleanup");
+    nav_open(APP_MONITOR);desktop_tick();
+    unsigned draws=desk.presents;
+    live_frames=1;
+    zero(us,sizeof us);
+    if(lab_board(52,us,1023)<=0||nv_io.lease.state!=DMA_FREE||
+       desk.presents==draws||desk.errors||!ws_idle())stop("VM mixed storage load");
+    live_frames=0;
+    while(painting)desktop_resume();
+    conceal();desktop_draw();
     unsigned uf=0,ud=0;UINT8 ub[7]={0};
     cp(ub,(const UINT8*)"NVMEOK",7);
     if(!usb_disk[0]||usb_volume_type(0)!=4||ws_open("/usb/proof.txt",26,&uf)||

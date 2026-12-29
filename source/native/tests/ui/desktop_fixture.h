@@ -23,6 +23,8 @@ static void sound_action(unsigned action,unsigned input,unsigned value){
     if(action==SOUND_SELECT&&c->count)c->selected=(c->selected+1)%c->count;
     if(action==SOUND_CLOSE)sound.channels[1].muted=1;
 }
+static unsigned remote_opened;
+int ws_all_idle(void){return !opened&&!remote_opened;}
 static int power_calls,power_off;
 static const char *ui_power(int off){assert(!desk.borrowed);power_calls++;power_off=off;return NULL;}
 static unsigned long long ui_ms(void){return tick;}

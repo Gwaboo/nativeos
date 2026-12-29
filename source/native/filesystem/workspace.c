@@ -1,4 +1,5 @@
-// Single CPU and one client. Virtual mounts expose two authorized FAT32 slices and bounded USB data volumes.
+// Core 0 serializes filesystem calls. Independent desktop and SSH handles
+// can remain open across turns. Neither client reenters FatFs or libntfs.
 #include <stdint.h>
 #include <string.h>
 #include "fatfs/ff.h"
@@ -40,15 +41,28 @@ WCHAR ff_oem2uni(WCHAR c,WORD cp){(void)cp;return c<128?c:0;}
 WCHAR ff_uni2oem(DWORD c,WORD cp){(void)cp;return c<128?c:0;}
 DWORD ff_wtoupper(DWORD c){return c>='a'&&c<='z'?c-32:c;}
 static FATFS fs,efi_fs,usb_fs[USB_MOUNTS];
-static unsigned fp,dp; // Logical volume of each open handle
 static int readonly(unsigned p){return p>=2&&!usb_writable(p-2);}
 static int is_nt(unsigned p){return p>=2&&media[p-2].nt;}
-static FIL file;
-static DIR dir;
-// The same handle API serves local windows, console writes and SFTP.
+_Static_assert(FF_FS_LOCK>=4,"FatFs must lock both clients' file and directory handles");
+typedef struct {
+    FIL file;
+    DIR dir;
+    unsigned fh,dh,fp,dp,access_mode,rootdir,root_index;
+} Client;
+static Client desktop,remote;
 static unsigned changes[FF_VOLUMES];
 unsigned ws_revision(unsigned vol){return vol<FF_VOLUMES?changes[vol]:0;}
-static unsigned ready,efi_ready,fh,dh,serial,access_mode,rootdir,root_index;
+static unsigned ready,efi_ready,serial;
+static int using_volume(const Client *u,unsigned p){
+    return (u->fh&&u->fp==p)||(u->dh&&!u->rootdir&&u->dp==p);
+}
+static int volume_busy(unsigned p){
+    return using_volume(&desktop,p)||using_volume(&remote,p);
+}
+static void invalidate(Client *u,unsigned p){
+    if(u->fh&&u->fp==p)u->fh=0;
+    if(u->dh&&!u->rootdir&&u->dp==p)u->dh=0;
+}
 #include "exfat_check.h"
 static unsigned next(void){if(!++serial)serial++;return serial;}
 static int code(FRESULT r){
@@ -73,8 +87,8 @@ int ws_mount(void){
 // stick can reuse that path. Other mounted filesystems remain available.
 void ws_usb_remove(unsigned i){
     if(i>=USB_MOUNTS)return;
-    if(fh&&fp==i+2)fh=0;
-    if(dh&&!rootdir&&dp==i+2)dh=0;
+    invalidate(&desktop,i+2);
+    invalidate(&remote,i+2);
     usb_present[i]=usb_ready[i]=0;
     char drive[]={'2'+i,':',0};
     if(media[i].nt)nt_unmount(i);
@@ -94,7 +108,7 @@ int ws_usb_mount(unsigned i){
     return usb_ready[i];
 }
 int ws_usb_eject(unsigned i){
-    if(i>=USB_MOUNTS||!usb_ready[i]||(fh&&fp==i+2)||(dh&&!rootdir&&dp==i+2))return 0;
+    if(i>=USB_MOUNTS||!usb_ready[i]||volume_busy(i+2))return 0;
     if(!slice_sync(i))return 0;
     if(media[i].nt){
         int ok=nt_unmount(i);
@@ -104,23 +118,34 @@ int ws_usb_eject(unsigned i){
     ws_usb_remove(i);
     return 1;
 }
-int ws_idle(void){return !fh&&!dh;}
 int ws_ready(void){return ready;}
-int ws_close(unsigned h){
+// Local callers check their own slots. Shutdown must check both.
+int ws_idle(void){return !desktop.fh&&!desktop.dh;}
+int ws_all_idle(void){return ws_idle()&&!remote.fh&&!remote.dh;}
+static int close_handle(Client *u,unsigned h){
     if(!h)return 4;
-    if(h==dh){dh=0;if(rootdir){rootdir=0;return 0;}return is_nt(dp)?nt_close(dp-2,1):code(f_closedir(&dir));}
-    if(h!=fh)return 4;
-    fh=0;
-    if(access_mode&2)changes[fp]++;
-    if(is_nt(fp))return nt_close(fp-2,0);
-    int r=code(f_close(&file));
-    if(fp>=2&&(!slice_sync(fp-2)||r))return 4;
+    if(h==u->dh){
+        u->dh=0;
+        if(u->rootdir){u->rootdir=0;return 0;}
+        return is_nt(u->dp)?nt_close(u->dp-2,1):code(f_closedir(&u->dir));
+    }
+    if(h!=u->fh)return 4;
+    u->fh=0;
+    unsigned p=u->fp;
+    if(u->access_mode&2)changes[p]++;
+    if(is_nt(p))return nt_close(p-2,0);
+    int r=code(f_close(&u->file));
+    if(p>=2&&(!slice_sync(p-2)||r))return 4;
     return r;
 }
-void ws_end(void){
-    if(fh)ws_close(fh);
-    if(dh)ws_close(dh);
+int ws_close(unsigned h){return close_handle(&desktop,h);}
+int ws_remote_close(unsigned h){return close_handle(&remote,h);}
+static void end_handles(Client *u){
+    if(u->fh)close_handle(u,u->fh);
+    if(u->dh)close_handle(u,u->dh);
 }
+void ws_remote_end(void){end_handles(&remote);}
+void ws_end(void){end_handles(&desktop);ws_remote_end();}
 // Resolve only /workspace, /efi and /usb. Never interpret client drive prefixes.
 static int resolve(const char *s,char *dst){
     if(!s||s[0]!='/')return 0;
@@ -160,70 +185,84 @@ static int mount_root(const char *s){
     for(unsigned i=0;i<USB_MOUNTS;i++)if(!strcmp(s,usb_name[i]))return 1;
     return !strcmp(s,"/")||!strcmp(s,"/workspace")||!strcmp(s,"/efi");
 }
-int ws_open(const char *s,unsigned flags,unsigned *out){
+static int open_handle(Client *u,const char *s,unsigned flags,unsigned *out){
     char path[520];
     if(!strcmp(s,"/")){
-        if(flags!=64||dh)return 3;
-        rootdir=1;root_index=0;*out=dh=next();return 0;
+        if(flags!=64||u->dh)return 3;
+        u->rootdir=1;u->root_index=0;*out=u->dh=next();return 0;
     }
     if(!resolve(s,path))return 3;
     unsigned p=path[0]-'0';
     if(readonly(p)&&flags!=64&&flags!=1)return 3;
+    // libntfs keeps one file and directory cursor per volume. FatFs
+    // provides its own object locks including aliases and case variants.
+    if(is_nt(p)&&using_volume(u==&desktop?&remote:&desktop,p))return 4;
     if(flags==64){
-        if(dh)return 4;
-        dp=p;
-        int r=is_nt(dp)?nt_open(p-2,path+2,flags):code(f_opendir(&dir,path));
-        if(!r)*out=dh=next();
+        if(u->dh)return 4;
+        u->dp=p;
+        int r=is_nt(u->dp)?nt_open(p-2,path+2,flags):code(f_opendir(&u->dir,path));
+        if(!r)*out=u->dh=next();
         return r;
     }
-    if(fh||mount_root(s))return 4;
+    if(u->fh||mount_root(s))return 4;
     if(!(flags&3)||flags&~63||((flags&60)&&!(flags&2))||
        ((flags&32)&&!(flags&8)))return 8;
-    fp=p;
+    u->fp=p;
     if(is_nt(p)){
         int r=nt_open(p-2,path+2,flags);
-        if(!r){access_mode=flags;*out=fh=next();}
+        if(!r){u->access_mode=flags;*out=u->fh=next();}
         return r;
     }
     BYTE mode=flags&3;
     if(flags&32)mode|=FA_CREATE_NEW;
     else if(flags&8)mode|=(flags&16)?FA_CREATE_ALWAYS:FA_OPEN_ALWAYS;
-    FRESULT r=f_open(&file,path,mode);
+    FRESULT r=f_open(&u->file,path,mode);
     if(r)return code(r);
-    if((flags&16)&&!(flags&8)&&(r=f_truncate(&file))){f_close(&file);return code(r);}
-    access_mode=flags;
-    *out=fh=next();
+    if((flags&16)&&!(flags&8)&&(r=f_truncate(&u->file))){f_close(&u->file);return code(r);}
+    u->access_mode=flags;
+    *out=u->fh=next();
+    return 0;
+}
+int ws_open(const char *s,unsigned flags,unsigned *out){return open_handle(&desktop,s,flags,out);}
+int ws_remote_open(const char *s,unsigned flags,unsigned *out){return open_handle(&remote,s,flags,out);}
+// Check the entire remaining range before issuing a partial operation.
+// In particular, never write the prefix of a FAT32 request crossing 4 GiB.
+static int transfer(Client *u,unsigned h,int write,uint64_t pos,uint8_t *b,unsigned n,unsigned *done){
+    *done=0;
+    if(!h||h!=u->fh||!(u->access_mode&(write?2:1)))return 3;
+    if(write&&readonly(u->fp))return 3;
+    unsigned part=u==&remote&&n>32768?32768:n;
+    if(is_nt(u->fp))return nt_io(u->fp-2,write,pos,b,n,part,done);
+    if(write&&(u->access_mode&4))pos=f_size(&u->file);
+    if(!write && pos>=f_size(&u->file))return 1;
+    // No sparse writes or exposure of uninitialized clusters.
+    if(pos>f_size(&u->file)||n>UINT64_MAX-pos||(write&&u->file.obj.fs->fs_type!=FS_EXFAT&&(pos>UINT32_MAX||n>UINT32_MAX-pos)))return 4;
+    if(pos!=f_tell(&u->file)&&f_lseek(&u->file,(FSIZE_t)pos))return 4;
+    if(!write)return code(f_read(&u->file,b,part,done));
+    if(f_write(&u->file,b,part,done)||*done!=part)return 4;
     return 0;
 }
 int ws_io(unsigned h,int write,uint64_t pos,uint8_t *b,unsigned n,unsigned *done){
-    *done=0;
-    if(!h||h!=fh||!(access_mode&(write?2:1)))return 3;
-    if(write&&readonly(fp))return 3;
-    if(is_nt(fp))return nt_io(fp-2,write,pos,b,n,done);
-    if(write&&(access_mode&4))pos=f_size(&file);
-    if(!write && pos>=f_size(&file))return 1;
-    // No sparse writes or exposure of uninitialized clusters.
-    if(pos>f_size(&file)||n>UINT64_MAX-pos||(write&&file.obj.fs->fs_type!=FS_EXFAT&&(pos>UINT32_MAX||n>UINT32_MAX-pos)))return 4;
-    if(pos!=f_tell(&file)&&f_lseek(&file,(FSIZE_t)pos))return 4;
-    if(!write)return code(f_read(&file,b,n,done));
-    if(f_write(&file,b,n,done)||*done!=n)return 4;
-    return 0;
+    return transfer(&desktop,h,write,pos,b,n,done);
+}
+int ws_remote_io(unsigned h,int write,uint64_t pos,uint8_t *b,unsigned n,unsigned *done){
+    return transfer(&remote,h,write,pos,b,n,done);
 }
 static void attrs(FILINFO *f,unsigned *a){
     a[0]=(unsigned)f->fsize;a[2]=(unsigned)(f->fsize>>32);
     a[1]=f->fattrib&AM_DIR?0040755:0100644;
     if(f->fattrib&AM_RDO)a[1]&=~0222u;
 }
-int ws_stat(const char *s,unsigned h,unsigned *a){
+static int stat_handle(Client *u,const char *s,unsigned h,unsigned *a){
     a[2]=0;
     if(h){
-        if(h==fh&&is_nt(fp)){
-            int r=nt_stat(fp-2,NULL,a);
-            if(!r&&readonly(fp))a[1]&=~0222u;
+        if(h==u->fh&&is_nt(u->fp)){
+            int r=nt_stat(u->fp-2,NULL,a);
+            if(!r&&readonly(u->fp))a[1]&=~0222u;
             return r;
         }
-        if(h==fh){a[0]=(unsigned)f_size(&file);a[2]=(unsigned)(f_size(&file)>>32);a[1]=readonly(fp)?0100444:0100644;return 0;}
-        if(h==dh){a[0]=0;a[1]=!rootdir&&readonly(dp)?0040555:0040755;return 0;}
+        if(h==u->fh){a[0]=(unsigned)f_size(&u->file);a[2]=(unsigned)(f_size(&u->file)>>32);a[1]=readonly(u->fp)?0100444:0100644;return 0;}
+        if(h==u->dh){a[0]=0;a[1]=!u->rootdir&&readonly(u->dp)?0040555:0040755;return 0;}
         return 4;
     }
     if(!s)return 3;
@@ -242,12 +281,14 @@ int ws_stat(const char *s,unsigned h,unsigned *a){
     if(!r){if(!is_nt(p))attrs(&f,a);if(readonly(p))a[1]&=~0222u;}
     return r;
 }
-int ws_next(unsigned h,char *name,unsigned *a){
+int ws_stat(const char *s,unsigned h,unsigned *a){return stat_handle(&desktop,s,h,a);}
+int ws_remote_stat(const char *s,unsigned h,unsigned *a){return stat_handle(&remote,s,h,a);}
+static int list_next(Client *u,unsigned h,char *name,unsigned *a){
     a[2]=0;
-    if(!h||dh!=h)return 4;
-    if(rootdir){
-        while(root_index<FF_VOLUMES){
-            unsigned i=root_index++;
+    if(!h||u->dh!=h)return 4;
+    if(u->rootdir){
+        while(u->root_index<FF_VOLUMES){
+            unsigned i=u->root_index++;
             if(i>=2){
                 if(!usb_ready[i-2])continue;
                 strcpy(name,usb_name[i-2]+1);a[0]=0;a[1]=readonly(i)?0040555:0040755;return 0;
@@ -258,25 +299,28 @@ int ws_next(unsigned h,char *name,unsigned *a){
         return 1;
     }
     FILINFO f;
-    if(is_nt(dp)){
-        int r=nt_next(dp-2,name,a);
-        if(!r&&readonly(dp))a[1]&=~0222u;
+    if(is_nt(u->dp)){
+        int r=nt_next(u->dp-2,name,a);
+        if(!r&&readonly(u->dp))a[1]&=~0222u;
         return r;
     }
-    int r=code(f_readdir(&dir,&f));
+    int r=code(f_readdir(&u->dir,&f));
     if(r)return r;
     if(!f.fname[0])return 1;
     attrs(&f,a);
-    if(readonly(dp))a[1]&=~0222u;
+    if(readonly(u->dp))a[1]&=~0222u;
     unsigned i=0;
     do{name[i]=f.fname[i];}while(f.fname[i++]&&i<256);
     return 0;
 }
+int ws_next(unsigned h,char *name,unsigned *a){return list_next(&desktop,h,name,a);}
+int ws_remote_next(unsigned h,char *name,unsigned *a){return list_next(&remote,h,name,a);}
 int ws_change(unsigned op,const char *s,const char *to){
     char path[520],dest[520];
     if(!resolve(s,path)||mount_root(s))return 3;
     unsigned p=path[0]-'0';
     if(readonly(p))return 3;
+    if(is_nt(p)&&volume_busy(p))return 4;
     if(op==18&&(!to||!resolve(to,dest)||mount_root(to)||dest[0]!=path[0]))return 3;
     changes[p]++;
     if(is_nt(p))return nt_change(p-2,op,path+2,op==18?dest+2:NULL);

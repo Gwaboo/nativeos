@@ -10,6 +10,7 @@ static void power_prompt(int action){
     desk.menu=desk.drag=0;
     power_dialog.request=action;power_dialog.apply=0;power_dialog.error=NULL;
 }
+extern int ws_all_idle(void);
 static void power_confirm(void){
     int request=power_dialog.request;
     if(!power_dialog.apply||power_dialog.error){power_prompt(POWER_NONE);return;}
@@ -17,7 +18,7 @@ static void power_confirm(void){
         power_prompt(POWER_NONE);nav_open(APP_NOTEPAD);return;
     }
     power_dialog.apply=0;
-    if(!ws_idle())power_dialog.error="A file transfer is active. Try again when it finishes.";
+    if(!ws_all_idle())power_dialog.error="A file transfer is active. Try again when it finishes.";
     else power_dialog.error=ui_power(request==POWER_OFF);
     if(!power_dialog.error)power_prompt(POWER_NONE);
 }

@@ -42,6 +42,9 @@ static void power_cases(void){
     menu_power(0);opened=1;key_event(HID_TAB,0);key_event(HID_ENTER,0);
     assert(power_dialog.error&&power_calls==2);opened=0;
     key_event(HID_ENTER,0);assert(!power_dialog.request);
+    menu_power(1);remote_opened=1;key_event(HID_TAB,0);key_event(HID_ENTER,0);
+    assert(ws_idle()&&power_dialog.error&&power_calls==2);remote_opened=0;
+    key_event(HID_ENTER,0);assert(!power_dialog.request);
     pad.dirty=1;menu_power(1);key_event(HID_TAB,0);key_event(HID_SPACE,0);
     assert(power_calls==2&&pad.dirty&&foreground()==APP_NOTEPAD&&!power_dialog.request);
     pad.dirty=0;win_action(APP_NOTEPAD,WIN_CLOSE);

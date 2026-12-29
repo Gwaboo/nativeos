@@ -3,6 +3,7 @@ use super::*;
 unsafe extern "C" {
     fn lab_speed_ack(state: *mut u32, until: *mut u64) -> i32;
     fn lab_sample(mode: u32, values: *mut u64, first: i32) -> i32;
+    fn lab_sample_cancel();
     fn lab_frequency(request: u32, state: *mut u32) -> i32;
     fn lab_telemetry(mode: u32, values: *mut u64, brand: *mut u8) -> i32;
 }
@@ -44,10 +45,18 @@ pub(super) fn ns(ticks: u64, hz: u64) -> u64 {
 
 // The sole executor polls again after servicing network and device events.
 async fn timed(mode: u32, values: &mut [u64; 13]) -> i32 {
-    let mut first = true;
+    struct Measurement(bool);
+    impl Drop for Measurement {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe { lab_sample_cancel() };
+            }
+        }
+    }
+    let mut active = Measurement(false);
     core::future::poll_fn(|_| {
-        let n = unsafe { lab_sample(mode, values.as_mut_ptr(), first as i32) };
-        first = false;
+        let n = unsafe { lab_sample(mode, values.as_mut_ptr(), (!active.0) as i32) };
+        active.0 = n < 0;
         if n < 0 { core::task::Poll::Pending } else { core::task::Poll::Ready(n) }
     }).await
 }
@@ -99,6 +108,7 @@ pub async fn answer(cmd: Command, out: &mut Reply) -> fmt::Result {
         Command::Cpu => 0,
         Command::Temp => 1,
         Command::Limits => 3,
+        Command::IrqLatency => 4,
         _ => 2,
     };
     let mut values = [0u64; 13];
@@ -202,6 +212,25 @@ pub async fn answer(cmd: Command, out: &mut Reply) -> fmt::Result {
             writeln!(out, "TjMax {} C\r", v[0])?;
             sensor(out, "Boot core", v[1], v[0])?;
             sensor(out, "Package", v[2], v[0])
+        }
+        Command::IrqLatency => {
+            if v[2] == 0 {
+                return out.write_str("No timer IRQs observed during halt.\r\n");
+            }
+            writeln!(
+                out,
+                "Core 0 | timer IRQ to foreground after halt | {} samples in {} us\r",
+                v[2], v[12]
+            )?;
+            writeln!(
+                out,
+                "Median {} ticks ({} ns) | p99 {} ticks ({} ns) | max {} ticks ({} ns)\r",
+                v[3], ns(v[3], v[0]), v[4], ns(v[4], v[0]), v[5], ns(v[5], v[0])
+            )?;
+            if v[9] != 0 {
+                writeln!(out, "SMIs during sample {}\r", v[10])?;
+            }
+            Ok(())
         }
         _ => {
             let us = ns(v[1], v[0]) / 1000;

@@ -1,4 +1,4 @@
-// Local text documents. Never hold the single filesystem handle between events.
+// Local text documents. Never hold a local file handle between events.
 enum { NOTE_CAP=8192, NOTE_SAVE=1, NOTE_DISCARD, NOTE_NEW, NOTE_HELP };
 static struct {
     char text[NOTE_CAP+1],saved[NOTE_CAP+1],path[PATH_CAP],name[PATH_CAP],status[96];

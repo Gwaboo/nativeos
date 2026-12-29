@@ -10,6 +10,8 @@ static UINT32 bsp_vectors[256][4] __attribute__((aligned(16)));
 static UINT32 ap_vectors[3][256][4] __attribute__((aligned(16)));
 static TablePtr native_table,firmware_table;
 volatile UINT32 device_pending,irq_waiting;
+volatile UINT64 irq_stamp;
+static uint32_t irq_sleep_state=IRQ_SLEEP;
 volatile UINT64 foreground_irqs;
 static UINT64 naps,nap_ticks,empty_waits;
 extern void worker_vector(void),wifi_vector(void),audio_vector(void),usb_vector(void),nv_vector(void),clock_vector(void),ether_vector(void),other_vector(void),spurious_vector(void);
@@ -76,8 +78,15 @@ static int clock_sleep(UINT64 start,UINT64 delay){
     // Recheck after programming, with interrupts still masked.
     if(!clock_armed(when))when=clock_until(now,when);
     if(tick_before(ordered_time(),when)){
-        irq_waiting=1;
+        irq_waiting=irq_sleep_state;
         __asm__ volatile("sti;hlt;cli":::"memory");
+        // IF is clear until the pair is consumed. A pure device wake
+        // cannot reuse a timestamp from a previous halt.
+        if(__builtin_expect(irq_waiting==IRQ_STAMPED,0)){
+            uint64_t resumed=ordered_time();
+            store_gap(&timed_sample.late,resumed-irq_stamp);
+            if(timed_sample.late.count==GAP_SAMPLES)irq_sleep_state=IRQ_SLEEP;
+        }
         irq_waiting=0;
         slept=1;
     }

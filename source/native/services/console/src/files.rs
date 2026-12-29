@@ -3,12 +3,12 @@ use super::*;
 type Res<T> = Result<T, u32>;
 unsafe extern "C" {
     fn ws_ready() -> i32;
-    fn ws_open(p: *const u8, flags: u32, handle: *mut u32) -> u32;
-    fn ws_close(h: u32) -> u32;
-    fn ws_end();
-    fn ws_stat(p: *const u8, h: u32, a: *mut u32) -> u32;
-    fn ws_next(h: u32, name: *mut u8, a: *mut u32) -> u32;
-    fn ws_io(h: u32, write: i32, pos: u64, b: *mut u8, len: u32, done: *mut u32) -> u32;
+    fn ws_remote_open(p: *const u8, flags: u32, handle: *mut u32) -> u32;
+    fn ws_remote_close(h: u32) -> u32;
+    fn ws_remote_end();
+    fn ws_remote_stat(p: *const u8, h: u32, a: *mut u32) -> u32;
+    fn ws_remote_next(h: u32, name: *mut u8, a: *mut u32) -> u32;
+    fn ws_remote_io(h: u32, write: i32, pos: u64, b: *mut u8, len: u32, done: *mut u32) -> u32;
     fn ws_change(op: u32, p: *const u8, to: *const u8) -> u32;
 }
 pub fn ready() -> bool {
@@ -17,7 +17,7 @@ pub fn ready() -> bool {
 struct Cleanup;
 impl Drop for Cleanup {
     fn drop(&mut self) {
-        unsafe { ws_end() }
+        unsafe { ws_remote_end() }
     }
 }
 fn check(r: u32) -> Res<()> {
@@ -71,28 +71,36 @@ impl Path {
     }
     fn open(&self, flags: u32) -> Res<u32> {
         let mut h = 0;
-        check(unsafe { ws_open(self.ptr(), flags, &mut h) })?;
+        check(unsafe { ws_remote_open(self.ptr(), flags, &mut h) })?;
         Ok(h)
     }
     fn stat(&self) -> Res<[u32; 3]> {
         let mut a = [0; 3];
-        check(unsafe { ws_stat(self.ptr(), 0, a.as_mut_ptr()) })?;
+        check(unsafe { ws_remote_stat(self.ptr(), 0, a.as_mut_ptr()) })?;
         Ok(a)
     }
 }
 // Share one budget across each command, including filtered directory entries.
 // Hand the executor a turn after 32 KiB or at most eight small operations.
 // Buffered work remains runnable until the next poll, so no idle wait is needed.
+const FILE_TURN: usize = 32 * 1024;
 struct Batch<'a> {
     runnable: &'a core::cell::Cell<bool>,
     bytes: usize,
 }
 impl Batch<'_> {
+    async fn reserve(&mut self, bytes: usize) {
+        if self.bytes != 0 && bytes > FILE_TURN - self.bytes {
+            self.yield_turn().await;
+        }
+    }
     async fn charge(&mut self, bytes: usize) {
         self.bytes += bytes.max(4096);
-        if self.bytes < 32768 {
-            return;
+        if self.bytes >= FILE_TURN {
+            self.yield_turn().await;
         }
+    }
+    async fn yield_turn(&mut self) {
         self.bytes = 0;
         poll_fn(|_| {
             if self.runnable.replace(!self.runnable.get()) {
@@ -106,7 +114,7 @@ impl Batch<'_> {
 async fn next(h: u32, name: &mut [u8; 256], batch: &mut Batch<'_>) -> Res<(usize, [u32; 3])> {
     let mut a = [0; 3];
     loop {
-        check(unsafe { ws_next(h, name.as_mut_ptr(), a.as_mut_ptr()) })?;
+        check(unsafe { ws_remote_next(h, name.as_mut_ptr(), a.as_mut_ptr()) })?;
         let n = name.iter().position(|&x| x == 0).ok_or(4u32)?;
         if component(&name[..n]) {
             return Ok((n, a));
@@ -116,12 +124,28 @@ async fn next(h: u32, name: &mut [u8; 256], batch: &mut Batch<'_>) -> Res<(usize
 }
 fn read(h: u32, pos: u64, b: &mut [u8]) -> Res<usize> {
     let mut n = 0;
-    check(unsafe { ws_io(h, 0, pos, b.as_mut_ptr(), b.len() as u32, &mut n) })?;
+    check(unsafe { ws_remote_io(h, 0, pos, b.as_mut_ptr(), b.len() as u32, &mut n) })?;
     Ok(n as usize)
 }
-fn save(h: u32, pos: u64, b: &[u8]) -> Res<()> {
-    let mut n = 0;
-    check(unsafe { ws_io(h, 1, pos, b.as_ptr() as *mut u8, b.len() as u32, &mut n) })
+// Keep the original packet pinned. Each call validates the entire remaining
+// range and completes at most one turn. No FatFs frame survives the yield.
+async fn save(h: u32, mut pos: u64, mut b: &[u8], batch: &mut Batch<'_>) -> Res<()> {
+    batch.reserve(b.len()).await;
+    loop {
+        let mut n = 0;
+        check(unsafe { ws_remote_io(h, 1, pos, b.as_ptr() as *mut u8, b.len() as u32, &mut n) })?;
+        let done = n as usize;
+        if done != b.len().min(FILE_TURN) {
+            return Err(4);
+        }
+        if done == b.len() {
+            return Ok(());
+        }
+        b = &b[done..];
+        // Append ignores the caller's offset. All other offsets were range checked.
+        pos = pos.wrapping_add(n.into());
+        batch.yield_turn().await;
+    }
 }
 fn problem(r: u32) -> &'static str {
     match r {
@@ -142,11 +166,11 @@ pub async fn cli(line: &[u8], o: &mut Reply, runnable: &core::cell::Cell<bool>) 
         if !ready() {
             return Err(4);
         }
+        let mut batch = Batch { runnable, bytes: 0 };
         match cmd {
             "ls" => {
                 let h = Path::new(arg.as_bytes())?.open(64)?;
                 let mut name = [0; 256];
-                let mut batch = Batch { runnable, bytes: 0 };
                 loop {
                     match next(h, &mut name, &mut batch).await {
                         Ok((n, a)) => {
@@ -197,8 +221,8 @@ pub async fn cli(line: &[u8], o: &mut Reply, runnable: &core::cell::Cell<bool>) 
             "write" | "save" => {
                 let (path, text) = arg.split_once(' ').ok_or(5u32)?;
                 let h = Path::new(path.as_bytes())?.open(2 | 8 | 16)?;
-                save(h, 0, text.as_bytes())?;
-                check(unsafe { ws_close(h) })?;
+                save(h, 0, text.as_bytes(), &mut batch).await?;
+                check(unsafe { ws_remote_close(h) })?;
                 let _ = writeln!(o, "Saved {} bytes\r", text.len());
             }
             _ => return Err(8),
@@ -261,7 +285,7 @@ impl<'a> Packet<'a> {
     }
 }
 // Responses contain one bounded name or up to 32 KiB of file data.
-struct Out([u8; 32768 + 64], usize);
+struct Out([u8; FILE_TURN + 64], usize);
 impl Out {
     fn put(&mut self, b: &[u8]) {
         self.0[self.1..self.1 + b.len()].copy_from_slice(b);
@@ -322,13 +346,14 @@ async fn process(op: u8, id: u32, mut p: Packet<'_>, o: &mut Out, batch: &mut Ba
         4 => {
             let h = p.handle()?;
             p.end()?;
-            return Err(unsafe { ws_close(h) });
+            return Err(unsafe { ws_remote_close(h) });
         }
         5 => {
             let h = p.handle()?;
             let pos = p.offset()?;
-            let n = (p.u32()? as usize).min(32768);
+            let n = (p.u32()? as usize).min(FILE_TURN);
             p.end()?;
+            batch.reserve(n).await;
             let got = read(h, pos, &mut o.0[13..13 + n])?;
             o.start(103, id);
             o.word(got as u32);
@@ -339,7 +364,7 @@ async fn process(op: u8, id: u32, mut p: Packet<'_>, o: &mut Out, batch: &mut Ba
             let pos = p.offset()?;
             let b = p.string()?;
             p.end()?;
-            save(h, pos, b)?;
+            save(h, pos, b, batch).await?;
             return Err(0);
         }
         7 | 17 => {
@@ -352,7 +377,7 @@ async fn process(op: u8, id: u32, mut p: Packet<'_>, o: &mut Out, batch: &mut Ba
             let h = p.handle()?;
             p.end()?;
             let mut a = [0; 3];
-            check(unsafe { ws_stat(core::ptr::null(), h, a.as_mut_ptr()) })?;
+            check(unsafe { ws_remote_stat(core::ptr::null(), h, a.as_mut_ptr()) })?;
             o.start(105, id);
             o.attrs(a)
         }
@@ -394,7 +419,7 @@ pub async fn run<T: Behavior>(
 ) -> Result<(), TransportError<T>> {
     let _cleanup = Cleanup;
     let mut b = [0; 131072];
-    let mut o = Out([0; 32768 + 64], 0);
+    let mut o = Out([0; FILE_TURN + 64], 0);
     let mut initialized = false;
     let mut batch = Batch { runnable, bytes: 0 };
     loop {

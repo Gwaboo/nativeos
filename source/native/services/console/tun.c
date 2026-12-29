@@ -39,8 +39,14 @@ void lab_transport(uint64_t (*step)(void *),void *arg){
  progress_step=step;progress_arg=arg;
 }
 static unsigned directory_reads;
+#ifdef CHECK_DIRECTORY_BATCH
+static void file_turn(void);
+#endif
 void lab_service(void){
  assert(progress_step);directory_reads=0;
+#ifdef CHECK_DIRECTORY_BATCH
+ file_turn();
+#endif
  if(rx_check==FORCE_BORROW)test_progress();
  else if(rx_check==RX_FORWARDED){
   rx_check=RX_VERIFIED;
@@ -48,10 +54,75 @@ void lab_service(void){
  }
 }
 #ifdef CHECK_DIRECTORY_BATCH
-extern int __real_ws_next(unsigned,char *,unsigned *);
-int __wrap_ws_next(unsigned h,char *name,unsigned *attrs){
+extern int __real_ws_remote_next(unsigned,char *,unsigned *);
+int __wrap_ws_remote_next(unsigned h,char *name,unsigned *attrs){
  assert(++directory_reads<=8);
- return __real_ws_next(h,name,attrs);
+ return __real_ws_remote_next(h,name,attrs);
+}
+extern int __real_ws_remote_io(unsigned,int,uint64_t,uint8_t*,unsigned,unsigned*);
+extern int ws_idle(void),ws_all_idle(void),ws_open(const char*,unsigned,unsigned*);
+extern int ws_close(unsigned),ws_remote_close(unsigned),ws_next(unsigned,char*,unsigned*);
+extern int ws_io(unsigned,int,uint64_t,uint8_t*,unsigned,unsigned*);
+extern int ws_change(unsigned,const char*,const char*);
+extern int ws_remote_open(const char *,unsigned,unsigned*);
+extern int ws_usb_eject(unsigned),ws_usb_mount(unsigned),ws_remote_stat(const char*,unsigned,unsigned*);
+extern void ws_remote_end(void),ws_usb_remove(unsigned);
+// Exercise the real FatFs lock table, stale IDs, peer cleanup and the
+// single-cursor NTFS adapter on disposable images before starting SSH.
+static void client_guards(void){
+ unsigned h=0,k=0,d=0,e=0,n=0,a[3];
+ uint8_t data[16]={17,23,42};
+ char name[256];
+ assert(ws_all_idle()&&!ws_remote_open("/workspace/busy.txt",26,&h));
+ assert(!ws_all_idle()&&ws_idle()&&ws_close(h));
+ assert(ws_open("/workspace/BUSY.TXT",1,&k)&&ws_open("/workspace/busy.txt",26,&k));
+ assert(ws_change(18,"/workspace/BUSY.TXT","/workspace/collision.txt"));
+ assert(ws_change(13,"/workspace/busy.txt",NULL));
+ assert(!ws_open("/workspace/other.txt",26,&k)&&ws_remote_close(k));
+ assert(ws_remote_stat(NULL,k,a)&&__real_ws_remote_io(k,1,0,data,3,&n));
+ assert(!ws_io(k,1,0,data,3,&n)&&n==3);
+ assert(!ws_open("/",64,&d)&&!ws_remote_open("/",64,&e));
+ assert(!ws_next(d,name,a)&&!strcmp(name,"workspace"));
+ assert(!__real_ws_remote_next(e,name,a)&&!strcmp(name,"workspace"));
+ ws_remote_end();
+ assert(!ws_next(d,name,a)&&!strcmp(name,"efi")&&!ws_close(d));
+ assert(!ws_close(k)&&ws_all_idle()&&ws_remote_close(h));
+ assert(!ws_change(13,"/workspace/busy.txt",NULL)&&!ws_change(13,"/workspace/other.txt",NULL));
+ assert(!ws_remote_open("/usb3/sample.txt",1,&h)&&ws_open("/usb3/sample.txt",1,&k));
+ assert(ws_change(18,"/usb3/sample.txt","/usb3/other.txt"));
+ assert(!ws_open("/usb2/sample.txt",1,&k)&&!ws_close(k)&&!ws_remote_close(h));
+ assert(!ws_remote_open("/usb2/sample.txt",1,&h)&&!ws_open("/usb2",64,&d));
+ assert(!ws_usb_eject(1));
+ ws_usb_remove(1);
+ assert(ws_all_idle()&&ws_usb_mount(1));
+ assert(ws_next(d,name,a)&&ws_remote_close(h)&&__real_ws_remote_io(h,0,0,data,1,&n));
+ fprintf(stderr,"PASS file owner isolation, FAT aliases, rename locks, NTFS exclusion, cancellation and media removal\n");
+}
+static unsigned work_bytes,mid_write,interleaved;
+int __wrap_ws_remote_io(unsigned h,int wr,uint64_t pos,uint8_t *buf,unsigned n,unsigned *done){
+ assert(!mid_write);
+ int rc=__real_ws_remote_io(h,wr,pos,buf,n,done);
+ if(!rc){
+  work_bytes+=*done;
+  assert(work_bytes<=32768);
+  if(wr&&n>*done)mid_write=h;
+ }
+ return rc;
+}
+static void file_turn(void){
+ work_bytes=0;
+ if(!mid_write)return;
+ unsigned h,d,a[3],count;
+ char name[256];
+ uint8_t data[16];
+ assert(!servicing&&ws_idle()&&!ws_all_idle()&&ws_close(mid_write));
+ assert(!ws_open("/workspace",64,&d)&&!ws_next(d,name,a));
+ assert(!ws_open("/workspace/local.txt",1,&h));
+ assert(ws_remote_close(h)&&ws_remote_close(d));
+ assert(!ws_io(h,0,0,data,sizeof data,&count)&&count==13&&!memcmp(data,"removable-one",13));
+ assert(!ws_close(h)&&!ws_close(d)&&ws_idle()&&!ws_all_idle());
+ mid_write=0;
+ if(!interleaved++)fprintf(stderr,"PASS desktop file and directory work between chunks of one SFTP packet\n");
 }
 #endif
 // The isolated console fixture has only a TUN device and no Wi-Fi radio.
@@ -147,6 +218,9 @@ int main(void){
  if(getenv("LAB_TEST_WORKSPACE"))assert(ws_mount());
  extern int ws_usb_mount(unsigned);
  if(getenv("LAB_TEST_USB"))for(unsigned i=0;i<7;i++)assert(ws_usb_mount(i));
+#ifdef CHECK_DIRECTORY_BATCH
+ client_guards();
+#endif
  console_active=1;
  console_run(0xc0000202,keys,seed);
  return 1;
@@ -239,9 +313,14 @@ int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *name){
  return 1;
 }
 
+void lab_sample_cancel(void){}
 int lab_sample(unsigned mode,uint64_t *v,int first){
- assert(mode==2||mode==3);
+ assert(mode==2||mode==3||mode==4);
  if(first){test_progress();return -1;}
+ if(mode==4){
+  v[0]=2500000000ULL;v[2]=945;v[3]=500;v[4]=1550;v[5]=1830;v[12]=100001;
+  return 965;
+ }
  if(!lab_telemetry(mode,v,NULL))return 0;
  v[12]=mode==3?10000:100000;
  return mode==3?100:997;

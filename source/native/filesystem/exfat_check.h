@@ -84,7 +84,7 @@ static int audit_chain(Audit *a,unsigned c,uint64_t bytes,unsigned contiguous,in
 }
 int ws_audit(unsigned i,unsigned *out){
     if(i>=USB_MOUNTS||!usb_ready[i]||media[i].nt||media[i].dirty||
-       (fh&&fp==i+2)||(dh&&!rootdir&&dp==i+2))return 0;
+       volume_busy(i+2))return 0;
     FATFS *v=usb_fs+i;
     if(v->fs_type!=FS_EXFAT||v->n_fatent<3||v->n_fatent>134217730||v->wflag)return 0;
     unsigned bits=v->n_fatent-2,sectors=(bits+4095)/4096;

@@ -1,10 +1,27 @@
-# 64-bit interrupt stubs. Only counters and EOI. Network, screen and
-# storage always stay outside interrupt context.
+# 64-bit interrupt stubs. Network, screen and storage stay in the foreground.
+#include "vectors.h"
 .text
 .globl wifi_vector,audio_vector,usb_vector,nv_vector,clock_vector,ether_vector,other_vector,spurious_vector
 clock_vector:
+    cmpl $IRQ_MEASURE,irq_waiting(%rip)
+    je .Lmeasure
     incq clock_irqs(%rip)
     jmp .Leoi
+.Lmeasure:
+    # Reuse the normal EOI saves. Capture only the first timer in this
+    # halt window, even when it preempts another interrupt handler.
+    push %rax
+    push %rdx
+    lfence
+    rdtsc
+    lfence
+    shlq $32,%rdx
+    orq %rdx,%rax
+    movq %rax,irq_stamp(%rip)
+    movl $IRQ_STAMPED,irq_waiting(%rip)
+    incq clock_irqs(%rip)
+    push %rcx
+    jmp .Lack
 # Device vectors share one priority class. Keep their in-service bit
 # until IF is clear again. Only the higher clock class may nest here.
 .macro device name
@@ -55,8 +72,9 @@ other_vector:
     incq other_irqs(%rip)
 .Leoi:
     push %rax
-    push %rcx
     push %rdx
+    push %rcx
+.Lack:
     xorl %eax,%eax
     cmpl $0,irq_x2(%rip)
     je .Lmmio
@@ -68,8 +86,8 @@ other_vector:
     movl $0xfee000b0,%ecx
     movl %eax,(%rcx)
 .Ldone:
-    pop %rdx
     pop %rcx
+    pop %rdx
     pop %rax
 spurious_vector:
     iretq

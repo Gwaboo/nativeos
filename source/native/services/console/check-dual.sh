@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'if [ -n "${srv:-}" ]; then kill "$srv" 2>/dev/null || true; fi; rm -rf -- "$tmp"' EXIT
 bash ../../filesystem/ntfs/build.sh "$tmp/nt.o"
-gcc -Wall -O2 -DCHECK_DIRECTORY_BATCH -Wl,--wrap=ws_next tun.c ../../boot/stack.S "$tmp/nt.o" ../../filesystem/workspace.c ../../filesystem/fatfs/ff.c "${CARGO_TARGET_DIR:-../../build/cargo}/release/liblabconsole.a" -o "$tmp/server"
+gcc -Wall -O2 -DCHECK_DIRECTORY_BATCH -Wl,--wrap=ws_remote_next,--wrap=ws_remote_io tun.c ../../boot/stack.S "$tmp/nt.o" ../../filesystem/workspace.c ../../filesystem/fatfs/ff.c "${CARGO_TARGET_DIR:-../../build/cargo}/release/liblabconsole.a" -o "$tmp/server"
 cd "$tmp"
 for key in host good other; do ssh-keygen -q -t ed25519 -f "$key" -N ''; done
 python3 - <<'PY'
@@ -39,6 +39,7 @@ printf fixture > native.efi
 mcopy -i esp.img native.efi ::EFI/OptiPlexLab/Native.efi
 export LAB_TEST_WORKSPACE="$PWD/data.img" LAB_TEST_ESP="$PWD/esp.img"
 printf 'removable-one' >one.txt
+mcopy -i data.img one.txt ::workspace/local.txt
 printf 'removable-two' >two.txt
 truncate -s 32M one.img
 truncate -s 64M two.img
@@ -186,7 +187,7 @@ rm /workspace/tests/sub/file.bin
 rmdir /workspace/tests/sub
 bye
 BATCH
-timeout 30 sftp -F /dev/null -b batch -i good -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=hosts -P 2222 lab@192.0.2.2 | tee sftp-list
+timeout 30 sftp -B 98304 -F /dev/null -b batch -i good -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=hosts -P 2222 lab@192.0.2.2 | tee sftp-list
 check_list sftp-list
 echo 'PASS bounded SSH and SFTP directory listing, including skipped names'
 cmp one.txt first.txt

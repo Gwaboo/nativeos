@@ -3,6 +3,10 @@
 #ifndef NATIVE_VECTORS_H
 #define NATIVE_VECTORS_H
 #define VECTOR_CLOCK 0xf0
+// Only the boot CPU uses the wait state. Nonzero states mark an idle IRQ.
+#define IRQ_SLEEP 1
+#define IRQ_MEASURE 2
+#define IRQ_STAMPED 3
 #define VECTOR_WORKER 0xe6
 // The AP timer counter shares the monitored command line. A timer landing
 // between the final mailbox check and MWAIT also changes this line.

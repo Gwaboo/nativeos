@@ -1,5 +1,19 @@
+static FrameWork frame_work;
+static int live_frames,painting;
+static void desktop_present(int result){
+    painting=result<0;
+    if(painting)return;
+    panel_valid=result;
+    if(panel_valid)desk.presents++;else desk.errors++;
+}
+static void desktop_resume(void){
+    frame_work.cursor.wake=DISPLAY_WAKE();
+    desktop_present(present_continue(&frame_work,raster_span,1));
+}
 static void desktop_draw(void){
     if(!desk.showing)return;
+    if(painting){desk.dirty=1;return;}
+    frame_work.cursor=(StripCursor){.wake=DISPLAY_WAKE()};
     begin_frame();
     viewport=desktop_view;
     desktop_base();
@@ -16,9 +30,8 @@ static void desktop_draw(void){
         window_draw(id,b,top==id);
     }
     draw_popup();power_draw();viewport=(Damage){0};draw_pointer(&panel);
-    panel_valid=present_frame(!panel_valid,raster_span);
-    if(!panel_valid)desk.errors++;
     desk.dirty=0;
+    desktop_present(present_start(&frame_work,!panel_valid,raster_span,live_frames));
 }
 
 static void desktop_start(void){
@@ -54,6 +67,7 @@ static void dispatch_input(void){
 // No volume refresh, command execution or hardware programming here.
 // One frame per batch. Never bypass an event that needs the normal stack.
 static inline int desktop_progress(void){
+    if(painting){desktop_resume();return painting;}
     if(desk.head==desk.tail&&!paint_charts&&!about.next)return 0;
     if(!desk.showing||desk.requested||(desk.dispatching&&power_dialog.request))return 0;
     enum { INPUT_BATCH=8 };
@@ -71,9 +85,13 @@ static inline int desktop_progress(void){
     }
     if(repaint)desk.dirty=1;
     desk.borrowed=0;
-    return !budget&&desk.head!=desk.tail&&local_input(desk.queue[desk.head]);
+    return painting||(!budget&&desk.head!=desk.tail&&local_input(desk.queue[desk.head]));
 }
 static void desktop_tick(void){
+    if(painting){
+        desktop_resume();
+        if(painting)return;
+    }
     desk.dispatching=1;
     if(desk.requested){
         int r=desk.requested;desk.requested=0;
