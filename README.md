@@ -10,7 +10,7 @@ A lightweight desktop that boots through UEFI and runs directly on x86-64 PC har
 
 Press the Windows key to open Start. Browse drives in **Computer**, manage files in **Files**, edit text in **Notepad** or watch CPU and memory activity in **Monitor**. Open **Console** and type `help` for commands.
 
-The [event engine](source/native/core/ENGINE.md) runs the desktop and device events on core 0. You choose which worker cores run additional jobs. One-shot timers use CPU timestamps, with deadlines expressed in ticks or nanoseconds.
+The [event engine](source/native/core/ENGINE.md) runs the desktop and device events on core 0. You can also assign compute jobs and independent NVMe read queues to worker cores 1–3. One-shot timers use TSC deadlines in ticks; relative delays can be specified in ticks, nanoseconds, microseconds, milliseconds or seconds.
 
 ## Hardware
 

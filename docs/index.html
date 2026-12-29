@@ -101,7 +101,7 @@
         <p class="eyebrow">Bare metal</p>
         <h2 id="why-title">Why choose NativeOS?</h2>
         <p class="distinction">No host kernel. <span>No general-purpose scheduler.</span></p>
-        <p><a href="https://docs.kernel.org/scheduler/sched-design-CFS.html">Linux</a>, <a href="https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/always-preemptible-and-always-interruptible">Windows</a> and <a href="https://docs.oracle.com/cd/E36784_01/html/E36868/gen-51573.html">Unix</a> use a kernel to share CPU time. In NativeOS, core 0 runs the desktop and handles device events. You decide which cores run extra jobs.</p>
+        <p><a href="https://docs.kernel.org/scheduler/sched-design-CFS.html">Linux</a>, <a href="https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/always-preemptible-and-always-interruptible">Windows</a> and <a href="https://docs.oracle.com/cd/E36784_01/html/E36868/gen-51573.html">Unix</a> use a kernel to share CPU time. In NativeOS, core 0 runs the desktop and handles device events. You can also assign compute jobs and independent NVMe read queues to worker cores 1–3.</p>
       </div>
       <figure class="timing">
         <h3>One million timer checks</h3>
