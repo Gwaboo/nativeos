@@ -1,6 +1,5 @@
-// One suspended owner for the non-reentrant filesystem and control APIs.
-// The scheduler borrows this record only until it switches back. The first
-// probe can complete inline without saving registers or changing stacks.
+// A synchronous caller borrows its own stack record until completion.
+// A ready probe never needs a submission record or stack switch.
 typedef int (*IoStep)(void *,Engine *);
 typedef struct {
     IoStep step;
@@ -10,6 +9,9 @@ typedef struct {
 } IoRequest;
 static int (*io_park)(IoRequest *);
 static void (*io_checkpoint)(void *owner);
+static IoRequest *pending_io;
+void device_turn(void);
+#include "work.h"
 // Reuse hardware sequence numbers. No clock read or counter store per block.
 static inline void io_batch(void *owner,unsigned serial){
     if(!(serial&7)&&io_checkpoint)io_checkpoint(owner);
@@ -18,6 +20,7 @@ static inline int io_resume(IoRequest *r,Engine *e){
     return r->step(r->ctx,e);
 }
 static int io_await(IoStep step,void *ctx,void *owner,UINT64 cap){
+    if(io_busy(owner))return IO_FAILED;
     Engine e={ticks(),cap};
     int rc=step(ctx,&e);
     if(rc)return rc;
@@ -35,6 +38,7 @@ static int park_probe(Probe probe,void *ctx,void *owner,UINT64 end,UINT64 interv
     return io_park?io_park(&request):IO_FAILED;
 }
 static inline int io_probe(Probe probe,void *ctx,void *owner,UINT64 end,UINT64 interval){
+    if(io_busy(owner))return IO_FAILED;
     int rc=probe(ctx);
     return rc?rc:park_probe(probe,ctx,owner,end,interval);
 }
@@ -44,12 +48,13 @@ static int delay_step(void *ctx,Engine *e){
     if(left<e->delay)e->delay=left;
     return IO_PENDING;
 }
-static void io_delay(UINT64 delta){
+static void io_settle(void *owner,UINT64 delta){
     if(!delta)return;
     UINT64 due=ticks()+delta;
-    IoRequest request={delay_step,&due,NULL,delta,IO_PENDING};
+    IoRequest request={delay_step,&due,owner,delta,IO_PENDING};
     if(io_park)io_park(&request);
 }
+static inline void io_delay(UINT64 delta){io_settle(NULL,delta);}
 typedef struct {
     volatile void *ptr;
     UINT32 mask,want,bytes,value;
@@ -61,6 +66,7 @@ static int register_probe(void *ctx){
     return (r->value&r->mask)==r->want;
 }
 static inline int register_match(RegisterCheck *r,void *owner,UINT64 timeout,UINT64 step){
+    if(io_busy(owner))return 0;
     // A ready register pays one MMIO read and no clock read.
     int rc=register_probe(r);
     if(rc)return rc==IO_DONE;

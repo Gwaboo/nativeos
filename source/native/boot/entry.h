@@ -35,7 +35,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     // or hardware address holes as RAM consumed by Native.
     boot_pages=wall_pages+(canvas_bytes()+4095)/4096+sizeof(Area)/4096+
                (loaded?(loaded->ImageSize+4095)/4096:0)+(stack_top?2048:0)+
-               (nv.dma?5:0)+(speed_pages[2]?3:0);
+               (nv.dma?sizeof(*nv.dma)/4096:0)+(speed_pages[2]?3:0);
     EFI_MEMORY_DESCRIPTOR *map=NULL;
     UINTN bytes=0,k=0,ds=0;UINT32 ver=0;
     Print(L"Bare Metal " NATIVE_VERSION_W L" - handing off\r\n");

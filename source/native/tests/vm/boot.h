@@ -161,10 +161,86 @@ static int vm_captured(void *ctx){
     (void)ctx;
     return hd.captures?IO_DONE:IO_PENDING;
 }
+// The slow caller may resume only after the fast control task has run to
+// completion and a real read has retired on another queue. No wall-clock
+// performance assumption is needed for this ordering check.
+static IoTask vm_slow,vm_fast;
+static IoWork vm_disk;
+static unsigned vm_stage;
+static int vm_fast_done(void *unused){
+    (void)unused;
+    return vm_stage==2&&vm_disk.result==IO_DONE;
+}
+static void vm_slow_run(void){
+    volatile UINT64 cookie=0x681d3abae89f1a07ULL;
+    if(io_probe(vm_fast_done,NULL,&vm_slow,ticks()+hz,ticks_ms(5))!=IO_DONE||
+       cookie!=0x681d3abae89f1a07ULL||vm_fast.run||!pending_io)
+        stop("VM work ordering");
+    vm_stage=3;
+}
+static void vm_fast_run(void){
+    if(!vm_slow.wait||!pending_io||vm_stage++)stop("VM missing suspended task");
+    io_turn(&vm_fast);
+    if(!vm_slow.wait||vm_stage!=1)stop("VM control reentry");
+    io_delay(ticks_ms(1));
+    vm_stage=2;
+}
+static int vm_joined(void *unused){
+    (void)unused;
+    return vm_stage==3;
+}
+static int vm_wake_step(void *ctx,Engine *e){
+    (void)ctx;
+    if(!timer_at_ticks(e->now,&command_wake))stop("VM nested wake queue");
+    timer_dispatch(ticks());
+    return IO_DONE;
+}
+static void vm_parallel(void){
+    UINT32 id=nv_begin(READ_SECTOR,nv.vol.disk.first,1,NULL);
+    if(!id||!io_submit(&vm_disk,nv_step,&id,&nv)||
+       !task_start(&vm_fast,&vm_fast,vm_fast_run)||
+       !task_start(&vm_slow,&vm_slow,vm_slow_run))stop("VM submit tasks");
+    if(io_probe(vm_joined,NULL,&desk,ticks()+2*hz,ticks_ms(5))!=IO_DONE||
+       io_work||executing||pending_io||nv_io.lease.state!=DMA_FREE||
+       u16le(nv.dma->data+510)!=0xaa55||vm_fast.work.result!=IO_DONE||
+       vm_slow.work.result!=IO_DONE)stop("VM independent completions");
+    pages_put((UINTN)vm_fast.base);
+    pages_put((UINTN)vm_slow.base);
+    // A nested checkpoint can consume command_wake. Hand control back
+    // before the pending telemetry refresh or frame can run.
+    refresh_status=1;
+    timers.woke=0;
+    if(!io_submit(&vm_disk,vm_wake_step,NULL,&nv)||!engine_dispatch()||
+       !timers.woke||!refresh_status||io_work||timer_cancel(&command_wake))
+        stop("VM nested wake deferred behind refresh");
+    timers.woke=0;
+}
+// The real verifier must yield through Rust on the control stack and
+// reject this synthetic image before issuing any hardware command.
+static void vm_radio_check(void){
+    UINT64 before=available;
+    radio_image=(void *)(UINTN)pages_get(IWL_FW_PAGES,0);
+    if(!radio_image)stop("VM radio fixture");
+    zero(radio_image,IWL_SIZE);
+    if(!task_start(&radio_task,&wifi,wifi_install_scan))stop("VM radio submit");
+    unsigned turns=0;
+    while(radio_task.run&&turns++<IWL_SIZE/256+2){
+        Engine e={ticks(),hz};
+        io_advance(&e);
+        timer_dispatch(e.now);
+        if(radio_task.run&&(e.delay||!io_busy(&wifi)))stop("VM lost radio task");
+    }
+    if(turns!=(IWL_SIZE+255)/256||io_work||radio_image||wifi.verified||wifi.dma||
+       wifi.owned||available+IO_STACK_PAGES!=before)stop("VM invalid radio image");
+    pages_put((UINTN)radio_task.base);
+    radio_task=(IoTask){0};
+}
 static void vm_check(void){
     vm_irq_check();
     vm_timer_check();
     vm_suspend_check();
+    vm_parallel();
+    vm_radio_check();
     unsigned features=SIMD_SSE2;
     if(cpu_leaf(1,0).c&(1u<<28)){
         features|=SIMD_AVX;

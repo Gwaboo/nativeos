@@ -1,20 +1,42 @@
-// Driver bindings for the boot CPU. Direct calls keep this table-free.
+// The radio owns its RX ring until its entire command sequence finishes.
+// No stack or time read is needed when the radio is offline.
+static void radio_turn(UINT64 now,int foreground){
+    if(!wifi.scanning||radio_task.run||radio_closing||wifi_delay(now,1)||io_busy(&wifi))return;
+    if(!task_start(&radio_task,&wifi,wifi_service))
+        wifi_drain(now,foreground);
+}
+static inline UINT64 radio_window(UINT64 now,UINT64 delay){
+    return radio_task.run||radio_closing?delay:wifi_delay(now,delay);
+}
+// Driver bindings for the boot CPU.
 static int engine_dispatch(void){
     // A wake-only timer has no callback to rearm it. Give its owner
     // this turn before starting a frame. Idle may be skipped on RX,
     // so only a fresh wake can defer service, never the wake latch.
+    unsigned was_awake=timers.woke;
     int dispatched=timer_dispatch(ticks());
     if(dispatched==TIMER_WOKE)return 1;
-    audio_service();wifi_service();usb_service();
+    if(wifi.scanning)radio_turn(ticks(),1);
+    if(io_work){
+        Engine turn={ticks(),0};
+        io_advance(&turn);
+        if(!was_awake&&timers.woke)return 1;
+    }
+    audio_service();
+    if(!was_awake&&timers.woke)return 1;
+    usb_service();
+    if(!was_awake&&timers.woke)return 1;
     if(refresh_status){
         refresh_status=paint_charts=0;
         ui_update();
         desk.dirty=1;
+        if(!was_awake&&timers.woke)return 1;
     }else if(paint_charts){
         paint_charts=0;
         desk.dirty=1;
     }
     desktop_tick();
+    if(!was_awake&&timers.woke)return 1;
     // A callback may have become due ahead of the waiting command during
     // a device turn. Keep the limit of one callback batch per dispatch.
     if(!timers.head)return 0;
@@ -26,7 +48,8 @@ static int engine_dispatch(void){
 static UINT64 device_delay(UINT64 now,UINT64 delay,int reserve){
     delay=usb_window(now,delay,reserve);
     delay=audio_delay(now,delay);
-    return wifi_delay(now,delay);
+    delay=radio_window(now,delay);
+    return io_work?io_window(now,delay):delay;
 }
 static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
     if(timers.woke){timers.woke=0;return 0;}
@@ -115,8 +138,8 @@ uint32_t lab_irqs(uint64_t *v){
     return 4;
 }
 
-// No service below starts a second control transaction. The suspended
-// caller retains the filesystem, any open host transfer and its live stack.
+// The suspended caller retains the filesystem, any open host transfer
+// and its live stack. Background control must own independent resources.
 static int transport_ready(void){
     return transport_step&&!rx_held&&!session_ended&&bar;
 }
@@ -157,7 +180,10 @@ static void engine_progress(Engine *e,void *owner,unsigned backlog){
 static void benchmark_turn(void){
     static UINT64 next;
     UINT64 now=ticks();
-    if(next&&tick_before(now,next))return;
+    if(next&&tick_before(now,next)){
+        if(timers.head)timer_dispatch(now);
+        return;
+    }
     next=now+ticks_ms(1);
     Engine e={now,0};
     engine_progress(&e,NULL,usb_more);

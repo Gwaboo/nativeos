@@ -8,14 +8,21 @@ mod files;
 mod telemetry;
 mod wifi;
 
-// Reuse the SHA-256 implementation already linked by SSH. The caller
-// supplies a complete, readable buffer for the duration of this call.
+// The driver retains the private, immutable image until this call returns.
+// Yield between groups of four SHA-256 blocks, even on CPUs without SHA-NI.
 #[no_mangle]
 pub unsafe extern "C" fn firmware_sha256(data: *const u8, size: usize, expected: *const u8) -> i32 {
     use sha2::{Digest, Sha256};
-    let image = unsafe { core::slice::from_raw_parts(data, size) };
+    let mut image = unsafe { core::slice::from_raw_parts(data, size) };
     let digest = unsafe { core::slice::from_raw_parts(expected, 32) };
-    (Sha256::digest(image).as_slice() == digest) as i32
+    let mut hash = Sha256::new();
+    while image.len() > 256 {
+        hash.update(&image[..256]);
+        image = &image[256..];
+        unsafe { device_turn() };
+    }
+    hash.update(image);
+    (hash.finalize().as_slice() == digest) as i32
 }
 
 // A single-connection console. The C poller retains ownership of Ethernet,
@@ -42,6 +49,7 @@ use zssh::{
 };
 
 unsafe extern "C" {
+    fn device_turn();
     fn volume_space(index: u32, total: *mut u64, available: *mut u64) -> i32;
     fn lab_time() -> u64;
     // -1 means the lease or link ended. Each poll consumes at most one packet.

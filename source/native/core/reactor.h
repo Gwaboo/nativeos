@@ -1,14 +1,15 @@
-// Single core-0 dispatcher for pending I/O. Enter only for a real wait.
-// The foreground keeps its original stack, including any pinned SSH future.
-// No allocation, copying, repeated submission or nested device dispatch.
-#include "continuation.h"
+// Synchronous ABI bridge. Only the borrowed filesystem/SSH stack uses
+// this slot. Independent devices keep their own records in io_work.
 static UINT64 *alternate_sp,*io_guard;
-static IoRequest *pending_io;
 #ifdef NATIVE_VM_TEST
 static UINT64 suspended_io;
 #endif
 
 static int suspend_owner(IoRequest *r){
+    if(executing){
+        task_yield(r);
+        return r->result;
+    }
     if(pending_io)stop("Recursive device request");
     pending_io=r;
 #ifdef NATIVE_VM_TEST
@@ -21,18 +22,15 @@ static int suspend_owner(IoRequest *r){
 
 static int io_service(Engine *e,void *owner,unsigned backlog){
     engine_progress(e,owner,backlog);
-    // A known owner allows independent DMA progress. A radio command
-    // always retains its RX queue, including while waiting for ALIVE.
-    if(owner){
-        if(ha_active()){
-            ha_progress(e->now);
-            e->delay=ha_delay(e->now,e->delay);
-        }
-        if(wifi.scanning&&owner!=&wifi&&!wifi.deferred){
-            wifi_drain(e->now,0);
-            if(!wifi.deferred)e->delay=wifi_delay(e->now,e->delay);
-        }
+    // Anonymous register waits can own the audio codec. Radio operations
+    // always identify their RX queue, including while waiting for ALIVE.
+    if(owner&&ha_active()){
+        ha_progress(e->now);
+        e->delay=ha_delay(e->now,e->delay);
     }
+    if(wifi.scanning&&owner!=&wifi)radio_turn(e->now,0);
+    if(io_work)io_advance(e);
+    if(owner!=&wifi&&!wifi.deferred)e->delay=radio_window(e->now,e->delay);
     if(repeat_due){
         usb_repeats(e->now);
         engine_due(e,repeat_due);
@@ -48,11 +46,20 @@ static int io_service(Engine *e,void *owner,unsigned backlog){
 // A long stream of immediately ready requests can bypass parking entirely.
 // Yield once per batch on the caller's stack, without waiting or resubmitting.
 static void io_turn(void *owner){
+    if(executing){task_yield(NULL);return;}
     Engine e={ticks(),0};
     unsigned backlog=usb_more;
     if(backlog)usb_more=0;
     timer_dispatch(e.now);
     io_service(&e,owner,backlog);
+}
+// Bounded checkpoints inside the filesystem and the verifier. Never
+// reenter UI handlers, borrow a filesystem object or drive a control task.
+void device_turn(void){
+    if(executing){task_yield(NULL);return;}
+    Engine e={ticks(),0};
+    timer_dispatch(e.now);
+    engine_progress(&e,NULL,usb_more);
 }
 // The desktop has released the filesystem stack between directory entries.
 // Its cursor stays private. No controller ring is borrowed for this turn.

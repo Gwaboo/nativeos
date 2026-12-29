@@ -43,6 +43,7 @@ static unsigned directory_reads;
 static void file_turn(void);
 #endif
 static unsigned directory_turns;
+void device_turn(void){}
 void directory_turn(void){directory_turns++;}
 int lab_service(int resume){
  assert(progress_step);directory_reads=0;

@@ -23,6 +23,16 @@
 #include "ff.h"			/* Basic definitions and declarations of API */
 #include "diskio.h"		/* Declarations of MAI */
 
+/* Native retains ownership of the non-reentrant FatFs window. Between
+   metadata batches only timer and transport work may run. */
+#if __STDC_HOSTED__
+extern void device_turn (void) __attribute__((weak));
+#define FF_TURN() do { if (device_turn) device_turn(); } while (0)
+#else
+extern void device_turn (void);
+#define FF_TURN() device_turn()
+#endif
+
 /*--------------------------------------------------------------------------
 
    Module Private Definitions
@@ -1348,6 +1358,7 @@ static DWORD find_bitmap (	/* 0:Not found, 2..:Cluster block found, 0xFFFFFFFF:D
 			} while (bm != 0);
 			bm = 1;
 		} while (++i < SS(fs));
+		FF_TURN();
 	}
 }
 
@@ -1369,12 +1380,25 @@ static FRESULT change_bitmap (
 
 
 	clst -= 2;	/* The first bit corresponds to cluster #2 */
+	if (!ncl || clst >= fs->n_fatent - 2 || ncl > fs->n_fatent - 2 - clst) return FR_INT_ERR;
 	sect = fs->bitbase + clst / 8 / SS(fs);	/* Sector address */
 	i = clst / 8 % SS(fs);					/* Byte offset in the sector */
 	bm = 1 << (clst % 8);					/* Bit mask in the byte */
 	for (;;) {
 		if (move_window(fs, sect++) != FR_OK) return FR_DISK_ERR;
 		do {
+			/* Test complete words before modifying any of their bits. Small
+			   allocations and both partial ends keep the original bit checks. */
+			if (bm == 1 && ncl >= 64 && i <= SS(fs) - 8) {
+				QWORD expected = bv ? 0 : ~(QWORD)0;
+				if (ld_64(fs->win + i) != expected) return FR_INT_ERR;
+				st_64(fs->win + i, ~expected);
+				fs->wflag = 1;
+				ncl -= 64;
+				if (!ncl) return FR_OK;
+				i += 7;
+				continue;
+			}
 			do {
 				if (bv == (int)((fs->win[i] & bm) != 0)) return FR_INT_ERR;	/* Is the bit expected value? */
 				fs->win[i] ^= bm;	/* Flip the bit */
@@ -1383,6 +1407,7 @@ static FRESULT change_bitmap (
 			} while (bm <<= 1);		/* Next bit */
 			bm = 1;
 		} while (++i < SS(fs));		/* Next byte */
+		FF_TURN();
 		i = 0;
 	}
 }
@@ -1404,6 +1429,7 @@ static FRESULT fill_first_frag (
 		for (cl = obj->sclust, n = obj->n_cont; n; cl++, n--) {	/* Create cluster chain on the FAT */
 			res = put_fat(obj->fs, cl, cl + 1);
 			if (res != FR_OK) return res;
+			if ((n & 127) == 0) FF_TURN();
 		}
 		obj->stat = 0;	/* Change status 'FAT chain is valid' */
 	}
@@ -1428,6 +1454,7 @@ static FRESULT fill_last_frag (
 		res = put_fat(obj->fs, lcl - obj->n_frag + 1, (obj->n_frag > 1) ? lcl - obj->n_frag + 2 : term);
 		if (res != FR_OK) return res;
 		obj->n_frag--;
+		if (obj->n_frag && (obj->n_frag & 127) == 0) FF_TURN();
 	}
 	return FR_OK;
 }
@@ -1449,6 +1476,7 @@ static FRESULT remove_chain (	/* FR_OK(0):succeeded, !=0:error */
 {
 	FRESULT res = FR_OK;
 	DWORD nxt;
+	UINT batch = 0;
 	FATFS *fs = obj->fs;
 #if FF_FS_EXFAT || FF_USE_TRIM
 	DWORD scl = clst, ecl = clst;
@@ -1458,6 +1486,27 @@ static FRESULT remove_chain (	/* FR_OK(0):succeeded, !=0:error */
 #endif
 
 	if (clst < 2 || clst >= fs->n_fatent) return FR_INT_ERR;	/* Check if in valid range */
+
+#if FF_FS_EXFAT && !FF_USE_TRIM
+	/* No FAT links exist for a contiguous exFAT extent. Validate the entire
+	   suffix before touching its bitmap, including when truncating a file. */
+	if (fs->fs_type == FS_EXFAT && obj->stat == 2) {
+		DWORD first = obj->sclust;
+		if (!obj->objsize || first < 2 || first > clst) return FR_INT_ERR;
+		QWORD last = first + ((obj->objsize - 1) / SS(fs)) / fs->csize;
+		if (last < clst || last >= fs->n_fatent) return FR_INT_ERR;
+		DWORD count = (DWORD)last - clst + 1;
+		res = change_bitmap(fs, clst, count, 0);
+		if (res != FR_OK || fs->free_clst > fs->n_fatent - 2 - count) {
+			fs->free_clst = 0xFFFFFFFF;	/* Unknown until the next recount */
+		} else {
+			fs->free_clst += count;
+		}
+		fs->fsi_flag |= 1;
+		if (res == FR_OK && !pclst) obj->stat = 0;
+		return res;
+	}
+#endif
 
 	/* Mark the previous cluster 'EOC' on the FAT if it exists */
 	if (pclst != 0 && (!FF_FS_EXFAT || fs->fs_type != FS_EXFAT || obj->stat != 2)) {
@@ -1498,6 +1547,7 @@ static FRESULT remove_chain (	/* FR_OK(0):succeeded, !=0:error */
 		}
 #endif
 		clst = nxt;					/* Next cluster */
+		if (++batch == 128) { batch = 0; FF_TURN(); }
 	} while (clst < fs->n_fatent);	/* Repeat until the last link */
 
 #if FF_FS_EXFAT
@@ -1514,6 +1564,7 @@ static FRESULT remove_chain (	/* FR_OK(0):succeeded, !=0:error */
 					if (nxt == 0xFFFFFFFF) return FR_DISK_ERR;
 					if (nxt != clst + 1) break;	/* Not contiguous? */
 					clst++;
+					if (++batch == 128) { batch = 0; FF_TURN(); }
 				}
 				if (clst == pclst) {	/* Has the chain got contiguous again? */
 					obj->stat = 2;		/* Change the chain status 'contiguous' */
@@ -1610,6 +1661,7 @@ static DWORD create_chain (	/* 0:No free cluster, 1:Internal error, 0xFFFFFFFF:D
 				if (cs == 0) break;				/* Found a free cluster? */
 				if (cs == 1 || cs == 0xFFFFFFFF) return cs;	/* Test for error */
 				if (ncl == scl) return 0;		/* No free cluster found? */
+				if ((ncl & 127) == 0) FF_TURN();
 			}
 		}
 		res = put_fat(fs, ncl, 0xFFFFFFFF);		/* Mark the new cluster 'EOC' */
@@ -4936,6 +4988,17 @@ FRESULT f_stat (
 /* API: Get Number of Free Clusters                                      */
 /*-----------------------------------------------------------------------*/
 
+#if FF_FS_EXFAT
+/* Count 64 bitmap entries at once without requiring POPCNT or libgcc. */
+static UINT used_bits (QWORD v)
+{
+	v -= (v >> 1) & 0x5555555555555555ULL;
+	v = (v & 0x3333333333333333ULL) + ((v >> 2) & 0x3333333333333333ULL);
+	v = (v + (v >> 4)) & 0x0F0F0F0F0F0F0F0FULL;
+	return (UINT)((v * 0x0101010101010101ULL) >> 56);
+}
+#endif
+
 FRESULT f_getfree (
 	const TCHAR* path,	/* Logical drive number */
 	DWORD* nclst,		/* Pointer to a variable to return number of free clusters */
@@ -4972,27 +5035,28 @@ FRESULT f_getfree (
 						res = FR_INT_ERR; break;
 					}
 					if (stat == 0) nfree++;
+					if ((clst & 127) == 127) FF_TURN();
 				} while (++clst < fs->n_fatent);
 			} else {
 #if FF_FS_EXFAT
 				if (fs->fs_type == FS_EXFAT) {	/* exFAT: Scan allocation bitmap */
-					BYTE bm;
-					UINT b;
-
 					clst = fs->n_fatent - 2;	/* Number of clusters */
 					sect = fs->bitbase;			/* Bitmap sector */
-					i = 0;						/* Offset in the sector */
-					do {	/* Counts numbuer of clear bits (free clusters) in the bitmap */
-						if (i == 0) {	/* New sector? */
-							res = move_window(fs, sect++);
-							if (res != FR_OK) break;
+					nfree = clst;
+					while (clst) {
+						UINT bits = clst < SS(fs) * 8U ? (UINT)clst : SS(fs) * 8U;
+						res = move_window(fs, sect++);
+						if (res != FR_OK) break;
+						for (i = 0; i < bits / 64; i++) {
+							nfree -= used_bits(ld_64(fs->win + i * 8));
 						}
-						for (b = 8, bm = ~fs->win[i]; b && clst; b--, clst--) {	/* Count clear bits in a byte */
-							nfree += bm & 1;
-							bm >>= 1;
+						if (bits % 64) {	/* Ignore padding in the last word */
+							QWORD mask = ((QWORD)1 << (bits % 64)) - 1;
+							nfree -= used_bits(ld_64(fs->win + i * 8) & mask);
 						}
-						i = (i + 1) % SS(fs);	/* Next byte */
-					} while (clst);
+						clst -= bits;
+						if (clst) FF_TURN();
+					}
 				} else
 #endif
 				{	/* FAT16/32: Scan WORD/DWORD FAT entries */
@@ -5001,6 +5065,7 @@ FRESULT f_getfree (
 					i = 0;					/* Offset in the sector */
 					do {	/* Counts numbuer of entries with zero in the FAT */
 						if (i == 0) {	/* New sector? */
+							if (sect != fs->fatbase) FF_TURN();
 							res = move_window(fs, sect++);
 							if (res != FR_OK) break;
 						}
@@ -5242,7 +5307,11 @@ FRESULT f_mkdir (
 					res = sync_fs(fs);
 				}
 			} else {
-				remove_chain(&sobj, dcl, 0);		/* Could not register, remove the allocated cluster */
+				/* The directory entry was never registered. Its single-cluster
+				   geometry must still be known when releasing an exFAT extent. */
+				sobj.sclust = dcl;
+				sobj.objsize = (DWORD)fs->csize * SS(fs);
+				remove_chain(&sobj, dcl, 0);
 			}
 		}
 		FREE_NAMEBUFF();

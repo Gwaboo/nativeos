@@ -164,7 +164,7 @@ static void sta_frame(const UINT8 *f,unsigned len){
     }
 }
 static int sta_select(const UINT8 *name,UINTN size,const UINT8 *pmk){
-    if(!size||size>32||wifi.owned||wifi.dma)return 0;
+    if(!size||size>32||wifi.owned||wifi.dma||io_busy(&wifi)||radio_closing)return 0;
     for(unsigned i=0;i<size;i++)if(name[i]<32||name[i]>126)return 0;
     UINT64 seed[4];if(!new_seed(seed))return 0;
     zero((UINT8 *)&sta,sizeof sta);
@@ -172,7 +172,7 @@ static int sta_select(const UINT8 *name,UINTN size,const UINT8 *pmk){
     sta.ip.xid=seed[1];sta_clear(seed,sizeof seed);
     if(pmk){cp(sta.keys.pmk,pmk,32);sta.keyed=1;}
     cp((UINT8 *)sta.name,name,size);sta.phase=STA_FIND;
-    wifi_load(2);
+    wifi_load(WIFI_SCAN);
     if(!wifi.scanning)sta_stop(wifi.status);
     return wifi.scanning;
 }

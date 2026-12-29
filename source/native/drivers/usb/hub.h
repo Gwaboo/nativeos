@@ -1,8 +1,13 @@
 // Hub-only state lives in the slot's existing page, between the control
 // response and the change bitmap. No extra allocation on HID or disk slots.
 typedef struct {UINT64 due;unsigned phase,tries;} HubPort;
-static HubPort *hub_ports(XSlot *s){return (void *)(s->data+1024);}
-_Static_assert((USB_HUB_PORTS+1)*sizeof(HubPort)<=2048,"hub page layout");
+typedef struct {
+    UINT64 due;
+    unsigned power,delay,cursor;
+    HubPort port[USB_HUB_PORTS+1];
+} HubState;
+static HubState *hub_state(XSlot *s){return (void *)(s->data+1024);}
+_Static_assert(sizeof(HubState)<=2048,"hub page layout");
 static int xhub_bind(XSlot *s,UsbInterface f,unsigned cfg){
     if(!xring(&s->rx)||!xctrl(s,0x900,cfg,0,0))return 0;
     s->packet=f.bytes<2?f.bytes:2;
@@ -18,10 +23,10 @@ static int xhub_bind(XSlot *s,UsbInterface f,unsigned cfg){
     if(s->speed==3)slot[2]|=((a[3]>>5)&3)<<16;
     xendpoint(s,&s->rx,f.in,X_INTERRUPT_IN,f.bytes,f.interval);
     if(!xcommit_endpoints(s))return 0;
-    for(unsigned j=1;j<=s->ports;j++)if(!xctrl(s,0x323,8,j,0))return 0;
-    HubPort *ports=hub_ports(s);
-    zero((UINT8*)ports,(s->ports+1)*sizeof(*ports));
-    ports[0].due=ticks()+ticks_ms(delay);s->host->due=1;
+    // Power one port per topology turn. Start power-good timing only
+    // after the last successful request, before any port status reads.
+    *hub_state(s)=(HubState){.power=1,.delay=delay};
+    s->host->due=1;
     return 1;
 }
 // External hub ports use USB class requests and a change bitmap. There is
@@ -44,7 +49,7 @@ static int hub_status(XSlot *h,unsigned port,UINT32 *status){
 enum { HUB_IDLE,HUB_DEBOUNCE,HUB_RESET,HUB_RECOVER };
 static void hub_port(XSlot *h,unsigned j,UINT32 st){
     XHost *hc=h->host;
-    HubPort *p=hub_ports(h)+j;
+    HubPort *p=hub_state(h)->port+j;
     unsigned route=usb_child(h->route,j),bit=1u<<j;
     if(!route)return;
     XSlot *child=xfind(hc,h->port,route);
@@ -93,26 +98,62 @@ static void hub_port(XSlot *h,unsigned j,UINT32 st){
     unsigned tt=usb_translator(h->tt,h->slot,h->speed,j,speed);
     xbind(hc,index,h->port,route,speed,tt);
 }
-static void xhub_service(XSlot *h){
-    HubPort *ports=hub_ports(h);
-    if(ports[0].due){
-        if(ticks()<ports[0].due)return;
-        ports[0].due=0;h->changes|=(2u<<h->ports)-2;
+static UINT64 hub_deadline(XSlot *h,HubPort *p){
+    return h->host->address_port&&p->phase==HUB_DEBOUNCE?0:p->due;
+}
+static UINT64 hub_due(XSlot *h){
+    HubState *b=hub_state(h);
+    if(b->power)return 1;
+    if(b->due)return b->due;
+    if(h->changes||!h->pending)return 1;
+    UINT64 next=0;
+    for(unsigned j=1;j<=h->ports;j++){
+        UINT64 due=hub_deadline(h,b->port+j);
+        if(due&&(!next||due<next))next=due;
     }
-    unsigned mask=h->changes;h->changes=0;
-    if(mask&1){
+    return next;
+}
+// Rotate over hub status (bit zero) and its downstream ports. Clear
+// only the selected bit before a control request can drain more events.
+static unsigned hub_pick(XSlot *h,UINT64 now){
+    HubState *b=hub_state(h);
+    unsigned j=b->cursor;
+    for(unsigned n=0;n<=h->ports;n++){
+        j=j<h->ports?j+1:0;
+        UINT64 due=hub_deadline(h,b->port+j);
+        if(!(h->changes&(1u<<j))&&(!due||due>now))continue;
+        h->changes&=~(1u<<j);
+        b->cursor=j;
+        return j;
+    }
+    return h->ports+1;
+}
+static void xhub_service(XSlot *h){
+    HubState *b=hub_state(h);
+    if(b->power){
+        if(!xctrl(h,0x323,8,b->power,0))goto failed;
+        if(++b->power>h->ports){
+            b->power=0;b->due=ticks()+ticks_ms(b->delay);
+        }
+        return;
+    }
+    UINT64 now=ticks();
+    if(b->due){
+        if(now<b->due)return;
+        b->due=0;h->changes|=(2u<<h->ports)-2;
+    }
+    unsigned j=hub_pick(h,now);
+    if(!j){
         if(!xctrl(h,0xa0,0,0,4))goto failed;
         unsigned changes=h->data[2];
         for(unsigned i=0;i<2;i++)if((changes>>i)&1)
             if(!xctrl(h,0x120,i,0,0))goto failed;
-    }
-    for(unsigned j=1;j<=h->ports&&!h->retiring;j++){
-        if(!(mask&(1u<<j))&&(!ports[j].due||ticks()<ports[j].due))continue;
+    }else if(j<=h->ports){
         UINT32 st;
         if(!hub_status(h,j,&st))goto failed;
         if(!h->retiring)hub_port(h,j,st);
     }
-    if(!h->retiring&&!h->pending)xinput_post(h);
+    if(!h->retiring&&!h->pending&&!h->changes)xinput_post(h);
     return;
 failed:
     // A failed status endpoint cannot tell us which children are still live.

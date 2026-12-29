@@ -87,7 +87,7 @@ int ws_mount(void){
 // stick can reuse that path. Other mounted filesystems remain available.
 void ws_usb_remove(unsigned i){
     if(i>=USB_MOUNTS)return;
-    if(usb_ready[i])changes[i+2]++;
+    if(usb_present[i])changes[i+2]++;
     if(auditing(i+2))audit->removed=1;
     invalidate(&desktop,i+2);
     invalidate(&remote,i+2);
@@ -343,6 +343,40 @@ int ws_next(unsigned h,char *name,unsigned *a){
     return 0;
 }
 int ws_remote_next(unsigned h,char *name,unsigned *a){return list_next(&remote,h,name,a);}
+// A page bookmark contains offsets only. Reopen for permissions and a fresh
+// lock on every page. Never restore across a mount, directory or content change.
+typedef struct {
+    unsigned page,vol,revision;
+    union {
+        struct {DWORD first,offset,cluster;LBA_t sector;WORD mount;} fat;
+        NtCursor nt;
+    };
+} PageMark;
+int ws_page(unsigned h,unsigned page,int save){
+    static PageMark pages[8];
+    if(!page||!h||h!=desktop.dh||desktop.rootdir)return 0;
+    unsigned p=desktop.dp;
+    if((remote.fh&&remote.fp==p&&(remote.access_mode&2))||
+       (desktop.fh&&desktop.fp==p&&(desktop.access_mode&2)))return 0;
+    PageMark *m=pages+(page%8);
+    if(!save&&(m->page!=page||m->vol!=p||m->revision!=changes[p]))return 0;
+    if(is_nt(p)){
+        if(!nt_cursor(p-2,&m->nt,save))return 0;
+    }else{
+        DIR *d=&desktop.dir;
+        if(save){
+            if(!d->sect)return 0;
+            m->fat.first=d->obj.sclust;m->fat.mount=d->obj.id;
+            m->fat.offset=d->dptr;m->fat.cluster=d->clust;m->fat.sector=d->sect;
+        }else{
+            if(m->fat.first!=d->obj.sclust||m->fat.mount!=d->obj.id)return 0;
+            d->dptr=m->fat.offset;d->clust=m->fat.cluster;d->sect=m->fat.sector;
+            d->dir=d->obj.fs->win+d->dptr%FF_MAX_SS;
+        }
+    }
+    if(save){m->page=page;m->vol=p;m->revision=changes[p];}
+    return 1;
+}
 int ws_change(unsigned op,const char *s,const char *to){
     char path[520],dest[520];
     if(!resolve(s,path)||mount_root(s))return 3;

@@ -5,6 +5,7 @@
 #include <string.h>
 #define PANEL_TEST
 #include "ui/panel.h"
+#include "drivers/wifi/networks.h"
 static Panel panel;
 static void desktop_key(unsigned,unsigned);
 static unsigned tick=10000,media,opened,entry;
@@ -31,7 +32,7 @@ static unsigned long long ui_ms(void){return tick;}
 static int ui_diagnostic(unsigned code,unsigned char *b,unsigned cap){assert(!desk.borrowed);return snprintf((char*)b,cap,"Device report %u",code);}
 static int ui_frequency(unsigned n){assert(!desk.borrowed);desk.last_target=n;return 1;}
 static int scan_requests;
-static void wifi_load(int start){assert(!desk.borrowed);if(start==2)scan_requests++;}
+static void wifi_load(int start){assert(!desk.borrowed&&start==WIFI_UI_SCAN);scan_requests++;}
 static const char *ui_wifi_status(void){return "No supported radio";}
 static void ui_metrics(void){assert(!desk.borrowed);desk.last_target=3100;copy_text(desk.time,10,"14:36");}
 static int ui_keys(char *out){(void)out;return 0;}

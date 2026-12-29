@@ -67,7 +67,7 @@ static void wifi_quiesce(void){
             if(c!=65535)pci_write16(d->key,d->msi+2,c&~1u);
             wifi.irq=0;
         }
-        if(IW(0x20)!=~0u){IW(0x20)|=128;io_delay(ticks_ms(6));}
+        if(IW(0x20)!=~0u){IW(0x20)|=128;io_settle(&wifi,ticks_ms(6));}
     }
     wifi.owned=wifi.scanning=0;wifi.response=wifi.deferred=NULL;
     // Never recycle pages after an unconfirmed DMA stop.
@@ -100,7 +100,7 @@ static int iwl_claim(void){
     return 1;
 }
 static void iwl_settle(void){
-    io_delay(ticks_us(2));
+    io_settle(&wifi,ticks_us(2));
 }
 static int iwl_radio_on(void){
     wifi.control=IW(0x24);
@@ -108,6 +108,17 @@ static int iwl_radio_on(void){
     wifi.blocked=!(wifi.control&(1u<<27));
     if(wifi.blocked)wifi.status="Radio blocked";
     return !wifi.blocked;
+}
+// Work one page at a time. The adapter gets the descriptor only after
+// the complete range is ready. A null source clears freshly allocated DMA.
+static void iwl_stage(UINT8 *dst,const UINT8 *src,unsigned bytes){
+    while(bytes){
+        unsigned n=bytes>4096?4096:bytes;
+        if(src){cp(dst,src,n);src+=n;}
+        else zero(dst,n);
+        dst+=n;bytes-=n;
+        if(bytes&&io_checkpoint)io_checkpoint(&wifi);
+    }
 }
 static __attribute__((cold)) int iwl_ready(unsigned phy){
     if(wifi.owned||wifi.dma||!wifi.regs||!policy.root||!clock_ready)return 0;
@@ -121,7 +132,7 @@ static __attribute__((cold)) int iwl_ready(unsigned phy){
     if(!iwl_claim()){wifi.status="Ownership unavailable";return 0;}
     // Reset invalidates the original ownership handshake. The 8265
     // requires 5-6 ms before requesting ownership and starting its clocks.
-    IW(0x20)|=128;io_delay(ticks_ms(6));
+    IW(0x20)|=128;io_settle(&wifi,ticks_ms(6));
     if(!iwl_claim()){wifi.status="Post-reset ownership failed";return 0;}
     wifi.owned=1;
     IW(0x100)|=0x800000;IW(0x240)|=0xffff0000;IW(0)|=0x80000;
@@ -139,7 +150,7 @@ static __attribute__((cold)) int iwl_ready(unsigned phy){
     IW(12)=0;IW(8)=~0u;IW(16)=~0u;
     wifi.dma=(void *)(UINTN)pages_get(IWL_DMA_PAGES,1);
     if(!wifi.dma||!cache_dma(wifi.dma,IWL_DMA_PAGES*4096)){wifi.status="No DMA32 pages";return 0;}
-    zero(wifi.dma,IWL_DMA_PAGES*4096);
+    iwl_stage(wifi.dma,NULL,IWL_DMA_PAGES*4096);
     UINT32 base=(UINTN)wifi.dma,*desc=(void*)wifi.dma;
     // The descriptor and staging pages precede the receive pages. Leave
     // eight entries unposted, including the required empty ring slot.
@@ -171,7 +182,7 @@ static int iwl_dma_done(void *unused){
     return !!(bits&0x08000000);
 }
 static int iwl_chunk(unsigned address,const UINT8 *src,unsigned n){
-    cp(wifi.dma+4096,src,n);fence();
+    iwl_stage(wifi.dma+4096,src,n);fence();
     IW(0x1e20)=0;
     IW(0x19c8)=address;
     IW(0x1948)=(UINTN)(wifi.dma+4096);IW(0x194c)=n;
@@ -265,30 +276,16 @@ static __attribute__((cold)) int iwl_boot(const IwlBundle *fw){
     if(!(wifi.csr&0x22000000))wifi.status=wifi.runtime?"No runtime response":"No INIT response";
     return 0;
 }
-// Read the original Intel image into ordinary RAM. Only a single checked
-// chunk at a time is made available to the adapter through the service DMA.
-static __attribute__((cold)) void wifi_load(int start){
-    if(!wifi.dev||!wifi.regs||wifi.owned||wifi.dma)return;
-    if(wifi.attempted){
-        if(start!=2)return;
-        Device *dev=wifi.dev;
-        zero((UINT8 *)&wifi,sizeof wifi);
-        wifi.status="Radio offline";wifi_probe();
-        if(!wifi.regs||wifi.dev!=dev)return;
-    }
-    wifi.want_scan=start==2;
+// One private image. The desktop releases its filesystem handle before
+// queuing verification, device initialization and the scan.
+static IoTask radio_task;
+static int radio_closing;
+static UINT8 *radio_image;
+static __attribute__((cold)) void wifi_install(UINT8 *b,int start){
     static const UINT8 sha[32]={0x13,0x36,0xaf,0xcd,0x02,0x8e,0xd0,0x94,0xd1,0xfe,0x33,0x89,0x3c,0x84,0xc2,0x73,
         0xbb,0x57,0x11,0xbe,0x52,0x97,0x00,0x40,0x34,0x4a,0x75,0xa1,0x2f,0x27,0x6d,0x56};
-    unsigned h,a[3],count=0;
-    if(!ws_idle()){wifi.status="Storage busy";return;}
-    wifi.verified=0;
-    if(ws_open("/workspace/firmware/iwlwifi-8265-36.ucode",1,&h)){wifi.status="Firmware file missing";return;}
-    UINT8 *b=(void *)(UINTN)pages_get(IWL_FW_PAGES,0);
-    int ok=b&&!ws_stat(NULL,h,a)&&!a[2]&&a[0]==IWL_SIZE&&
-        !ws_io(h,0,0,b,IWL_SIZE,&count)&&count==IWL_SIZE;
-    if(ws_close(h))ok=0;
     IwlBundle fw;
-    if(!ok||!firmware_sha256(b,count,sha)||!iwl_parse(&fw,b,count))wifi.status="Invalid firmware file";
+    if(!firmware_sha256(b,IWL_SIZE,sha)||!iwl_parse(&fw,b,IWL_SIZE))wifi.status="Invalid firmware file";
     else{
         wifi.verified=1;wifi.status="Firmware verified";
         if(start&&!wifi.attempted){
@@ -309,7 +306,48 @@ static __attribute__((cold)) void wifi_load(int start){
             }
         }
     }
+    pages_put((UINTN)b);
+}
+static void wifi_install_scan(void){
+    wifi_install(radio_image,WIFI_SCAN);
+    radio_image=NULL;
+}
+static __attribute__((cold)) void wifi_load(int start){
+    if(!wifi.dev||!wifi.regs||wifi.owned||wifi.dma||io_busy(&wifi)||radio_closing)return;
+    if(wifi.attempted){
+        if(start<WIFI_SCAN)return;
+        Device *dev=wifi.dev;
+        zero((UINT8 *)&wifi,sizeof wifi);
+        wifi.status="Radio offline";wifi_probe();
+        if(!wifi.regs||wifi.dev!=dev)return;
+    }
+    wifi.want_scan=start>=WIFI_SCAN;
+    unsigned h,a[3],count=0;
+    if(!ws_idle()){wifi.status="Storage busy";return;}
+    wifi.verified=0;
+    if(ws_open("/workspace/firmware/iwlwifi-8265-36.ucode",1,&h)){wifi.status="Firmware file missing";return;}
+    UINT8 *b=(void *)(UINTN)pages_get(IWL_FW_PAGES,0);
+    int ok=b&&!ws_stat(NULL,h,a)&&!a[2]&&a[0]==IWL_SIZE&&
+        !ws_io(h,0,0,b,IWL_SIZE,&count)&&count==IWL_SIZE;
+    if(ws_close(h))ok=0;
+    if(!ok)wifi.status="Invalid firmware file";
+    else if(start!=WIFI_UI_SCAN){wifi_install(b,start);return;}
+    else if(task_start(&radio_task,&wifi,wifi_install_scan)){
+        radio_image=b;wifi.status="Verifying firmware";return;
+    }else wifi.status="Radio task unavailable";
     if(b)pages_put((UINTN)b);
+}
+static int radio_idle(void *unused){
+    (void)unused;
+    return !radio_task.run;
+}
+static int radio_stop(void){
+    radio_closing=1;
+    if(!radio_idle(NULL)&&io_probe(radio_idle,NULL,NULL,ticks()+10*hz,hz)!=IO_DONE){
+        radio_closing=0;return 0;
+    }
+    wifi_quiesce();
+    return 1;
 }
 #include "station.h"
 #include "scan.h"

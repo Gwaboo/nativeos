@@ -8,5 +8,6 @@ typedef struct {char name[33];unsigned channel,privacy;
     uint64_t tsf;
 } WlanEntry;
 static struct {WlanEntry list[WLAN_LIMIT];unsigned count,selected;int top;} wlan;
+enum { WIFI_VERIFY,WIFI_BOOT,WIFI_SCAN,WIFI_UI_SCAN };
 static void wifi_load(int);
 #endif

@@ -3,6 +3,13 @@
 extern int ws_idle(void);
 extern int ws_open(const char*,unsigned,unsigned*);
 extern int ws_next(unsigned,char*,unsigned*);
+#if __STDC_HOSTED__
+extern int ws_page(unsigned,unsigned,int) __attribute__((weak));
+#define FILE_CURSOR(h,page,save) (ws_page&&ws_page(h,page,save))
+#else
+extern int ws_page(unsigned,unsigned,int);
+#define FILE_CURSOR(h,page,save) ws_page(h,page,save)
+#endif
 extern int ws_io(unsigned,int,uint64_t,uint8_t*,unsigned,unsigned*);
 extern int ws_close(unsigned);
 extern int ws_stat(const char*,unsigned,unsigned*);
@@ -34,11 +41,15 @@ static void file_list(void){
     if(ws_open(browser.path,64,&h)){file_message("Folder unavailable. Go up or refresh.");return;}
     int r=0;
     char name[257];
-    for(int i=0;i<=browser.page*FILE_PAGE+FILE_PAGE;i++){
+    int first=browser.page*FILE_PAGE;
+    int start=first&&FILE_CURSOR(h,browser.page,0)?first:0;
+    for(int i=start;i<=first+FILE_PAGE;i++){
+        // Save before the lookahead read so the next page keeps its first item.
+        if(i!=start&&i%FILE_PAGE==0)(void)FILE_CURSOR(h,i/FILE_PAGE,1);
         name[256]=0;
         r=ws_next(h,name,a);
         if(r)break;
-        if(i<browser.page*FILE_PAGE)continue;
+        if(i<first)continue;
         if(browser.count==FILE_PAGE){browser.more=1;break;}
         Item *it=browser.items+browser.count++;
         copy_text(it->name,sizeof it->name,name);

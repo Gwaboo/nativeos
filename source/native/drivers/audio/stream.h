@@ -1,6 +1,28 @@
 // One 48 kHz, 16-bit stereo stream in each direction. Reuse the DMA
 // allocation until reset, even after a device timeout.
 enum { HA_PAGES=14, HA_OUT=4096, HA_SILENCE=9*4096, HA_IN=10*4096 };
+// Prepare the exact same samples directly in the DMA area. Check for due
+// callbacks between slices without dispatching any other audio command.
+enum { HA_SLICE=256 };
+_Static_assert(PCM_FRAMES%HA_SLICE==0&&4096%HA_SLICE==0,"whole audio slices");
+static inline void ha_checkpoint(void){
+    if(timers.head)timer_dispatch(ticks());
+}
+static void ha_output(int16_t *dst,unsigned level){
+    for(unsigned i=0;i<PCM_FRAMES;i+=HA_SLICE){
+        pcm_ping(dst+2*i,i,HA_SLICE,2,level);
+        ha_checkpoint();
+    }
+}
+static unsigned ha_peak(const volatile int16_t *src){
+    unsigned peak=0;
+    for(unsigned i=0;i<4096;i+=HA_SLICE){
+        unsigned p=pcm_peak(src+i,HA_SLICE);
+        if(p>peak)peak=p;
+        ha_checkpoint();
+    }
+    return peak;
+}
 static unsigned ha_sd(unsigned in){return 128+32*hd.stream[in];}
 static int ha_stop(unsigned in){
     unsigned off=ha_sd(in);
@@ -30,7 +52,7 @@ static int ha_start(unsigned in){
     if(in){
         for(unsigned i=0;i<2;i++)ha_descriptor(bdl+4*i,hd.dma+HA_IN+8192*i,8192,1);
     }else{
-        pcm_ping((int16_t*)(hd.dma+HA_OUT),0,PCM_FRAMES,2,ch->level);
+        ha_output((int16_t*)(hd.dma+HA_OUT),ch->level);
         for(unsigned i=0;i<8;i++)ha_descriptor(bdl+4*i,hd.dma+HA_OUT+4096*i,4096,i==7);
         // Silent tail gives the event loop time to stop before wraparound.
         for(unsigned i=8;i<32;i++)ha_descriptor(bdl+4*i,hd.dma+HA_SILENCE,4096,0);
@@ -78,7 +100,7 @@ static void ha_progress(UINT64 now){
             // Inspect the completed half only. Nothing is sent or saved.
             volatile int16_t *data=(void *)(hd.dma+HA_IN+(pos>=8192?0:8192));
             hd.captures++;
-            sound.peak=pcm_peak(data,4096);
+            sound.peak=ha_peak(data);
         }
     }
 }

@@ -45,7 +45,7 @@ struct XHost {
     XTrb *events;
     UINT64 *dcbaa;
     XSlot **slots_used,*address_hub;
-    unsigned address_port;
+    unsigned address_port,cursor;
 };
 static XHost *xhosts;
 static unsigned xhost_count;
@@ -187,7 +187,7 @@ static void xinput_event(XHost *hc,UINT64 ptr,unsigned slot,unsigned result,unsi
         }
         unsigned got=s->packet-left;
         if(s->cls==USB_HUB){
-            if(got)s->changes|=s->data[3072]|(got>1?s->data[3073]<<8:0);
+            if(got)s->changes|=(s->data[3072]|(got>1?s->data[3073]<<8:0))&((2u<<s->ports)-1);
             hc->due=1;
             return; // Re-arm after class requests acknowledge all changes.
         }
@@ -336,20 +336,55 @@ static void xdetach(XHost *hc,unsigned index){
         hc->root[i].waiting=0;hc->root[i].due=ticks()+ticks_ms(100);
     }
 }
-// Disable Slot can itself drain a port-change event. Pick the deepest
-// remaining device again after each command, including newly retired paths.
-static void retire_slots(XHost *hc){
-    for(;;){
-        unsigned next=hc->used,depth=0;
-        for(unsigned i=0;i<hc->used;i++){
-            XSlot *s=hc->slots_used[i];
-            if(!s||s->retiring!=1)continue;
-            unsigned d=usb_depth(s->route);
-            if(next==hc->used||d>depth){next=i;depth=d;}
-        }
-        if(next==hc->used)return;
-        xdetach(hc,next);
+// One-based indices span roots then slots. Retire children before parents.
+// Rebuild the deadline after each action because a command can drain port
+// changes, retire other slots or release address zero. Never cache a pointer.
+static unsigned xpick(XHost *hc,UINT64 now){
+    unsigned item=0,depth=0;
+    hc->due=1;
+    for(unsigned i=0;i<hc->used;i++){
+        XSlot *s=hc->slots_used[i];
+        if(!s||s->retiring!=1)continue;
+        unsigned d=usb_depth(s->route);
+        if(!item||d>depth){item=hc->ports+1+i;depth=d;}
     }
+    if(item)return item;
+    unsigned span=hc->ports+hc->used;
+    item=hc->cursor;
+    UINT64 next=0;
+    for(unsigned n=0;n<span;n++){
+        item=item<span?item+1:1;
+        UINT64 due;
+        if(item<=hc->ports){
+            if(!root_allowed(hc,item))continue;
+            due=hc->root[item].due;
+        }else{
+            XSlot *s=hc->slots_used[item-hc->ports-1];
+            if(!s||s->retiring)continue;
+            due=s->ready&&s->cls==USB_HUB?hub_due(s):s->probe_due;
+        }
+        if(!due)continue;
+        if(due<=now)return item;
+        if(!next||due<next)next=due;
+    }
+    hc->due=next;
+    return 0;
+}
+static __attribute__((cold)) void xtopology(XHost *hc){
+    unsigned item=xpick(hc,ticks());
+    if(item){
+        hc->cursor=item;
+        if(item<=hc->ports)xattach(hc,item);
+        else{
+            unsigned i=item-hc->ports-1;
+            XSlot *s=hc->slots_used[i];
+            if(s->retiring)xdetach(hc,i);
+            else if(s->probe_due)xprobe(s);
+            else xhub_service(s);
+        }
+        xpick(hc,ticks());
+    }
+    if((hc->events[hc->head][3]&1)==hc->cycle)hc->due=1;
 }
 static UINT64 xdelay(XHost *hc,UINT64 now,UINT64 delay,int reserve){
     if(hc->state!=X_RUNNING)return delay;
@@ -359,44 +394,13 @@ static UINT64 xdelay(XHost *hc,UINT64 now,UINT64 delay,int reserve){
     if(!hc->mode&&delay>ticks_ms(1))delay=ticks_ms(1);
     return remaining(now,delay,hc->due);
 }
-static void xdue(XHost *hc,UINT64 deadline){
-    if(deadline&&(!hc->due||deadline<hc->due))hc->due=deadline;
-}
-static void usb_events(XHost *hc){
-    if(hc->state!=X_RUNNING)return;
+static int usb_events(XHost *hc){
+    if(hc->state!=X_RUNNING)return 0;
     UINT64 irq=usb_irqs;
-    if(hc->mode&&hc->seen==irq&&(!hc->due||ticks()<hc->due))return;
+    if(hc->mode&&hc->seen==irq&&(!hc->due||ticks()<hc->due))return 0;
     hc->seen=irq;
     xevent(hc,0,0,NULL,NULL);
-    if(hc->due&&ticks()>=hc->due){
-        retire_slots(hc);
-        for(unsigned i=0;i<hc->used;i++){
-            XSlot *s=hc->slots_used[i];
-            if(!s)continue;
-            if(s->probe_due&&!s->retiring&&ticks()>=s->probe_due)xprobe(s);
-            if(s->cls==USB_HUB&&s->ready&&!s->retiring)xhub_service(s);
-        }
-        for(unsigned i=1;i<=hc->ports;i++){
-            if(!root_allowed(hc,i)||!hc->root[i].due||ticks()<hc->root[i].due)continue;
-            xattach(hc,i);
-            break;
-        }
-        hc->due=0;
-        for(unsigned i=1;i<=hc->ports;i++)
-            if(root_allowed(hc,i))xdue(hc,hc->root[i].due);
-        for(unsigned i=0;i<hc->used;i++){
-            XSlot *s=hc->slots_used[i];
-            if(!s)continue;
-            if(s->retiring==1)hc->due=1;
-            if(!s->retiring)xdue(hc,s->probe_due);
-            if(!s->ready||s->cls!=USB_HUB||s->retiring)continue;
-            HubPort *ports=hub_ports(s);
-            if(!ports[0].due&&(s->changes||!s->pending))hc->due=1;
-            for(unsigned j=0;j<=s->ports;j++)
-                if(!hc->address_port||ports[j].phase!=HUB_DEBOUNCE)xdue(hc,ports[j].due);
-        }
-    }
-    if((hc->events[hc->head][3]&1)==hc->cycle)hc->due=1;
+    return hc->due&&ticks()>=hc->due;
 }
 // A shared wake vector only increments usb_irqs. Each host observes that
 // sequence independently and consumes only its own event ring on core 0.
@@ -417,9 +421,21 @@ static void usb_progress(void *owner){
         if((hc->events[hc->head][3]&1)==hc->cycle)xevent(hc,0,0,NULL,NULL);
     }
 }
+// Drain every notified ring before starting a topology action. A busy hub
+// cannot consume another host's turn or defer HID and audio completions.
+static XHost *usb_ready_host(void){
+    static unsigned next;
+    unsigned winner=xhost_count;
+    for(unsigned i=0;i<xhost_count;i++)
+        if(usb_events(xhosts+i)&&(winner==xhost_count||(winner<next&&i>=next)))winner=i;
+    if(winner==xhost_count)return NULL;
+    next=winner+1;
+    return xhosts+winner;
+}
 static void usb_service(void){
     usb_more=0;
-    for(unsigned i=0;i<xhost_count;i++)usb_events(xhosts+i);
+    XHost *hc=usb_ready_host();
+    if(hc)xtopology(hc);
     if(repeat_due)usb_repeats(ticks());
 }
 static __attribute__((cold)) void usb_online(void){

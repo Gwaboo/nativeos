@@ -44,9 +44,14 @@ static int io_test_report(Report *r){
         UINT8 sector[512];
         UINT32 ticket=nv_begin(READ_SECTOR,nv.vol.disk.first,1,NULL);
         if(ticket){
-            // Retire the NVMe command even on USB failure or disconnect.
+            // Match the NVMe completion even when USB is the slower drive.
+            // This frame owns both records until the join, including on unplug.
+            IoWork read;
+            int queued=io_submit(&read,nv_step,&ticket,&nv);
             int usb_ok=usb_blocks(0,0,1,sector);
-            if(io_await(nv_step,&ticket,&nv,hz)==IO_DONE&&usb_ok&&
+            int rc=queued?io_take(&read):IO_PENDING;
+            if(!rc)rc=io_await(nv_step,&ticket,&nv,hz);
+            if(rc==IO_DONE&&usb_ok&&
                u16le(nv.dma->data+510)==0xaa55&&eq(io_test.ref,sector,sizeof sector)){
                 io_test.good++;
                 return 0;

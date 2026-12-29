@@ -47,14 +47,13 @@ static int ui_frequency(unsigned target){
     if(!lab_frequency(target,values))return 0;
     desk.last_target=values[0];return 1;
 }
-static unsigned rtc_start;
-static int time_known;
 static const char *ui_wifi_status(void){return wifi.status;}
 static void ui_metrics(void){
-    mouse_rates(ticks());
-    desk.up=lab_time()/1000;
-    unsigned minutes=((rtc_start+desk.up)/60)%1440;
-    if(time_known){
+    UINT64 now=ticks();
+    mouse_rates(now);
+    desk.up=(now-network_epoch)/hz;
+    if(wall_valid){
+        unsigned minutes=(wall_seconds(now)/60)%1440;
         char *p=desk.time;
         if(minutes<600)*p++='0';
         p=number(p,minutes/60);*p++=':';
@@ -68,9 +67,7 @@ static void ui_metrics(void){
 // to its final allocation. Other modes resample once and free the source.
 static unsigned desktop_wallpaper(EFI_LOADED_IMAGE *loaded){
     EFI_TIME t={0};
-    if(firmware_time(&t)){
-        time_known=1;rtc_start=t.Hour*3600u+t.Minute*60u+t.Second;
-    }
+    if(firmware_time(&t))wall_seed(t,ticks());
     enum { PIXELS=1920*1080, BYTES=PIXELS*4 };
     UINTN size=0;
     EFI_PHYSICAL_ADDRESS mem=0;

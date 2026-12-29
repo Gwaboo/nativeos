@@ -36,8 +36,10 @@ int lab_can_reboot(void){return reset_value!=0;}
 static void audio_quiesce(void);
 static void usb_quiesce(void);
 static void desktop_quiesce(void);
+static int radio_stop(void);
 static void power_action(int off){
     if(!off&&!reset_value)return;
+    if(!radio_stop())return;
     desktop_quiesce();
     audio_quiesce();
     usb_quiesce();

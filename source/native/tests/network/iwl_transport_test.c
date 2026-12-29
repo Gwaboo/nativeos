@@ -4,6 +4,12 @@
 #include <assert.h>
 #include <string.h>
 #include "native.c"
+static unsigned turns;
+static void stage_turn(void *owner){
+    assert(owner==&wifi);
+    assert(!*(volatile UINT32 *)(wifi.regs+0x1e20));
+    turns++;
+}
 int main(void){
     static UINT32 csr[2048];
     static UINT8 dma[4096*IWL_DMA_PAGES] __attribute__((aligned(4096)));
@@ -11,6 +17,16 @@ int main(void){
     hz=1000000000;
     wifi.regs=(void *)csr;
     wifi.dma=dma;
+    io_checkpoint=stage_turn;
+    memset(dma,0xa5,sizeof dma);
+    iwl_stage(dma,NULL,sizeof dma);
+    assert(turns==IWL_DMA_PAGES-1);
+    for(unsigned i=0;i<sizeof dma;i++)assert(dma[i]==0);
+    turns=0;
+    bytes[4096]=bytes[4097]=1;
+    iwl_stage(dma,bytes,4097);
+    assert(turns==1&&dma[4096]==1&&!dma[4097]);
+    turns=0;
     csr[0]=~0u;
     assert(!iwl_claim());
     csr[0]=0x80000;
@@ -34,6 +50,9 @@ int main(void){
     bytes[0]=12;bytes[IWL_TRANSFER-1]=37;
     csr[8/4]=1u<<27;
     assert(iwl_transfer(0,bytes,IWL_TRANSFER));
+    assert(turns==IWL_TRANSFER/4096-1);
+    io_checkpoint=NULL;
+    puts("PASS 8265 DMA clears and staging yield per page before device submission");
     assert(!memcmp(bytes,dma+4096,IWL_TRANSFER));
     assert(csr[0x194c/4]==IWL_TRANSFER&&wifi.loaded==IWL_TRANSFER);
     csr[0x450/4]=16;

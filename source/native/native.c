@@ -23,6 +23,7 @@ static void stop(const char *why){
 }
 static void fence(void){__asm__ volatile("mfence":::"memory");}
 #include "core/memory/pages.h"
+#include "core/task.h"
 #include "core/cpu/telemetry.h"
 #include "core/memory/cache.h"
 #include "drivers/ethernet/controller.h"

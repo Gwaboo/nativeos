@@ -34,7 +34,7 @@ static int iwl_paging(const IwlBundle *fw){
        fw->paged!=fw->pages.length||fw->paged>40*4096||(fw->paged&4095))return 0;
     UINT8 *pages=wifi.dma+IWL_PAGE_BASE*4096;
     cp(pages,fw->css.bytes,fw->css.length);
-    cp(pages+4096,fw->pages.bytes,fw->paged);
+    iwl_stage(pages+4096,fw->pages.bytes,fw->paged);
     unsigned groups=(fw->paged+32767)>>15,last=(fw->paged>>12)-8*(groups-1);
     UINT32 layout[36]={0x300|last,15,groups,(UINTN)pages>>12};
     for(unsigned i=0;i<groups;i++)layout[4+i]=layout[3]+1+i*8;

@@ -64,6 +64,12 @@ static void probe_paths(void){
     assert(!io_register(&word,4,3,2,100,10)&&parks==1);
     unsigned calls=0;
     assert(io_probe(second_probe,&calls,NULL,100,10)==IO_DONE&&calls==2&&parks==2);
+    IoWork claim;
+    assert(io_submit(&claim,delay_step,&saved_rate,&nv));
+    assert(io_probe(second_probe,&calls,&nv,100,10)==IO_FAILED&&calls==2&&parks==2);
+    assert(io_await(delay_step,NULL,&nv,100)==IO_FAILED);
+    assert(!io_take(&claim)&&!io_work);
+    puts("PASS conflicting foreground probe rejected before consuming a queued completion");
     RegisterCheck phy={&word,1u<<31,1u<<31,4,0};
     assert(register_match(&phy,(void *)&word,100,10)&&phy.value==0x80001234u&&parks==3);
     io_park=NULL;
@@ -133,18 +139,96 @@ static void dma_lifetime(void){
     assert(dma_begin(&d,0)==1);
     puts("PASS DMA cancellation, late retirement, stale generation and exact-once release");
 }
-static void nv_lifetime(void){
-    static StoragePages pages;
+static void nv_fixture(void){
+    static StoragePages pages __attribute__((aligned(4096)));
     static UINT32 mmio[0x1100/4];
+    zero((UINT8 *)&pages,sizeof pages);zero((UINT8 *)mmio,sizeof mmio);
+    zero((UINT8 *)&nv,sizeof nv);zero((UINT8 *)&nv_io,sizeof nv_io);
     nv.mmio=(UINTN)mmio;nv.dma=&pages;nv.stride=4;
-    nv.stage=20;nv.vol.disk.blocks=8;nv.cursor[1].phase=1;
+    nv.stage=20;nv.vol.disk.blocks=8;nv.vol.disk.count=64;nv.cursor[1].phase=1;
+    nv.ns=7;lab_enabled=esp_enabled=1;
     hz=1000000;
+}
+static void nv_post(unsigned pos,unsigned phase,UINT16 cid,unsigned status){
+    volatile UINT32 *cq=nv.dma->q[1].cq[pos];
+    cq[2]=1<<16;cq[3]=(status<<17)|(phase<<16)|cid;
+}
+static void nv_batch(void){
+    nv_fixture();
+    static UINT8 dst[41*512+1];
+    assert(!nv_begin(LAB_READ,LAB_COUNT-8,9,NULL)&&!nv_begin(LAB_READ,0,NV_READ_SECTORS+1,NULL));
+    assert(!nv_begin(LAB_WRITE,0,9,dst)&&!nv_begin(ESP_WRITE,0,9,dst)&&!nv_begin(ESP_READ,0,9,NULL));
+    assert(!nv.cursor[1].tail&&!reg_get(0x1008));
+    // Cross the SQ, CQ phase and 16-bit CID boundaries in one request.
+    Cursor *c=&nv.cursor[1];
+    *c=(Cursor){.head=14,.tail=14,.cid=65533,.phase=1};
+    for(unsigned i=0;i<14;i++)nv_post(i,1,0,0);
+    UINT32 id=nv_begin(LAB_READ,LAB_COUNT-26,26,NULL);
+    assert(id&&reg_get(0x1008)==2&&c->cid==1);
+    for(unsigned i=0;i<4;i++){
+        UINT32 *sq=nv.dma->q[1].sq[(14+i)%QDEPTH];
+        assert(sq[0]==((UINT32)(UINT16)(65534+i)<<16|2)&&sq[1]==7);
+        assert(u64le((UINT8 *)(sq+6))==(UINTN)nv.dma->data+i*4096&&!sq[8]&&!sq[9]);
+        assert(u64le((UINT8 *)(sq+10))==LAB_FIRST+LAB_COUNT-26+i*8&&sq[12]==(i==3?1:7));
+    }
+    nv_post(14,1,0,0);nv_post(15,1,65534,0);
+    Engine e={nv_io.lease.end-1,1000};
+    assert(nv_step(&id,&e)==IO_PENDING&&c->head==0&&!c->phase&&e.delay==1);
+    assert(!nv_begin(LAB_WRITE,0,1,dst));
+    nv_post(0,0,1,0);nv_post(1,0,65535,0);
+    e.now++;
+    assert(nv_step(&id,&e)==IO_DONE&&reg_get(0x100c)==2&&!nv_io.lease.state);
+    // The caller sees LBA order even if each group completes in reverse.
+    nv_fixture();
+    for(unsigned i=0;i<sizeof nv.dma->data;i++)nv.dma->data[i]=1+i/512;
+    for(unsigned i=0;i<6;i++)nv_post(i,1,i<4?4-i:10-i,0);
+    assert(lab_blocks(0,20,41,dst)&&!dst[41*512]&&nv_io.lease.generation==2);
+    for(unsigned i=0;i<41*512;i++)assert(dst[i]==1+(i/512)%32);
+    nv_fixture();
+    nv_post(0,1,1,0);nv_post(1,1,2,0);
+    assert(lab_blocks(1,0,9,dst)&&nv_io.lease.generation==2);
+    assert(nv.dma->q[1].sq[0][12]==((1u<<30)|7)&&nv.dma->q[1].sq[1][12]==(1u<<30));
+    assert(nv.dma->data[0]==dst[4096]);
+    nv_fixture();
+    nv_post(0,1,1,0);nv_post(1,1,2,0);
+    assert(esp_blocks(0,0,9,dst)&&nv_io.lease.generation==2);
+    puts("PASS NVMe read groups, range gates, partial final page, out-of-order CQ and CID wrap");
+}
+static void nv_batch_errors(void){
+    nv_fixture();
+    UINT8 dst[9*512]={0};
+    nv.dma->data[0]=nv.dma->data[4096]=1;
+    nv_post(0,1,1,0);nv_post(1,1,2,1);
+    assert(!lab_blocks(0,0,9,dst)&&!dst[0]&&!dst[4096]);
+    nv_fixture();
+    UINT32 id=nv_begin(LAB_READ,0,9,NULL);
+    Engine e={nv_io.lease.end-1,1000};
+    nv_post(0,1,2,7);
+    assert(nv_step(&id,&e)==IO_PENDING&&nv.err==7&&dma_active(&nv_io.lease,id));
+    nv_post(1,1,1,0);
+    assert(nv_step(&id,&e)==IO_FAILED&&nv.err==7&&!nv_io.lease.state&&!nv_begin(LAB_READ,0,1,NULL));
+    for(unsigned fault=0;fault<4;fault++){
+        nv_fixture();id=nv_begin(LAB_READ,0,9,NULL);
+        nv_post(0,1,2,0);
+        if(fault<3)nv_post(1,1,fault==0?2:fault==1?3:1,0);
+        if(fault==2)nv.dma->q[1].cq[1][2]=0;
+        e.now=nv_io.lease.end;
+        assert(nv_step(&id,&e)==(fault==3?IO_TIMEOUT:IO_FAILED));
+        assert(nv_io.lease.state==DMA_DRAINING&&nv.cursor[1].head==1);
+        assert(!nv_begin(LAB_READ,0,1,NULL));
+    }
+    puts("PASS NVMe command error drains siblings, duplicate, stale, wrong SQ and timeout quarantine");
+}
+static void nv_lifetime(void){
+    nv_batch();
+    nv_batch_errors();
+    nv_fixture();
     UINT32 id=nv_begin(READ_SECTOR,1,1,NULL);
     assert(id&&nv.cursor[1].tail==1);
     UINT32 stale=id+1;
     Engine e={nv_io.lease.end-1,1000};
     assert(nv_step(&stale,&e)==IO_FAILED&&nv_step(&id,&e)==IO_PENDING&&e.delay==1);
-    volatile UINT32 *cq=pages.q[1].cq[0];
+    volatile UINT32 *cq=nv.dma->q[1].cq[0];
     cq[2]=1<<16;cq[3]=(1<<16)|nv.cursor[1].cid;
     e.now++;
     assert(nv_step(&id,&e)==IO_DONE&&!nv_io.lease.state&&nv.cursor[1].head==1);
@@ -152,11 +236,11 @@ static void nv_lifetime(void){
     id=nv_begin(READ_SECTOR,2,1,NULL);
     assert(id);e.now=nv_io.lease.end;
     assert(nv_step(&id,&e)==IO_TIMEOUT&&nv_io.lease.state==DMA_DRAINING);
-    cq=pages.q[1].cq[1];cq[2]=1<<16;cq[3]=(1<<16)|nv.cursor[1].cid;
-    pages.data[0]=91;
+    cq=nv.dma->q[1].cq[1];cq[2]=1<<16;cq[3]=(1<<16)|nv.cursor[1].cid;
+    nv.dma->data[0]=91;
     UINT8 src[512]={0};
     lab_enabled=1;
-    assert(!lab_blocks(1,0,1,src)&&pages.data[0]==91);
+    assert(!lab_blocks(1,0,1,src)&&nv.dma->data[0]==91);
     assert(nv_step(&id,&e)==IO_FAILED&&nv.cursor[1].head==1);
     assert(nv_io.lease.state==DMA_DRAINING&&nv.err==0x10000);
     puts("PASS NVMe boundary success, stale ticket and DMA page quarantined on timeout");
@@ -192,6 +276,15 @@ static void callback_ids(void){
     puts("PASS timer report labels for no lateness, load, status, I/O and other callbacks");
 }
 int main(void){
+    hz=1000000;
+    EFI_TIME epoch={.Year=1970,.Month=1,.Day=1};
+    assert(!wall_valid&&!wall_seconds(3));
+    assert(wall_seed(epoch,UINT64_MAX-499999)&&wall_seconds(500000)==1);
+    EFI_TIME leap={.Year=2024,.Month=2,.Day=29,.Hour=23,.Minute=59,.Second=59};
+    assert(wall_seed(leap,1)&&wall_seconds(1)==1709251199&&wall_seconds(1000001)==1709251200);
+    leap.Year=2100;
+    assert(!wall_seed(leap,0)&&wall_seconds(1)==1709251199);
+    puts("PASS boot clock seeding, NTFS timestamp rollover, TSC wrap and invalid leap day");
     callback_ids();
     probe_paths();
     completions();

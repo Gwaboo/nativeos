@@ -45,7 +45,7 @@ The SSH commands `jitter` and `limits` return to the executor between observatio
 
 The [engine](core/engine.h) uses two 64-bit values per pass, the current timestamp and the time until the next deadline. The [dispatcher](core/dispatch.h) combines the earliest queued timer with USB, audio, Wi-Fi, DHCP, TCP and lease deadlines on core 0. Each worker has a local timer and uses the same [queue implementation](core/timers/queue.h). A turn takes up to eight due timers. Remaining due work keeps the CPU runnable.
 
-In 20.22 core 0 stays awake between events. It executes `PAUSE` and checks volatile interrupt latches until a one-shot timer or device interrupt signals work. This wait never polls device registers or rings. The `irq` report and load charts count it as logical idle time. The active clock and RAPL package power readings include it. The `irq latency` command measures timer interrupt entry to foreground resumption during this wait.
+Core 0 stays awake between events. It executes `PAUSE` and checks volatile interrupt latches until a one-shot timer or device interrupt signals work. This wait never polls device registers or rings. The `irq` report and load charts count it as logical idle time. The active clock and RAPL package power readings include it. The `irq latency` command measures timer interrupt entry to foreground resumption during this wait.
 
 #### Scheduling a one-shot
 
@@ -77,11 +77,15 @@ See the [queue tests](tests/timers/timer_test.c), [register access tests](tests/
 
 A scheduled operation saves its state and returns. A later pass checks it when its deadline arrives or its device signals completion. An early wake alone cannot complete the operation. The [engine tests](tests/timers/deadlines_test.c) cover independent probes, cancellation, wraparound and completion at the deadline.
 
-[NVMe](drivers/nvme/storage.h) separates submission from completion. Its [DMA lease](core/dma.h) protects the data page until verified retirement. A timeout or controller fault quarantines the page. A timed-out USB endpoint retires its branch before reuse.
+[NVMe](drivers/nvme/storage.h) submits up to four contiguous 4 KiB workspace reads with one doorbell. Its [DMA lease](core/dma.h) protects all four pages until verified retirement. A timeout or malformed completion quarantines the group. Writes and EFI access remain serial. USB rotates hot-plug work across controllers, handling one topology action per turn.
 
 The [I/O helpers](core/io.h) return immediately on a ready probe. A pending request switches to the [event loop](core/reactor.h) on one shared 32 KiB stack. The caller retains its buffers. Each pass checks the request and due timers. Independent USB rings, borrowed TCP transport and eligible audio and radio work can progress. A ready USB batch or pending interrupt keeps the dispatcher running. The [assembly switch](boot/stack.S) resumes the caller on completion or timeout.
 
-Only one caller can park. Keep timer callbacks free of file operations and device waits. During a wait the [desktop](ui/input/progress.h) can process menus, local edits, window motion and charts from cached state. Actions that need a second file or device transaction stay queued in order. A run of ready NVMe or USB storage commands gives the dispatcher a turn every eight tags. SFTP yields between 32 KiB chunks of large writes, between reads and during directory scans. The local and remote clients have independent file and directory handles. They can access unrelated files on a FAT volume between chunks. An active NTFS volume stays with one client. The next TCP deadline, incoming packets and free TX descriptors can all wake the transport.
+Native 20.23 gives [independent requests](core/ENGINE.md#independent-device-work) their own completion records. A desktop Wi-Fi scan releases the file handle before verification and radio setup continue on a reusable 32 KiB stack. The four NVMe pages cost 12 KiB more than the previous single page. CPU selection remains explicit.
+
+The filesystem bridge still parks one foreground caller. During a wait the [desktop](ui/input/progress.h) can process menus, local edits, window motion and charts from cached state. Actions that need another foreground transaction stay queued in order. SFTP yields between 32 KiB chunks of large writes, between reads and during directory scans. The local and remote clients have independent handles and can access unrelated files on a FAT volume between chunks. An active NTFS volume stays with one client.
+
+Files caches eight page positions and checks the mount, directory and revision before reuse. FAT and exFAT metadata scans periodically service timers and transport. NTFS timestamps and the desktop clock use the firmware time sampled at boot plus elapsed TSC ticks. An explicit RTC query refreshes that sample.
 
 The `io test` and `check /usb` commands return to the SSH executor between read pairs and audit batches. Dropping a pending command releases its timer or audit memory. Removal invalidates a pending audit even if the same path is reused. The `irq` report identifies which timer callback set the highest lateness record.
 

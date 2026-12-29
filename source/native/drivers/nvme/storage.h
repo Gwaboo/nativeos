@@ -14,7 +14,8 @@ static void nvme_events(void);
 static int lab_enabled;
 static int esp_enabled;
 
-enum { QDEPTH=16 };
+enum { QDEPTH=16, NV_READ_PAGES=4, NV_READ_SECTORS=8*NV_READ_PAGES };
+_Static_assert(NV_READ_PAGES<QDEPTH,"Leave a submission queue slot empty");
 typedef struct {
     UINT32 sq[QDEPTH][16];
     UINT8 sq_pad[4096-QDEPTH*64];
@@ -23,9 +24,9 @@ typedef struct {
 } QueuePages;
 typedef struct {
     QueuePages q[2];
-    UINT8 data[4096];
+    UINT8 data[NV_READ_PAGES*4096];
 } StoragePages;
-_Static_assert(sizeof(StoragePages)==5*4096,"NVMe DMA pages");
+_Static_assert(sizeof(StoragePages)==(4+NV_READ_PAGES)*4096,"NVMe DMA pages");
 typedef struct {UINT16 tail, head, phase, cid;} Cursor;
 static struct {
     StoragePages *dma;
@@ -74,7 +75,7 @@ static void storage_prepare(EFI_LOADED_IMAGE *image){
     nv.id=pci[0];nv.pci=0x80000000u|(b<<16)|(dev<<11)|(fn<<8);
     nv.stage=4;
     EFI_PHYSICAL_ADDRESS pa=0xffffffff;
-    if(EFI_ERROR(BS->AllocatePages(AllocateMaxAddress,EfiLoaderData,5,&pa)))return;
+    if(EFI_ERROR(BS->AllocatePages(AllocateMaxAddress,EfiLoaderData,sizeof(StoragePages)/4096,&pa)))return;
     nv.dma=(StoragePages *)(UINTN)pa;
     zero((UINT8 *)nv.dma,sizeof(StoragePages));
     nv.stage=5;
@@ -107,18 +108,28 @@ static int nv_complete(void *ctx){
 }
 // No general command interface. All queue parameters and transfer lengths are fixed.
 enum Operation {IDENTIFY_CTRL,IDENTIFY_NS,CREATE_CQ,CREATE_SQ,READ_SECTOR,LAB_READ,LAB_WRITE,ESP_READ,ESP_WRITE};
-// Single hardware data page. Keep all asynchronous state with the owner,
-// including the IRQ watchdog. Never retain a filesystem caller's pointer.
+// A single lease covers every outstanding page. Only contiguous workspace
+// reads can borrow more than one. Never retain the filesystem's buffer.
 static struct {
     DmaLease lease;
     UINT64 watchdog,seen,waits;
-    unsigned q,checks;
+    unsigned q,checks,pending;
 } nv_io;
+static inline void nv_rw(UINT32 *sq,UINT64 lba,unsigned sectors,int write){
+    sq[0]=write?1:2;
+    sq[1]=nv.ns;sq[10]=(UINT32)lba;sq[11]=lba>>32;
+    sq[12]=(sectors-1)|(write?(1u<<30):0); // force unit access for writes
+}
+static inline void nv_slot(Cursor *c,UINT32 *sq,UINTN buf){
+    sq[0]|=(UINT32)(++c->cid)<<16;
+    sq[6]=(UINT32)buf;sq[7]=buf>>32;
+    c->tail=(c->tail+1)%QDEPTH;
+}
 static UINT32 nv_begin(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
-    if(nv_io.lease.state!=DMA_FREE)return 0;
+    if(nv_io.lease.state!=DMA_FREE||io_busy(&nv))return 0;
     if((op==LAB_WRITE||op==ESP_WRITE)!=!!src)return 0;
     if(nv.err||(nv.stage!=20&&ticks()-nv.started>=8*hz))return 0;
-    unsigned q=op>=READ_SECTOR;
+    unsigned q=op>=READ_SECTOR,pending=1;
     Cursor *c=&nv.cursor[q];
     QueuePages *page=&nv.dma->q[q];
     UINT32 *sq=page->sq[c->tail];
@@ -134,19 +145,23 @@ static UINT32 nv_begin(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src)
         sq[0]=1;buf=(UINTN)nv.dma->q[1].sq;
         sq[10]=((QDEPTH-1)<<16)|1;sq[11]=(1<<16)|1;break;
     case LAB_READ: case LAB_WRITE:
-        if(!lab_enabled||nv.stage!=20||n>8||!lab_range(lba,n))return 0;
+        if(!lab_enabled||nv.stage!=20||n>(op==LAB_READ?NV_READ_SECTORS:8)||!lab_range(lba,n))return 0;
         lba+=LAB_FIRST;
-        sq[0]=op==LAB_WRITE?1:2;
-        sq[1]=nv.ns;sq[10]=(UINT32)lba;sq[11]=lba>>32;
-        sq[12]=(n-1)|(op==LAB_WRITE?(1u<<30):0); // force unit access
+        // The full range has passed validation. Publish one SQ tail only
+        // after all PRP1 pointers and command IDs are in their final slots.
+        while(n>8){
+            nv_rw(sq,lba,8,0);
+            nv_slot(c,sq,buf);
+            sq=page->sq[c->tail];zero((UINT8 *)sq,64);
+            lba+=8;buf+=4096;n-=8;pending=(pending<<1)|1;
+        }
+        nv_rw(sq,lba,n,op==LAB_WRITE);
         break;
     case ESP_READ: case ESP_WRITE:
         if(!esp_enabled||nv.stage!=20||!n||n>8||
            lba>=nv.vol.disk.count||n>nv.vol.disk.count-lba)return 0;
         lba+=nv.vol.disk.first;
-        sq[0]=op==ESP_WRITE?1:2;
-        sq[1]=nv.ns;sq[10]=(UINT32)lba;sq[11]=lba>>32;
-        sq[12]=(n-1)|(op==ESP_WRITE?(1u<<30):0);
+        nv_rw(sq,lba,n,op==ESP_WRITE);
         break;
     case READ_SECTOR:
         if(lba>=nv.vol.disk.blocks)return 0;
@@ -156,30 +171,49 @@ static UINT32 nv_begin(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src)
     if(src)cp(nv.dma->data,src,n*512);
     UINT64 now=ticks();
     UINT32 id=dma_begin(&nv_io.lease,now+2*hz);
-    nv_io.q=q;
+    nv_io.q=q;nv_io.pending=pending;
     nv_io.checks=q&&nv_irq_mode?3:0;
     if(nv_io.checks){
         nv_io.watchdog=now+ticks_ms(10);
         nv_io.seen=nv_irqs;nv_io.waits=idle_waits;
     }
-    sq[0]|=(UINT32)(++c->cid)<<16;
-    sq[6]=(UINT32)buf;sq[7]=buf>>32;
-    c->tail=(c->tail+1)%QDEPTH;
+    nv_slot(c,sq,buf);
     unsigned db=0x1000+2*q*nv.stride;
     fence();reg_set(db,c->tail);
     return id;
 }
-// One readiness probe. Only a validated completion returns the page to
-// service. Failed or timed-out operations quarantine it until reboot.
+// Consume only posted CQ entries. Bit zero names the most recent CID,
+// so modular subtraction also handles a batch straddling CID 65535.
+static int nv_collect(Engine *e,UINT64 end){
+    unsigned q=nv_io.q;
+    Cursor *c=&nv.cursor[q];
+    unsigned first=c->head;
+    int rc;
+    do{
+        volatile UINT32 *cq=nv.dma->q[q].cq[c->head];
+        NvCompletion pending={cq,c->phase};
+        rc=engine_poll(e,nv_complete,&pending,end);
+        if(rc!=IO_DONE)break;
+        fence();
+        UINT32 info=cq[3];
+        UINT16 back=(UINT16)(c->cid-(UINT16)info);
+        if((cq[2]>>16)!=q||back>=NV_READ_PAGES||!(nv_io.pending&(1u<<back))){
+            nv.err=0x10001;rc=IO_FAILED;break;
+        }
+        nv_io.pending&=~(1u<<back);
+        // Keep the first command error and drain its siblings before
+        // releasing any page. An untrusted or missing CQE quarantines all.
+        if(!nv.err)nv.err=info>>17;
+        if(++c->head==QDEPTH){c->head=0;c->phase^=1;}
+    }while(nv_io.pending);
+    if(first!=c->head)reg_set(0x1000+(2*q+1)*nv.stride,c->head);
+    return rc;
+}
 static int nv_step(void *ctx,Engine *e){
     UINT32 id=*(const UINT32 *)ctx;
     DmaLease *lease=&nv_io.lease;
     if(!dma_active(lease,id))return IO_FAILED;
-    unsigned q=nv_io.q;
-    Cursor *c=&nv.cursor[q];
-    volatile UINT32 *cq=nv.dma->q[q].cq[c->head];
-    NvCompletion pending={cq,c->phase};
-    int rc=engine_poll(e,nv_complete,&pending,lease->end);
+    int rc=nv_collect(e,lease->end);
     if(nv_io.checks){
         UINT64 seen=nv_irqs;
         if(seen!=nv_io.seen)nv_timeouts=0;
@@ -197,17 +231,9 @@ static int nv_step(void *ctx,Engine *e){
     }
     if(rc!=IO_DONE){
         dma_detach(lease,id);
-        nv.err=0x10000;return rc;
+        if(!nv.err)nv.err=0x10000;
+        return rc;
     }
-    fence();
-    UINT32 info=cq[3];
-    if((info&65535)!=c->cid||(cq[2]>>16)!=q){
-        dma_detach(lease,id);
-        nv.err=0x10001;return IO_FAILED;
-    }
-    nv.err=info>>17;
-    if(++c->head==QDEPTH){c->head=0;c->phase^=1;}
-    reg_set(0x1000+(2*q+1)*nv.stride,c->head);
     dma_retire(lease,id);
     return nv.err?IO_FAILED:IO_DONE;
 }
@@ -218,17 +244,19 @@ static int submit_nv(enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
     UINT64 before=idle_waits;
     int rc=io_await(nv_step,&id,&nv,hz);
     if(nv_io.q&&nv_irq_mode)nv_waits+=idle_waits-before;
-    io_batch(&nv,id);
+    if(n<=8)io_batch(&nv,id);
     return rc==IO_DONE;
 }
 static int execute_nv(enum Operation op,UINT64 lba){return submit_nv(op,lba,1,NULL);}
 int lab_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
     if(!lab_enabled||!lab_range(rel,count))return 0;
     while(count){
-        unsigned n=count>8?8:count;
+        unsigned limit=wr?8:NV_READ_SECTORS;
+        unsigned n=count>limit?limit:count;
         if(!submit_nv(wr?LAB_WRITE:LAB_READ,rel,n,wr?buf:NULL))return 0;
         if(!wr)cp(buf,nv.dma->data,n*512);
         buf+=n*512;rel+=n;count-=n;
+        if(n>8&&io_checkpoint)io_checkpoint(&nv);
     }
     return 1;
 }

@@ -275,6 +275,16 @@ static int fill(void *arg,const ntfschar *s,int len,int type,s64 pos,MFT_REF ref
 skip:
     return ++l->skipped==SKIP_LIMIT;
 }
+int nt_cursor(unsigned i,NtCursor *c,int save){
+    Mount *m=mounts+i;
+    if(!m->dir||m->broken)return 0;
+    if(save)*c=(NtCursor){m->dir,m->pos};
+    else{
+        if(c->dir!=m->dir||c->pos<0)return 0;
+        m->pos=c->pos;
+    }
+    return 1;
+}
 int nt_next(unsigned i,char *name,unsigned *a){
     Mount *m=mounts+i;
     nt_heap(i);

@@ -145,11 +145,14 @@ from per-core timer interrupts. Lateness counters currently cover core 0.
    timeout. Never reissue an operation to check progress. Keep driver probes
    free of recursive calls to the desktop, transport client or filesystem.
 
-The NVMe reference path uses one active command. A 10 ms interrupt watchdog
-bounds each of the first three waits. If needed the same completion is checked
-at 20 µs intervals within a two-second deadline. A real completion at the
-boundary wins. Those values are controller recovery settings, independent of
-timer resolution.
+The NVMe reference path leases a group of up to four 4 KiB data pages for
+contiguous workspace reads. One submission doorbell publishes the group.
+Match the queue, phase and command ID for each completion, including across
+wraparound. A command error still requires draining its siblings. A missing
+or invalid completion quarantines the group. Writes, boot reads and EFI
+partition access retain one command at a time. A 10 ms interrupt watchdog
+bounds each of the first three waits. Recovery checks the queue at 20 µs
+intervals within a two-second deadline. A completion at the boundary wins.
 
 ## DMA transactions
 
@@ -216,7 +219,29 @@ It converts the 1, 10 and 100 microsecond thresholds to ticks independently
 at the start of each window. The 100 microsecond threshold matches the period
 even when the clock has a fractional number of ticks per microsecond.
 
-## How a pending call resumes
+## Independent device work
+
+Each [work record](work.h) belongs to one resource. The caller checks
+`io_busy` before submission. Keep the record, context and DMA pages live
+until the engine unlinks the record and publishes the result. Each pass
+visits every linked record once and folds the individual wake deadlines
+into the next alarm. A completion requests one immediate recheck so that
+an earlier consumer can observe it before core 0 waits.
+
+Use `io_take` only to join a request. If the result is pending, the joining
+caller assumes exclusive responsibility for probing and retiring it.
+The [paired read](../services/reports/io_test.h) uses this path to consume
+the NVMe completion during a USB transfer, including on USB failure.
+
+Control routines that keep local variables across waits can use a
+[resumable stack](task.h). The desktop closes the firmware file before
+submitting Wi-Fi verification, initialization and scanning. One reusable
+32 KiB stack is allocated on first use. The radio retains its RX ring
+during command waits. Its stack can yield to the main loop or to a parked
+filesystem call. The initial file read and explicit console requests
+still use the foreground ABI. Timer callbacks cannot park or submit work.
+
+## How a pending foreground call resumes
 
 A ready request returns directly. A pending request leaves a small record on
 the caller's stack. Core 0 switches to one 32 KiB stack reserved at startup.
@@ -230,16 +255,17 @@ timers even if the request just completed. If work remains, the engine services
 independent events and combines the next retry, device watchdogs and timer
 queue head into a one-shot deadline. A pending IRQ or batch of ready USB events
 keeps the core runnable. Only the active owner consumes its completion ring.
-Callbacks must never start a second wait. The dispatcher rejects nested parking.
+The bridge accepts one non-reentrant foreground caller. Command waits inside
+independent control tasks yield to their own task record.
 
 | Area | During a wait | Limit |
 | --- | --- | --- |
 | Timer queues | Up to eight due callbacks per turn on each CPU | Measure interrupt and dispatch latency on the physical Dell |
 | Workers | Explicit core selection, local alarms and reply interrupts | A missing reply still needs a bounded timeout |
-| NVMe | One submitted command holds the shared data page | An unverified retirement quarantines the page until reboot |
-| USB | Drain up to 32 events per host and preserve remaining work. The active host also routes unrelated events | A timed-out transfer retires its branch. Only confirmed Disable Slot releases its pages |
-| HD Audio | Capture DMA and stop completed streams during storage, xHCI and radio requests | Route changes return to foreground control |
-| Wi-Fi | Collect beacons and acknowledgements during storage and xHCI requests | Keep a pending station transition on its RX page until control resumes |
+| NVMe | Up to four workspace read commands can complete out of order | One group holds the lease until retirement |
+| USB | Drain up to 32 events per host per pass. Rotate one topology action across hosts, slots and ports | One action can include multiple serial control transfers. Only confirmed Disable Slot releases pages |
+| HD Audio | Check timers every 256 generated frames or 256 captured samples | Route changes return to foreground control |
+| Wi-Fi | Desktop scan verification yields every 256 bytes, DMA preparation every 4 KiB | One owner consumes radio replies |
 | Ethernet | Service the next TCP deadline and ready packets. Enable TX interrupts while waiting for a descriptor | A missing TX wake or NIC without MSI gets a 100 µs retry |
 | Desktop | Handle up to eight safe events in order and draw one frame from cached state | An action needing a device, file or command at the head of the queue defers later input |
 | Files | Limit SFTP transfers to 32 KiB per turn and FAT seeks to 128 clusters per step. Give other work a turn after eight listing steps | A single filesystem call owns the stack until it returns |
@@ -247,7 +273,7 @@ Callbacks must never start a second wait. The dispatcher rejects nested parking.
 
 Continuous ready traffic also needs a service turn. Native reuses the NVMe
 generation and USB storage command tag to run independent work every eight
-operations, even when no request parks. A Wi-Fi command yields every 32
+single-page operations. Multi-page reads yield after the copy. A Wi-Fi command yields every 32
 received notifications. Keyboard repeat tracks the earliest active deadline.
 When the entropy source is busy, the console retains completed words and
 retries on a timer for up to 10 ms. Failure leaves the listener disabled.

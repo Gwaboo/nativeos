@@ -55,7 +55,7 @@ static int memory_check(void){
 }
 static void rtc_report(Report *r){
     EFI_TIME t={0};
-    if(!firmware_time(&t)){SAY("RTC unavailable\r\n");return;}
+    if(!firmware_time(&t)||!wall_seed(t,ticks())){SAY("RTC unavailable\r\n");return;}
     SAY("RTC ");DEC(t.Year);SAY("-");rnumber(r,t.Month,10,2);SAY("-");rnumber(r,t.Day,10,2);
     SAY(" ");rnumber(r,t.Hour,10,2);SAY(":");rnumber(r,t.Minute,10,2);SAY(":");rnumber(r,t.Second,10,2);
     SAY(" (firmware time)\r\n");
@@ -96,7 +96,7 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
     case 38:simd_report(r);break;
     case 52:return io_test_report(r);
     case 44:case 45:case 46:case 50:
-        if(code!=44)wifi_load(code==50?2:code==46);
+        if(code!=44)wifi_load(code==50?WIFI_SCAN:code==46?WIFI_BOOT:WIFI_VERIFY);
         SAY(wifi.status);ENDL();
         if(wifi.dev){
             SAY("Intel 8265 | HW ");HEX(wifi.rev,8);SAY(" RF ");HEX(wifi.rf,8);

@@ -36,6 +36,6 @@ MAP
 objcopy --redefine-syms=names all.o renamed.o
 # Relink to resolve the renamed imports before localizing internal symbols.
 ld -r -o linked.o renamed.o
-roots="-u nt_mount -u nt_unmount -u nt_open -u nt_close -u nt_io -u nt_stat -u nt_next -u nt_change -u nt_space"
+roots="-u nt_mount -u nt_unmount -u nt_open -u nt_close -u nt_io -u nt_stat -u nt_next -u nt_cursor -u nt_change -u nt_space"
 objcopy ${roots//-u /-G } linked.o local.o
 ld -r --gc-sections $roots -o "$out" local.o

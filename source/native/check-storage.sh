@@ -162,3 +162,5 @@ ntfsfix -n "$d/after.nt"
 ntfscat "$d/after.nt" /retained.bin | cmp - "$d/expected"
 echo 'PASS independent readback and adjacent partition unchanged'
 echo 'PASS paired read-only USB and NVMe turns, cancellation, clean restart and desktop presentation during load'
+echo 'PASS parked caller, two independent device stacks and emulated NVMe completion'
+echo 'PASS Wi-Fi validation yields across C and Rust, rejects invalid image before DMA and releases memory'

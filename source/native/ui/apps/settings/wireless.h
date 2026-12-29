@@ -6,7 +6,7 @@ static Scroll wireless_scroll(Bounds b){
 }
 static int wireless_key(int key,int mods){
     if(key==HID_ENTER||key==HID_KP_ENTER||key==HID_R){
-        if(!(mods&KEY_REPEAT))wifi_load(2);
+        if(!(mods&KEY_REPEAT))wifi_load(WIFI_UI_SCAN);
         return 1;
     }
     if(!wlan.count)return 0;
@@ -22,7 +22,7 @@ static int wireless_key(int key,int mods){
     return 0;
 }
 static void wireless_click(Bounds b,int x,int y){
-    if(contains(button_rect(b,scan_button),x,y)){wifi_load(2);return;}
+    if(contains(button_rect(b,scan_button),x,y)){wifi_load(WIFI_UI_SCAN);return;}
     if(!hit(x,y,b.x,b.y+44,b.w,wireless_rows(b)*32))return;
     unsigned row=wireless_scroll(b).top+(y-b.y-44)/32;
     if(row<wlan.count)wlan.selected=row;

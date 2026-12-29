@@ -24,9 +24,13 @@ int main(void){
     HDRoute r={0};unsigned budget=100;
     assert(!ha_path(&r,8,0x19,0,&budget));
     static int16_t samples[16384];
+    static int16_t sliced[16384];
     int prev=-1;
     for(unsigned v=0;v<=100;v+=10){
         pcm_ping(samples,0,PCM_FRAMES,2,v);
+        ha_output(sliced,v);
+        assert(!memcmp(samples,sliced,sizeof samples));
+        for(int i=0;i<16384;i+=4096)assert(ha_peak(samples+i)==pcm_peak(samples+i,4096));
         int peak=0;
         for(unsigned i=0;i<16384;i+=2){
             assert(samples[i]==samples[i+1]);
@@ -36,5 +40,8 @@ int main(void){
         assert(peak>prev&&peak<=16384&&(v||!peak));
         assert(!samples[0]&&!samples[16383]);prev=peak;
     }
+    sliced[4095]=INT16_MIN;
+    assert(ha_peak(sliced)==100);
+    puts("PASS sliced HDA playback and peak match full buffers, full-scale last sample");
     puts("PASS Dell mic selectors, cycle rejection, stereo envelope and volume scaling");
 }
