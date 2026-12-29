@@ -6,7 +6,7 @@
 enum { IWL_SIZE=2432528, IWL_SECTIONS=16, IWL_TRANSFER=0x20000 };
 typedef struct {uint32_t address,length; const uint8_t *bytes;} IwlSection;
 typedef struct {IwlSection part[2][IWL_SECTIONS];unsigned count[2],paging;} IwlImage;
-typedef struct {IwlImage runtime,init;uint32_t phy,dqa;const uint8_t *calib[2];IwlSection css,pages;uint32_t paged;} IwlBundle;
+typedef struct {IwlImage runtime,init;uint32_t phy,dqa,quota_v2,dynamic_quota;const uint8_t *calib[2];IwlSection css,pages;uint32_t paged;} IwlBundle;
 // The service DMA uses a different SRAM bank for this 96 KiB window.
 // Never let one transfer cross a bank boundary.
 static unsigned iwl_chunk_size(uint32_t address,unsigned left){
@@ -32,6 +32,8 @@ static int iwl_parse(IwlBundle *out,const uint8_t *b,unsigned size){
         const uint8_t *p=b+pos;pos+=(len+3)&~3u;
         if(type==32&&len==4)out->paged=iwl_le(p);
         if(type==22&&len==12&&iwl_le(p)<2)out->calib[iwl_le(p)]=p+4;
+        if(type==29&&len==8&&iwl_le(p)==1)out->quota_v2=(iwl_le(p+4)>>6)&1;
+        if(type==30&&len==8&&iwl_le(p)==1)out->dynamic_quota=(iwl_le(p+4)>>12)&1;
         if(type==30&&len==8&&!iwl_le(p))out->dqa|=(iwl_le(p+4)>>12)&1;
         if(type==23){if(len!=4)return 0;out->phy=iwl_le(p);}
         if(type==27){if(len!=4||iwl_le(p)!=2)return 0;dual=1;}

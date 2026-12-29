@@ -2,8 +2,8 @@
 // Use a fresh page for each synchronous command, never a live descriptor.
 static int iwl_runtime_cmd(unsigned code,const void *data,unsigned bytes){
     unsigned idx=wifi.commands,wide=code>255,h=wide?8:4,n=h+bytes;
-    if(idx>=32||bytes>4096-h||!iwl_radio_on())return 0;
-    UINT8 *cmd=wifi.dma+(1+idx)*4096;
+    if(idx>=255||bytes>4096-h||!iwl_radio_on())return 0;
+    UINT8 *cmd=wifi.dma+(1+idx%32)*4096;
     UINT8 *tfd=wifi.dma+4096*IWL_TX+128*idx;
     zero(cmd,h);zero(tfd,128);
     cmd[0]=code;cmd[1]=code>>8;cmd[2]=idx;
@@ -56,6 +56,7 @@ static void iwl_runtime(const IwlBundle *fw){
                       iwl_le(fw->calib[0]),iwl_le(fw->calib[0]+4)};
     wifi.status="Runtime / PHY setup";
     if(!iwl_runtime_cmd(0x6a,params,sizeof params))return;
+    wifi.quota_v2=fw->quota_v2;wifi.dynamic_quota=fw->dynamic_quota;
     wifi.runtime_ok=1;wifi.status="Runtime ready / offline";
     if(wifi.want_scan)iwl_scan_start();
 }

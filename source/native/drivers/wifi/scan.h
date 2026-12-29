@@ -1,5 +1,5 @@
 // API 36, UMAC v7 passive scan. Respect both NVM and the current
-// firmware channel profile. No directed probes, AP selection or TX data.
+// firmware channel profile. No directed probes during discovery.
 static unsigned iwl_channel(unsigned i){
     return i<14?i+1:i<42?36+4*(i-14):149+4*(i-42);
 }
@@ -38,6 +38,7 @@ static void iwl_scan_start(void){
     cfg[24]=10;cfg[25]=110;cfg[26]=44;cfg[27]=90;
     // Locally administered listen-only scan identity. No probe template.
     cfg[28]=2;cfg[33]=1;cfg[34]=1;
+    if(sta.phase==STA_FIND)cp(cfg+28,sta.local,6);
     wifi.status="Scan / channel setup";
     if(!iwl_runtime_cmd(0x10c,cfg,sizeof cfg))return;
     UINT8 request[SIZE]={0};
@@ -62,23 +63,40 @@ static void iwl_beacon(const UINT8 *p,unsigned n){
     if(len<36||len>n-8||(iwl_le(p+4+len)&3)!=3)return;
     const UINT8 *f=p+4;
     if(f[0]!=0x80&&f[0]!=0x50)return;
-    unsigned privacy=(f[34]>>4)&1;
+    WlanEntry a={0};
+    a.caps=u16le(f+34);a.privacy=(a.caps>>4)&1;
+    a.channel=wifi.rx_channel;cp(a.ap,f+16,6);
+    a.bi=u16le(f+32);a.stamp=wifi.stamp;a.dtim=1;
+    cp((UINT8 *)&a.tsf,f+24,8);
     for(unsigned i=36;i+2<=len;){
         unsigned id=f[i],size=f[i+1];i+=2;
         if(size>len-i)return;
         if(id==0){
-            if(!size||size>32||wlan.count==WLAN_LIMIT)return;
+            if(!size||size>32||a.name[0])return;
             for(unsigned k=0;k<size;k++)if(f[i+k]<32||f[i+k]>126)return;
-            for(unsigned j=0;j<wlan.count;j++){
-                WlanEntry *a=wlan.list+j;
-                if(a->privacy==privacy&&eq((const UINT8 *)a->name,f+i,size)&&!a->name[size])return;
-            }
-            WlanEntry *a=wlan.list+wlan.count++;
-            cp((UINT8 *)a->name,f+i,size);a->name[size]=0;
-            a->channel=wifi.rx_channel;a->privacy=privacy;
+            cp((UINT8 *)a.name,f+i,size);
+        }else if(id==48&&size+2<=sizeof a.rsn&&sta_supported(f+i,size)){
+            a.rsn_len=size+2;cp(a.rsn,f+i-2,size+2);
+        }else if(id==5&&size>=2&&f[i+1]){
+            a.dtim_count=f[i];a.dtim=f[i+1];
+        }else if(id==3&&size==1&&f[i]!=a.channel)return;
+        i+=size;
+    }
+    if(!a.name[0])return;
+    int target=sta.phase==STA_FIND&&eq((UINT8 *)a.name,(UINT8 *)sta.name,33);
+    if(target&&a.privacy&&a.rsn_len&&a.bi&&(a.caps&3)==1&&!(a.ap[0]&1)&&
+        eq(a.ap,f+10,6)&&(!sta.ap.channel||(sta.ap.channel<=14&&a.channel>14)))sta.ap=a;
+    for(unsigned j=0;j<wlan.count;j++){
+        WlanEntry *b=wlan.list+j;
+        if(b->privacy==a.privacy&&eq((UINT8 *)b->name,(UINT8 *)a.name,33)){
+            if(a.rsn_len)*b=a;
+            if(target)wlan.selected=j;
             return;
         }
-        i+=size;
+    }
+    if(wlan.count<WLAN_LIMIT){
+        if(target)wlan.selected=wlan.count;
+        wlan.list[wlan.count++]=a;
     }
 }
 static UINT64 wifi_delay(UINT64 now,UINT64 delay){
@@ -90,19 +108,34 @@ static void wifi_service(void){
     if(!wifi.scanning||wifi_delay(ticks(),1))return;
     wifi.seen=wifi_irqs;wifi.next=ticks()+hz/50;
     const UINT8 *p;
-    while((p=iwl_next(0))){
+    for(unsigned budget=128;budget&&(p=iwl_next(0));budget--){
         unsigned n=wifi.pkt_len-4;
-        if(wifi.last==0xc0&&n>=24)wifi.rx_channel=u16le(p+30);
+        if(wifi.last==0xc0&&n>=24){wifi.rx_channel=u16le(p+30);wifi.stamp=iwl_le(p+12);}
+        if(sta.phase>=STA_AUTH){
+            if(wifi.last==0x1c&&n>=40&&wifi.seq==((STA_TXQ<<8)|(sta.done&255))&&sta.done!=sta.sent){
+                sta.done++;sta.tx_result=u16le(p+44);
+            }
+            if(wifi.last==0xc1&&n>=32){
+                unsigned len=u16le(p+8);
+                if(len<=n-8&&(iwl_le(p+12+len)&3)==3)sta_frame(p+12,len);
+                if(!wifi.scanning)return;
+            }
+            continue;
+        }
         if(wifi.last==0xc1){wifi.scan_frames++;iwl_beacon(p+8,n);}
         if((wifi.last&255)==15&&n>=8){
             wifi.scan_status=p[14];
-            wifi.status=wifi.scan_status==1?"Scan complete":"Scan stopped";
-            wifi_quiesce();return;
+            if(wifi.scan_status==1&&sta.phase==STA_FIND){sta_begin();return;}
+            sta_stop(wifi.scan_status==1?"Scan complete":"Scan stopped");return;
         }
     }
-    if(wifi.csr&0x22000000)wifi.status="Scan / device error";
-    else if(ticks()>=wifi.scan_end)wifi.status="Scan timed out";
-    else if(wifi.events>=IWL_RX_PAGES-8)wifi.status="Scan buffer full";
-    else if(iwl_radio_on())return;
-    wifi_quiesce();
+    if(wifi.csr&0x22000000)sta_stop("Radio / device error");
+    else if(!iwl_radio_on())sta_stop("Radio unavailable");
+    else if(sta.phase>=STA_AUTH){
+        if(sta.phase>=STA_DHCP){sta_tick();return;}
+        if(ticks()<sta.deadline)return;
+        if(sta.phase<STA_KEYS&&sta.attempt<3)sta_exchange();
+        else sta_stop(sta.phase==STA_AUTH?"Authentication timeout":
+                      sta.phase==STA_ASSOC?"Association timeout":"WPA2 timeout");
+    }else if(ticks()>=wifi.scan_end)sta_stop("Scan timed out");
 }

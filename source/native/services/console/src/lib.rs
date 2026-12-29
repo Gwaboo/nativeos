@@ -6,6 +6,7 @@ mod boot;
 mod cores;
 mod files;
 mod telemetry;
+mod wifi;
 
 // Reuse the SHA-256 implementation already linked by SSH. The caller
 // supplies a complete, readable buffer for the duration of this call.
@@ -45,6 +46,7 @@ unsafe extern "C" {
     fn lab_time() -> u64;
     // -1 means the lease or link ended. Each poll consumes at most one packet.
     fn lab_wait(tcp_us: u64);
+    fn lab_wifi_select(name:*const u8,size:usize)->i32;
     fn lab_board(code: u32, dst: *mut u8, cap: u32) -> i32;
     fn lab_irqs(data: *mut u64);
     fn lab_listen();
@@ -171,6 +173,8 @@ impl Write for Stream<'_, '_> {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Command {
+    WifiJoin,
+    SelectWifi([u8;32],usize),
     Board(u32),
     Cpu,
     Freq(u32),
@@ -234,7 +238,13 @@ fn parse(s: &str) -> Command {
         "audio test" => Command::Board(47),
         "desktop sound" => Command::Board(48),
         "desktop wifi" => Command::Board(51),
+        t if t.starts_with("wifi select ") && (13..=44).contains(&t.len()) => {
+            let mut name = [0;32];
+            name[..t.len()-12].copy_from_slice(&t.as_bytes()[12..]);
+            Command::SelectWifi(name,t.len()-12)
+        }
         "wifi" => Command::Board(44),
+        "wifi join" => Command::WifiJoin,
         "wifi verify" => Command::Board(45),
         "wifi init" => Command::Board(46),
         "wifi scan" => Command::Board(50),
@@ -472,6 +482,11 @@ fn answer(cmd: Command) -> Reply {
     let ip = Ipv4Address::from(s[0].to_be_bytes());
     let _=match cmd{
   Command::Nvme|Command::Fs=>storage_reply(&mut out,cmd),
+  Command::WifiJoin=>out.write_str("Use the encrypted provisioning channel.\r\n"),
+  Command::SelectWifi(name,n)=>{
+    if unsafe {lab_wifi_select(name.as_ptr(),n)}!=0 {out.write_str("Checking selected WPA2 network. Use wifi for status.\r\n")}
+    else {out.status=1;out.write_str("Radio busy or unavailable.\r\n")}
+  },
   Command::Board(code)=>{
     // Negative lengths carry an error reply, independent of displayed text.
     let n=unsafe{lab_board(code,out.bytes.as_mut_ptr(),out.bytes.len() as u32)};
@@ -511,6 +526,13 @@ async fn serve<'a, 'b>(
     display(1);
     match channel.request() {
         Request::Sftp => files::run(channel).await,
+        Request::Exec(Command::WifiJoin) => {
+            // Binary stdin only. Never put credentials in shell text or argv.
+            let mut b = zeroize::Zeroizing::new([0u8;65]);
+            let ok = channel.read_exact_stdin(&mut *b).await? == b.len() && wifi::join(&b);
+            drop(b);
+            channel.exit(if ok {0} else {1}).await
+        }
         Request::Exec(cmd) => {
             if matches!(cmd,Command::Reboot|Command::PowerOff){reboot.set(Some(cmd));}
             let reply = answer(cmd);
