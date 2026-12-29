@@ -3,7 +3,7 @@
 static const WindowView apps[APPS]={
     [APP_FILES]={
         .name="Files",.color=0xffaf3c,.initial={176,100,744,504},
-        .select_menus=files_menu_bar,.nav=&files_nav,.body=draw_files,
+        .menus=&files_menus,.popup=file_popup,.nav=&files_nav,.body=draw_files,
         .title=files_title,.modal=files_modal,.key=file_key,.click=files_press,
         .context=files_context,.scroll=file_scroll,.close=files_close
     },

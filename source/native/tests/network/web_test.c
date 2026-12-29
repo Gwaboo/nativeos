@@ -77,7 +77,31 @@ static void headers_test(void){
         WebBody b={0};assert(web_bytes(&b,(const uint8_t *)bad[i],strlen(bad[i]))<0);
     }
 }
+WebBody web_response;
+static const char *store_status;
+static unsigned refresh_status,store_busy,imports,clears;
+void native_tls_clear(void){clears++;}
+static void store_download(const uint8_t *p,unsigned n){
+    assert(web_state==WEB_READY&&n==336&&p==web_response.raw+12&&p[0]==9);
+    imports++;
+}
+#include "network/web.h"
+static void delivery_test(void){
+    wired.route.mask=0xffffff00;web_online=1;
+    web_request();assert(web_state==WEB_PENDING&&lab_web_start()==wired.route.dns);
+    assert(web_state==WEB_ACTIVE&&!lab_web_start());
+    web_response=(WebBody){.offset=12,.length=336,.size=347};
+    lab_web_finish(0);
+    assert(web_state==WEB_IDLE&&clears==1&&!imports);
+    web_request();assert(lab_web_start());
+    web_response.size++;web_response.raw[12]=9;
+    lab_web_finish(0);
+    web_request();assert(web_state==WEB_READY&&!lab_web_start()&&clears==2);
+    web_commit();assert(imports==1&&web_state==WEB_IDLE);
+    web_request();assert(lab_web_start());lab_web_finish(3);
+    assert(web_state==WEB_IDLE&&imports==1&&clears==3);
+}
 int main(void){
-    route_test();headers_test();
+    route_test();headers_test();delivery_test();
     puts("PASS ARP retries, asymmetric DNS return, source port checks and fragmented HTTPS responses");
 }

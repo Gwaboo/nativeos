@@ -27,13 +27,9 @@ static const MenuEntry browser_edit[]={
     {"Edit Path...","Ctrl+L",ACT_PATH},{"Rename...","Ctrl+E",ACT_RENAME},
     {"Delete...","Del",ACT_DELETE},{"Desktop Shortcut","",ACT_SHORTCUT}
 };
-static const MenuEntry external_edit[]={
-    {"Edit Path...","Ctrl+L",ACT_PATH},{"Rename...","Ctrl+E",ACT_RENAME},{"Delete...","Del",ACT_DELETE}
-};
 static const MenuEntry trash_edit[]={
     {"Edit Path...","Ctrl+L",ACT_PATH},{"Move to Home","",ACT_SHORTCUT},{"Delete...","Del",ACT_DELETE}
 };
-static const MenuEntry drive_edit[]={{"Edit Path...","Ctrl+L",ACT_PATH}};
 static const MenuEntry browser_view[]={
     {"Home","F2",GO_HOME},{"Computer","F8",GO_COMPUTER},{"Back","Alt+Left",ACT_BACK},
     {"Forward","Alt+Right",ACT_FORWARD},{"Up","Alt+Up",ACT_UP},{"Refresh","Ctrl+R",ACT_REFRESH}
@@ -57,9 +53,6 @@ static const MenuEntry app_view[]={
 #define VIEW_GROUP(a) MENU_GROUP("View",HID_V,60,a)
 #define HELP_GROUP MENU_GROUP("Help",HID_H,58,common_help)
 static const MenuGroup file_groups[]={FILE_GROUP(browser_file),EDIT_GROUP(browser_edit),VIEW_GROUP(browser_view),HELP_GROUP};
-static const MenuGroup external_groups[]={FILE_GROUP(browser_file),EDIT_GROUP(external_edit),VIEW_GROUP(browser_view),HELP_GROUP};
-static const MenuGroup trash_groups[]={FILE_GROUP(browser_file),EDIT_GROUP(trash_edit),VIEW_GROUP(browser_view),HELP_GROUP};
-static const MenuGroup drive_groups[]={FILE_GROUP(drive_file),EDIT_GROUP(drive_edit),VIEW_GROUP(browser_view),HELP_GROUP};
 static const MenuGroup settings_groups[]={FILE_GROUP(simple_file),VIEW_GROUP(system_view),HELP_GROUP};
 static const MenuGroup console_groups[]={FILE_GROUP(simple_file),EDIT_GROUP(console_edit),VIEW_GROUP(app_view),HELP_GROUP};
 #undef HELP_GROUP
@@ -67,9 +60,6 @@ static const MenuGroup console_groups[]={FILE_GROUP(simple_file),EDIT_GROUP(cons
 #undef EDIT_GROUP
 #undef FILE_GROUP
 static const MenuBar files_menus=MENU_MODEL(file_groups,window_command);
-static const MenuBar drives_menus=MENU_MODEL(drive_groups,window_command);
-static const MenuBar external_menus=MENU_MODEL(external_groups,window_command);
-static const MenuBar trash_menus=MENU_MODEL(trash_groups,window_command);
 static const MenuBar system_menus=MENU_MODEL(settings_groups,window_command);
 static const MenuBar console_menus=MENU_MODEL(console_groups,window_command);
 enum { FILES_BROWSE, FILES_HOME, FILES_EXTERNAL, FILES_TRASH };
@@ -78,10 +68,6 @@ static int files_context_kind(void){
     if(same_text(browser.path,TRASH_PATH))return FILES_TRASH;
     return under_path(browser.path,HOME_PATH)?FILES_HOME:FILES_EXTERNAL;
 }
-static const MenuBar *files_menu_bar(void){
-    static const MenuBar *const bars[]={
-        [FILES_BROWSE]=&drives_menus,[FILES_HOME]=&files_menus,
-        [FILES_EXTERNAL]=&external_menus,[FILES_TRASH]=&trash_menus
-    };
-    return bars[files_context_kind()];
-}
+#define POPUP(rows,fn) (Popup){rows,sizeof(rows)/sizeof(rows[0]),fn}
+#define ITEM(text,cmd) {text,"",cmd}
+#include "files/context.h"

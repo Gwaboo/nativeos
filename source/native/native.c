@@ -128,8 +128,8 @@ static void boot_devices(void){
     nv_bind_workers();
     store_init();
 #ifdef NATIVE_PORTABLE
-    if(online_catalog.size)store_download(online_catalog.bytes,online_catalog.size);
-    else if(online_catalog.requested)store_status="Firmware HTTPS unavailable. Using local catalogue.";
+    if(online_requested&&web_complete(&web_response))web_commit();
+    else if(online_requested)store_status="Firmware HTTPS unavailable. Using local catalogue.";
 #endif
     settings_load();
 #ifdef NATIVE_PORTABLE

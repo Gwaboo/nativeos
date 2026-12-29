@@ -5,16 +5,31 @@ static void drive_label(const SetupDrive *d){
     setup_note(L"   %ld MiB\r\n",d->blocks/2048);
     if(d->model[0]||d->serial[0])setup_note(L"   %a   %a\r\n",d->model,d->serial);
 }
+// Both disk and free-space screens use the same page-relative keys.
+enum { DRIVE_PAGE=5, DRIVE_REFRESH=-1, DRIVE_CANCEL=-2, DRIVE_REDRAW=-3 };
+static INTN drive_pick(UINTN *first,UINTN count,unsigned *rows,unsigned parts){
+    if(count>DRIVE_PAGE)setup_note(L"  [N/P] Page");
+    setup_note(L"\r\n");
+    CHAR16 c=setup_key(0);
+    if(c==27)return DRIVE_CANCEL;
+    if(c=='R')return DRIVE_REFRESH;
+    if(c=='N'&&*first+DRIVE_PAGE<count)*first+=DRIVE_PAGE;
+    if(c=='P'&&*first>=DRIVE_PAGE)*first-=DRIVE_PAGE;
+    if(c=='T'&&rows)*rows=*rows+DRIVE_PAGE<parts?*rows+DRIVE_PAGE:0;
+    if(c>='1'&&c<'1'+DRIVE_PAGE&&*first+c-'1'<count)return *first+c-'1';
+    return DRIVE_REDRAW;
+}
 static int choose_drive(SetupDrive *d){
     UINTN n=0;EFI_HANDLE *list=NULL;
-    if(EFI_ERROR(BS->LocateHandleBuffer(ByProtocol,&BlockIoProtocol,NULL,&n,&list)))return 0;
+    if(EFI_ERROR(BS->LocateHandleBuffer(ByProtocol,&BlockIoProtocol,NULL,&n,&list)))return DRIVE_CANCEL;
     UINTN count=0;
     for(UINTN i=0;i<n;i++)if(drive_open(list[i],NULL))list[count++]=list[i];
-    int result=0;
-    for(UINTN page=0;;){
+    INTN index;
+    UINTN page=0;
+    do{
         setup_title(L"Install   /   Choose a drive");
         setup_note(L"   Fixed drives   /   Read-only preview\r\n\r\n");
-        for(UINTN i=page;i<count&&i<page+5;i++){
+        for(UINTN i=page;i<count&&i<page+DRIVE_PAGE;i++){
             if(!drive_open(list[i],d))continue;
             setup_note(L"   [%d]  ",i-page+1);
             drive_label(d);
@@ -22,20 +37,11 @@ static int choose_drive(SetupDrive *d){
         if(!count)setup_note(L"   No compatible drives found. Check NVMe or direct SATA AHCI mode.\r\n");
         setup_note(L"\r\n   The source disk, removable media and non-512-byte drives are excluded.\r\n"
               L"   Select by number. [R] Refresh  [Esc] Cancel");
-        if(count>5)setup_note(L"  [N/P] Page");
-        setup_note(L"\r\n");
-        CHAR16 c=setup_key(0);
-        if(c=='R'){result=2;break;}
-        if(c==27)break;
-        if(c=='N'&&page+5<count)page+=5;
-        if(c=='P'&&page>=5)page-=5;
-        if(c>='1'&&c<='5'&&page+c-'1'<count){
-            result=drive_open(list[page+c-'1'],d);
-            break;
-        }
-    }
+        index=drive_pick(&page,count,NULL,0);
+    }while(index==DRIVE_REDRAW);
+    if(index>=0)index=drive_open(list[index],d)?0:DRIVE_CANCEL;
     FreePool(list);
-    return result;
+    return (int)index;
 }
 // A read-only type hint, never an authorization to write or resize.
 // The plan engine validates the donor independently of these signatures.
@@ -57,7 +63,8 @@ static CHAR16 *drive_format(SetupDrive *d,const DiskPart *e){
     return eq(e->type,dp_data,16)?L"Basic data":L"Other";
 }
 static int drive_space(SetupDrive *d,const DiskPlan *p){
-    unsigned parts=0,ids[DP_ENTRIES],choices=0,rows=0;
+    unsigned parts=0,ids[DP_ENTRIES],rows=0;
+    UINTN choices=0;
     DiskPart e;
     for(unsigned i=1;i<=DP_ENTRIES;i++)if(disk_part(p,i,&e))ids[parts++]=i;
     for(;;){
@@ -66,15 +73,15 @@ static int drive_space(SetupDrive *d,const DiskPlan *p){
         if(p->blank)setup_note(L"   No disk label. A full blank check is required before GPT creation.\r\n");
         else setup_note(L"   GPT  %g\r\n",p->before.header[0]+56);
         setup_note(L"\r\n   Current partitions\r\n");
-        for(unsigned i=rows;i<rows+5&&i<parts;i++){
+        for(unsigned i=rows;i<rows+DRIVE_PAGE&&i<parts;i++){
             if(!disk_part(p,ids[i],&e))continue;
             CHAR16 *type=drive_format(d,&e);
             setup_note(L"   %d    %s     %ld MiB    Start LBA %ld\r\n",e.number,type,(e.last-e.first+1)/2048,e.first);
         }
         if(!parts)setup_note(L"   None\r\n");
-        if(parts>5)setup_note(L"   [T] More partitions\r\n");
+        if(parts>DRIVE_PAGE)setup_note(L"   [T] More partitions\r\n");
         setup_note(L"\r\n");
-        for(unsigned i=choices;i<p->slots&&i<choices+5;i++){
+        for(UINTN i=choices;i<p->slots&&i<choices+DRIVE_PAGE;i++){
             const DiskGap *g=&p->slot[i];
             setup_note(L"   [%d] ",i-choices+1);
             if(g->shrink)setup_note(L"Shrink FAT32 partition %d",g->shrink);
@@ -85,18 +92,11 @@ static int drive_space(SetupDrive *d,const DiskPlan *p){
         if(!p->slots)setup_note(L"   No supported space. Free at least 64 MiB using GParted or the\r\n"
                            L"   offline NTFS / ext4 helper on the ISO. Existing EFI stays intact.\r\n");
         setup_note(L"\r\n   Choose space by number. [R] Refresh drives  [Esc] Cancel");
-        if(p->slots>5)setup_note(L"  [N/P] Page");
-        setup_note(L"\r\n");
-        CHAR16 c=setup_key(0);
-        if(c==27)return -2;
-        if(c=='R')return -1;
-        if(c=='N'&&choices+5<p->slots)choices+=5;
-        if(c=='P'&&choices>=5)choices-=5;
-        if(c=='T')rows=rows+5<parts?rows+5:0;
-        if(c>='1'&&c<='5'&&choices+c-'1'<p->slots)return (int)(choices+c-'1');
+        INTN index=drive_pick(&choices,p->slots,&rows,parts);
+        if(index!=DRIVE_REDRAW)return (int)index;
     }
 }
-static unsigned drive_size(const DiskGap *g){
+static int drive_size(const DiskGap *g){
     unsigned max=(unsigned)(g->count/2048);
     unsigned suggested=max>20480?20480:max;
     for(;;){
@@ -108,8 +108,8 @@ static unsigned drive_size(const DiskGap *g){
         unsigned size=0,digits=0;
         for(;;){
             CHAR16 c=setup_key(0);
-            if(c==27)return 0;
-            if(c=='R')return UINT32_MAX;
+            if(c==27)return DRIVE_CANCEL;
+            if(c=='R')return DRIVE_REFRESH;
             if(c=='\r')break;
             if(c=='\b'&&digits){size/=10;digits--;setup_note(L"\b \b");}
             if(c>='0'&&c<='9'&&digits<8){size=size*10+c-'0';digits++;setup_note(L"%c",c);}
@@ -117,7 +117,7 @@ static unsigned drive_size(const DiskGap *g){
         if(!digits)return suggested;
         if(size>=64&&size<=max)return size;
         setup_note(L"\r\n   Outside the available range. Press a key to retry.");
-        if(setup_key(0)==27)return 0;
+        if(setup_key(0)==27)return DRIVE_CANCEL;
     }
 }
 static int drive_review(const SetupDrive *d,const DiskPlan *p){
@@ -140,7 +140,7 @@ static int drive_review(const SetupDrive *d,const DiskPlan *p){
     ST->ConOut->SetAttribute(ST->ConOut,EFI_LIGHTGRAY);
     return setup_confirm(p->shrink?L"RESIZE":L"INSTALL");
 }
-static void drive_install(EFI_LOADED_IMAGE *src){
+static int drive_install(EFI_LOADED_IMAGE *src){
     DiskPlan *p=AllocatePool(sizeof *p);
     UINT8 *bytes=AllocatePool(65536+4095);
     SetupDrive d={.bounce=(UINT8*)(((UINTN)bytes+4095)&~(UINTN)4095)};
@@ -148,17 +148,15 @@ static void drive_install(EFI_LOADED_IMAGE *src){
     if(!p||!bytes)err="No memory for disk preview.";
     while(!err){
         int picked=choose_drive(&d);
-        if(!picked)break;
-        if(picked==2)continue;
+        if(picked==DRIVE_CANCEL)break;
+        if(picked==DRIVE_REFRESH)continue;
         DiskIO io={&d,d.blocks,drive_read,drive_write,drive_sync};
         err=disk_scan(p,&io);
         if(err)break;
         int slot=drive_space(&d,p);
-        if(slot==-2)break;
-        if(slot<0)continue;
-        unsigned size=drive_size(p->slot+slot);
-        if(!size)break;
-        if(size==UINT32_MAX)continue;
+        int size=slot<0?slot:drive_size(p->slot+slot);
+        if(size==DRIVE_CANCEL)break;
+        if(size==DRIVE_REFRESH)continue;
         UINT8 ids[32];
         if(!drive_ids(ids)){err="Cannot generate unique GPT IDs. No writes.";break;}
         if(p->blank){
@@ -177,11 +175,8 @@ static void drive_install(EFI_LOADED_IMAGE *src){
     if(p)FreePool(p);
     if(bytes)FreePool(bytes);
     if(err)setup_note(L"\r\n   %a\r\n",err);
-    if(d.saving){
-        // Firmware partition handles can still describe the previous map.
-        // Never offer a second write against those handles in this session.
-        setup_restart=1;
-    }else if(err){
-        setup_note(L"   Press any key to return.\r\n");setup_key(0);
-    }
+    // Once saving started, firmware handles may describe the old partition
+    // map. Even a failed write must take the restart path.
+    if(err&&!d.saving)setup_pause();
+    return d.saving;
 }

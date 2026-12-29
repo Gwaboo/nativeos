@@ -83,3 +83,30 @@ static void setup_panel(void){
     surface=NULL;recording=NULL;
     FreePool(mem);
 }
+static int setup_secure;
+static CHAR16 setup_read(void){
+    EFI_INPUT_KEY key;
+    if(EFI_ERROR(ST->ConIn->ReadKeyStroke(ST->ConIn,&key))||key.ScanCode==SCAN_ESC)return 27;
+    if(key.ScanCode==SCAN_UP||key.ScanCode==SCAN_DOWN)return (CHAR16)(0x100+key.ScanCode);
+    CHAR16 c=key.UnicodeChar;
+    if(c>='a'&&c<='z')c-=32;
+    return c?c:27;
+}
+static CHAR16 setup_key(UINT64 timeout){
+    if(!timeout)setup_panel();
+    EFI_STATUS s=WaitForSingleEvent(ST->ConIn->WaitForKey,timeout);
+    return s==EFI_TIMEOUT?0:EFI_ERROR(s)?27:setup_read();
+}
+static void setup_title(CHAR16 *heading){
+    ST->ConOut->SetAttribute(ST->ConOut,EFI_LIGHTGRAY);
+    ST->ConOut->ClearScreen(ST->ConOut);
+    setup_page(heading);
+    ST->ConOut->SetAttribute(ST->ConOut,EFI_LIGHTCYAN);
+    Print(L"\r\n   NativeOS  " NATIVE_VERSION_W L"       /       %s\r\n\r\n",heading);
+    ST->ConOut->SetAttribute(ST->ConOut,EFI_LIGHTGRAY);
+    Print(L"   Secure Boot   %s\r\n\r\n",setup_secure==1?L"On":setup_secure==0?L"Off":L"Unknown");
+}
+static void setup_pause(void){
+    setup_note(L"   Press any key to return.\r\n");
+    setup_key(0);
+}

@@ -231,7 +231,7 @@ enum Command {
 }
 fn parse(s: &str) -> Command {
     match s.trim() {
-        t if t == "store" || t.starts_with("store ") => store::parse(t),
+        t if t == "store" || t.starts_with("store ") => store::parse(&t[5..]),
         "reboot" if unsafe { lab_can_reboot() } == 0 => Command::NoReset,
         "poweroff" => Command::Power(Power::Off),
         "reboot" => Command::Power(Power::Reboot),
@@ -381,6 +381,12 @@ struct Reply {
     bytes: [u8; 8192],
     status: u32,
     len: usize,
+}
+impl Reply {
+    fn finish_report(&mut self, n: i32) {
+        self.len = (n.unsigned_abs() as usize).min(self.bytes.len());
+        self.status = (n < 0) as _;
+    }
 }
 impl fmt::Write for Reply {
     fn write_str(&mut self, s: &str) -> fmt::Result {
@@ -577,8 +583,7 @@ async fn board_reply(code: u32, out: &mut Reply, runnable: &core::cell::Cell<boo
         }
         yield_turn(runnable).await;
     };
-    out.len = (n.unsigned_abs() as usize).min(out.bytes.len());
-    out.status = (n < 0) as _;
+    out.finish_report(n);
 }
 
 fn stats_reply(cmd: Command, out: &mut Reply) -> fmt::Result {
@@ -606,7 +611,7 @@ async fn answer(cmd: Command, runnable: &core::cell::Cell<bool>) -> Reply {
     else {out.status=1;out.write_str("Radio busy or unavailable.\r\n")}
   },
   Command::Board(code)=>{board_reply(code,&mut out,runnable).await;Ok(())},
-  Command::Store(index,op)=>store::answer(index,op,&mut out).await,
+  Command::Store(index,op)=>{store::answer(index,op,&mut out).await;Ok(())},
   Command::Irq=>interrupt_report(&mut out),
   Command::Core(id,op)=>cores::answer(id,op,&mut out).await,
   Command::Freq(mhz)=>telemetry::frequency(mhz,&mut out).await,

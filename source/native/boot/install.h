@@ -30,51 +30,35 @@ static EFI_BLOCK_IO *setup_io(EFI_HANDLE device,int partition){
        (m->IoAlign&&(UINTN)setup_buffer%m->IoAlign))return NULL;
     return io;
 }
-static EFI_FILE_HANDLE setup_target(EFI_HANDLE device,InstallTarget *out,UINT64 required){
+static int setup_partition(EFI_HANDLE device,InstallTarget *out){
     EFI_BLOCK_IO *part=setup_io(device,1);
-    if(!part)return NULL;
+    if(!part)return 0;
     EFI_DEVICE_PATH *path=DevicePathFromHandle(device),*node=setup_controller(path,out);
     EFI_HANDLE disk=NULL;
     BootDisk d={.bytes=512,.read_one=setup_sector};
-    if(!storage_partition(node,&d)||d.count!=part->Media->LastBlock+1)return NULL;
+    if(!storage_partition(node,&d)||d.count!=part->Media->LastBlock+1)return 0;
     // Locate the containing namespace, never a controller with a similar name.
     EFI_DEVICE_PATH *copy=DuplicateDevicePath(path);
-    if(!copy)return NULL;
+    if(!copy)return 0;
     EFI_DEVICE_PATH *end=(void*)((UINT8*)copy+((const UINT8*)node-(const UINT8*)path));
     SetDevicePathEndNode(end);
     EFI_DEVICE_PATH *rest=copy;
     int ok=!EFI_ERROR(BS->LocateDevicePath(&BlockIoProtocol,&rest,&disk))&&rest==end;
     FreePool(copy);
-    if(!ok||!setup_other_disk(disk))return NULL;
+    if(!ok||!setup_other_disk(disk))return 0;
     setup_disk=setup_io(disk,0);
-    if(!setup_disk)return NULL;
+    if(!setup_disk)return 0;
     d.blocks=setup_disk->Media->LastBlock+1;
     setup_media=setup_disk->Media->MediaId;
     uint32_t serial=0;
     ok=portable_layout(&d,&serial);
     setup_disk=NULL;
-    if(!ok)return NULL;
+    if(!ok)return 0;
     NativeProfile *m=&out->profile;
     setup_profile(m,&d,m->ns,serial);
     out->device=device;
     out->media=part->Media->MediaId;
-    if(!profile_matches(&d,m))return NULL;
-    EFI_FILE_HANDLE root=LibOpenRoot(device);
-    if(!root)return NULL;
-    EFI_FILE_SYSTEM_INFO *info=LibFileSystemInfo(root);
-    ok=info&&!info->ReadOnly&&info->FreeSpace>=required&&!StrCmp(info->VolumeLabel,L"NATIVEOS");
-    if(info)FreePool(info);
-    if(!ok)root->Close(root);
-    return ok?root:NULL;
-}
-static int install_target(EFI_HANDLE device,InstallTarget *out){
-    EFI_FILE_HANDLE root=setup_target(device,out,16u*1024*1024);
-    if(!root)return 0;
-    // At a FAT root the first directory read must report end of directory.
-    UINTN n=sizeof setup_buffer;
-    int empty=!EFI_ERROR(root->Read(root,&n,setup_buffer))&&!n;
-    root->Close(root);
-    return empty;
+    return profile_matches(&d,m);
 }
 static int write_new(EFI_FILE_HANDLE root,CHAR16 *path,const void *bytes,UINTN size){
     EFI_FILE_HANDLE f=NULL;
@@ -103,8 +87,6 @@ static int write_new(EFI_FILE_HANDLE root,CHAR16 *path,const void *bytes,UINTN s
     f->Close(f);
     return ok;
 }
-static CHAR16 setup_key(UINT64 timeout);
-static void setup_title(CHAR16 *heading);
 #include "choice.h"
 #include "update.h"
 
@@ -120,60 +102,32 @@ static void install_free(InstallMedia *m){
     if(m->app)FreePool(m->app);
     if(m->wall)FreePool(m->wall);
 }
-static int install_copy(EFI_LOADED_IMAGE *src,InstallTarget *selected){
+static int install_copy(EFI_LOADED_IMAGE *src,const InstallTarget *selected){
     InstallMedia media={0};
-    EFI_FILE_HANDLE root=NULL;
-    int ok=0;
-    InstallTarget fresh={0};
-    if(!install_load(src,&media)||!install_target(selected->device,&fresh)||
-       fresh.media!=selected->media||!eq((UINT8*)&fresh.profile,(UINT8*)&selected->profile,
-          sizeof(fresh.profile)))goto finish;
-    root=LibOpenRoot(fresh.device);
+    EFI_FILE_HANDLE root=install_load(src,&media)?setup_reopen(selected,NULL,NULL):NULL;
     // Publish the bootable file last. No raw sector writes, partition edits,
     // BootOrder changes, replacement of pre-existing files or copied keys.
-    ok=root&&write_new(root,L"\\workspace",NULL,0)&&
+    int ok=root&&write_new(root,L"\\workspace",NULL,0)&&
        write_new(root,L"\\EFI",NULL,0)&&write_new(root,L"\\EFI\\NativeOS",NULL,0)&&
        write_new(root,L"\\EFI\\BOOT",NULL,0)&&
-       write_new(root,PROFILE_FILE,&fresh.profile,sizeof(fresh.profile))&&
+       write_new(root,PROFILE_FILE,&selected->profile,sizeof(selected->profile))&&
        write_new(root,SYSTEM_BASE,&media.base,sizeof media.base)&&
        (!media.wall||write_new(root,PLATFORM_WALLPAPER,media.wall,INSTALL_WALL_BYTES))&&
        (!seed_size||write_new(root,L"\\workspace\\native.cat",seed_data,seed_size))&&
        write_new(root,BOOT_FILE,media.app,media.base.bytes);
-finish:
     if(root)root->Close(root);
     install_free(&media);
     return ok;
 }
-static CHAR16 setup_read(void){
-    EFI_INPUT_KEY key;
-    if(EFI_ERROR(ST->ConIn->ReadKeyStroke(ST->ConIn,&key))||key.ScanCode==SCAN_ESC)return 27;
-    if(key.ScanCode==SCAN_UP||key.ScanCode==SCAN_DOWN)return (CHAR16)(0x100+key.ScanCode);
-    CHAR16 c=key.UnicodeChar;
-    if(c>='a'&&c<='z')c-=32;
-    return c?c:27;
-}
-static CHAR16 setup_key(UINT64 timeout){
-    if(!timeout)setup_panel();
-    EFI_STATUS s=WaitForSingleEvent(ST->ConIn->WaitForKey,timeout);
-    return s==EFI_TIMEOUT?0:EFI_ERROR(s)?27:setup_read();
-}
-static void setup_title(CHAR16 *heading){
-    ST->ConOut->SetAttribute(ST->ConOut,EFI_LIGHTGRAY);
-    ST->ConOut->ClearScreen(ST->ConOut);
-    setup_page(heading);
-    ST->ConOut->SetAttribute(ST->ConOut,EFI_LIGHTCYAN);
-    Print(L"\r\n   NativeOS  " NATIVE_VERSION_W L"       /       %s\r\n\r\n",heading);
-    ST->ConOut->SetAttribute(ST->ConOut,EFI_LIGHTGRAY);
-    Print(L"   Secure Boot   %s\r\n\r\n",setup_secure==1?L"On":setup_secure==0?L"Off":L"Unknown");
-}
 #include "disk/menu.h"
 #include "screen.h"
-static void setup_install(EFI_LOADED_IMAGE *src){
+// A true result ends the installer session; never reuse stale handles.
+static int setup_install(EFI_LOADED_IMAGE *src){
     setup_title(L"Install");
     if(!store_seed_ok(seed_data,seed_size)){
-        setup_note(L"   Invalid signed Store catalogue. No changes made.\r\n"
-              L"   Press any key to return.\r\n");
-        setup_key(0);return;
+        setup_note(L"   Invalid signed Store catalogue. No changes made.\r\n");
+        setup_pause();
+        return 0;
     }
     InstallTarget targets[SETUP_TARGETS]={0};
     unsigned found=setup_targets(targets,NULL,NULL,0);
@@ -183,22 +137,23 @@ static void setup_install(EFI_LOADED_IMAGE *src){
     }else setup_note(L"\r\n   Select an empty partition by number.\r\n");
     setup_note(L"   [D] Partition a drive    [Esc] Cancel\r\n");
     CHAR16 key=setup_key(0);
-    if(key=='D'){drive_install(src);return;}
-    if(key<'1'||key>'0'+found)return;
+    if(key=='D')return drive_install(src);
+    if(key<'1'||key>'0'+found)return 0;
     InstallTarget *t=targets+(key-'1');
     setup_note(L"\r\n   Target %c   NATIVEOS    %g\r\n"
           L"   Create EFI\\BOOT\\BOOTX64.EFI, EFI\\NativeOS and workspace.\r\n"
           L"   Existing partitions and boot order stay unchanged.\r\n",key,t->profile.guid);
-    if(!setup_confirm(L"INSTALL"))return;
+    if(!setup_confirm(L"INSTALL"))return 0;
     setup_title(L"Install   /   Save");
     setup_note(L"\r\n   Copying and verifying...\r\n");
     setup_panel();
-    if(install_copy(src,t))setup_complete(&t->profile);
-    else{
-        setup_note(L"   Install stopped. Inspect the target for incomplete files.\r\n"
-              L"   Press any key to return.\r\n");
-        setup_key(0);
+    if(!install_copy(src,t)){
+        setup_note(L"   Install stopped. Inspect the target for incomplete files.\r\n");
+        setup_pause();
+        return 0;
     }
+    setup_complete(&t->profile);
+    return 1;
 }
 static EFI_STATUS setup_menu(EFI_LOADED_IMAGE *src,EFI_HANDLE win){
     unsigned delay=live_mode?8:2;
@@ -219,9 +174,8 @@ static EFI_STATUS setup_menu(EFI_LOADED_IMAGE *src,EFI_HANDLE win){
             continue;
         }
         if(key=='L')return EFI_SUCCESS;
-        if(key=='D')drive_install(src);
-        if(key=='I')setup_install(src);
-        if(setup_restart){
+        if(key=='A'||key=='R')setup_system(src,key=='R');
+        if((key=='D'&&drive_install(src))||(key=='I'&&setup_install(src))){
             setup_note(L"\r\n   Remove the installation media before restarting.\r\n\r\n"
                        L"   [R] Restart\r\n"
                        L"   [Esc] Return to firmware\r\n");
@@ -229,7 +183,6 @@ static EFI_STATUS setup_menu(EFI_LOADED_IMAGE *src,EFI_HANDLE win){
             if(key=='R')RT->ResetSystem(EfiResetCold,EFI_SUCCESS,0,NULL);
             return EFI_ABORTED;
         }
-        if(key=='A'||key=='R')setup_system(src,key=='R');
     }
 }
 static EFI_STATUS portable_select(EFI_HANDLE image,EFI_LOADED_IMAGE *src){

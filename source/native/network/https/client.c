@@ -9,11 +9,11 @@ static const br_x509_trust_anchor anchors[]={
 };
 static const char query[]="GET " NATIVE_STORE_PATH " HTTP/1.1\r\n"
     "Host: " NATIVE_STORE_HOST "\r\nConnection: close\r\nAccept-Encoding: identity\r\n\r\n";
+WebBody web_response;
 static struct {
     br_ssl_client_context client;
     br_x509_minimal_context verifier;
     unsigned char buffer[BR_SSL_BUFSIZE_BIDI];
-    WebBody body;
     unsigned sent;
 } tls;
 void native_tls_clear(void){
@@ -27,6 +27,7 @@ int native_tls_begin(const uint8_t *entropy,uint64_t utc){
     };
     if(!entropy||utc<1704067200||utc>253402300799ULL)return 0;
     native_tls_clear();
+    web_response.size=web_response.offset=web_response.length=0;
     br_ssl_client_init_full(&tls.client,&tls.verifier,anchors,2);
     br_x509_minimal_set_time(&tls.verifier,719528+utc/86400,utc%86400);
     br_ssl_engine_context *e=&tls.client.eng;
@@ -56,7 +57,7 @@ int native_tls_io(uint8_t **ptr,unsigned *size){
     }
     if(state&BR_SSL_RECVAPP){
         const unsigned char *p=br_ssl_engine_recvapp_buf(e,&len);
-        int r=tls.sent?web_bytes(&tls.body,p,len):-1;
+        int r=tls.sent?web_bytes(&web_response,p,len):-1;
         br_ssl_engine_recvapp_ack(e,len);
         return r<0?-1:r?0:TLS_AGAIN;
     }
@@ -69,8 +70,4 @@ int native_tls_io(uint8_t **ptr,unsigned *size){
 void native_tls_ack(int op,unsigned n){
     if(op==TLS_SEND)br_ssl_engine_sendrec_ack(&tls.client.eng,n);
     if(op==TLS_RECV)br_ssl_engine_recvrec_ack(&tls.client.eng,n);
-}
-const uint8_t *native_tls_result(unsigned *n){
-    *n=tls.body.length;
-    return tls.body.raw+tls.body.offset;
 }

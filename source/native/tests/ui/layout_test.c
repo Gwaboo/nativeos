@@ -68,7 +68,17 @@ static void check_navigation(Bounds b){
 }
 // Exercise the actual row labels and pointer dispatch. A menu's position
 // must never be converted into a dialog ID.
+static void file_tabs(int file_count,int edit_count,int second){
+    key_event(HID_F,MOD_ALT);
+    assert(desk.menu==MENU_BAR&&menu_items()==file_count&&menu_entry(file_count-1).command==ACT_CLOSE);
+    key_event(HID_RIGHT,0);
+    assert(menu_items()==edit_count&&menu_entry(0).command==ACT_PATH);
+    if(edit_count>1)assert(menu_entry(1).command==second&&menu_entry(2).command==ACT_DELETE);
+    if(edit_count==4)assert(menu_entry(3).command==ACT_SHORTCUT);
+    key_event(HID_ESC,0);
+}
 static void context_checks(Bounds b){
+    file_tabs(3,4,ACT_RENAME);
     static const int prompts[]={FILE_MKDIR,FILE_RENAME,FILE_REMOVE};
     static const int keys[]={HID_N,HID_E,HID_DELETE};
     static const char *const labels[]={"New folder","Rename","Delete..."};
@@ -93,13 +103,17 @@ static void context_checks(Bounds b){
         assert(browser.mode==prompts[i]);key_event(HID_ESC,0);
     }
     file_go("/efi");
+    file_tabs(2,1,0);
     popup(MENU_FILE,10,10,APP_FILES);
     assert(menu_items()==2&&menu_entry(0).command==ACT_OPEN&&menu_entry(1).command==ACT_REFRESH);
     key_event(HID_ESC,0);
     file_go("/usb");
+    file_tabs(3,3,ACT_RENAME);
     popup(MENU_FILE,10,10,APP_FILES);assert(menu_items()==5);
     key_event(HID_ESC,0);
-    file_go(TRASH_PATH);popup(MENU_FILE,10,10,APP_FILES);
+    file_go(TRASH_PATH);
+    file_tabs(3,3,ACT_SHORTCUT);
+    popup(MENU_FILE,10,10,APP_FILES);
     assert(menu_entry(1).command==ACT_SHORTCUT&&same_text(menu_entry(1).text,"Move to Home"));
     assert(menu_entry(2).command==ACT_DELETE);
     key_event(HID_ESC,0);

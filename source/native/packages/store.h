@@ -22,8 +22,7 @@ extern int native_manifest_valid(const uint8_t *,const uint8_t *);
 extern int native_manifest_v3_valid(const uint8_t *,const uint8_t *);
 extern int firmware_sha256(const uint8_t *,uintptr_t,const uint8_t *);
 
-#define STORE_DIR "/workspace/.native-apps"
-enum { STORE_OBJECT=4096, STORE_SOURCE=2048 };
+_Static_assert(HA_PROFILE_BYTES==32&&HA_FILTER_BYTES==64,"Store audio payloads");
 typedef struct {
     uint8_t id[16];
     uint32_t version,kind,arch,abi_min,abi_max,services,dependencies,bytes;
@@ -48,8 +47,6 @@ _Static_assert(sizeof(StoreReceipt)==440,"receipt layout");
 
 static const char *store_status="No catalogue. Import native.cat from USB or Workspace.";
 static const char *const store_caches[]={STORE_DIR "/catalog2.0",STORE_DIR "/catalog2.1"};
-static const char *const store_dirs[]={STORE_DIR "/elapsed",STORE_DIR "/counter",STORE_DIR "/alc255",STORE_DIR "/hdafilter"};
-static const char *const store_names[]={"/elapsed.o","/counter.c","/preview.dat","/preview.haf"};
 typedef struct {
     StoreReceipt receipt;
     // A newer signed receipt can survive while its payload is lost. Keep
@@ -57,14 +54,6 @@ typedef struct {
     StoreReceipt damaged;
     unsigned slot;
 } StoreSelection;
-// One bounded buffer per installed payload. The same capacities constrain
-// catalogue entries and disk reads. Each buffer has a spare terminator.
-#define STORE_BUFFER(n) {(uint8_t[(n)+1]){0},(n)}
-static const struct { uint8_t *data; unsigned cap; } store_buffers[STORE_COUNT]={
-    STORE_BUFFER(STORE_OBJECT),STORE_BUFFER(STORE_SOURCE),
-    STORE_BUFFER(HA_PROFILE_BYTES),STORE_BUFFER(HA_FILTER_BYTES)
-};
-#undef STORE_BUFFER
 static StoreSelection store_active[STORE_COUNT];
 static StoreBundle store_catalog;
 static int store_cache_slot=-1;
@@ -92,7 +81,7 @@ static const uint8_t *store_payload(unsigned index,unsigned *length){
     *length=0;
     if(index>=STORE_COUNT||!store_installed(index))return NULL;
     *length=store_active[index].receipt.m.app[index].bytes;
-    return store_buffers[index].data;
+    return store_items[index].data;
 }
 // Dependencies are signed row bits. Resolve the reachable graph once, in
 // topological order, before publishing any changes. No recursion or heap.
@@ -146,17 +135,15 @@ static void store_audio_sync(void){
     ha_filter=next;
 }
 static int store_signed(const StoreManifest *m){
-    static const unsigned services[STORE_COUNT]={3,0,0,4},deps[STORE_COUNT]={0,0,0,1u<<STORE_AUDIO};
     int old=m->count==3;
     if(!eq(m->magic,(const uint8_t *)(old?"NCATv2\r\n":"NCATv3\r\n"),8)||m->generation<3||
        (!old&&m->count!=STORE_COUNT)||!m->issued||m->issued>=m->expires)return 0;
     for(unsigned i=0;i<m->count;i++){
         const StoreEntry *a=m->app+i;
-        uint8_t id[16]={0};
-        append_text((char *)id,store_ids[i]);
-        if(!eq(a->id,id,16)||!a->version||a->kind!=i+1||a->arch!=(i?0u:1u)||
-           a->abi_min!=1||a->abi_max!=1||a->services!=services[i]||a->dependencies!=deps[i]||
-           !a->bytes||a->bytes>store_buffers[i].cap)return 0;
+        const StoreItem *item=store_items+i;
+        if(!eq(a->id,(const uint8_t *)item->id,sizeof a->id)||!a->version||a->kind!=i+1||a->arch!=(i?0u:1u)||
+           a->abi_min!=1||a->abi_max!=1||a->services!=item->services||a->dependencies!=item->dependencies||
+           !a->bytes||a->bytes>item->cap)return 0;
     }
     if(!old)return native_manifest_v3_valid(store_root,(const uint8_t *)m);
     static const uint8_t blank[sizeof(StoreEntry)];
@@ -288,11 +275,11 @@ static int store_write(const char *path,const void *src,unsigned size,int replac
 #include "compiler.h"
 #endif
 static void store_path(char *path,unsigned i,unsigned v,int file){
-    char *p=number(append_text(append_text(path,store_dirs[i]),"/v"),v);
-    if(file)append_text(p,store_names[i]);
+    char *p=number(append_text(append_text(path,store_items[i].dir),"/v"),v);
+    if(file)append_text(p,store_items[i].file);
 }
 static void store_record_path(char *path,unsigned i,unsigned slot){
-    number(append_text(append_text(path,store_dirs[i]),"/state."),slot);
+    number(append_text(append_text(path,store_items[i].dir),"/state."),slot);
 }
 static uint32_t store_crc(const StoreReceipt *r){
     return ~crc_feed(~0u,(const uint8_t *)r,offsetof(StoreReceipt,crc));
@@ -349,8 +336,8 @@ static void store_restore(unsigned i){
         const StoreEntry *a=r[k].m.app+i;
         if(!r[k].removed){
             store_path(path,i,a->version,1);
-            uint8_t *data=store_buffers[i].data;
-            if(store_read(path,data,store_buffers[i].cap)!=(int)a->bytes||!store_validate(i,a,data)){
+            uint8_t *data=store_items[i].data;
+            if(store_read(path,data,store_items[i].cap)!=(int)a->bytes||!store_validate(i,a,data)){
                 if(!attempt){s->damaged=r[k];s->slot=k;}
                 continue;
             }
@@ -446,7 +433,7 @@ static int store_commit(unsigned i,int remove){
     const StoreEntry *a=remove?s->receipt.m.app+i:next.m.app+i;
     char path[96],record[96];
     uint8_t check[STORE_OBJECT+1];
-    if(!store_folder(STORE_DIR)||!store_folder(store_dirs[i]))return store_message("Cannot create app folder.",0);
+    if(!store_folder(STORE_DIR)||!store_folder(store_items[i].dir))return store_message("Cannot create app folder.",0);
     unsigned slot=s->receipt.sequence?(s->slot^1):s->slot;
     StoreReceipt prior;
     if(s->receipt.sequence){
@@ -479,7 +466,7 @@ static int store_commit(unsigned i,int remove){
     if(!store_write(record,&next,sizeof next,old!=0)||store_record(record,i,&prior)!=1||
        !eq((const uint8_t *)&prior,(const uint8_t *)&next,sizeof next))
         return store_message("Receipt not confirmed. Restart to recover.",0);
-    uint8_t *data=store_buffers[i].data;
+    uint8_t *data=store_items[i].data;
     StoreEntry removed=*a;
     s->receipt=next;s->slot=slot;
     zero((uint8_t *)&s->damaged,sizeof s->damaged);
@@ -540,20 +527,6 @@ static int store_action(unsigned index,unsigned op){
         ok=store_apply(index,op==2);
     ws_save_end();
     store_busy=0;
-    return ok;
-}
-int lab_store(unsigned index,unsigned op,unsigned *versions,unsigned char *status,unsigned cap){
-    int ok=!op||store_action(index,op);
-    if(op)refresh_status=1;
-    for(unsigned i=0;i<STORE_ROWS;i++){
-        versions[i*2]=store_installed(i);
-        versions[i*2+1]=store_available(i);
-    }
-    if(cap){
-        unsigned n=0;
-        while(n+1<cap&&store_status[n]){status[n]=store_status[n];n++;}
-        status[n]=0;
-    }
     return ok;
 }
 #endif

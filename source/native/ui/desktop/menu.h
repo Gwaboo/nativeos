@@ -1,9 +1,6 @@
 // Bind labels and commands at open time. Keyboard and mouse select the
 // same entry even when different folders offer different actions.
 enum { POPUP_STEP=35, POPUP_WIDTH=220, ACT_RESTART=200, ACT_SHUTDOWN };
-typedef struct {const MenuEntry *rows;int count;void (*choose)(int);} Popup;
-#define POPUP(rows,fn) (Popup){rows,sizeof(rows)/sizeof(rows[0]),fn}
-#define ITEM(text,cmd) {text,"",cmd}
 static const MenuEntry power_items[]={ITEM("Restart...",ACT_RESTART),ITEM("Shut down...",ACT_SHUTDOWN)};
 static const MenuEntry desktop_items[]={
     ITEM("Display settings",GO_SETTINGS+SEC_DISPLAY),ITEM("System settings",GO_SETTINGS+SEC_SYSTEM),
@@ -18,10 +15,10 @@ static void start_choose(int cmd){
     else nav_open(cmd);
 }
 static void window_choose(int cmd){win_action(desk.owner,cmd);}
-#include "../apps/files/context.h"
 
 static Popup active_popup;
 static Popup popup_model(int menu,int owner){
+    Popup model={0};
     switch(menu){
     case MENU_START:return (Popup){NULL,LAUNCHERS+(int)(sizeof power_items/sizeof power_items[0]),start_choose};
     case MENU_DESK:return POPUP(desktop_items,nav_open);
@@ -30,10 +27,12 @@ static Popup popup_model(int menu,int owner){
         const MenuBar *bar=app_menus(owner);
         if(!bar||(unsigned)desk.tab>=(unsigned)bar->count)return (Popup){0};
         const MenuGroup *group=bar->groups+desk.tab;
-        return (Popup){group->items,group->count,bar->choose};
+        model=(Popup){group->items,group->count,bar->choose};
+        break;
     }
-    default:return file_popup(menu);
     }
+    if((unsigned)owner<APPS&&apps[owner].popup)return apps[owner].popup(menu,model);
+    return model;
 }
 #undef ITEM
 #undef POPUP

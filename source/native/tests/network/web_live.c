@@ -64,8 +64,10 @@ unsigned lab_web_start(void){return asked++?0:wired.route.dns;}
 void lab_web_finish(unsigned status){
     finished=1;fail=status;
     if(!status){
-        unsigned size=0;const uint8_t *p=native_tls_result(&size);
-        assert(fwrite(p,1,size,stdout)==size);
+        native_tls_clear();
+        assert(web_complete(&web_response));
+        unsigned n=web_response.length;
+        assert(fwrite(web_response.raw+web_response.offset,1,n,stdout)==n);
     }
 }
 int lab_read(const uint8_t **p){

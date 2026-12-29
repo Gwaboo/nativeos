@@ -6,6 +6,8 @@ typedef struct {
     UINT8 hw[6],ready,attempt;
     UINT64 retry;
 } WebRoute;
+static unsigned web_online;
+static enum { WEB_IDLE,WEB_PENDING,WEB_ACTIVE,WEB_READY } web_state;
 static WebRoute outbound;
 static int web_unicast(UINT32 ip){
     return ip&&ip!=wired.addr&&ip>>24&&ip>>24!=127&&ip>>24<224;

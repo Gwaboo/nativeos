@@ -1,6 +1,5 @@
 //! The signed catalogue is public. Trust is rooted in the image, never the file.
 use super::{offload, Command, Reply};
-use core::fmt::{self, Write};
 use zssh::ed25519_dalek::{Signature, VerifyingKey};
 
 /// # Safety
@@ -25,44 +24,21 @@ fn verify(root: &[u8; 32], manifest: &[u8]) -> i32 {
 }
 
 unsafe extern "C" {
-    fn lab_store(index: u32, op: u32, versions: *mut u32, status: *mut u8, cap: u32) -> i32;
+    fn lab_store_parse(s: *const u8, n: usize, index: *mut u8) -> i32;
+    fn lab_store(index: u32, op: u32, dst: *mut u8, cap: u32) -> i32;
 }
 
-// Match the host's installed/available pairs. TinyCC is an optional fifth
-// row outside the signed catalogue. A four-row host leaves its pair zero.
-const APPS: [&str; 5] = ["elapsed", "counter", "alc255", "hdafilter", "tinycc"];
-
-pub(super) fn parse(s: &str) -> Command {
-    let mut parts = s.split_ascii_whitespace().skip(1);
-    match (parts.next(), parts.next(), parts.next()) {
-        (None | Some("list"), None, None) => Command::Store(0, 0),
-        (Some("refresh"), None, None) => Command::Store(0, 3),
-        (Some(op @ ("install" | "update" | "remove")), Some(name), None) => {
-            let Some(index) = APPS.iter().position(|&app| app == name) else {
-                return Command::Unknown;
-            };
-            Command::Store(index as u8, if op == "remove" { 2 } else { 1 })
-        }
+pub(super) fn parse(args: &str) -> Command {
+    let mut index = 0;
+    match unsafe { lab_store_parse(args.as_ptr(), args.len(), &mut index) } {
+        op @ 0..=3 => Command::Store(index, op as u8),
         _ => Command::Unknown,
     }
 }
 
-pub(super) async fn answer(index: u8, op: u8, out: &mut Reply) -> fmt::Result {
-    let mut versions = [0u32; APPS.len() * 2];
-    let mut status = [0u8; 96];
-    let ok = unsafe {
-        offload(|| lab_store(index.into(), op.into(), versions.as_mut_ptr(), status.as_mut_ptr(),
-                            status.len() as u32)).await
+pub(super) async fn answer(index: u8, op: u8, out: &mut Reply) {
+    let n = unsafe {
+        offload(|| lab_store(index.into(), op.into(), out.bytes.as_mut_ptr(), out.bytes.len() as u32)).await
     };
-    out.status = (ok == 0) as u32;
-    let end = status.iter().position(|b| *b == 0).unwrap_or(status.len());
-    writeln!(out, "{}\r", core::str::from_utf8(&status[..end]).unwrap_or("Store unavailable"))?;
-    for (app, pair) in APPS.into_iter().zip(versions.chunks_exact(2)) {
-        if app == "tinycc" && pair[1] == 0 { continue; }
-        write!(out, "{app} | installed ")?;
-        if pair[0] == 0 { out.write_str("none")? } else { write!(out, "v{}", pair[0])? };
-        if pair[1] == 0 { out.write_str(" | offline\r\n")? }
-        else { writeln!(out, " | available v{}\r", pair[1])? };
-    }
-    Ok(())
+    out.finish_report(n);
 }

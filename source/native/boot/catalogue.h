@@ -3,7 +3,7 @@
 // calls. This path never supplies code directly to an application loader.
 #ifndef NATIVE_BOOT_CATALOGUE_H
 #define NATIVE_BOOT_CATALOGUE_H
-#include "../packages/source.h"
+#include "../network/https/fields.h"
 typedef struct {BOOLEAN automatic;UINT8 address[4],mask[4];UINT16 port;} NetPoint;
 typedef struct {UINT32 version,ms;BOOLEAN ipv6;NetPoint *point;} NetConfig;
 typedef struct {UINT32 method;CHAR16 *url;} NetGet;
@@ -24,30 +24,14 @@ typedef struct {
     EFI_EVENT waits[2];
     volatile unsigned done;
 } NetSession;
-static struct {unsigned requested,size;UINT8 bytes[STORE_LIMIT];} online_catalog;
-
-static int net_field(const char *name,const char *lower){
-    while(*name&&*lower){
-        unsigned c=(unsigned char)*name++;
-        if(c>='A'&&c<='Z')c+=32;
-        if(c!=(unsigned char)*lower++)return 0;
-    }
-    return !*name&&!*lower;
-}
+static unsigned online_requested;
 static unsigned net_length(const NetMessage *msg){
     if(!msg->fields||msg->count>64)return 0;
     unsigned length=0;
     for(UINTN i=0;i<msg->count;i++){
         const char *key=msg->fields[i].name,*v=msg->fields[i].value;
-        if(!key||!v||net_field(key,"transfer-encoding")||net_field(key,"content-encoding"))return 0;
-        if(!net_field(key,"content-length"))continue;
-        if(length||!*v)return 0;
-        while(*v){
-            if(*v<'0'||*v>'9')return 0;
-            length=length*10+(*v++-'0');
-            if(length>STORE_LIMIT)return 0;
-        }
-        if(length<=256)return 0;
+        if(!key||!v||!web_field(&length,(const uint8_t *)key,__builtin_strlen(key),
+                                (const uint8_t *)v,__builtin_strlen(v)))return 0;
     }
     return length;
 }
@@ -86,7 +70,7 @@ static unsigned net_read(NetSession *s,NetHttp *http){
     // One header and bounded body continuations. A zero-byte first
     // response can contain just headers. Every continuation must advance.
     for(unsigned part=0;part<64;part++){
-        NetMessage reply={part?NULL:&status,0,NULL,total-used,online_catalog.bytes+used};
+        NetMessage reply={part?NULL:&status,0,NULL,total-used,web_response.raw+used};
         int ok=net_transfer(s,http,http->response,&reply);
         if(!part)total=ok&&status==3?net_length(&reply):0; // EFI HTTP_STATUS_200_OK
         else if(reply.count||!reply.size)ok=0;
@@ -125,9 +109,10 @@ static unsigned net_fetch(void){
     return size;
 }
 static void net_collect(void){
-    online_catalog.requested=1;
+    online_requested=1;
     Print(L"   Checking GitHub Pages with firmware HTTPS...\r\n");
-    online_catalog.size=net_fetch();
-    if(!online_catalog.size)Print(L"   HTTPS unavailable. Continuing offline.\r\n");
+    web_response.offset=0;
+    web_response.size=web_response.length=net_fetch();
+    if(!web_response.length)Print(L"   HTTPS unavailable. Continuing offline.\r\n");
 }
 #endif

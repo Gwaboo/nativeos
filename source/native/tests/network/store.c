@@ -28,6 +28,8 @@ static void zero(uint8_t *a,size_t n){memset(a,0,n);}
 static char *append_text(char *p,const char *s){while(*s)*p++=*s++;*p=0;return p;}
 static char *number(char *p,unsigned v){if(v>=10)p=number(p,v/10);*p++='0'+v%10;*p=0;return p;}
 #include "packages/store.h"
+#include "services/reports/format.h"
+#include "services/reports/store.h"
 
 static FILE *file;
 static int busy,short_write;
@@ -227,8 +229,19 @@ int main(void){
     assert(!store_installed(1)&&store_installed(0)==2);
     assert(!access("workspace/notes.c",F_OK)&&!access("workspace/.native-apps/counter/v1/other.c",F_OK));
     now=1200;
-    unsigned versions[2*STORE_ROWS];unsigned char msg[80];
-    assert(lab_store(1,1,versions,msg,sizeof msg)&&versions[0]==2&&versions[2]==1&&refresh_status);
+    unsigned char msg[512];
+    uint8_t row;
+    const char request[]="  update\tcounter  ";
+    assert(lab_store_parse(request,sizeof request-1,&row)==1&&row==1);
+    assert(lab_store_parse("remove counter\0x",16,&row)<0);
+    assert(lab_store_parse("install tinycc",14,&row)==1&&row==STORE_TINYCC);
+    assert(lab_store(row,1,msg,sizeof msg)<0); // Recognized, unavailable on this build.
+    refresh_status=0;
+    count=lab_store(1,1,msg,sizeof msg);
+    assert(count>0&&(unsigned)count<sizeof msg&&refresh_status);
+    msg[count]=0;
+    assert(strstr((char *)msg,"elapsed | installed v2")&&strstr((char *)msg,"counter | installed v1"));
+    assert(!strstr((char *)msg,"tinycc")&&lab_store(0,0,msg,5)==5);
     assert(!store_action(4,1)&&!store_action(0,10)&&!store_payload(4,&len));
     put("workspace/.native-apps/elapsed/v2/elapsed.o","tampered");
     store_init();

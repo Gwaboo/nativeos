@@ -1,7 +1,6 @@
 // The firmware remains the authority for both EFI applications. This code
 // never enrolls keys or changes SecureBoot, SetupMode, BootNext or Windows.
 static EFI_HANDLE setup_image;
-static int setup_secure;
 static int setup_flag(CHAR16 *name){
     UINT8 v=0;
     UINTN n=1;
@@ -95,9 +94,7 @@ static int setup_register(const NativeProfile *m){
     }
     return 0;
 }
-static int setup_restart;
 static void setup_complete(const NativeProfile *m){
-    setup_restart=1;
     setup_note(L"\r\n   Install verified.\r\n\r\n"
                L"   [B] Add NativeOS last in the UEFI boot order\r\n"
                L"   [Esc] Skip and leave boot entries unchanged\r\n");

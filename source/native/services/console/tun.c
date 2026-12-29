@@ -20,25 +20,24 @@ int lab_async_busy(void){return 0;}
 int lab_async_done(void){return 1;}
 void lab_async_drain(void){}
 // The isolated SSH harness has no signed catalogue in its synthetic volume.
-int lab_store(unsigned index,unsigned op,unsigned *versions,unsigned char *status,unsigned cap){
-    memset(versions,0,8*sizeof *versions);
 #ifdef CHECK_TINYCC_STORE
-    static unsigned installed=1;
-    if(index==4){
+#define NATIVE_TINYCC 1
+#endif
+#include "../../packages/list.h"
+static unsigned refresh_status,installed=1;
+static const char *store_status="No catalogue on this test volume";
+static unsigned store_installed(unsigned i){return i==STORE_TINYCC?installed:0;}
+static unsigned store_available(unsigned i){return i==STORE_TINYCC;}
+static int store_action(unsigned index,unsigned op){
+    if(index>=STORE_ROWS)return 0;
+    if(index==STORE_TINYCC){
         assert(op==1||op==2);
         installed=op==1;
-    }
-    versions[8]=installed;
-    versions[9]=1;
-    if(index==4){
-        snprintf((char *)status,cap,"TinyCC %s",installed?"installed":"removed");
+        store_status=installed?"TinyCC installed":"TinyCC removed";
         return 1;
     }
-#else
-    (void)index;
-#endif
-    snprintf((char *)status,cap,"No catalogue on this test volume");
-    return op==0;
+    store_status="No catalogue on this test volume";
+    return 0;
 }
 static int fd,console_active;
 static unsigned servicing,probes;
@@ -243,6 +242,7 @@ static int lab_dma(unsigned op,uint64_t *v){
  return rc;
 }
 #include "../reports/format.h"
+#include "../reports/store.h"
 #include "../reports/dma.h"
 #undef DEC
 #undef HEX

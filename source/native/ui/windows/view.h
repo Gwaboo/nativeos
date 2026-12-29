@@ -5,7 +5,7 @@ typedef struct {
     unsigned color;
     Bounds initial;
     const MenuBar *menus;
-    const MenuBar *(*select_menus)(void);
+    Popup (*popup)(int,Popup);
     const NavPane *nav;
     int (*body)(Bounds); // 0 pauses at body_row, 1 completes the body.
     const char *(*title)(char *);
@@ -19,9 +19,7 @@ typedef struct {
 } WindowView;
 static const WindowView apps[APPS];
 static const MenuBar *app_menus(int id){
-    if((unsigned)id>=APPS)return NULL;
-    const WindowView *v=&apps[id];
-    return v->select_menus?v->select_menus():v->menus;
+    return (unsigned)id<APPS?apps[id].menus:NULL;
 }
 static int app_modal(int id){return (unsigned)id<APPS&&apps[id].modal&&apps[id].modal();}
 static const char *app_title(int id,char *title){

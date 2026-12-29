@@ -1,5 +1,6 @@
 // Bounded diagnostics and USB eject. No raw addresses accepted from the network.
 #include "reports/format.h"
+#include "reports/store.h"
 #include "reports/dma.h"
 #include "reports/channels.h"
 static void bdf(Report *r,const Device *d){

@@ -112,7 +112,7 @@ static int draw_store(Bounds b){
         unsigned have=store_view.installed[i],next=store_view.available[i];
         box(x,top,end-x,STORE_ROW-4,i==store_selected?0x232e43:DESK_BAR);
         if(i==store_selected)box(x,top,3,STORE_ROW-4,DESK_ACCENT);
-        label(x+16,top+17,end-315,17,FG,store_titles[i]);
+        label(x+16,top+17,end-315,17,FG,store_items[i].title);
         const char *desc=i==STORE_TINYCC?"Compile C in Notepad and build .nx64 files":
                          i==STORE_FILTER?store_view.filter:i==STORE_AUDIO?store_view.profile:
                          i?"C sample for Notepad":"Timer with two independent windows";

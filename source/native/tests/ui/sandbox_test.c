@@ -220,7 +220,8 @@ static void check_parser(void){
             state=(NappState){0};
             for(unsigned e=0;e<NA_EVENTS;e++){
                 assert(napp_event(&p,&state,e,UINT32_MAX,&result)>=0);
-                assert(result.alarm!=1||(result.ms>=NAPP_MIN_MS&&result.ms<=NAPP_MAX_MS));
+                assert(result==NA_KEEP_TIMER||result==NA_CANCEL_TIMER||
+                       (result>=NAPP_MIN_MS&&result<=NAPP_MAX_MS));
             }
             for(unsigned j=0;j<NAPP_ROWS;j++){
                 char text[NAPP_TEXT+1];

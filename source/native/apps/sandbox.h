@@ -47,7 +47,7 @@ static struct {
     NappProgram program;
     NappState state;
     uint64_t started;
-    unsigned active,opening,due,armed,native;
+    uint8_t active,opening,due,armed,native,changed;
     uint8_t keys[SANDBOX_KEYS];
     unsigned head,count,dropped;
 } sandbox;
@@ -78,12 +78,23 @@ static void sandbox_stop(void){
     desk.windows[APP_SANDBOX].visible=0;
     desk.dirty=1;
 }
-static void sandbox_activate(const NappProgram *program){
+static void sandbox_begin(void){
     sandbox_close();
-    sandbox.program=*program;
     sandbox.alarm.fire=sandbox_alarm;
-    sandbox.active=sandbox.opening=1;
+    sandbox.active=sandbox.changed=1;
+}
+static void sandbox_activate(const NappProgram *program){
+    sandbox_begin();
+    sandbox.program=*program;
+    sandbox.opening=1;
     nav_open(APP_SANDBOX);
+}
+static int sandbox_rearm(NappResult ms){
+    if(ms==NA_KEEP_TIMER)return 1;
+    if(ms==NA_CANCEL_TIMER&&sandbox.armed)timer_cancel(&sandbox.alarm);
+    if(ms>0&&!timer_after_ms(ms,&sandbox.alarm)){sandbox_stop();return 0;}
+    sandbox.armed=ms>0;
+    return 1;
 }
 static void sandbox_dispatch(void){
     if(!sandbox.active)return;
@@ -107,26 +118,18 @@ static void sandbox_dispatch(void){
     else
 #endif
         stop=napp_event(&sandbox.program,&sandbox.state,event,age,&result);
-    if(stop){
-        sandbox_stop();return;
-    }
-    if(result.alarm>0){
-        if(!timer_after_ms(result.ms,&sandbox.alarm)){sandbox_stop();return;}
-        sandbox.armed=1;
-    }else if(result.alarm<0){
-        timer_cancel(&sandbox.alarm);
-        sandbox.armed=0;
-    }
+    if(stop){sandbox_stop();return;}
+    if(!sandbox_rearm(result))return;
+    sandbox.changed=1;
     if(shown(APP_SANDBOX))desk.dirty=1;
 }
 static void sandbox_snapshot(void){
-    if(!shown(APP_SANDBOX)||!sandbox.active)return;
+    if(!sandbox.changed||!shown(APP_SANDBOX))return;
+    sandbox.changed=0;
     const NappProgram *p=&sandbox.program;
-    copy_text(sandbox_view.title,sizeof sandbox_view.title,p->title);
-    for(unsigned i=0;i<NAPP_ROWS;i++){
-        if(sandbox.native)copy_text(sandbox_view.line[i],sizeof sandbox_view.line[i],p->line[i]);
-        else napp_format(sandbox_view.line[i],p->line[i],&sandbox.state);
-    }
+    __builtin_memcpy(sandbox_view.title,p->title,sizeof p->title);
+    if(sandbox.native)__builtin_memcpy(sandbox_view.line,p->line,sizeof p->line);
+    else for(unsigned i=0;i<NAPP_ROWS;i++)napp_format(sandbox_view.line[i],p->line[i],&sandbox.state);
     sandbox_view.maximum=p->maximum;
     sandbox_view.level=sandbox.state.r[p->bar];
     sandbox_view.armed=sandbox.armed||sandbox.due;

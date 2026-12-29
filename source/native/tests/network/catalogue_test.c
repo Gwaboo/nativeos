@@ -7,6 +7,7 @@
 #include <efilib.h>
 
 #include "boot/catalogue.h"
+WebBody web_response;
 
 enum Mode {
     NORMAL, SHORT_BODY, NO_BINDING, NO_HTTP, NO_HTTPS, NO_TIMER, EXPIRED,
@@ -143,7 +144,7 @@ static EFI_STATUS EFIAPI response(NetHttp *self,NetToken *token){
     NetMessage *m=token->msg;
     assert(!m->count&&!m->fields&&!!m->data==!fw.responses);
     unsigned limit=fw.responses&&fw.mode==SHORT_BODY?911:STORE_LIMIT;
-    assert(m->body==online_catalog.bytes+fw.used&&m->size==limit-fw.used);
+    assert(m->body==web_response.raw+fw.used&&m->size==limit-fw.used);
     fw.pending=token;
     fw.responses++;
     return EFI_SUCCESS; // Completion requires WaitForEvent and Poll.
@@ -186,12 +187,13 @@ static void run(enum Mode mode,unsigned size,unsigned requests,unsigned response
     memset(&fw,0,sizeof fw);
     fw.mode=mode;
     for(unsigned i=0;i<STORE_LIMIT;i++)fw.bytes[i]=(i*31u)^(i>>8);
-    memset(online_catalog.bytes,0,sizeof online_catalog.bytes);
-    online_catalog.requested=0;
-    online_catalog.size=123; // A failed attempt must clear any previous length.
+    memset(web_response.raw,0,sizeof web_response.raw);
+    online_requested=0;
+    web_response.length=123; // A failed attempt must clear any previous length.
     net_collect();
-    assert(online_catalog.requested&&online_catalog.size==size&&fw.printed==(size?1:2));
-    assert(!memcmp(online_catalog.bytes,fw.bytes,size));
+    assert(online_requested&&web_response.length==size&&fw.printed==(size?1:2));
+    assert(web_complete(&web_response)==!!size);
+    assert(!memcmp(web_response.raw,fw.bytes,size));
     assert(fw.requests==requests&&fw.responses==responses&&fw.cancels==(mode==TIMEOUT||mode==POLL_ERROR));
     assert(!fw.child&&!fw.configured&&!fw.open&&!fw.pending&&!fw.allocations);
 }

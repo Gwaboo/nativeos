@@ -17,7 +17,9 @@ typedef struct {
     NappOp code[NAPP_OPS];
 } NappProgram;
 typedef struct { uint32_t r[NAPP_REGS]; } NappState;
-typedef struct { int alarm;uint32_t ms; } NappResult;
+// A handler can leave the alarm unchanged, cancel it or request a delay.
+typedef int32_t NappResult;
+enum { NA_KEEP_TIMER=0, NA_CANCEL_TIMER=-1 };
 
 static char *napp_word(char **rest){
     char *s=*rest,*word=s;
@@ -43,18 +45,15 @@ static int napp_register(const char *s,uint8_t *r){
     *r=s[1]-'0';return 1;
 }
 static int napp_label(char *dst,unsigned cap,const char *s,int format){
-    if(*dst||!*s)return 0;
-    unsigned n=0;
-    while(*s){
-        if(format&&*s=='{'){
-            if(s[1]<'0'||s[1]>'7'||s[2]!='}'||n+3>=cap)return 0;
-            for(int i=0;i<3;i++)dst[n++]=*s++;
-        }else{
-            if((format&&*s=='}')||n+1>=cap)return 0;
-            dst[n++]=*s++;
-        }
+    unsigned n=__builtin_strlen(s);
+    if(*dst||!n||n>=cap)return 0;
+    if(format)for(const char *p=s;*p;p++){
+        if(*p=='}')return 0;
+        if(*p!='{')continue;
+        if(p[1]<'0'||p[1]>'7'||p[2]!='}')return 0;
+        p+=2;
     }
-    dst[n]=0;
+    __builtin_memcpy(dst,s,n+1);
     return 1;
 }
 static int napp_instruction(NappOp *ins,const char *name,char *args){
@@ -83,7 +82,8 @@ static unsigned napp_parse(NappProgram *p,const uint8_t *src,unsigned bytes){
     static const char *const events[]={"open","timer","enter","space","up","down","left","right"};
     if(!src||!bytes||bytes>NAPP_SOURCE)return 1;
     *p=(NappProgram){0};
-    unsigned line=0,at=0,used=0,seen=0,has_text=0,magic=0,uses_timer=0;
+    unsigned line=0,at=0,used=0,has_text=0,magic=0,uses_timer=0;
+    uint64_t required=0; // Furthest forward skip must land within this handler.
     NappBlock *b=0;
     while(at<bytes){
         char buffer[NAPP_LINE+1];
@@ -110,12 +110,17 @@ static unsigned napp_parse(NappProgram *p,const uint8_t *src,unsigned bytes){
         if(!__builtin_strcmp(cmd,"on")){
             unsigned e=0;
             while(e<NA_EVENTS&&__builtin_strcmp(args,events[e]))e++;
-            if(e==NA_EVENTS||(seen&(1u<<e))||(b&&!b->count))return line;
-            seen|=1u<<e;b=p->block+e;b->first=used;
+            if(e==NA_EVENTS||p->block[e].count||(b&&!b->count)||required>used)return line;
+            b=p->block+e;b->first=used;
         }else if(b){
-            if(used==NAPP_OPS||b->count==NAPP_BUDGET||!napp_instruction(p->code+used,cmd,args))return line;
-            if(p->code[used].op==NA_AFTER)uses_timer=1;
+            NappOp *op=p->code+used;
+            if(used==NAPP_OPS||b->count==NAPP_BUDGET||!napp_instruction(op,cmd,args))return line;
             used++;b->count++;
+            if(op->op==NA_AFTER)uses_timer=1;
+            if(op->op==NA_SKIP){
+                uint64_t target=(uint64_t)used+op->value;
+                if(target>required)required=target;
+            }
         }else if(!__builtin_strcmp(cmd,"title")){
             if(!napp_label(p->title,sizeof p->title,args,0))return line;
         }else if(!__builtin_strcmp(cmd,"line")){
@@ -128,21 +133,14 @@ static unsigned napp_parse(NappProgram *p,const uint8_t *src,unsigned bytes){
                !napp_number(args,&p->maximum)||!p->maximum)return line;
         }else return line;
     }
-    if(!*p->title||!has_text||!b||!b->count||!p->block[NA_OPEN].count||
+    if(!*p->title||!has_text||!b||!b->count||required>used||!p->block[NA_OPEN].count||
        (uses_timer&&!p->block[NA_TIMER].count))return line;
-    for(unsigned e=0;e<NA_EVENTS;e++){
-        NappBlock block=p->block[e];
-        for(unsigned j=0;j<block.count;j++){
-            const NappOp *op=&p->code[block.first+j];
-            if(op->op==NA_SKIP&&op->value>=block.count-j)return line;
-        }
-    }
     return 0;
 }
 // No edge points backwards. Validate the execution span and each index
 // again at use. A handler receives only private registers and elapsed time.
 static int napp_event(const NappProgram *p,NappState *state,unsigned event,uint32_t seconds,NappResult *out){
-    *out=(NappResult){0};
+    *out=NA_KEEP_TIMER;
     if(event>=NA_EVENTS)return -1;
     NappBlock b=p->block[event];
     unsigned pc=b.first,end=pc+b.count;
@@ -162,8 +160,8 @@ static int napp_event(const NappProgram *p,NappState *state,unsigned event,uint3
         case NA_SKIP:if(!v||v>end-pc)return -1;if(!*r)pc+=v;break;
         case NA_AFTER:
             if(v<NAPP_MIN_MS||v>NAPP_MAX_MS)return -1;
-            out->alarm=1;out->ms=v;break;
-        case NA_CANCEL:out->alarm=-1;break;
+            *out=(NappResult)v;break;
+        case NA_CANCEL:*out=NA_CANCEL_TIMER;break;
         case NA_STOP:return 1;
         default:return -1;
         }
