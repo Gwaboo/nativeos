@@ -254,8 +254,11 @@ static void test_tinycc_store(void){
 int main(void){
     hz=1000000;
     object_tests();
-    code=mmap(NULL,APP_PAGE*2,PROT_NONE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
-    assert(code!=MAP_FAILED);
+    // Clang's function sanitizer reads a type marker just before the entry
+    // point. Give the first raw ELF page a readable, non-executable prefix.
+    uint8_t *mapping=mmap(NULL,APP_PAGE*3,PROT_NONE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+    assert(mapping!=MAP_FAILED&&!mprotect(mapping,APP_PAGE,PROT_READ));
+    code=mapping+APP_PAGE;
     screen=(Display){NULL,1920,1080,1920,0};
     uint32_t *arena=calloc(1,canvas_bytes());assert(arena);
     canvas_init(arena);desktop_start();
@@ -263,6 +266,6 @@ int main(void){
 #ifdef NATIVE_TINYCC
     test_tinycc_store();
 #endif
-    assert(!munmap(code,APP_PAGE*2));free(arena);
+    assert(!munmap(mapping,APP_PAGE*3));free(arena);
     printf("PASS Elapsed dual instances, wrap, stale IDs, interrupted frame, close, ELF pinning, v1/v2 replacement and removal (%zu host bytes)\n",sizeof elapsed);
 }
