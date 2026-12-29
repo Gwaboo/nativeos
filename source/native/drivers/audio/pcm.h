@@ -8,9 +8,8 @@ static void pcm_ping(int16_t *dst,unsigned first,unsigned frames,unsigned channe
         int x=(phase&32767)-16384;
         int y=(16384*16384-x*x)>>14;
         if(phase&32768)y=-y;
-        int env=i<192?i*40:8191-i;
+        int env=i<192?i*40:i<PCM_FRAMES?PCM_FRAMES-1-i:0;
         int sample=(((y*env)>>13)*(int)(volume*volume))/10000;
-        if(i>=PCM_FRAMES)sample=0;
         for(unsigned k=0;k<channels;k++)*dst++=(int16_t)sample;
     }
 }

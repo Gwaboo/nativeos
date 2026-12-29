@@ -7,12 +7,8 @@ static int bulk_resume(XSlot *s,int in){
     // The stalled TD has been consumed. Reset the xHC endpoint and skip
     // the failed TD, retaining the producer cycle across a link TRB.
     unsigned target=(ep<<16)|(s->slot<<24);
-    UINT64 cmd=xpush(&s->host->command,0,0,(14<<10)|target);
-    xwr(s->host->db,0,0);
-    if(xevent(s->host,cmd,33,NULL,NULL)!=1)return 0;
-    cmd=xpush(&s->host->command,(UINTN)&q->p[q->tail]|q->cycle,0,(16<<10)|target);
-    xwr(s->host->db,0,0);
-    if(xevent(s->host,cmd,33,NULL,NULL)!=1)return 0;
+    if(!xcommand(s->host,(14u<<10)|target,0,NULL))return 0;
+    if(!xcommand(s->host,(16u<<10)|target,(UINTN)&q->p[q->tail]|q->cycle,NULL))return 0;
     s->stalls++;
     return 1;
 }

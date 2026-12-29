@@ -25,6 +25,15 @@ static void formats(void){
     AudioFormat f=c.audio[0];
     assert(f.iface==5&&f.alt==3&&f.ep==6&&f.channels==2&&f.set_rate);
     assert(!usb_config(&c,p,sizeof p,2,0));
+    uint8_t duplex[sizeof p+sizeof p-18];
+    memcpy(duplex,p,sizeof p);memcpy(duplex+sizeof p,p+18,sizeof p-18);
+    uint8_t *mic=duplex+sizeof p;
+    duplex[2]=sizeof duplex;duplex[4]=3;
+    mic[2]=mic[11]=7;mic[59-18]=0x83;mic[60-18]=5;
+    assert(usb_config(&c,duplex,sizeof duplex,1,0));
+    assert(c.audio[0].iface==5&&c.audio[1].iface==7);
+    mic[2]=mic[11]=5;
+    assert(!usb_config(&c,duplex,sizeof duplex,1,0));
     p[60]=5;assert(!usb_config(&c,p,sizeof p,1,0)); // Async OUT needs feedback.
     p[59]=0x83;p[61]=100;p[47]=1;
     assert(usb_config(&c,p,sizeof p,1,0)&&c.audio[1].ep==7&&c.audio[1].channels==1);

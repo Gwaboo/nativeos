@@ -229,10 +229,13 @@ static unsigned xevent_limit(XHost *hc,UINT64 target,unsigned type,unsigned *slo
 static unsigned xevent(XHost *hc,UINT64 target,unsigned type,unsigned *slot,unsigned *residual){
     return xevent_limit(hc,target,type,slot,residual,hz/2);
 }
-static int xcmd(XHost *hc,unsigned type,unsigned slot,UINT64 input,unsigned *id){
-    UINT64 p=xpush(&hc->command,input,0,(type<<10)|(slot<<24));
+static int xcommand(XHost *hc,unsigned flags,UINT64 input,unsigned *id){
+    UINT64 p=xpush(&hc->command,input,0,flags);
     xwr(hc->db,0,0);
     return xevent(hc,p,33,id,NULL)==1;
+}
+static int xcmd(XHost *hc,unsigned type,unsigned slot,UINT64 input,unsigned *id){
+    return xcommand(hc,(type<<10)|(slot<<24),input,id);
 }
 static int xstart(XHost *hc,Device *d){
     hc->state=1;hc->dev=d;

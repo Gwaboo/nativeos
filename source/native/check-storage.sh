@@ -129,7 +129,8 @@ import wave,array
 with wave.open(str(Path(os.environ["LAB_TEST_DIR"])/"usb.wav"),"rb") as wav:
     assert wav.getframerate()==48000 and wav.getnchannels()==2 and wav.getsampwidth()==2
     samples=array.array("h",wav.readframes(wav.getnframes()))
-    assert len(samples)>16000 and max(map(abs,samples))>50, "Silent USB audio output"
+    assert len(samples)>=2*8192*2 and max(map(abs,samples))>50, "Missing USB audio output"
+    assert samples[::2]==samples[1::2], "USB stereo channels disagree"
 print("PASS USB audio playback, repeated preview, PCM in WAV sink, mute and unplug")
 print("PASS HD Audio codec discovery, DMA, volume preview, output and microphone mute")
 print("PASS desktop offline, left/right Windows key, Win+D, Shift, Caps Lock, Left, End, numpad, HID F5 Settings, F2 Files, context menu and USB text preview")

@@ -37,9 +37,8 @@ static int iso_close(XSlot *s,IsoPipe *q,unsigned other){
     XHost *hc=s->host;
     volatile UINT32 *ctx=(void *)(s->output+hc->stride*q->ep);
     if((ctx[0]&7)==1){
-        UINT64 stop=xpush(&hc->command,0,0,(15u<<10)|(q->ep<<16)|(s->slot<<24));
-        xwr(hc->db,0,0);
-        if(xevent(hc,stop,33,NULL,NULL)!=1)goto failed;
+        unsigned stop=(15u<<10)|(q->ep<<16)|(s->slot<<24);
+        if(!xcommand(hc,stop,0,NULL))goto failed;
     }
     if(s->retiring)goto failed;
     UINT32 *slot=xcontext(s,0,0),*ctl=(void *)s->input;

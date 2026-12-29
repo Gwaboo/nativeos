@@ -37,6 +37,7 @@ static void ua_candidate(AudioFormat fmt[2],AudioAlt a,const uint8_t *iface,unsi
     if(!count)rate=ua_rate(d+8)<=48000&&ua_rate(d+11)>=48000;
     for(unsigned j=0;j<count;j++)if(ua_rate(d+8+3*j)==48000)rate=1;
     if(!a.control||a.control[0]<7)return;
+    if(!in&&(a.control[3]&128)&&bytes!=96u*d[4])return;
     unsigned frequency=a.control[3]&1;
     if(!rate||(count!=1&&!frequency))return;
     if(fmt[in].alt&&fmt[in].channels>=d[4])return;
