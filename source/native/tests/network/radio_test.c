@@ -27,6 +27,21 @@ static int stopped,probes;
 static int match(Device *d){probes++;return d->key==2;}
 static void shutdown_radio(void){stopped++;wifi.scanning=0;}
 static void pending_scan(void){assert(0);}
+int quz_close(void){assert(0);return 0;}
+UINTN quz_size(void){assert(0);return 0;}
+static void quz_session(void){
+    // No hardware owned here. Only a loss-triggered stop can retain the join.
+    request_quz.n=4;
+    request_quz.pmk[31]=1;
+    quz_beacon();
+    assert(tick_before(ticks(),quz_silence));
+    quz_rejoining=1;
+    quz_stop();
+    assert(!quz_silence&&request_quz.n==4&&request_quz.pmk[31]);
+    quz_rejoining=0;
+    quz_stop();
+    assert(!request_quz.n&&!request_quz.pmk[31]);
+}
 int main(void){
     Device a={.id=0xa0f08086,.key=1,.class_rev=0x02800020};
     Device b=a;b.key=2;
@@ -36,6 +51,7 @@ int main(void){
     assert(!radio_bind(&mock,&a)&&probes==2&&module_pci_free(&a));
     Device alias=b;assert(!module_pci_free(&alias)&&module_pci_free(&a));
     hz=1000000000;
+    quz_session();
     for(unsigned cable=0;cable<2;cable++){
         wired.addr=cable?0xc0000201:0;
         IPv4Lease previous=wired;

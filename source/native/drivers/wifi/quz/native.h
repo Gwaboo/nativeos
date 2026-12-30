@@ -65,12 +65,19 @@ void quz_found(const UINT8 *name,unsigned n,unsigned channel,int privacy,int per
 }
 extern int quz_queue(const UINT8 *,unsigned);
 extern const UINT8 *quz_local(void);
+static struct {UINT8 ssid[32],pmk[32];unsigned n,start;} request_quz;
+static UINT64 quz_silence;
+static int quz_rejoining;
+// Arm only after observing this BSSID's beacons. Some firmware filters them.
+void quz_beacon(void){quz_silence=quz_due(5000);}
 static int quz_receiving;
 void quz_input(UINT8 *frame,unsigned n){
     if(sta.phase>=STA_DHCP)sta_input(frame,n);
 }
 static void quz_stop(void){
     wifi.scanning=0;
+    quz_silence=0;
+    if(!quz_rejoining)sta_clear(&request_quz,sizeof request_quz);
     if(quz_receiving||!wifi.owned)return;
     wifi.owned=0;
     quz.kick=0;
@@ -105,7 +112,6 @@ static int quz_valid(UINT8 *image,UINTN n){
 extern int ws_idle(void),ws_stat(const char *,unsigned,unsigned *),ws_close(unsigned);
 extern int ws_open(const char *,unsigned,unsigned *);
 extern int ws_io(unsigned,int,uint64_t,uint8_t *,unsigned,unsigned *);
-static struct {UINT8 ssid[32],pmk[32];unsigned n,start;} request_quz;
 static UINT8 *quz_buffers(const Device *dev){
     return dma_alloc32(dev->key,quz_size()/4096,1);
 }
@@ -154,7 +160,7 @@ static int quz_run(void){
 }
 static void quz_task(void){
     if(!quz_run())sta_stop(radio_cancel?"Disconnected":wifi.status);
-    sta_clear(&request_quz,sizeof request_quz);
+    // Keep only the active session's join request until stop or cancellation.
     radio_cancel=0;
 }
 static int quz_submit(int start,const UINT8 *name,unsigned n,const UINT8 *pmk){
@@ -184,9 +190,21 @@ static void quz_service(void){
     const char *error=quz_dispatch(wifi.dma,irq,ticks());
     quz_receiving=0;
     if(!wifi.scanning){quz_stop();return;}
+    if(!error&&!radio_cancel&&!power_pending&&!radio_closing&&sta.phase==STA_UP&&
+       request_quz.n&&quz_silence&&!tick_before(ticks(),quz_silence)){
+        quz_rejoining=1;
+        sta_stop("QuZ reconnecting");
+        quz_rejoining=0;
+        // Never reuse a quarantined ring or restart after an explicit disconnect.
+        if(!wifi.dma&&!radio_cancel&&!power_pending&&!radio_closing)quz_task();
+        else sta_clear(&request_quz,sizeof request_quz);
+        return;
+    }
     if(error||radio_cancel){sta_stop(error?error:"Disconnected");radio_cancel=0;return;}
     sta_tick();
     if(!wifi.scanning)return;
     UINT64 now=ticks();
     wifi.next=quz.kick?now:station_wake(now,quz_channels+Q_TX);
+    if(sta.phase==STA_UP&&quz_silence&&tick_before(quz_silence,wifi.next))
+        wifi.next=quz_silence;
 }

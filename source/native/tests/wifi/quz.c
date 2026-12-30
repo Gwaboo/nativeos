@@ -5,6 +5,21 @@
 #include "drivers/wifi/quz/transport.c"
 EngineChannel quz_channels[Q_COUNT];
 void quz_kick(void){}
+static unsigned beacons;
+void quz_beacon(void){beacons++;}
+static void heartbeat(void){
+    BootResult r={.client=&client,.keysSet=2,.link.bound=true,.peer.channel=6};
+    uint8_t desc[88]={[0]=40,[12]=3,[34]=6,[48]=0x80};
+    receive_ip(desc,sizeof desc,&r);
+    assert(beacons==1);
+    desc[64]=1;
+    receive_ip(desc,sizeof desc,&r);
+    desc[64]=0;desc[34]=1;
+    receive_ip(desc,sizeof desc,&r);
+    desc[34]=6;desc[12]=0;
+    receive_ip(desc,sizeof desc,&r);
+    assert(beacons==1);
+}
 static unsigned elapsed;
 void quz_settle(unsigned us){
     elapsed+=us;
@@ -86,6 +101,7 @@ static void transfers(uint8_t *dma){
     puts("PASS QuZ TX deadline, quarantine, late ticket, reset, IRQ TX, command and scan");
 }
 int main(void){
+    heartbeat();
     uint8_t packet[1514]={0};
     assert(!quz_queue(packet,14));
     rx.link.bound=true;
