@@ -41,7 +41,7 @@ static int module_check_one(Report *r,unsigned i,unsigned char *scratch){
         module_retire(m);
         if(module_owner(d))error="Driver release failed.";
     }
-    r0_release(&image.space);
+    nx_release(&image.space);
     modules.locked=0;
     if(error){say(r,"FAIL ");say(r,error);return -1;}
     if(!d){say(r,"SKIP no free matching device");return 0;}

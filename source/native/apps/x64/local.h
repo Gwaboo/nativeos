@@ -20,10 +20,8 @@ static int nx_local_event(unsigned event,unsigned age,NappResult *result){
     NxLocalMail *m=nx_mail(&nx_local);
     m->magic=m->after_ms=0;
     m->seconds=age;m->event=event;
-    NxFrame frame={.rip=NX_TEXT+nx_entry};
-    const char *why=nx_dispatch(&nx_local,&frame);
-    if(why){terminal_line(why);return 1;}
-    if((int)frame.rax||!m->magic)return 1;
+    int rc=nx_call(&nx_local,nx_entry);
+    if(rc||!m->magic)return 1;
     if(!nx_valid_view(m)){terminal_line("Invalid x86-64 window reply.");return 1;}
     *result=nx_publish(m);
     return 0;

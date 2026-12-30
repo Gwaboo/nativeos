@@ -1,5 +1,5 @@
-// Downloaded code never becomes a host function pointer. Lazily allocate
-// one private address space for each open Store window. Keep it until close,
+// Installed Store windows run as trusted ring-0 code in cloned kernel address
+// spaces. Lazily allocate one space for each open window. Keep it until close,
 // including if the user removes or updates the package in the meantime.
 #include "x64/address.h"
 static NxSpace nx_windows[ELAPSED_SLOTS];

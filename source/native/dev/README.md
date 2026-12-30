@@ -58,7 +58,7 @@ TinyCC supports functions, recursion, integer arithmetic, structs, macros, array
 
 ## Build and run x86-64
 
-Choose **Run → Run x86-64** to compile the current document and run it on the processor. Try the example with `total` above. The result should be 29, with the text “Sum of four integers”. The TinyCC compiler runs inside the same bounded RV64 interpreter used by the previous command. Its [x86-64 backend](tiny/nxlink.h) emits a freestanding executable. Native loads this output into a separate user-mode address space. A fault, timeout or unavailable isolation feature ends the run and leaves the source open.
+Choose **Run → Run x86-64** to compile the current document and run it on the processor. Try the example with `total` above. The result should be 29, with the text “Sum of four integers”. The TinyCC compiler runs inside the same bounded RV64 interpreter used by the previous command. Its [x86-64 backend](tiny/nxlink.h) emits a freestanding executable. Native loads this output as trusted ring-0 kernel code in a cloned kernel address space. A fault or loop in the program can stop the machine, so use trusted code only.
 
 To keep a build, choose **Run → Build .nx64...** and enter a new path such as `/workspace/Documents/Sum.nx64`. Building writes only the executable. The source keeps its name and unsaved state. Existing targets are refused. Use **Ctrl+S** to save your source separately. Files in a Live session last until shutdown.
 
@@ -70,13 +70,13 @@ app run /workspace/Documents/Sum.nx64
 
 Use `int main(void)` and integer operations. The x86-64 profile supports functions, pointers, globals, arrays and structs. The virtual headers supply `puts` from `stdio.h`, fixed-width integer types from `stdint.h`, and `memcpy`, `memmove`, `memset` and `strlen` from `string.h`. The final `puts` line holds up to 47 printable characters. General libc, floating point, file access and direct device access are outside this profile. The signed Elapsed app and the local windowed app interpreter have separate interfaces.
 
-The source limit is 8 KiB. The compiler has 4 MiB of temporary guest memory and at most 16 million interpreted instructions. Those instructions count compilation only. Native separately limits execution of the x86-64 result. A saved file holds an eight-byte NX64 header and up to 64 KiB of image data. Use only trusted local code while the runtime is experimental.
+The source limit is 8 KiB. The compiler has 4 MiB of temporary guest memory and at most 16 million interpreted instructions. Those instructions count compilation only. The x86-64 result runs at CPL0 as trusted kernel code with no execution limit. A saved file holds an eight-byte NX64 header and up to 64 KiB of image data. Use only trusted local code while the runtime is experimental.
 
 ## A window in C
 
 Enter `app c` in Console to open [Ten ticks](examples/window.c) in Notepad. Build it as `/workspace/Documents/Ticks.nx64`, then launch it with `app run /workspace/Documents/Ticks.nx64` in Console. Press Space to pause or resume and Enter to restart. The progress bar advances once per timer event and stops at ten.
 
-The x86-64 compiler supplies [`<native.h>`](tiny/include/native.h). Native calls `main(void)` once per event. Call `native_window` and return zero on every turn to keep the window open. Returning a nonzero value or omitting `native_window` closes it. Return promptly so the desktop can present the updated window and deliver the next event.
+The x86-64 compiler supplies [`<native.h>`](tiny/include/native.h). Native calls `main(void)` once per event. Call `native_window` and return zero on every turn to keep the window open. Returning a nonzero value or omitting `native_window` closes it. The runtime does not preempt a window event, so a loop hangs the machine; return promptly so the desktop can present the updated window and deliver the next event.
 
 | API | Behavior |
 | --- | --- |
@@ -104,4 +104,4 @@ CC=clang bash dev/check.sh
 
 Set `TCC` to a TinyCC executable to cross-check the fixed Counter sample on the host. The test links that sample's object with the host compiler. No external object enters the on-device interpreter. For the separate native application ABI, `bash apps/build.sh build` builds the pinned Elapsed fixtures.
 
-Use `bash dev/tiny/check.sh` to check both TinyCC backends, the interpreter and Notepad export on the host with sanitizers. On x86-64 Linux this also runs fixed test inputs at the NX64 addresses. The [VM test](../tests/vm/nxcompile.h) checks Notepad compilation, user-mode execution, export and saved-file reload on disposable hardware. `NATIVE_TINYCC=1 bash dev/check.sh` runs both compiler suites.
+Use `bash dev/tiny/check.sh` to check both TinyCC backends, the interpreter and Notepad export on the host with sanitizers. On x86-64 Linux this also runs fixed test inputs at the NX64 addresses. The [VM test](../tests/vm/nxcompile.h) checks Notepad compilation, ring-0 execution, export and saved-file reload on disposable hardware. `NATIVE_TINYCC=1 bash dev/check.sh` runs both compiler suites.

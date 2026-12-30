@@ -54,10 +54,10 @@ static void vm_nxcompile(void){
         stop("VM NX64 reload or cleanup");
     note_reset();
     // Compile a real C window. The first timeout changes the label, Space
-    // changes the bar, and Enter deliberately overruns just this instance.
+    // changes the bar, and Enter exits just this instance with a nonzero result.
     static const char window[]="#include <native.h>\n"
         "int main(void){unsigned e=native_event();"
-        "if(e==NW_ENTER)for(;;){}"
+        "if(e==NW_ENTER)return 1;"
         "native_window(\"Demo\");"
         "if(e==NW_OPEN)native_after(50);"
         "if(e==NW_TIMER){native_line(0,\"{Ready}\");native_state[0]=5;}"
@@ -82,9 +82,8 @@ static void vm_nxcompile(void){
     desktop_key(HID_SPACE,0);vm_elapsed_pump();
     if(!sandbox.native||sandbox.state.r[0]!=6)stop("VM C window key");
     desktop_key(HID_ENTER,0);vm_elapsed_pump();
-    if(!same_text(term.lines[(term.written+95)%96],"Execution time limit.")||
-       sandbox.active||nx_local.tables||sandbox_ready()||timer_cancel(&sandbox.alarm)||
-       !elapsed.alarms||elapsed.slot[0].id!=other||available!=free_pages)stop("VM C window isolation");
+    if(sandbox.active||nx_local.tables||sandbox_ready()||timer_cancel(&sandbox.alarm)||
+       !elapsed.alarms||elapsed.slot[0].id!=other||available!=free_pages)stop("VM C window cleanup");
     nav_open(APP_ELAPSED);desktop_key(HID_W,MOD_CTRL);vm_elapsed_pump();
     if(elapsed.live)stop("VM C window cleanup");
     note_reset();

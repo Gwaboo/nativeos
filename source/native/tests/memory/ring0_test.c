@@ -1,11 +1,15 @@
-// Synthetic page tables for the ring-0 driver address space builder.
+// Synthetic page tables for the ring-0 NX64 address space builder.
 #include <stdio.h>
 #include <assert.h>
 #include <string.h>
 #include <stdint.h>
-#include "drivers/modules/ring0.h"
+#include "apps/x64/ring0.h"
 int nx_enter_ring0(uint64_t entry,uint64_t cr3,uint64_t stack){
     (void)entry;(void)cr3;(void)stack;return 1;
+}
+int nx_enter_ring0_step(uint64_t entry,uint64_t cr3,uint64_t stack,
+                        uint64_t api,uint64_t self,uint64_t state,uint64_t event){
+    (void)entry;(void)cr3;(void)stack;(void)api;(void)self;(void)state;(void)event;return 0;
 }
 static uint64_t host_pml4[512] __attribute__((aligned(4096)));
 static uint64_t host_pdpt[512] __attribute__((aligned(4096)));
@@ -26,7 +30,8 @@ int main(void){
     host_pml4[7]=0x12345067;
     host_pdpt[0]=attr1; // 1 GiB leaf at physical address zero
     host_pdpt[3]=0xabcdef03;
-    assert(r0_build_tables((uintptr_t)tables,(uintptr_t)host_pml4,0x1000000,0x2000000,0x5000000,0x3000000));
+    assert(nx_clone_tables((uintptr_t)tables,(uintptr_t)host_pml4,NX_FULL,
+                           0x1000000,0x2000000,0x5000000,0x3000000));
     assert(pml4[7]==0x12345067&&pdpt[3]==0xabcdef03);
     assert((pml4[0]&addr)==(uintptr_t)pdpt&&(pml4[0]&0x1f)==3);
     assert((pdpt[0]&addr)==(uintptr_t)pd&&(pdpt[0]&0x1f)==3);
@@ -54,7 +59,8 @@ int main(void){
     host_pd[2]=(uintptr_t)host_pt|3;
     for(unsigned i=0;i<512;i++)host_pt[i]=(0x400000ULL+i*4096)|3;
     memset(tables,0,sizeof tables);
-    assert(r0_build_tables((uintptr_t)tables,(uintptr_t)host_pml4,0x1000000,0x2000000,0x5000000,0x3000000));
+    assert(nx_clone_tables((uintptr_t)tables,(uintptr_t)host_pml4,NX_FULL,
+                           0x1000000,0x2000000,0x5000000,0x3000000));
     assert((pml4[0]&addr)==(uintptr_t)pdpt);
     assert((pdpt[0]&addr)==(uintptr_t)pd);
     assert((pd[2]&addr)==(uintptr_t)pt);
@@ -65,14 +71,19 @@ int main(void){
 
     // Bad chains are rejected.
     memset(host_pml4,0,sizeof host_pml4);
-    assert(!r0_build_tables((uintptr_t)tables,(uintptr_t)host_pml4,0x1000000,0x2000000,0x5000000,0x3000000));
+    assert(!nx_clone_tables((uintptr_t)tables,(uintptr_t)host_pml4,NX_FULL,
+                            0x1000000,0x2000000,0x5000000,0x3000000));
     host_pml4[0]=(uintptr_t)host_pdpt|3;memset(host_pdpt,0,sizeof host_pdpt);
-    assert(!r0_build_tables((uintptr_t)tables,(uintptr_t)host_pml4,0x1000000,0x2000000,0x5000000,0x3000000));
+    assert(!nx_clone_tables((uintptr_t)tables,(uintptr_t)host_pml4,NX_FULL,
+                            0x1000000,0x2000000,0x5000000,0x3000000));
     host_pdpt[0]=(uintptr_t)host_pd|3;memset(host_pd,0,sizeof host_pd);
-    assert(!r0_build_tables((uintptr_t)tables,(uintptr_t)host_pml4,0x1000000,0x2000000,0x5000000,0x3000000));
+    assert(!nx_clone_tables((uintptr_t)tables,(uintptr_t)host_pml4,NX_FULL,
+                            0x1000000,0x2000000,0x5000000,0x3000000));
     host_pd[2]=(uintptr_t)host_pt|3;
-    assert(!r0_build_tables((uintptr_t)tables+1,(uintptr_t)host_pml4,0x1000000,0x2000000,0x5000000,0x3000000));
-    assert(!r0_build_tables(0,(uintptr_t)host_pml4,0x1000000,0x2000000,0x5000000,0x3000000));
-    puts("PASS ring-0 driver page-table clone, 1G/2M split, PAT/NX preservation and window mapping");
+    assert(!nx_clone_tables((uintptr_t)tables+1,(uintptr_t)host_pml4,NX_FULL,
+                            0x1000000,0x2000000,0x5000000,0x3000000));
+    assert(!nx_clone_tables(0,(uintptr_t)host_pml4,NX_FULL,
+                            0x1000000,0x2000000,0x5000000,0x3000000));
+    puts("PASS ring-0 NX64 page-table clone, 1G/2M split, PAT/NX preservation and window mapping");
     return 0;
 }

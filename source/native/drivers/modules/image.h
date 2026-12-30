@@ -6,10 +6,10 @@
 #define NATIVE_MODULE_IMAGE_H
 #include "policy.h"
 #ifndef NATIVE_MODULE_HOST_TEST
-#include "ring0.h"
+#include "apps/x64/ring0.h"
 #endif
 typedef struct {
-    DriverSpace space;
+    NxSpace space;
     uint32_t entry,generation,profile,match;
     NativePciMatch filter;
     char name[25],status[65];
@@ -33,7 +33,7 @@ static const char *module_call(ModuleImage *image,unsigned event,Device *d,uint3
     if(!((image->profile==ND_PCI||image->profile==ND_EDU)&&
          (event==ND_ATTACH||event==ND_REQUEST)))pci->info=(NativePciInfo){0};
     m->event=event;m->input=input;m->id=id;m->class_rev=cls;m->generation=image->generation;
-    int rc=r0_call(&image->space,image->entry);
+    int rc=nx_call(&image->space,image->entry);
     if(rc)return "Driver declined the event.";
     if(!module_valid(m,event,image->profile,id,cls,image->generation))return "Invalid driver reply.";
     if(event==ND_IDENTIFY){
@@ -48,7 +48,7 @@ static const char *module_call(ModuleImage *image,unsigned event,Device *d,uint3
 }
 static const char *module_prepare(ModuleImage *image,const uint8_t *code,unsigned bytes,unsigned entry){
     if(!code||!bytes||bytes>NX_MAX||entry>=bytes)return "Invalid driver image.";
-    if(!r0_allocate(&image->space,code,bytes))return "No driver memory.";
+    if(!nx_allocate_scratch(&image->space,code,bytes))return "No driver memory.";
     image->entry=entry;
     return module_call(image,ND_IDENTIFY,NULL,0);
 }

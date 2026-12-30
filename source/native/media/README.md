@@ -101,7 +101,7 @@ restarts.
 
 Run > Run with TinyCC compiles and executes the current document in a
 bounded RV64 guest. Run > Run x86-64 compiles locally and executes the
-result on the processor in user mode. Use trusted examples on this
+result at CPL0 as trusted kernel code. Use trusted examples on this
 experimental build. Press F3, type "app c" and press Enter to open the C
 window demo. In Notepad choose Run > Run x86-64. Press Space to pause
 or resume, Enter to restart and Esc to close. Run > Build .nx64... saves

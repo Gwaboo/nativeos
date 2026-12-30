@@ -14,7 +14,7 @@ Each successful NAPP launch replaces the previous windowed program, cancels its 
 
 ## Run a saved x86-64 program
 
-In [Notepad](../dev/README.md), choose **Run → Build .nx64...** and save your program as `/workspace/Documents/Sum.nx64`. Use only trusted local code in this experimental runtime.
+In [Notepad](../dev/README.md), choose **Run → Build .nx64...** and save your program as `/workspace/Documents/Sum.nx64`. Saved x86-64 programs run at CPL0 as trusted kernel code; use only trusted local code in this experimental runtime.
 
 * In **Files**, open **Documents** and double-click the x86-64 file. Check the path and click **Run**. The default is **Cancel**. With the keyboard, select the file and press Enter, Tab and Enter.
 * In **Console**, enter `app run /workspace/Documents/Sum.nx64`. Spaces in the path are allowed. Leave off the quotation marks.

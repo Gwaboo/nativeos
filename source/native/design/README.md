@@ -50,7 +50,7 @@ This milestone tests both sides of the design. The desktop gives the app a windo
 | 3 | First independently built, trusted local app | Launch, stop and replace Elapsed from local storage with the same interface. The running EFI image and boot settings stay unchanged. |
 | 4–8 | Packages, distribution and development tools | Follow the gates below. Each step must work with its network source unavailable. |
 
-The host and disposable VM tests cover different parts of these gates. Version 21.4 adds PCI class, ID and revision matching and per-device DMA translation for EDU on Q35. On an OptiPlex 3050, 12 consecutive runs of `driver check` released all 36 bindings. Free managed memory was unchanged across the run. Mixed-load timing and teardown for the desktop in 2D remain open. Installed drivers now run in ring 0 with kernel privilege; the ring-3 runtime remains for applications.
+The host and disposable VM tests cover different parts of these gates. Version 21.4 adds PCI class, ID and revision matching and per-device DMA translation for EDU on Q35. On an OptiPlex 3050, 12 consecutive runs of `driver check` released all 36 bindings. Free managed memory was unchanged across the run. Mixed-load timing and teardown for the desktop in 2D remain open. Applications and installed drivers all run in ring 0 with kernel privilege; NativeOS does not use CPL3.
 
 ## What the proof established
 
@@ -132,9 +132,9 @@ Paths start at `source/native`.
 
 Run `bash apps/build.sh build` from `source/native`. GCC produces independent x86-64 [ELF64 relocatable objects](https://gabi.xinuos.com/elf/02-eheader.html) in `build/elapsed1.o` and `build/elapsed2.o`. The versions display `0 s` and `0 sec` respectively. Native links the built-in fallback separately. A signed catalogue can install either pinned build. The loader also recognises the byte-exact reviewed distribution build of v2 so that changing workstation compilers need not invalidate the bundled release.
 
-The [ELF loader](../apps/elf.h) checks the complete pinned object, sections and ABI. It copies the reviewed text into a private address space. Each installed timer gets its own 80 KiB allocation until the window closes. The [window adapter](../apps/x64/window.h) accepts a bounded label and one-shot alarm request. Removing a package leaves a running instance intact. New launches then use the built-in timer.
+The [ELF loader](../apps/elf.h) checks the complete pinned object, sections and ABI. It copies the reviewed text into a cloned kernel address space. Each installed timer gets its own 28 KiB allocation until the window closes. The [window adapter](../apps/x64/window.h) accepts a bounded label and one-shot alarm request. Removing a package leaves a running instance intact. New launches then use the built-in timer.
 
-Press **F3**, enter `app c`, and choose **Run → Run x86-64**. A [locally compiled program](../apps/x64/README.md) can return a result or open a standard window. Each application event gets private user-mode execution, a deadline and a checked reply. Save the program to the workspace and launch it from Files or Console. Installed drivers use the same NX64 image format at CPL0 instead; see [installed PCI drivers](../drivers/modules/README.md).
+Press **F3**, enter `app c`, and choose **Run → Run x86-64**. A [locally compiled program](../apps/x64/README.md) can return a result or open a standard window. Each application event runs trusted ring-0 code in a cloned kernel address space and returns a checked reply. Save the program to the workspace and launch it from Files or Console. Installed drivers use the same NX64 image format at CPL0; see [installed PCI drivers](../drivers/modules/README.md).
 
 The [driver extension](../drivers/audio/README.md) loads signed preview instructions after matching the audio hardware. Each stream retains its own copy until preparation ends. The built-in driver keeps the controller, IRQs and DMA pages.
 

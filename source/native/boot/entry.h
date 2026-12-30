@@ -63,10 +63,11 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
         if(s==EFI_INVALID_PARAMETER)continue;
         if(EFI_ERROR(s))break;
         __asm__ volatile("cli":::"memory");
-        // Ring-0 driver images map code, data and stack at the NX64 addresses
-        // in a cloned CR3. Require that window to be ordinary free RAM at
-        // handoff so no firmware or kernel object is hidden while a driver runs.
-        driver_window_ok=1;
+        // Ring-0 NX64 images (applications and drivers) map code, data and
+        // stack at the fixed addresses in a cloned CR3. Require that window to
+        // be ordinary free RAM at handoff so no firmware or kernel object is
+        // hidden while an image runs.
+        nx_window_ok=1;
         {
             uint64_t covered=0;
             for(UINTN off=0;ds>=sizeof(*map)&&off+ds<=bytes;off+=ds){
@@ -75,10 +76,10 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
                 if(a>=NX_TOP||b<=NX_TEXT)continue;
                 uint64_t lo=a>NX_TEXT?a:NX_TEXT,hi=b<NX_TOP?b:NX_TOP;
                 if(m->Type!=EfiConventionalMemory||!(m->Attribute&EFI_MEMORY_WB)||
-                   (m->Attribute&EFI_MEMORY_RUNTIME)){driver_window_ok=0;break;}
+                   (m->Attribute&EFI_MEMORY_RUNTIME)){nx_window_ok=0;break;}
                 covered+=hi-lo;
             }
-            if(covered!=(uint64_t)(NX_TOP-NX_TEXT))driver_window_ok=0;
+            if(covered!=(uint64_t)(NX_TOP-NX_TEXT))nx_window_ok=0;
         }
         cache_init();
         for(UINTN off=0;ds>=sizeof(*map)&&off+ds<=bytes;off+=ds){

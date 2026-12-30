@@ -1,47 +1,43 @@
+// Cloned NX64 address space: host identity map retained, fixed window mapped.
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdint.h>
 #include "apps/x64/address.h"
-static NxSpace s;
-static uint8_t memory[NX_PAGES(NX_FULL)*4096] __attribute__((aligned(4096)));
-static uint64_t translation(uintptr_t va){
-    uint64_t *p=s.tables[0];
-    for(unsigned shift=39;shift>12;shift-=9){
-        uint64_t slot=p[(va>>shift)&511];
-        if(!slot)return 0;
-        assert((slot&4095)==7);
-        p=(void *)(uintptr_t)(slot&~4095ULL);
-    }
-    return p[(va>>12)&511];
+static uint64_t host_pml4[512] __attribute__((aligned(4096)));
+static uint64_t host_pdpt[512] __attribute__((aligned(4096)));
+static uint64_t host_pd[512] __attribute__((aligned(4096)));
+static uint64_t host_pt[512] __attribute__((aligned(4096)));
+static uint64_t tables[NX_TABLES][512] __attribute__((aligned(4096)));
+static void host_reset(void){
+    memset(host_pml4,0,sizeof host_pml4);memset(host_pdpt,0,sizeof host_pdpt);
+    memset(host_pd,0,sizeof host_pd);memset(host_pt,0,sizeof host_pt);
+    host_pml4[0]=(uintptr_t)host_pdpt|3;host_pdpt[0]=(uintptr_t)host_pd|3;
+    host_pd[2]=(uintptr_t)host_pt|3;
+    for(unsigned i=0;i<512;i++)host_pt[i]=(0x400000ULL+i*4096)|3;
 }
 int main(void){
-    assert(!nx_layout(&s,memory,0,1)&&!nx_layout(&s,memory,NX_FULL,NX_MAX+1));
-    assert(!nx_layout(&s,memory+1,1,1));
-    assert(nx_layout(&s,memory,NX_SMALL,1024));
-    assert(!translation(NX_TEXT+4096)&&!translation(NX_TOP-8192));
-    assert(translation(NX_TOP-4096)&&!translation(NX_DATA+4096));
-    memset(memory,0,sizeof memory);
-    assert(nx_layout(&s,memory,NX_FULL,4097));
-    assert(translation(NX_TEXT)==((uintptr_t)s.code|5));
-    assert(translation(NX_TEXT+4096)==((uintptr_t)(s.code+4096)|5));
-    assert(!translation(NX_TEXT+8192));
-    assert(translation(NX_FINISH)==((uintptr_t)s.finish|5));
-    assert(!nx_supervisor(&s,NX_DATA)&&!nx_supervisor(&s,NX_FINISH));
-    assert(!nx_map(&s,0x500000,0x500000,1,NX_U|NX_W));
-    assert(nx_supervisor(&s,0x502000));
-    assert(translation(0x502000)==(0x502003ULL|NX_NOEXEC));
-    for(unsigned n=0;n<16;n++){
-        uint64_t off=n*4096;
-        assert(translation(NX_DATA+off)==(((uintptr_t)s.data+off)|7|NX_NOEXEC));
-        assert(translation(NX_TOP-NX_MAX+off)==(((uintptr_t)s.stack+off)|7|NX_NOEXEC));
+    uint64_t *pml4=tables[0],*pdpt=tables[1],*pd=tables[2],*pt=tables[3];
+    host_reset();
+    assert(nx_clone_tables((uintptr_t)tables,(uintptr_t)host_pml4,NX_SMALL,0x1000000,0x2000000,0,0x3000000));
+    assert((pml4[0]&~4095ULL)==(uintptr_t)pdpt&&(pdpt[0]&~4095ULL)==(uintptr_t)pd&&(pd[2]&~4095ULL)==(uintptr_t)pt);
+    assert(pt[0]==(0x1000000ULL|3)&&pt[32]==(0x2000000ULL|3)&&pt[95]==(0x3000000ULL|3));
+    // Everything outside the one code, data and stack page keeps the host map.
+    assert(pt[16]==(0x410000ULL|3)&&pt[33]==(0x421000ULL|3)&&pt[94]==(0x45E000ULL|3));
+    memset(tables,0,sizeof tables);
+    assert(nx_clone_tables((uintptr_t)tables,(uintptr_t)host_pml4,NX_FULL,0x1000000,0x2000000,0,0x3000000));
+    for(unsigned i=0;i<16;i++){
+        assert(pt[i]==((0x1000000ULL+i*4096)|3));
+        assert(pt[32+i]==((0x2000000ULL+i*4096)|3));
+        assert(pt[80+i]==((0x3000000ULL+i*4096)|3));
     }
-    assert(!translation(NX_TOP-NX_MAX-1)&&!translation(NX_TOP));
-    assert(!translation(0)&&!translation(NX_DATA+65536)&&!translation(NX_TEXT-1));
-    assert(!nx_map(&s,1ULL<<47,4096,1,0));
-    assert(!nx_map(&s,(1ULL<<47)-4096,4096,2,0));
-    assert(!nx_map(&s,1,0x100000,1,0));
-    assert(!nx_map(&s,0x100000,1,1,0));
-    for(unsigned i=1;i<=NX_TABLES;i++)if(!nx_supervisor(&s,(uint64_t)i<<39))break;
-    assert(s.used==NX_TABLES&&!nx_supervisor(&s,1ULL<<46));
-    puts("PASS NX64 RX/RW separation, supervisor mappings, unmapped guards and table exhaustion");
+    assert(pt[16]==(0x410000ULL|3)&&pt[48]==(0x430000ULL|3)&&pt[79]==(0x44F000ULL|3));
+    // Invalid tables, alignment, spans and host chains are rejected.
+    assert(!nx_clone_tables((uintptr_t)tables+1,(uintptr_t)host_pml4,NX_FULL,0x1000000,0x2000000,0,0x3000000));
+    assert(!nx_clone_tables((uintptr_t)tables,(uintptr_t)host_pml4,2,0x1000000,0x2000000,0,0x3000000));
+    assert(!nx_clone_tables((uintptr_t)tables,(uintptr_t)host_pml4,NX_SMALL,0x1000001,0x2000000,0,0x3000000));
+    host_pml4[0]=0;
+    assert(!nx_clone_tables((uintptr_t)tables,(uintptr_t)host_pml4,NX_SMALL,0x1000000,0x2000000,0,0x3000000));
+    puts("PASS NX64 cloned kernel tables and fixed code, data and stack window");
+    return 0;
 }

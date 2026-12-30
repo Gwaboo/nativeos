@@ -1,5 +1,5 @@
 // Exercise the ring-0 installed-driver loader without real hardware.
-// Driver responses are simulated in r0_call; PCI helpers are local fixtures.
+// Driver responses are simulated in nx_call; PCI helpers are local fixtures.
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -58,8 +58,8 @@ static uint32_t mm32(volatile UINT8 *p,unsigned off){return *(volatile uint32_t 
 enum { NX_FULL=NX_MAX/4096, NX_TEXT=0x400000 };
 enum { GOOD, REJECT, BAD_OP, WRONG_PROFILE, CRASH, RENAMED, SPECIFIC };
 #define NATIVE_MODULE_HOST_TEST 1
-typedef struct {uint64_t tables,cr3; uint8_t *code,*data,*scratch,*stack;} DriverSpace;
-static int r0_allocate(DriverSpace *s,const uint8_t *code,unsigned bytes){
+typedef struct {uint64_t tables,cr3; uint8_t *code,*data,*scratch,*stack;} NxSpace;
+static int nx_allocate_scratch(NxSpace *s,const uint8_t *code,unsigned bytes){
     assert(bytes==2);
     s->tables=(uint64_t)(uintptr_t)calloc(1,16);
     s->cr3=s->tables;
@@ -67,16 +67,16 @@ static int r0_allocate(DriverSpace *s,const uint8_t *code,unsigned bytes){
     assert(s->tables&&s->code&&s->data&&s->scratch);
     memcpy(s->code,code,bytes);spaces++;return 1;
 }
-static void r0_release(DriverSpace *s){
+static void nx_release(NxSpace *s){
     if(!s->tables)return;
     assert(spaces);spaces--;free(s->code);free(s->data);free(s->scratch);free((void *)(uintptr_t)s->tables);
-    *s=(DriverSpace){0};
+    *s=(NxSpace){0};
 }
 static NativePciMatch requested;
 static NativePciInfo observed,edu_info;
 static uint32_t exact;
 static uint8_t *edu_scratch;
-static int r0_call(DriverSpace *s,unsigned entry){
+static int nx_call(NxSpace *s,unsigned entry){
     assert(entry==0);
     NativeDriver *r=(NativeDriver *)(s->data+NX_MAIL_OFFSET);
     NativePci *pci=(NativePci *)(r+1);
