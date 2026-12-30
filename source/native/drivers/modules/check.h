@@ -40,7 +40,7 @@ static int module_check_one(Report *r,unsigned i,unsigned char *scratch){
         }
         if(module_retire(m)!=1||module_owner(d))error="Driver release failed.";
     }
-    nx_release(&image.space);
+    r0_release(&image.space);
     modules.locked=0;
     if(error){say(r,"FAIL ");say(r,error);return -1;}
     if(!d){say(r,"SKIP no free matching device");return 0;}

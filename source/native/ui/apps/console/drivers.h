@@ -7,6 +7,7 @@ static const char *module_unload(unsigned slot);
 static void module_list(void);
 
 static void terminal_driver_help(void){
+    terminal_line("Installed drivers run at ring 0 with kernel privilege. Use trusted files.");
     terminal_line("driver check    Exercise bundled read-only PCI drivers");
     terminal_line("driver list | run N | unload N    N is the slot shown by driver list");
     terminal_line("driver load /workspace/name.nx64");

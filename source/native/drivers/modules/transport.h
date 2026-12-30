@@ -1,5 +1,5 @@
 // One host-owned binding per PCI function, allocated only while in use.
-// No pointer to a device or any host allocation crosses the process boundary.
+// No pointer to a device or any host allocation crosses the NRD1 mailbox.
 #include "core/dma.h"
 #include "edu.h"
 typedef struct {

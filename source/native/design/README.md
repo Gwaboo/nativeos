@@ -1,6 +1,6 @@
 # Native applications and drivers
 
-Native runs [Elapsed](elapsed.c) through the [public C interface](native.h). The desktop provides windows, a text label and one-shot alarms. The [built-in PCI registry](../drivers/registry.h) selects hardware independently of the [loadable driver interface](../dev/tiny/include/driver.h).
+Native runs [Elapsed](elapsed.c) through the [public C interface](native.h). The desktop provides windows, a text label and one-shot alarms. The [built-in PCI registry](../drivers/registry.h) selects hardware independently of the installed driver interface in [driver.h](../dev/tiny/include/driver.h).
 
 ## Integrating with the desktop
 
@@ -50,7 +50,7 @@ This milestone tests both sides of the design. The desktop gives the app a windo
 | 3 | First independently built, trusted local app | Launch, stop and replace Elapsed from local storage with the same interface. The running EFI image and boot settings stay unchanged. |
 | 4–8 | Packages, distribution and development tools | Follow the gates below. Each step must work with its network source unavailable. |
 
-The host and disposable VM tests cover different parts of these gates. Version 21.4 adds PCI class, ID and revision matching and per-device DMA translation for EDU on Q35. On an OptiPlex 3050, 12 consecutive runs of `driver check` released all 36 bindings. Free managed memory was unchanged across the run. Mixed-load timing and teardown for the desktop in 2D remain open.
+The host and disposable VM tests cover different parts of these gates. Version 21.4 adds PCI class, ID and revision matching and per-device DMA translation for EDU on Q35. On an OptiPlex 3050, 12 consecutive runs of `driver check` released all 36 bindings. Free managed memory was unchanged across the run. Mixed-load timing and teardown for the desktop in 2D remain open. Installed drivers now run in ring 0 with kernel privilege; the ring-3 runtime remains for applications.
 
 ## What the proof established
 
@@ -134,11 +134,11 @@ Run `bash apps/build.sh build` from `source/native`. GCC produces independent x8
 
 The [ELF loader](../apps/elf.h) checks the complete pinned object, sections and ABI. It copies the reviewed text into a private address space. Each installed timer gets its own 80 KiB allocation until the window closes. The [window adapter](../apps/x64/window.h) accepts a bounded label and one-shot alarm request. Removing a package leaves a running instance intact. New launches then use the built-in timer.
 
-Press **F3**, enter `app c`, and choose **Run → Run x86-64**. A [locally compiled program](../apps/x64/README.md) can return a result or open a standard window. Each event gets private user-mode execution, a deadline and a checked reply. Save the program to the workspace and launch it from Files or Console.
+Press **F3**, enter `app c`, and choose **Run → Run x86-64**. A [locally compiled program](../apps/x64/README.md) can return a result or open a standard window. Each application event gets private user-mode execution, a deadline and a checked reply. Save the program to the workspace and launch it from Files or Console. Installed drivers use the same NX64 image format at CPL0 instead; see [installed PCI drivers](../drivers/modules/README.md).
 
 The [driver extension](../drivers/audio/README.md) loads signed preview instructions after matching the audio hardware. Each stream retains its own copy until preparation ends. The built-in driver keeps the controller, IRQs and DMA pages.
 
-[Local PCI drivers](../drivers/modules/README.md) use separate x86-64 address spaces. A host adapter grants specific operations on one matched device. Generic drivers select unoccupied PCI functions by class, revision and optional ID. They can read a validated configuration snapshot. [QEMU EDU](../drivers/iommu/README.md) requires its own VT-d domain for data transfers. PCH and AHCI expose read-only values. Replacement validates a candidate before releasing the previous image. Unload waits for hardware to release its buffer, and an uncertain stop quarantines it. Other device types require additional host adapters.
+[Installed PCI drivers](../drivers/modules/README.md) are trusted x86-64 code at CPL0. Each image runs in a cloned kernel address space that retains the host mappings and places the driver's code, data and stack at the NX64 addresses. The driver has full kernel memory and hardware access. The optional NRD1 mailbox provides checked host operations: it selects an unoccupied PCI function by class, revision and optional ID, returns a validated configuration snapshot for the PCI profile, and exposes a few fixed reads or an EDU loopback. [QEMU EDU](../drivers/iommu/README.md) needs its own VT-d domain for the mediated transfer. Replacement validates a candidate before releasing the previous image. Unload waits for hardware to release its buffer, and an uncertain stop quarantines it. A ring-0 driver can access other devices directly.
 
 Use `elapsed stats` for live instances, alarms, skipped periods, worst delivery delay and longest step in core-0 TSC ticks. The private allocation count excludes code linked into the host, package cache and renderer.
 

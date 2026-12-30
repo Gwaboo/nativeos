@@ -1,8 +1,14 @@
-// Native driver callbacks get the same private translation and integer
-// execution profile as applications. Only a checked NRD1 reply is copied out.
+// Installed driver callbacks run as trusted ring-0 kernel code. Each image
+// has a cloned address space with the host mappings intact and driver pages
+// at the NX64 addresses. The NRD1 mailbox is the driver API, not a sandbox.
+#ifndef NATIVE_MODULE_IMAGE_H
+#define NATIVE_MODULE_IMAGE_H
 #include "policy.h"
+#ifndef NATIVE_MODULE_HOST_TEST
+#include "ring0.h"
+#endif
 typedef struct {
-    NxSpace space;
+    DriverSpace space;
     uint32_t entry,generation,profile,match;
     NativePciMatch filter;
     char name[25],status[65];
@@ -26,10 +32,8 @@ static const char *module_call(ModuleImage *image,unsigned event,Device *d,uint3
     if(image->profile!=ND_PCI||(event!=ND_ATTACH&&event!=ND_REQUEST))
         pci->info=(NativePciInfo){0};
     m->event=event;m->input=input;m->id=id;m->class_rev=cls;m->generation=image->generation;
-    NxFrame frame={.rip=NX_TEXT+image->entry};
-    const char *why=nx_dispatch_limit(&image->space,&frame,4);
-    if(why)return why;
-    if((int)frame.rax)return "Driver declined the event.";
+    int rc=r0_call(&image->space,image->entry);
+    if(rc)return "Driver declined the event.";
     if(!module_valid(m,event,image->profile,id,cls,image->generation))return "Invalid driver reply.";
     if(event==ND_IDENTIFY){
         if(!module_filter(m->profile,m->value,pci->match))return "Invalid PCI selection.";
@@ -43,8 +47,8 @@ static const char *module_call(ModuleImage *image,unsigned event,Device *d,uint3
 }
 static const char *module_prepare(ModuleImage *image,const uint8_t *code,unsigned bytes,unsigned entry){
     if(!code||!bytes||bytes>NX_MAX||entry>=bytes)return "Invalid driver image.";
-    if(!nx_allocate(&image->space,NX_FULL,bytes))return "No private driver memory.";
+    if(!r0_allocate(&image->space,code,bytes))return "No driver memory.";
     image->entry=entry;
-    __builtin_memcpy(image->space.code,code,bytes);
     return module_call(image,ND_IDENTIFY,NULL,0);
 }
+#endif

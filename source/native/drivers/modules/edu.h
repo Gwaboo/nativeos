@@ -1,6 +1,6 @@
 // Host-owned QEMU EDU transport (https://www.qemu.org/docs/master/specs/edu.html).
-// User drivers request an inversion or a one-word loopback. They never choose
-// a transfer size, DMA address, PCI register, interrupt or MMIO offset.
+// The mediated NRD1 path requests an inversion or a one-word loopback and
+// does not expose a transfer size, DMA address, PCI register or MMIO offset.
 #ifndef NATIVE_MODULE_EDU_H
 #define NATIVE_MODULE_EDU_H
 #include <stddef.h>

@@ -109,7 +109,7 @@ static void terminal_run(void){
         terminal_app_help();
 #endif
 #ifdef NATIVE_X64_HOST
-        terminal_line("driver    Load, replace or inspect a local driver. Type driver for help.");
+        terminal_line("driver    Load, replace or inspect a ring-0 driver. Type driver for help.");
 #endif
     }else if(same_text(s,"exit"))win_action(APP_CONSOLE,WIN_CLOSE);
 #ifdef NATIVE_X64_HOST

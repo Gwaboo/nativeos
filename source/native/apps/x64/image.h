@@ -4,7 +4,7 @@
 #define NATIVE_NX64_IMAGE_H
 #include <stdint.h>
 enum { NX64_HEADER=8, NX_MAX=65536, NX64_CAP=NX64_HEADER+NX_MAX };
-// NW1 windows and NRD1 drivers share the same private data layout.
+// NW1 windows and NRD1 drivers share the same data layout.
 enum { NX_MAIL_OFFSET=NX_MAX-512, NX_OUTPUT_SIZE=48, NX_MAIL_SIZE=NX_MAX-NX_MAIL_OFFSET-NX_OUTPUT_SIZE };
 enum { NX64_RETURNED=1, NX64_OPENED=2 };
 static inline int nx_printable(const char *p,unsigned cap){

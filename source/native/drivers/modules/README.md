@@ -1,6 +1,8 @@
-# Local PCI drivers in C
+# Installed PCI drivers in C
 
-A local driver is an x86-64 program with a checked [NRD1 mailbox](../../dev/tiny/include/driver.h). The Console loads a snapshot from the workspace. A running instance keeps its own memory until it closes. Editing or deleting its file has no effect on the instance.
+An installed driver is a trusted x86-64 kernel program with an optional checked [NRD1 mailbox](../../dev/tiny/include/driver.h). The Console loads a snapshot from the workspace. A running instance keeps its own memory until it closes. Editing or deleting its file has no effect on the instance.
+
+Installed drivers run in ring 0 on the foreground CPU. Each callback executes at CPL0 in a cloned kernel address space that keeps every host mapping and places the driver's code, data and stack at the fixed NX64 addresses. Driver code has full kernel memory and hardware access. There is no user-mode transition, address-space sandbox or time slice. Driver files are unsigned, so use trusted local code only; a fault or bad loop in a driver can stop or corrupt the machine.
 
 ## Try it in a Live VM
 
@@ -10,7 +12,7 @@ A local driver is an x86-64 program with a checked [NRD1 mailbox](../../dev/tiny
 4. Use `driver run 1` to request a fresh transfer. Open **Devices** to inspect the driver name, generation and status. Substitute your own slot for 1.
 5. Edit the sample, build a second file and enter `driver replace 1 /workspace/new.nx64` when the slot is ready. Use `driver unload 1` to stop the driver. Shutdown also requests a stop.
 
-For an AHCI controller, use `driver example sata`. For an Intel 8086:A2B1 or 8086:A131 thermal sensor, use `driver example pch`. Choose a different filename for each build. The Console is local and registration lasts for the current boot. Opening a file as an application grants no hardware access.
+For an AHCI controller, use `driver example sata`. For an Intel 8086:A2B1 or 8086:A131 thermal sensor, use `driver example pch`. Choose a different filename for each build. The Console is local and registration lasts for the current boot.
 
 ## Match another PCI function
 
@@ -22,6 +24,8 @@ Run `driver check` in Console or a provisioned SSH session. The diagnostic compi
 
 ## What can a module do?
 
+The NRD1 mailbox is the bundled host-adapter interface. It is not a privilege boundary: a ring-0 driver can access memory and hardware directly, but the mailbox API provides these checked operations:
+
 | Profile | Host input | Allowed request |
 |---|---|---|
 | ND_PCI | Standard configuration fields from an unoccupied PCI function | Read only |
@@ -29,19 +33,17 @@ Run `driver check` in Console or a provisioned SSH session. The diagnostic compi
 | ND_PCH | Raw reading from an enabled Intel sensor | Read only |
 | ND_SATA | Implemented port mask of an active AHCI controller | Read only |
 
-The host accepts these four profiles. New hardware operations require a reviewed host adapter. The sensor profiles never enable registers, change temperatures or access disk contents. Existing built-in storage, graphics and network drivers retain ownership of their controllers.
-
 Call `driver_bind(profile, name)` on every event. During identification, optionally use `driver_match(vendor, device)` to narrow the profile to an exact PCI ID. Native chooses the first available matching PCI function by bus, device and function. Attach receives the device identity, revision, generation and bounded input. Return zero to accept, or a nonzero status to decline. Store persistent values in `driver_state[0..7]`. Use `driver_status(text)` for up to 64 printable characters. Only EDU attach and request may use `driver_transfer(word)`. Completion cannot submit another transfer.
 
 ## Resource ownership
 
-Each callback runs in user mode on core 0 with private page tables, a non-executable stack and a budget of four 250 µs slices. The timer may preempt it sooner. This budget gives no hard wall-clock latency guarantee. The host checks the response, including the profile, identity, name, generation and operation.
+Each callback runs at CPL0 on core 0. The driver image runs at the fixed NX64 addresses in a cloned address space that retains the host identity map, so the driver can reach kernel memory, device registers and PCI configuration space directly. The runtime does not preempt a callback. Keep callbacks short and return control to the foreground.
 
-The host chooses the physical page, register addresses, transfer length and IRQ vector. Each EDU endpoint sees one private 4 KiB page at IOVA 0x1000 through its [VT-d domain](../iommu/README.md). The physical address stays private. An IRQ queues a check for each pending device. A foreground turn services one binding and verifies its device state. Idle bindings have no periodic timer. The 1.5 second one-shot watchdog covers both transfer phases.
+The host still validates NRD1 replies, owns the EDU DMA page and watches its transfer deadline. The host chooses the physical page, register addresses, transfer length and IRQ vector. Each EDU endpoint sees one private 4 KiB page at IOVA 0x1000 through its [VT-d domain](../iommu/README.md). The physical address stays private. An IRQ queues a check for each pending device. A foreground turn services one binding and verifies its device state. Idle bindings have no periodic timer. The 1.5 second one-shot watchdog covers both transfer phases.
 
 A replacement has to pass identification and attach before the old image is released. Stop refuses new work. A pending outbound stop consumes the completion without submitting the return leg. After the transfer ends, the host disables bus mastering, restores the MSI state, revokes the mapping, and scrubs the reserved page. Unconfirmed stops retain the binding and memory, block power handoff and allow a later `driver unload N` retry. A late interrupt alone cannot free pages.
 
-Use trusted local files and a disposable VM. Driver files are unsigned. The host mediates access to approved devices. Loadable DMA is restricted to the supported virtual Q35 topology. Physical machines can run matching read-only drivers. Other physical controllers, interrupt remapping and arbitrary PCI writes are outside the isolation profile.
+Drivers are unsigned and execute with kernel privilege. The NRD1 profiles still expose only the fixed mediated operations listed above; other device operations can be implemented directly by a ring-0 driver. Native's built-in Ethernet, NVMe, graphics, audio, USB and wireless drivers keep ownership of their controllers. The loadable EDU path needs the supported virtual Q35 remapper described above.
 
 ## Verification
 

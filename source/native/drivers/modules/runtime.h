@@ -73,7 +73,7 @@ static int module_retire(Module *m){
     // This is a final notification with zero hardware privileges. A faulty
     // callback cannot retain the binding or request another transfer.
     if(m->image.space.tables&&m->attached)module_call(&m->image,ND_DETACH,m->device,0);
-    nx_release(&m->image.space);
+    r0_release(&m->image.space);
     modules.slot[m->index]=NULL;
     modules.owner[m->device-devices]=0;
     modules.count--;
@@ -132,7 +132,7 @@ static const char *module_attach(ModuleImage *candidate,unsigned slot,Module **b
     }
     if(slot){
         module_call(&m->image,ND_DETACH,d,0);
-        nx_release(&m->image.space);
+        r0_release(&m->image.space);
     }
     m->image=*candidate;
     m->attached=1;
@@ -149,7 +149,7 @@ static const char *module_load(unsigned slot,const uint8_t *code,unsigned length
     const char *why=module_prepare(&candidate,code,length,entry);
     Module *bound=NULL;
     if(!why)why=module_attach(&candidate,slot,&bound);
-    nx_release(&candidate.space);
+    r0_release(&candidate.space);
     modules.locked=0;
     if(why)return why;
     return bound?module_describe(bound):"No free matching device.";

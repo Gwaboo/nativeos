@@ -83,25 +83,29 @@ static volatile UINT8 *mapped(Device *d,unsigned bar,unsigned size){
 }
 static uint32_t mm32(volatile UINT8 *p,unsigned off){return *(volatile uint32_t *)(p+off);}
 
-// A two-byte fixture represents a guest's profile and behaviour.
+// A two-byte fixture represents a driver's profile and behaviour.
 enum { NX_FULL=NX_MAX/4096, NX_TEXT=0x400000 };
 enum { GOOD, REJECT, BAD_OP, WRONG_PROFILE, BAD_COMPLETE, CRASH, RENAMED, SPECIFIC };
-typedef struct {uint8_t *tables,*code,*data;} NxSpace;
-typedef struct {uint64_t rip,rax;} NxFrame;
-static int nx_allocate(NxSpace *s,unsigned span,unsigned bytes){
-    assert(span==NX_FULL&&bytes==2);
-    s->tables=calloc(1,bytes+NX_MAX);
-    assert(s->tables);s->data=s->tables;s->code=s->data+NX_MAX;spaces++;return 1;
+#define NATIVE_MODULE_HOST_TEST 1
+typedef struct {uint64_t tables,cr3; uint8_t *code,*data,*stack;} DriverSpace;
+static int r0_allocate(DriverSpace *s,const uint8_t *code,unsigned bytes){
+    assert(bytes==2);
+    s->tables=(uint64_t)(uintptr_t)calloc(1,16);
+    s->cr3=s->tables;
+    s->code=malloc(bytes);s->data=calloc(1,NX_MAX);s->stack=NULL;
+    assert(s->tables&&s->code&&s->data);
+    memcpy(s->code,code,bytes);spaces++;return 1;
 }
-static void nx_release(NxSpace *s){
+static void r0_release(DriverSpace *s){
     if(!s->tables)return;
-    assert(spaces);spaces--;free(s->tables);*s=(NxSpace){0};
+    assert(spaces);spaces--;free(s->code);free(s->data);free((void *)(uintptr_t)s->tables);
+    *s=(DriverSpace){0};
 }
 static NativePciMatch requested;
 static NativePciInfo observed;
 static uint32_t exact;
-static const char *nx_dispatch_limit(NxSpace *s,NxFrame *f,unsigned limit){
-    assert(f->rip==NX_TEXT&&limit==4);
+static int r0_call(DriverSpace *s,unsigned entry){
+    assert(entry==0);
     NativeDriver *r=(NativeDriver *)(s->data+NX_MAIL_OFFSET);
     NativePci *pci=(NativePci *)(r+1);
     assert(!r->magic&&!r->op&&!r->name[0]&&!r->status[0]);
@@ -113,30 +117,29 @@ static const char *nx_dispatch_limit(NxSpace *s,NxFrame *f,unsigned limit){
         assert(pci->match.last==255&&!pci->info.command&&!pci->info.flags);
         if(r->profile==ND_PCI){pci->match=requested;r->value=exact;}
         if(mode==SPECIFIC)r->value=0xa1318086;
-        return NULL;
+        return 0;
     }
     assert(r->generation&&r->id);
-    if(r->event==ND_DETACH){assert(!pci->info.flags&&!pci->info.subsystem);detached++;return NULL;}
+    if(r->event==ND_DETACH){assert(!pci->info.flags&&!pci->info.subsystem);detached++;return 0;}
     if(r->event==ND_COMPLETE){
         completed++;
         assert(r->input==r->state[0]);
         if(mode==BAD_COMPLETE)r->op=ND_TRANSFER;
-        strcpy(r->status,"Done");return NULL;
+        strcpy(r->status,"Done");return 0;
     }
     assert(r->event==ND_ATTACH||r->event==ND_REQUEST);
+    if(mode==REJECT||mode==CRASH)return 1;
     if(r->profile==ND_PCI){
         observed=pci->info;
-        // Modifying the private copy cannot expand permissions or affect
-        // the next event's observation.
+        // A raw driver can change its own mailbox copy, but the host still
+        // refreshes the snapshot from the device for the next request.
         memset(pci,0xff,sizeof(*pci));
     }
-    if(mode==REJECT)f->rax=1;
-    if(mode==CRASH)return "Guest fault";
     if(mode==WRONG_PROFILE)r->profile=ND_SATA;
     if(r->profile==ND_EDU){r->op=ND_TRANSFER;r->value=++r->state[0];}
     if(mode==BAD_OP)r->op=ND_TRANSFER;
     snprintf(r->status,sizeof r->status,"%u",r->input);
-    return NULL;
+    return 0;
 }
 #include "drivers/modules/runtime.h"
 

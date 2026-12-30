@@ -1,5 +1,6 @@
-// NRD1 is a value ABI. A callback can request a narrowly defined action
-// on its selected device. The host alone chooses PCI, memory and IRQ targets.
+// NRD1 is a value ABI for optional host-mediated operations on a matched
+// device. Installed drivers run at CPL0; the host still chooses mailbox
+// memory, PCI targets and IRQ vectors for the mediated paths.
 #ifndef NATIVE_MODULE_POLICY
 #define NATIVE_MODULE_POLICY
 #include <stdint.h>

@@ -114,8 +114,9 @@ test each available controller and release the temporary bindings.
 Enter "driver example pci" to open the SMBus reader in Notepad.
 Choose Run > Build .nx64... and save as /workspace/pci.nx64. Return to
 Console and enter "driver load /workspace/pci.nx64". Use "driver list",
-then "driver unload 1" with the actual slot number. Use trusted code only.
-Local bindings last until unload or shutdown.
+then "driver unload 1" with the actual slot number. Installed drivers run
+in ring 0 with kernel privilege. Use trusted code only. Local bindings
+last until unload or shutdown.
 
 The EDU driver requires a QEMU Q35 virtual machine with the following
 options for isolated DMA. Use "dma" to inspect the current state.
