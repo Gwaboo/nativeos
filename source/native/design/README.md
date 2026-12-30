@@ -12,64 +12,26 @@ The [foreground host](../apps/elapsed.h) follows three rules.
 2. The host snapshots each label before starting a frame. A [window body](../ui/apps/elapsed.h) returning zero pauses at `body_row`. A later publication marks the next frame dirty. The snapshot remains valid even if the app closes during paint.
 3. The timer callback queues a delivery. Only the main foreground turn enters app code. No app receives a framebuffer, device handle or filesystem lock.
 
-## The first milestone
+## Stage checklist
 
-Open **Elapsed** from Start. A small standard window displays the time since launch. It updates on a one-shot alarm, skips over late periods and leaves no pending alarm after close. Open Devices and see **Intel HD Audio • Detected** before playback touches hardware. Neither action needs a network connection.
+These checks track the portable Live and Install ISO. The Dell profile is a separate hardware test target. The original desktop and engine baseline was Native 20.23 (`00618c0`). Native images and installed drivers run with full system privilege.
 
-This milestone tests both sides of the design. The desktop gives the app a window and a clock without exposing the framebuffer or APIC. A driver can declare which hardware it recognises without starting it. Both use the existing engine.
-
-```text
-                 Start menu       Files       Store
-                     └──────────────┼───────────┘
-                              app registry
-                                    │
-                     app host • public C interface
-                  windows   time   files*   jobs*
-                        └─────┬──────┴───────┘
-                 Native event engine
-                  timers   I/O owners   IRQs
-                              │
-                 driver registry • private C interface
-                   PCI functions   USB interfaces*
-                              │
-                            devices
-
-    * Later extensions. The first proof only needs text and time.
-```
-
-**One package catalogue, separate roles.** The installer, updater and store can share a resolver. The app API has no driver registration calls. Enforcing this boundary against arbitrary code requires isolation, so the first fixtures are trusted and local. Compiler choice, download location and boot medium stay outside the app interface.
-
-## Build order and acceptance gates
-
-| Step | Deliverable | Evidence required before moving on |
-|---|---|---|
-| 2A | Two C contracts and a standalone host model | Compile the same app with GCC and Clang. Exercise the actual timer, I/O and DMA primitives. Compare HDA recognition with the current probe. |
-| 2B | Built-in Elapsed using a host window adapter | Open two independent instances, minimise, restore, close with a pending alarm and reopen. Keep navigation IDs and shortcuts stable. No work queued after the last close. |
-| 2C | Built-in Intel HDA inventory adapter | Devices and console agree. Inventory never starts playback. Preserve existing device selection and playback behaviour. An unsupported device stays visible. |
-| 2D | Registration and teardown under load | On VM and Dell, test burst input, active audio, network, file I/O and close during paint. Record callback lateness, worst turn, skipped periods, resident bytes and leaked handles against the unchanged build. |
-| 3 | First independently built, trusted local app | Launch, stop and replace Elapsed from local storage with the same interface. The running EFI image and boot settings stay unchanged. |
-| 4–8 | Packages, distribution and development tools | Follow the gates below. Each step must work with its network source unavailable. |
-
-The host and disposable VM tests cover different parts of these gates. Version 21.4 adds PCI class, ID and revision matching and per-device DMA translation for EDU on Q35. On an OptiPlex 3050, 12 consecutive runs of `driver check` released all 36 bindings. Free managed memory was unchanged across the run. Mixed-load timing and teardown for the desktop in 2D remain open. Applications and installed drivers all run in ring 0 with kernel privilege; NativeOS does not use CPL3.
-
-## What the proof established
-
-| Host check | Result |
-|---|---|
-| GCC 15.2, x86-64 | 1,368-byte Elapsed object, including ELF overhead |
-| Clang 21.1.8, x86-64 | 1,096-byte Elapsed object, including ELF overhead |
-| Both objects | No undefined symbols or relocations. The host linker linked each into the test harness. |
-| App model | ABI rejection, copied text, tick wrap, delayed delivery, replacement, close and stale generations |
-| Existing I/O and DMA primitives | Independent owners advance. Duplicate ownership is rejected. Detached DMA drains before reuse. |
-| Existing HDA probe | Same result for 5 PCI IDs × 3 class values × 256 revisions, plus a first-match ordering case |
-
-The original host measurements used simulated hardware. Its object sizes refer to those specific compiler builds. The production app builder uses a narrower ELF profile.
+- [x] **2A · C contracts** — GCC and Clang build the same two exports without imports or relocations. [Host tests](check.sh) cover ownership conflicts, DMA retirement, tick wrap and stale handles.
+- [x] **2B · Elapsed** — [Window tests](../tests/ui/elapsed_test.c) and QEMU cover two instances, minimise, restore, replacement, interrupted drawing and final alarm removal.
+- [x] **2C · Intel HDA** — [Registry tests](../tests/audio/hda_registry_test.c) check 3,840 PCI combinations, unsupported devices and passive discovery. Device Manager and Console share one binding. QEMU confirms playback and capture.
+- [ ] **2D · Mixed load** — Compare the VM and Dell separately under keyboard, audio, network and file activity. Close during paint and measure timing, memory and released handles.
+- [ ] **3 · Independent apps and drivers**
+- [ ] **4 · Offline packages**
+- [ ] **5 · Distribution**
+- [ ] **6 · Online Store**
+- [ ] **7 · Live and installed systems**
+- [ ] **8 · Native development**
 
 ## Public C interface
 
-The small header `native.h` and example `elapsed.c` are the proposed developer experience. The two exports are a pointer-free `native_app_info` record and a function called `native_app_step`. Metadata is checked before any call. The host supplies a read-only service table, an opaque instance handle, zeroed instance state aligned to 16 bytes and one event.
+The small header `native.h` and example `elapsed.c` define the Elapsed contract. The two exports are a pointer-free `native_app_info` record and a function called `native_app_step`. Metadata is checked before any call. The host supplies a read-only service table, an opaque instance handle, zeroed instance state aligned to 16 bytes and one event.
 
-| Record | Draft size on x86-64 | Lifetime |
+| Record | Size on x86-64 | Lifetime |
 |---|---:|---|
 | App metadata | 24 B | Immutable for one build |
 | Services | 40 B | Owned by host, borrowed for the call |
@@ -91,15 +53,7 @@ These are record sizes. Window storage, labels, code, stack, alignment, allocati
 
 **Close.** Prioritise close over a queued timer. Reject new requests, cancel the alarm and invalidate queued deliveries. Send one final `N_CLOSE` to a responsive app with services closed. `N_FINISH` or an error returned from a step instead ends execution directly. Release all resources through host cleanup, even on failed open. Retain any referenced buffers and code until callbacks, frames and device work retire. Ignore stale generations. A cooperative callback that never returns cannot be rescued by a queued close.
 
-### Integrating with the desktop
-
-Keep the existing window frame, menus, scrolling, input and damage renderer. Adapt built-in windows first. Store app content in host-owned snapshots. Finish presenting a scene before freeing anything it references. Route new labels to the next scene if a frame is already in flight. A module never draws directly into the framebuffer.
-
 The [window registry](../ui/apps/apps.h) includes fixed entries for Store and two Elapsed windows. The five desktop shortcuts retain their positions. The `nav_request` wire IDs stay independent of launcher order. F5 opens Settings except while Notepad is active, where it runs the current C document.
-
-### Async I/O extension
-
-Keep file access out of the first header. The next extension should return an opaque ticket or an immediate refusal. Reserve completion capacity before accepting work. Each accepted ticket has exactly one result or cancellation. A full queue returns busy before submission. The host owns completion records even if the app closes. A cancellation can end client interest while hardware continues draining. Reuse the existing file ownership and conflict checks across desktop, SSH, SFTP and future apps. A shared filesystem call still occupies its stack until it returns.
 
 ## Private driver interface
 
@@ -109,24 +63,12 @@ Built-in PCI adapters declare their device IDs and masked class and revision rul
 2. **Match** by bus-specific metadata. The PCI proof checks exact vendor/device plus masked class and revision. Keep display order separate from selection. Preserve current HDA first-match behaviour. For overlapping future rules, prefer an exact supported revision and reject unresolved ties. USB matches require an interface, alternate setting and connection generation. Never assume one driver per USB device.
 3. **Claim** the device generation once. Validate resources and platform policy before activation. Existing RTL8168H BAR, revision and XID checks remain mandatory. Its XID probe can change decode state, so it belongs outside pure matching.
 4. **Start** HDA only on request. The audio driver owns activation and shutdown. Device Manager reads its current state and failure reason.
-5. **Run** with the existing owner for each controller ring. A driver instance may manage several rings. The application never owns one. Keep direct transfer paths. Submit new work from the outer dispatcher, outside `io_advance`. Add no idle drivers to the work list.
-6. **Quiesce** by refusing new requests, draining callbacks, stopping transfers and accounting for outstanding IRQs and DMA. A timeout alone cannot release pages. Keep unproven resources quarantined and the driver resident. Drivers stay linked during Phase 2. Boot-critical replacements activate on a later boot.
+5. **Run** with the existing owner for each controller ring. A driver instance may manage several rings. Keep direct transfer paths. Submit new work from the outer dispatcher, outside `io_advance`. Add no idle drivers to the work list.
+6. **Quiesce** by refusing new requests, draining callbacks, stopping transfers and accounting for outstanding IRQs and DMA. A timeout alone cannot release pages. Keep unproven resources quarantined and the driver resident. Boot-critical replacements activate on a later boot.
 
 Device Manager reads a snapshot containing identity, candidate, binding generation, state and failure reason. Distinguish detected, starting, active, draining, failed and absent. Losing Ethernet link changes connectivity while the controller can remain active.
 
-## Source integration map
-
-Paths start at `source/native`.
-
-| Area | Existing seams |
-|---|---|
-| Composition and foreground | `native.c`, `core/dispatch.h`, `core/reactor.h` |
-| Clock and ownership | `core/timers/timer.h`, `core/timers/queue.h`, `core/work.h`, `core/task.h`, `core/dma.h` |
-| Windows and routes | `ui/apps/catalog.h`, `ui/windows/navigation.h`, `ui/windows/manager.h`, `ui/desktop/shell.h`, `ui/input/progress.h` |
-| Discovery and HDA | `platform/pci.h`, `drivers/audio/hda.h`, `drivers/audio/stream.h`, `ui/adapters/hardware.h` |
-| Live startup and policy | `boot/entry.h`, `boot/provision.h`, `platform/optiplex.h`, `drivers/nvme/storage.h`, `filesystem/labdisk.h` |
-
-## After the first window
+## Applications and distribution
 
 ### Phase 3 · Independent applications and drivers
 
