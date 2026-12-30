@@ -26,7 +26,7 @@ These checks track the portable Live and Install ISO. The Dell profile is a sepa
 - [x] **5 · Distribution checks** — Both source heads match after direct pushes. The [catalogue checks](../packages/check.sh) verify the signed seed, Pages copy and simulated release downloads, including interrupted transfers.
 - [ ] **5 · GitHub automation** — Actions is disabled on the 2021 account. Verify the [automatic mirror](../../../.github/workflows/mirror-main.yml) after it is restored. Preview publication is a separate manual release decision.
 - [x] **6 · Online Store** — The [HTTPS checks](../network/https/README.md) fetched the signed generation 4 Pages catalogue. [Live media](../media/check.py) also passed offline fallback and dependency installation.
-- [ ] **7 · Live and installed systems**
+- [x] **7 · Live and installed systems** — [Live](../media/check.py), [installation](../media/check-install.py) and [update](../media/check-update.py) checks cover unchanged disks on cancellation, SATA, NVMe, signed startup, recovery and rollback.
 - [ ] **8 · Native development**
 
 ## Public C interface
