@@ -19,9 +19,8 @@ int quz_bus(int enable){
 }
 UINT64 quz_due(unsigned ms){return channel_deadline(ticks(),ticks_ms(ms));}
 void quz_kick(void){quz.kick=1;wifi.next=ticks();}
-void quz_reset_delay(void){
-    // SW_RESET settling interval shared with iwl8265.h.
-    io_settle(&wifi,ticks_ms(6));
+void quz_settle(unsigned us){
+    io_settle(&wifi,ticks_us(us));
 }
 int quz_route(void){
     if(!radio_device->msi||!io_park||radio_cancel||power_pending)return 0;

@@ -5,6 +5,13 @@
 #include "drivers/wifi/quz/transport.c"
 EngineChannel quz_channels[Q_COUNT];
 void quz_kick(void){}
+static unsigned elapsed;
+void quz_settle(unsigned us){
+    elapsed+=us;
+    if(us==2500)assert(reg32(control)==4);
+    if(us==1500)assert(reg32(control)==13);
+    write_reg(control,reg32(control)|1);
+}
 uint64_t quz_due(unsigned ms){return ms;}
 void quz_input(uint8_t *p,unsigned n){(void)p;(void)n;}
 static void counts(unsigned live,unsigned draining){
@@ -20,6 +27,11 @@ static void transfers(uint8_t *dma){
     static uint32_t regs[4096];
     uint8_t packet[64]={0};
     base=(uint8_t *)regs;
+    assert(clock_ready(4,0x15,5,2500)&&elapsed==2500);
+    assert(clock_ready(8,0x11,1,1500)&&elapsed==4000);
+    write_reg(control,~0u);
+    assert(!clock_ready(4,0x15,5,2500)&&elapsed==4000);
+    write_reg(control,0);
     rx=(BootResult){.dataQueue=3,.link.bound=true};
     assert(begin(Q_RX,0));
     counts(1,0);
