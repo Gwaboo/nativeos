@@ -22,7 +22,7 @@ These checks track the portable Live and Install ISO. The Dell profile is a sepa
 - [x] **2D · VM** — [Mixed load](../tests/vm/boot.h) overlaps HDA playback, 16 keys, an injected ARP request and an NVMe read. It closes an installed window mid-paint and checks workspace handles, alarms and pages. `check-storage.sh` prints timing and memory.
 - [ ] **2D · Dell** — Repeat with physical Ethernet and compare both builds. Record worst dispatch turn, callback and lateness, skipped periods, memory and remaining handles. Never boot the destructive VM fixture on a PC.
 - [x] **3 · Independent apps and drivers** — Both pinned Elapsed versions pass replacement and removal tests. [QEMU EDU](../tests/vm/modules.h) checks simultaneous owners, failed replacement, detach, page release and shutdown.
-- [ ] **4 · Offline packages**
+- [x] **4 · Offline packages** — [Store tests](../packages/check.sh) cover partial writes, interrupted activation, dependency repair, downgrade refusal and removal with user files intact.
 - [ ] **5 · Distribution**
 - [ ] **6 · Online Store**
 - [ ] **7 · Live and installed systems**
