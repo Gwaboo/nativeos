@@ -53,7 +53,7 @@ static inline bool prepare(uint8_t *mem, uint64_t bus, const uint8_t *image, con
         for (unsigned i = 0; i < fw->count[group]; ++i)
         {
             struct Section section = fw->sections[group][i];
-            if (!section.size || section.size > 32768 || section.offset > firmwareBytes - section.size)
+            if (!section.size || section.size > 32768 || section.offset > QUZ_BYTES - section.size)
                 return false;
             memcpy(mem + next, image + section.offset, section.size);
             groups[group][i] = bus + next;

@@ -30,7 +30,7 @@ static void channel_report(Report *r,const char *storage){
     }
     count_channel(n+HDA,hd.channel);
     count_channel(n+HDA,hd.channel+1);
-    if(radio_device&&radio_device==quz.dev){
+    if(radio_is_quz()){
         for(unsigned i=0;i<Q_COUNT;i++)count_channel(n+RADIO,quz_channels+i);
     }else{
         count_channel(n+RADIO,&iwl_rx);

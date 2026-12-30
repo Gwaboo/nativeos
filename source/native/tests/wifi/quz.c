@@ -80,10 +80,6 @@ int main(void){
     assert(!quz_queue(packet,13)&&!quz_queue(packet,1515));
     assert(quz_queue(packet,sizeof packet)&&!quz_queue(packet,14));
     bytes=0;rx.link.bound=false;
-    uint32_t cfg[16]={0xa0f08086,0,0x02800020};
-    cfg[11]=0x42a48086;
-    assert(matches(cfg));
-    cfg[11]^=1;assert(!matches(cfg));
     Network net = {0};
     net.privacy=true;net.length=4;net.interval=100;net.channel=6;
     memcpy(net.ssid,"home",4);
@@ -93,7 +89,7 @@ int main(void){
     add(&list,net);add(&list,net);assert(list.count==1);
     net.pmfRequired=true;assert(!personal(&net));
     Firmware fw;
-    static uint8_t image[firmwareBytes],dma[dmaBytes];
+    static uint8_t image[QUZ_BYTES],dma[dmaBytes];
     transfers(dma);
     assert(!parse_firmware(image,sizeof image,&fw));
     puts("PASS QuZ subsystem, WPA2 compatibility and scan deduplication");

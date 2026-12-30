@@ -34,7 +34,7 @@ int main(void){
     assert(!radio_bind(&mock,&a)&&!radio_device&&!radio&&module_pci_free(&a));
     assert(radio_bind(&mock,&b)&&!module_pci_free(&b));
     assert(!radio_bind(&mock,&a)&&probes==2&&module_pci_free(&a));
-    wifi.dev=&a;assert(!module_pci_free(&a));wifi.dev=NULL;
+    Device alias=b;assert(!module_pci_free(&alias)&&module_pci_free(&a));
     hz=1000000000;
     for(unsigned cable=0;cable<2;cable++){
         wired.addr=cable?0xc0000201:0;

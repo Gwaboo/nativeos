@@ -121,7 +121,7 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
     case 44:case 45:case 46:case 50:
         if(code!=44)wifi_load(code==50?WIFI_SCAN:code==46?WIFI_BOOT:WIFI_VERIFY);
         SAY(wifi.status);ENDL();
-        if(wifi.dev){
+        if(radio_device&&!radio_is_quz()){
             SAY("Intel 8265 | HW ");HEX(wifi.rev,8);SAY(" RF ");HEX(wifi.rf,8);
             SAY(wifi.blocked?" | RF blocked":"");ENDL();
             SAY("Firmware ");SAY(wifi.verified?"API 36 verified":"not verified");
@@ -178,7 +178,7 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
                     SAY(" | lease seconds ");DEC(sta.ip.lease);
                 }
                 ENDL();
-                if(wifi.dev){
+                if(radio_device&&!radio_is_quz()){
                     SAY("CCMP RX ");DEC(sta.rx_ok);SAY(" TX ");DEC(sta.tx_ok);
                     SAY(" rejected ");DEC(sta.rejected);ENDL();
                 }

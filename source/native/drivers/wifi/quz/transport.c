@@ -344,7 +344,7 @@ int quz_close(void){
 const char *quz_start(volatile uint8_t *regs,uint8_t *dma,const uint8_t *image,
     const uint8_t *ssid,size_t n,const uint8_t *pmk){
     Firmware fw;
-    if(!parse_firmware(image,firmwareBytes,&fw)||!prepare(dma,(uintptr_t)(dma),image,&fw))
+    if(!parse_firmware(image,QUZ_BYTES,&fw)||!prepare(dma,(uintptr_t)(dma),image,&fw))
         return "Invalid QuZ firmware";
     base=regs;
     rx=(BootResult){0};catalog=(Catalog){0};choice=(Network){0};client=(Client){0};

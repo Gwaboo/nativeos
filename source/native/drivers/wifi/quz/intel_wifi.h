@@ -4,17 +4,10 @@
 #include <stddef.h>
 
 #include <stdbool.h>
-// Other A0F0 functions can have a different radio.
-static inline bool matches(const uint32_t cfg[12])
-{
-    return cfg[0] == 0xa0f08086 && cfg[2] == 0x02800020 && !(cfg[3] & 0x007f0000) &&
-           cfg[11] == 0x42a48086;
-}
-
 // Linux v6.12 iwlwifi: iwl-csr.h, iwl-config.h, pcie/drv.c and cfg/22000.c.
 static const unsigned control = 0x24, revision = 0x28, radio = 0x9c;
 // iwlwifi v6.12 fw/file.h, pcie/ctxt-info.c. Offsets refer to the immutable TLV image.
-enum { firmwareBytes = 1322980 };
+#include "channels.h"
 typedef struct Firmware
 {
     struct Section
@@ -30,7 +23,7 @@ static inline uint32_t little32(const uint8_t *p)
 static inline bool parse_firmware(const uint8_t *data, size_t size, Firmware *out)
 {
     *out = (Firmware){0};
-    if (!data || size != firmwareBytes || little32(data) || little32(data + 4) != 0x0a4c5749 ||
+    if (!data || size != QUZ_BYTES || little32(data) || little32(data + 4) != 0x0a4c5749 ||
         little32(data + 72) != 77 || little32(data + 76) != 0xb405f9d4)
         return false;
     Firmware parsed = {0};

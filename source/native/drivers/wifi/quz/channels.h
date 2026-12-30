@@ -1,5 +1,6 @@
 #pragma once
 #include "../../../core/dma.h"
+enum { QUZ_PCI=0xa0f08086u, QUZ_BYTES=1322980 };
 enum { Q_RX,Q_TX,Q_CMD,Q_FW,Q_COUNT };
 extern EngineChannel quz_channels[Q_COUNT];
 static inline void quz_cancel_channels(void){

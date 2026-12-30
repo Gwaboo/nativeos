@@ -1,9 +1,6 @@
 // Intel 8265 PCIe, first generation flow handler.
 // Probe enables register decode only. Initialization and passive scans are explicit.
 #include "firmware.h"
-#include "networks.h"
-#include "../../core/dma.h"
-extern int firmware_sha256(const UINT8 *,UINTN,const UINT8 *);
 extern int ws_read_firmware(unsigned char *dst,unsigned len);
 enum {
     IWL_FW_PAGES=(IWL_SIZE+4095)/4096, IWL_RX_LOG=8, IWL_RX_PAGES=1u<<IWL_RX_LOG,
@@ -12,22 +9,6 @@ enum {
     IWL_PAGE_BASE=IWL_BC+(IWL_QUEUES+3)/4, IWL_FRAMES=IWL_PAGE_BASE+41, IWL_DMA_PAGES=IWL_FRAMES+8
 };
 _Static_assert(IWL_RX_PAGES*4<=1024,"Status must follow the descriptor ring");
-static struct {
-    Device *dev;
-    volatile UINT8 *regs;
-    UINT8 *dma;
-    unsigned rev,rf,blocked,irq,owned,verified,alive,loaded,events,last,csr,attempted;
-    unsigned cpu1,cpu2,readptr,writeptr,control;
-    unsigned scd,commands,replies,nvm,txant,rxant,channels[2],nvm_status,seq,section,bytes,pkt_len;
-    unsigned offset,cal_count,cal_bytes,cal_types,cal_done;
-    UINT8 *cal;
-    unsigned cal_used,record[64],runtime,runtime_alive,runtime_ok,ack,init_events,init_bytes;
-    const UINT8 *response,*deferred;
-    UINT64 permitted,scan_end,next,seen;
-    unsigned stamp,quota_v2,dynamic_quota;
-    unsigned want_scan,scanning,profile,scan_status,scan_channels,scan_frames,rx_channel;
-    const char *status;
-} wifi={.status="No supported radio"};
 // Keep generations across scan resets. Firmware staging and command TX
 // share the same 32 pages and therefore the same exclusive channel.
 static EngineChannel iwl_request,iwl_rx,iwl_tx,iwl_pages;
@@ -50,7 +31,6 @@ static int iwl_probe(Device *d){
     if(!wifi.regs){wifi.status="Registers unavailable";return 0;}
     wifi.rev=IW(0x28);wifi.rf=IW(0x9c);
     if(wifi.rev==~0u||IW(0x24)==~0u){wifi.regs=NULL;wifi.status="Device asleep";return 0;}
-    wifi.dev=d;
     wifi.blocked=!(IW(0x24)&(1u<<27));
     wifi.status=wifi.blocked?"Radio blocked":"Controller detected";
     return 1;
@@ -64,7 +44,7 @@ static void wifi_quiesce(void){
     iwl_cancel();
     wifi.scanning=0;
     int idle=0;
-    Device *d=wifi.dev;
+    Device *d=radio_device;
     if(pci_read(d->key,0)==d->id){
         if(IW(0x20)!=~0u){
             IW(12)=0;
@@ -73,19 +53,12 @@ static void wifi_quiesce(void){
         }
         pci_write16(d->key,4,pci_read(d->key,4)&~4u);
         if(pci_read(d->key,4)&4)idle=0;
-        if(wifi.irq&&d->msi){
-            unsigned c=pci_read(d->key,d->msi)>>16;
-            if(c!=65535)pci_write16(d->key,d->msi+2,c&~1u);
-            wifi.irq=0;
-        }
+        if(!radio_disable_msi())idle=0;
         if(IW(0x20)!=~0u){IW(0x20)|=128;io_settle(&wifi,ticks_ms(6));}
     }
     wifi.owned=0;
     // Never recycle pages after an unconfirmed DMA stop.
-    if(idle){
-        iwl_stopped();
-        if(wifi.dma){pages_put((UINTN)wifi.dma);wifi.dma=NULL;}
-    }
+    if(idle&&radio_release())iwl_stopped();
 }
 static UINT32 iwl_peripheral(unsigned reg){
     IW(0x448)=0x03000000|(reg&0xfffff);
@@ -144,7 +117,7 @@ static int iwl_rx_start(void){
 static __attribute__((cold)) int iwl_ready(unsigned phy){
     if(wifi.owned||wifi.dma||!wifi.regs||!policy.root||!clock_ready)return 0;
     if(!iwl_radio_on())return 0;
-    Device *d=wifi.dev;
+    Device *d=radio_device;
     if(!d->msi||d->msix||(pci_read(d->key,d->msi)&0x10000)){
         wifi.status="MSI unavailable";return 0;
     }
@@ -298,15 +271,6 @@ static __attribute__((cold)) int iwl_boot(const IwlBundle *fw){
     if(!(wifi.csr&0x22000000))wifi.status=wifi.runtime?"No runtime response":"No INIT response";
     return 0;
 }
-// UI scans own the radio task from the initial read through startup.
-// A console task already has a resumable stack and holds radio_control
-// over the same sequence. Neither may drain the other's receive ring.
-static IoTask radio_task;
-static IoMutex radio_control;
-static int radio_closing;
-static inline int radio_busy(void){
-    return radio_task.run||radio_closing||io_locked(&radio_control);
-}
 static __attribute__((cold)) void wifi_install(UINT8 *b,int start){
     static const UINT8 sha[32]={0x13,0x36,0xaf,0xcd,0x02,0x8e,0xd0,0x94,0xd1,0xfe,0x33,0x89,0x3c,0x84,0xc2,0x73,
         0xbb,0x57,0x11,0xbe,0x52,0x97,0x00,0x40,0x34,0x4a,0x75,0xa1,0x2f,0x27,0x6d,0x56};
@@ -334,10 +298,8 @@ static __attribute__((cold)) void wifi_prepare(int start){
     if(radio_closing)return;
     if(wifi.attempted){
         if(start<WIFI_SCAN)return;
-        Device *dev=wifi.dev;
         zero((UINT8 *)&wifi,sizeof wifi);
-        wifi.status="Radio offline";iwl_probe(dev);
-        if(!wifi.regs||wifi.dev!=dev)return;
+        if(!iwl_probe(radio_device))return;
     }
     wifi.want_scan=start>=WIFI_SCAN;
     wifi.verified=0;
@@ -354,7 +316,7 @@ static __attribute__((cold)) void wifi_prepare(int start){
 }
 static void wifi_install_scan(void){wifi_prepare(WIFI_SCAN);}
 static __attribute__((cold)) void iwl_load(int start){
-    if(!wifi.dev||!wifi.regs||wifi.owned||wifi.dma||radio_busy()||io_busy(&wifi))return;
+    if(!radio_device||!wifi.regs||wifi.owned||wifi.dma||radio_busy()||io_busy(&wifi))return;
     if(start==WIFI_UI_SCAN){
         wifi.status=task_start(&radio_task,&wifi,wifi_install_scan)?
             "Reading firmware":"Radio task unavailable";
@@ -363,10 +325,6 @@ static __attribute__((cold)) void iwl_load(int start){
     io_lock(&radio_control);
     wifi_prepare(start);
     io_unlock(&radio_control);
-}
-static int radio_idle(void *unused){
-    (void)unused;
-    return !radio_task.run&&!io_locked(&radio_control);
 }
 #include "station.h"
 #include "scan.h"

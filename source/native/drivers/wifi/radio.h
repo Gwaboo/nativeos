@@ -12,10 +12,59 @@ typedef struct {
 static const RadioDriver *radio;
 static Device *radio_device;
 static int radio_cancel;
+#include "networks.h"
+#include "../../core/dma.h"
+extern int firmware_sha256(const UINT8 *,UINTN,const UINT8 *);
+#include "quz/channels.h"
+static struct {
+    volatile UINT8 *regs;
+    UINT8 *dma;
+    unsigned rev,rf,blocked,irq,owned,verified,alive,loaded,events,last,csr,attempted;
+    unsigned cpu1,cpu2,readptr,writeptr,control;
+    unsigned scd,commands,replies,nvm,txant,rxant,channels[2],nvm_status,seq,section,bytes,pkt_len;
+    unsigned offset,cal_count,cal_bytes,cal_types,cal_done;
+    UINT8 *cal;
+    unsigned cal_used,record[64],runtime,runtime_alive,runtime_ok,ack,init_events,init_bytes;
+    const UINT8 *response,*deferred;
+    UINT64 permitted,scan_end,next,seen;
+    unsigned stamp,quota_v2,dynamic_quota;
+    unsigned want_scan,scanning,profile,scan_status,scan_channels,scan_frames,rx_channel;
+    const char *status;
+} wifi={.status="No supported radio"};
+// UI scans own the radio task from the initial read through startup.
+// A console task already has a resumable stack and holds radio_control
+// over the same sequence. Neither may drain the other's receive ring.
+static IoTask radio_task;
+static IoMutex radio_control;
+static int radio_closing;
+static int radio_idle(void *unused){
+    (void)unused;
+    return !radio_task.run&&!io_locked(&radio_control);
+}
+static inline int radio_busy(void){return radio_closing||!radio_idle(NULL);}
+static int radio_is_quz(void){return radio_device&&radio_device->id==QUZ_PCI;}
+static int radio_disable_msi(void){
+    if(!wifi.irq)return 1;
+    unsigned key=radio_device->key,m=radio_device->msi;
+    if(!m)return 0;
+    unsigned c=pci_read(key,m)>>16;
+    if(c==65535)return 0;
+    pci_write16(key,m+2,c&~1u);
+    if(pci_read(key,m)&0x10000)return 0;
+    wifi.irq=0;
+    return 1;
+}
+// The transport must prove the controller is idle before releasing its map.
+static int radio_release(void){
+    if(wifi.dma&&!pages_put((UINTN)wifi.dma)){
+        wifi.status="Radio DMA release unconfirmed. Reboot required";return 0;
+    }
+    wifi.dma=NULL;return 1;
+}
 #include "iwl8265.h"
 #include "quz/native.h"
 static int radio_owns(const Device *d){
-    return d&&(wifi.dev==d||(radio_device&&radio_device->key==d->key));
+    return d&&radio_device&&radio_device->key==d->key;
 }
 static int radio_bind(const RadioDriver *driver,Device *d){
     if(radio_device||d->id!=driver->id||(d->class_rev>>8)!=0x028000||!driver->probe(d))return 0;
@@ -26,7 +75,7 @@ static int radio_bind(const RadioDriver *driver,Device *d){
 static void wifi_probe(void){
     static const RadioDriver drivers[]={
         {0x24fd8086,"Intel 8265",iwl_probe,iwl_load,sta_select,wifi_quiesce,sta_send,wifi_service},
-        {0xa0f08086,"Intel QuZ",quz_probe,quz_load,quz_join,quz_stop,quz_queue,quz_service},
+        {QUZ_PCI,"Intel QuZ",quz_probe,quz_load,quz_join,quz_stop,quz_queue,quz_service},
     };
     if(radio_device)return;
     for(unsigned i=0;i<device_count;i++){

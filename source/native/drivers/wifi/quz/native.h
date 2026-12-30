@@ -1,25 +1,20 @@
 // QuZ/JF1 API 77. Check the radio and subsystem, not the computer model.
 extern UINTN quz_size(void);
 extern const char *quz_start(volatile UINT8 *,UINT8 *,const UINT8 *,const UINT8 *,UINTN,const UINT8 *);
-#include "channels.h"
 EngineChannel quz_channels[Q_COUNT];
 extern const char *quz_dispatch(UINT8 *,int,UINT64);
 extern int quz_close(void);
 static struct {
-    Device *dev;
-    volatile UINT8 *regs;
-    UINT8 *dma;
     UINT16 command;
     UINT64 deadline;
     int kick;
-    int failed;
 } quz;
 #include "probe.h"
-unsigned quz_command(void){return pci_read(quz.dev->key,4);}
+unsigned quz_command(void){return pci_read(radio_device->key,4);}
 int quz_bus(int enable){
-    if(pci_read(quz.dev->key,0)!=quz.dev->id)return 0;
+    if(pci_read(radio_device->key,0)!=radio_device->id)return 0;
     UINT16 value=quz.command|0x402|(enable?4:0);
-    pci_write16(quz.dev->key,4,value);
+    pci_write16(radio_device->key,4,value);
     return (UINT16)quz_command()==value;
 }
 UINT64 quz_due(unsigned ms){return channel_deadline(ticks(),ticks_ms(ms));}
@@ -29,9 +24,9 @@ void quz_reset_delay(void){
     io_settle(&wifi,ticks_ms(6));
 }
 int quz_route(void){
-    if(!quz.dev->msi||!io_park||radio_cancel||power_pending)return 0;
+    if(!radio_device->msi||!io_park||radio_cancel||power_pending)return 0;
     // One legacy MSI. MSI-X needs a different cause table and acknowledgement.
-    Device single=*quz.dev;
+    Device single=*radio_device;
     if(single.msix&&(pci_read(single.key,single.msix)>>31))return 0;
     single.msix=0;
     wifi.seen=wifi_irqs;
@@ -77,37 +72,27 @@ void quz_input(UINT8 *frame,unsigned n){
 }
 static void quz_stop(void){
     wifi.scanning=0;
-    if(quz_receiving||!quz.dma||quz.failed)return;
+    if(quz_receiving||!wifi.owned)return;
+    wifi.owned=0;
     quz.kick=0;
     int idle=quz_close();
-    if(pci_read(quz.dev->key,0)==quz.dev->id){
-        if(wifi.irq){
-            unsigned m=quz.dev->msi;
-            pci_write16(quz.dev->key,m+2,(pci_read(quz.dev->key,m)>>16)&~1u);
-            if(pci_read(quz.dev->key,m)&0x10000)idle=0;
-            wifi.irq=0;
-        }
-        pci_write16(quz.dev->key,4,quz.command);
+    if(pci_read(radio_device->key,0)==radio_device->id){
+        if(!radio_disable_msi())idle=0;
+        pci_write16(radio_device->key,4,quz.command);
         if((UINT16)quz_command()!=quz.command)idle=0;
     }else idle=0;
     if(!idle){
-        quz.failed=1;wifi.status="QuZ DMA stop unconfirmed. Reboot required";return;
+        wifi.status="QuZ DMA stop unconfirmed. Reboot required";return;
     }
-    sta_clear(quz.dma,quz_size());
-    if(!pages_put((UINTN)quz.dma)){
-        quz.failed=1;wifi.status="QuZ DMA release unconfirmed. Reboot required";return;
-    }
-    quz_idle_channels();
-    quz.dma=NULL;
+    sta_clear(wifi.dma,quz_size());
+    if(radio_release())quz_idle_channels();
 }
-enum { QUZ_BYTES=1322980 };
 static UINT8 *quz_firmware;
 // Use the firmware inventory before ExitBootServices, without claiming a BAR.
 static int quz_present(void){
     for(unsigned i=0;i<device_count;i++){
         Device *d=devices+i;
-        if(d->assigned&&d->id==0xa0f08086&&d->length[0]>=16384&&
-           pci_read(d->key,8)==0x02800020&&pci_read(d->key,44)==0x42a48086&&
+        if(d->assigned&&d->id==QUZ_PCI&&d->length[0]>=16384&&quz_identity(d,pci_read(d->key,8))&&
            !(pci_read(d->key,4)&5))return 1;
     }
     return 0;
@@ -135,7 +120,7 @@ static UINT8 *quz_buffers(const Device *dev){
 static int quz_run(void){
     static const char path[]="/workspace/firmware/iwlwifi-QuZ-a0-jf-b0-77.ucode";
     enum {size=QUZ_BYTES};
-    if(quz.dma)return 0;
+    if(wifi.dma)return 0;
     if(!quz_firmware&&!ws_idle()){wifi.status="Storage busy";return 0;}
     unsigned h,a[3],count=0;
     UINT8 *image=quz_firmware;
@@ -151,17 +136,18 @@ static int quz_run(void){
     if(!ok||!quz_valid(image,count))wifi.status="Invalid QuZ firmware";
     else if(!request_quz.start)wifi.status="QuZ firmware verified";
     else if(!clock_ready)wifi.status="QuZ timer unavailable";
-    else if((quz_command()&7)!=2||mm32(quz.regs,12))wifi.status="QuZ controller busy";
-    else if(!(mm32(quz.regs,0x24)&0x08000000))wifi.status="QuZ radio disabled";
+    else if((quz_command()&7)!=2||mm32(wifi.regs,12))wifi.status="QuZ controller busy";
+    else if(!(mm32(wifi.regs,0x24)&0x08000000))wifi.status="QuZ radio disabled";
     else{
         quz.command=quz_command();
-        quz.dma=quz_buffers(quz.dev);
-        if(!quz.dma)wifi.status="QuZ DMA unavailable";
+        wifi.dma=quz_buffers(radio_device);
+        wifi.owned=wifi.dma!=NULL;
+        if(!wifi.dma)wifi.status="QuZ DMA unavailable";
         else if(!quz_bus(0))wifi.status="QuZ bus unavailable";
         else{
             zero((UINT8 *)&wlan,sizeof wlan);
             quz.deadline=quz_due(45000);
-            wifi.status=quz_start(quz.regs,quz.dma,image,request_quz.ssid,request_quz.n,request_quz.pmk);
+            wifi.status=quz_start(wifi.regs,wifi.dma,image,request_quz.ssid,request_quz.n,request_quz.pmk);
             const UINT8 *mac=quz_local();
             if(mac&&!radio_cancel&&!power_pending){
                 cp(sta.local,mac,6);
@@ -180,7 +166,7 @@ static void quz_task(void){
     radio_cancel=0;
 }
 static int quz_submit(int start,const UINT8 *name,unsigned n,const UINT8 *pmk){
-    if(quz.failed||quz.dma||io_busy(&wifi)||radio_busy())return 0;
+    if(wifi.dma||io_busy(&wifi)||radio_busy())return 0;
     request_quz.start=start;
     if(n){
         cp(request_quz.ssid,name,n);request_quz.n=n;
@@ -203,7 +189,7 @@ static void quz_service(void){
     wifi.seen=seq;
     quz.kick=0;
     quz_receiving=1;
-    const char *error=quz_dispatch(quz.dma,irq,ticks());
+    const char *error=quz_dispatch(wifi.dma,irq,ticks());
     quz_receiving=0;
     if(!wifi.scanning){quz_stop();return;}
     if(error||radio_cancel){sta_stop(error?error:"Disconnected");radio_cancel=0;return;}
