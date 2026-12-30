@@ -17,6 +17,11 @@ static void latency_geometry(Report *r){
 static void latency_ns(Report *r,UINT64 ps){
     DEC(ps/1000);SAY(".");rnumber(r,ps%1000,10,3);
 }
+// Other clients can claim pages during bench_yield. Measure only our release.
+static int bench_release(UINT64 base,unsigned pages){
+    UINT64 before=available;
+    return pages_put(base)&&available-before==pages;
+}
 static int latency_report(Report *r){
     if(!policy.root||!hz||!cache_supported()){
         SAY("Latency needs verified WB memory, timer and 64-byte lines.");ENDL();return 0;
@@ -38,9 +43,7 @@ static int latency_report(Report *r){
         zero((UINT8 *)(UINTN)base+off,65536);
         bench_yield();
     }
-    // Hot-plug may allocate other pages during a sweep.
-    UINT64 before=available;
-    if(!pages_put(base)||available-before!=LATENCY_MAX_KIB/4||!ok){
+    if(!bench_release(base,LATENCY_MAX_KIB/4)||!ok){
         SAY("Latency test incomplete. Discard results.");ENDL();return 0;
     }
     SAY("Temporary pages released | elapsed ms ");DEC((ordered_time()-start)/(hz/1000));ENDL();

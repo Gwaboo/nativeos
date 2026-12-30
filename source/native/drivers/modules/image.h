@@ -48,7 +48,7 @@ static const char *module_call(ModuleImage *image,unsigned event,Device *d,uint3
 }
 static const char *module_prepare(ModuleImage *image,const uint8_t *code,unsigned bytes,unsigned entry){
     if(!code||!bytes||bytes>NX_MAX||entry>=bytes)return "Invalid driver image.";
-    if(!nx_allocate_scratch(&image->space,code,bytes))return "No driver memory.";
+    if(!nx_allocate(&image->space,NX_FULL,code,bytes,1))return "No driver memory.";
     image->entry=entry;
     return module_call(image,ND_IDENTIFY,NULL,0);
 }

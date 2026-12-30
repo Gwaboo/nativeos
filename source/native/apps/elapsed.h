@@ -6,7 +6,7 @@
 #include "../design/elapsed.c"
 enum { ELAPSED_SLOTS=2 };
 #ifndef PANEL_TEST
-#include "executable.h"
+#include "x64/window.h"
 #endif
 typedef struct {
     NativeTimer alarm;
@@ -96,16 +96,19 @@ static void elapsed_open(unsigned i){
     elapsed.live++;
     elapsed_post(s,N_OPEN);
 }
+static void elapsed_disarm(ElapsedSlot *s){
+    if(s->armed&&timer_cancel(&s->alarm)){s->armed=0;elapsed.alarms--;}
+}
 static void elapsed_close(unsigned i){
     ElapsedSlot *s=elapsed.slot+i;
     if(!s->id)return;
-    if(timer_cancel(&s->alarm)){s->armed=0;elapsed.alarms--;}
+    elapsed_disarm(s);
     s->grants=0;
     elapsed_post(s,N_CLOSE);
 }
 static void elapsed_release(unsigned i){
     ElapsedSlot *s=elapsed.slot+i;
-    if(timer_cancel(&s->alarm))elapsed.alarms--;
+    elapsed_disarm(s);
     elapsed.ready&=~(1u<<i);
 #ifndef PANEL_TEST
     if(s->version)nx_release(nx_windows+i);
@@ -113,7 +116,7 @@ static void elapsed_release(unsigned i){
     *s=(ElapsedSlot){0};
     elapsed.live--;
 }
-// One bounded application call per turn. No references into the instance
+// One application call per turn. No references into the instance
 // reach the drawing commands. A close can therefore retire even mid-frame.
 static void elapsed_dispatch(void){
     unsigned i=elapsed.next;
@@ -136,7 +139,7 @@ static void elapsed_dispatch(void){
     int rc=N_OK;
     if(event!=N_CLOSE||s->opened){
         elapsed.caller=s;
-        if(s->version)rc=nx_window_call(i,&api,s->id,s->state,&e);
+        if(s->version)rc=nx_window_call(i,&api,s->id,&e);
         else rc=native_app_step(&api,s->id,s->state,&e);
         elapsed.caller=NULL;
         s->opened=1;

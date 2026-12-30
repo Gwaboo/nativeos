@@ -2,20 +2,16 @@
 // space. There is no user-mode transition, time slice or fault recovery: a
 // bad program can stop or corrupt the machine, like any other kernel code.
 #include "ring0.h"
-static unsigned nx_busy;
 #include "local.h"
 static int native_x64_run(const unsigned char *code,unsigned size,unsigned entry,int *result){
     nx_reason="Invalid NX64 image.";
     nx_output[0]=0;
     if(!code||!size||size>NX_MAX||entry>=size||!result||nx_busy)return 0;
     NxSpace s={0};
-    if(!nx_allocate(&s,NX_FULL,size)){
+    if(!nx_allocate(&s,NX_FULL,code,size,0)){
         nx_reason="No NX64 address space.";return 0;
     }
-    __builtin_memcpy(s.code,code,size);
-    nx_busy=1;
     int value=nx_call(&s,entry);
-    nx_busy=0;
     *result=value;
     if(!value&&nx_mail(&s)->magic==NX_MAIL_WINDOW){
         if(nx_local_open(&s,entry))return NX64_OPENED;
@@ -31,4 +27,3 @@ static int native_x64_run(const unsigned char *code,unsigned size,unsigned entry
     nx_release(&s);
     return 1;
 }
-#include "window.h"

@@ -36,6 +36,9 @@ device wifi
 device audio
 device usb
 device nv
+other_vector:
+    incq other_irqs(%rip)
+    jmp .Leoi
 ether_vector:
     sti
     incq ether_irqs(%rip)
@@ -67,9 +70,6 @@ ether_vector:
     incq foreground_irqs(%rip)
 .Lmasked:
     cli
-    jmp .Leoi
-other_vector:
-    incq other_irqs(%rip)
 .Leoi:
     push %rax
     push %rdx

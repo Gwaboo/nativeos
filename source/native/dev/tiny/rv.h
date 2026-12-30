@@ -141,12 +141,17 @@ static void tiny_guest(const char *s,unsigned n,NativeCResult *result,
     *result=(NativeCResult){0};
     if(!mem){result->error="No free memory for TinyCC";return;}
     if(!s||!n||n>8192){result->error="Use up to 8 KiB of C source";return;}
-    for(unsigned pos=0;pos<RV_RAM;pos+=65536){
-        for(unsigned i=0;i<65536;i++)mem[pos+i]=0;
-        if(turn)turn();
-    }
     result->error=tiny_load(mem+RV_CODE,cross);
     if(result->error)return;
+    // The guest starts at RV_CODE. tiny_load filled its image, so clear
+    // only the remaining addressable memory, including the source trailer.
+    unsigned pos=RV_CODE+(cross?TINY_X64_BYTES:TINY_RV_BYTES);
+    while(pos<RV_RAM){
+        unsigned block=RV_RAM-pos<65536?RV_RAM-pos:65536;
+        __builtin_memset(mem+pos,0,block);
+        pos+=block;
+        if(turn)turn();
+    }
     for(unsigned i=0;i<n;i++){
         if(!s[i]){result->error="Invalid source";return;}
         mem[RV_SOURCE+i]=(unsigned char)s[i];

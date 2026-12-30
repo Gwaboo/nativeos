@@ -35,7 +35,9 @@ static int store_action(unsigned i,unsigned op){
     return 1;
 }
 static uint8_t *code;
+static _Alignas(16) uint8_t window_state[2][APP_STATE];
 static uint8_t *elapsed_page(unsigned slot){
+    memset(window_state[slot],0,APP_STATE);
     uint8_t *p=code+APP_PAGE*slot;
     assert(!mprotect(p,APP_PAGE,PROT_READ|PROT_WRITE));
     return p;
@@ -43,11 +45,11 @@ static uint8_t *elapsed_page(unsigned slot){
 // Only the host fixture calls the sealed test pages directly.
 static unsigned page_calls[2];
 static int nx_window_call(unsigned slot,const NativeServices *api,NativeInstance self,
-                          uint8_t *state,const NativeEvent *event){
+                          const NativeEvent *event){
     assert(slot<2);
     page_calls[slot]++;
     NativeAppStep *step=(NativeAppStep *)(uintptr_t)(code+APP_PAGE*slot);
-    return step(api,self,state,event);
+    return step(api,self,window_state[slot],event);
 }
 static unsigned irq;
 #define DISPLAY_WAKE() irq

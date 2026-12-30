@@ -36,9 +36,14 @@ static inline int queue_set(TimerQueue *q,uint64_t now,uint64_t due,NativeTimer 
     int64_t left=(int64_t)(due-now);
     if(left==INT64_MIN)return 0;
     int first=q->head==t;
-    if(!timer_unlink(&q->head,t))timer_unlink(&q->ready,t);
+    // Find the insertion link while looking for the old occurrence.
+    // If the timer moves earlier, only its unvisited suffix needs a search.
     NativeTimer **p=&q->head;
-    while(*p&&(int64_t)((*p)->due-now)<=left)p=&(*p)->next;
+    while(*p&&*p!=t&&(int64_t)((*p)->due-now)<=left)p=&(*p)->next;
+    if(*p==t){
+        *p=t->next;
+        while(*p&&(int64_t)((*p)->due-now)<=left)p=&(*p)->next;
+    }else if(!timer_unlink(p,t)&&q->ready)timer_unlink(&q->ready,t);
     t->due=due;t->next=*p;*p=t;
     if(q->head==t?left>0:first)return TIMER_CHANGED;
     return 1;

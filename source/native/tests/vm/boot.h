@@ -1,3 +1,9 @@
+// Hold an unrelated allocation across the copy report, as hot-plug can do.
+static UINT64 vm_other_page;
+static void vm_copy_yield(void){
+    if(!vm_other_page)vm_other_page=pages_get(1,0);
+    benchmark_turn();
+}
 // Hot-plug fixtures keep control over the desktop but run the same
 // controller tasks and deadlines as the normal engine.
 static void vm_usb_service(void){
@@ -645,13 +651,17 @@ static void vm_check(void){
         stop("VM input DMA during IO");
     sound_action(SOUND_CLOSE,1,0);
     if(sound.listening||!sound.channels[1].muted)stop("VM mic mute");
-    UINT64 free_before=available;
     UINT8 latency_text[2048];
     if(lab_board(38,latency_text,sizeof(latency_text))<160)stop("VM SIMD report");
-    if(lab_board(36,latency_text,sizeof(latency_text))<500||available!=free_before)
-        stop("VM memory latency");
-    if(lab_board(37,latency_text,sizeof(latency_text))<100||available!=free_before)
-        stop("VM memory copy");
+    if(lab_board(36,latency_text,sizeof(latency_text))<500)stop("VM memory latency");
+    bench_turn=vm_copy_yield;
+    int copied=lab_board(37,latency_text,sizeof(latency_text)-1);
+    bench_turn=benchmark_turn;
+    if(copied<0){
+        latency_text[-copied]=0;
+        stop((char *)latency_text);
+    }
+    if(copied<100||!vm_other_page||!pages_put(vm_other_page))stop("VM memory copy");
     extern int ws_open(const char*,unsigned,unsigned*);
     extern int ws_close(unsigned);
     extern int ws_io(unsigned,int,uint64_t,uint8_t*,unsigned,unsigned*);

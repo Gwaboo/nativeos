@@ -14,9 +14,6 @@ static void module_publish(Module *m){
     modules.count++;
     desk.dirty=1;
 }
-static const char *module_label(Module *m){
-    return m->attached?"Ready":"Detached";
-}
 static int module_inventory(unsigned index,PciInfo *p){
     if(!modules.count||index>=device_count)return 0;
     Module *m=module_owner(devices+index);
@@ -33,7 +30,7 @@ static const char *module_describe(Module *m){
     char *p=number(append_text(module_message,"Slot "),m->index+1);
     p=append_text(append_text(p,"   "),m->image.name);
     p=number(append_text(p,"   #"),m->image.generation);
-    append_text(append_text(p,"   "),module_label(m));
+    append_text(p,"   Ready");
     return module_message;
 }
 static void module_list(void){
@@ -45,10 +42,15 @@ static void module_list(void){
         if(*m->image.status)terminal_line(m->image.status);
     }
 }
-static void module_retire(Module *m){
-    if(m->attached)module_call(&m->image,ND_DETACH,m->device,0);
-    if(m->image.profile==ND_EDU&&m->device)module_edu_restore(m,m->device);
+// Only successfully attached images enter the slot table. Replacement
+// keeps the device binding and its PCI configuration until final unload.
+static void module_detach(Module *m,int replacing){
+    module_call(&m->image,ND_DETACH,m->device,0);
+    if(!replacing&&m->image.profile==ND_EDU)module_edu_restore(m,m->device);
     nx_release(&m->image.space);
+}
+static void module_retire(Module *m){
+    module_detach(m,0);
     modules.slot[m->index]=NULL;
     modules.owner[m->device-devices]=0;
     modules.count--;
@@ -98,12 +100,8 @@ static const char *module_attach(ModuleImage *candidate,unsigned slot,Module **b
         }
         return error;
     }
-    if(!created){
-        if(m->attached)module_call(&m->image,ND_DETACH,d,0);
-        nx_release(&m->image.space);
-    }
+    if(!created)module_detach(m,1);
     m->image=*candidate;
-    m->attached=1;
     if(created)module_publish(m);
     else desk.dirty=1;
     *candidate=(ModuleImage){0};

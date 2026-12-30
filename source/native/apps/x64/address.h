@@ -3,13 +3,19 @@
 // the code, data, scratch and stack pages at the fixed addresses below.
 #ifndef NATIVE_NX_ADDRESS
 #define NATIVE_NX_ADDRESS
+#define NX_TEXT 0x400000
+#define NX_DATA 0x420000
+#define NX_SCRATCH 0x430000
+#define NX_TOP 0x460000
+// The allocator and the entry stub must agree on which translations change.
+#define NX_SLOTS(X) X(NX_TEXT,NX_TEXT+0x10000) X(NX_DATA,NX_SCRATCH+4096) X(NX_TOP-0x10000,NX_TOP)
+#ifndef __ASSEMBLER__
 #include "image.h"
-enum { NX_TEXT=0x400000,NX_DATA=0x420000,NX_SCRATCH=0x430000,NX_TOP=0x460000,NX_TABLES=4 };
+enum { NX_TABLES=4 };
 enum { NX_SMALL=1,NX_FULL=NX_MAX/4096 };
 typedef struct {
-    uint64_t tables,cr3;
+    uint64_t tables;
     uint8_t *code,*data,*scratch,*stack;
-    unsigned span;
 } NxSpace;
 // Four table pages plus span pages each for code, data and stack. Installed
 // drivers add one scratch page at NX_SCRATCH.
@@ -83,4 +89,5 @@ static int nx_clone_tables(uint64_t tables,uint64_t host_cr3,unsigned span,
     pml4[0]=((uint64_t)(uintptr_t)pdpt)|(uint64_t)nx_table_flags(e0);
     return 1;
 }
+#endif
 #endif

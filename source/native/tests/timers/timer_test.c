@@ -50,8 +50,20 @@ static void conversion(void){
     hz=792129400;
     puts("PASS nanosecond ceiling, long intervals, overflow and APIC saturation");
 }
+static void reposition(void){
+    TimerQueue q={0};
+    NativeTimer x={0},y={0},z={0};
+    assert(queue_set(&q,1,5,&x)==TIMER_CHANGED);
+    assert(queue_set(&q,1,7,&y)==1&&queue_set(&q,1,9,&z)==1);
+    assert(queue_set(&q,1,5,&z)==1&&x.next==&z&&z.next==&y);
+    assert(queue_set(&q,1,7,&x)==TIMER_CHANGED&&q.head==&z&&y.next==&x);
+    assert(queue_take(&q,7)&&q.ready==&z);
+    assert(queue_set(&q,7,9,&y)==TIMER_CHANGED&&q.ready==&z&&z.next==&x);
+    assert(queue_set(&q,7,9,&x)==1&&!z.next&&q.head==&y&&y.next==&x&&!x.next);
+}
 int main(void){
     conversion();
+    reposition();
     TimerQueue cpu[4]={0};
     NativeTimer burst[4][TIMER_BATCH+2]={0};
     for(unsigned i=0;i<4;i++)

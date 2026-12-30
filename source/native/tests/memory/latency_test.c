@@ -2,6 +2,15 @@
 #include <assert.h>
 #include <stdint.h>
 #include "native.c"
+#include "core/memory/copy.h"
+
+static int corrupt;
+void *copy_sse2(void *d,const void *s,UINTN n){
+    copy_forward(d,s,n);
+    if(corrupt)((UINT8 *)d)[n-1]^=1;
+    return d;
+}
+void *__wrap_memcpy(void *d,const void *s,UINTN n){return copy_avx(d,s,n);}
 
 enum { N=LATENCY_MAX_KIB*(1024/CACHE_LINE) };
 static LatencyLine lines[N] __attribute__((aligned(CACHE_LINE)));
@@ -37,5 +46,19 @@ int main(void){
     Report r={buf,0,sizeof(buf)};
     policy.root=1;
     assert(!latency_report(&r)&&!available&&r.n);
+    static uint8_t pool[10*4096] __attribute__((aligned(4096)));
+    assert(pages_add((uintptr_t)pool,10));
+    uint64_t base=pages_get(9,0),other=pages_get(1,0);
+    assert(base&&other&&!available);
+    assert(bench_release(base,9)&&available==9);
+    assert(!bench_release(base,9)&&!bench_release(other,2)&&available==10);
+    if(__builtin_cpu_supports("avx"))boot_simd.verified=SIMD_AVX;
+    turns=r.n=0;
+    assert(copy_report(&r)&&available==10);
+    // 16 slices per trial, except 1500-byte copies which need 17.
+    assert(turns==65*5*(boot_simd.verified?3:2));
+    corrupt=1;r.n=0;
+    assert(!copy_report(&r)&&available==10);
+    puts("PASS full-size RAM copy trials, slice count, mismatch and release");
     puts("PASS latency cycle coverage, dependent loads, timer scaling, sizes and allocation failure");
 }

@@ -31,7 +31,7 @@ static int module_check_one(Report *r,unsigned i,unsigned char *scratch){
     if(d){
         bdf(r,d);say(r,"  ");
         uint32_t value;
-        if(!m->attached)error="Unexpected binding.";
+        if(module_owner(d)!=m)error="Unexpected binding.";
         else error=module_sample(&m->image,m,ND_REQUEST,&value);
         if(!error){
             if(!m->image.status[0])error="Missing driver result.";

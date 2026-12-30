@@ -1,34 +1,34 @@
-// ABI 1.0 mailbox for independently built windows. Applications run as
-// trusted ring-0 kernel code in a cloned kernel address space; the service
-// pointers are the host's checked callbacks in that same map.
+// Installed Store windows run as trusted ring-0 code in cloned kernel address
+// spaces. Lazily allocate one space for each open window. Keep it until close,
+// including if the user removes or updates the package in the meantime.
+#include "ring0.h"
+static NxSpace nx_windows[ELAPSED_SLOTS];
+static uint8_t *elapsed_page(unsigned slot){
+    NxSpace *s=nx_windows+slot;
+    if(s->tables||!nx_allocate(s,NX_SMALL,NULL,0,0))return NULL;
+    return s->code;
+}
+static unsigned elapsed_memory(void){
+    unsigned bytes=0;
+    for(unsigned i=0;i<ELAPSED_SLOTS;i++)
+        if(nx_windows[i].tables)bytes+=NX_PAGES(NX_SMALL)*4096;
+    return bytes;
+}
+
+// ABI 1.0 passes checked service callbacks directly. Keep the fixed data
+// offsets and let the window own its zero-initialized state until close.
 typedef struct {
     NativeServices api;
     NativeEvent event;
     NativeInstance self;
     _Alignas(16) uint8_t state[APP_STATE];
-    uint64_t due;
-    uint32_t length,actions;
-    char text[N_TEXT_MAX];
 } NxMail;
-_Static_assert(offsetof(NxMail,self)==64&&offsetof(NxMail,due)==96&&
-               offsetof(NxMail,length)==104&&offsetof(NxMail,actions)==108&&
-               offsetof(NxMail,text)==112&&N_TEXT_MAX==96,"window reply offsets");
+_Static_assert(offsetof(NxMail,event)==40&&offsetof(NxMail,state)==80,"window ABI");
 static int nx_window_call(unsigned slot,const NativeServices *api,NativeInstance self,
-                          uint8_t *state,const NativeEvent *event){
+                          const NativeEvent *event){
     NxSpace *s=nx_windows+slot;
     if(!s->tables||nx_busy)return N_UNAVAILABLE;
     NxMail *m=(NxMail *)s->data;
-    *m=(NxMail){.api=*api,.event=*event,.self=self};
-    cp(m->state,state,APP_STATE);
-    nx_busy=1;
-    int rc=nx_step(s,NX_DATA,self,NX_DATA+offsetof(NxMail,state),NX_DATA+offsetof(NxMail,event));
-    nx_busy=0;
-    if(rc!=N_OK)return N_FINISH;
-    // Ignore all returned identity and API fields. Use only this launch's
-    // grants and service table, and validate length before reading the label.
-    if((m->actions&~api->granted)||m->length>N_TEXT_MAX)return N_INVALID;
-    if((m->actions&N_TEXT)&&api->set_text(self,m->text,m->length)!=N_OK)return N_INVALID;
-    if((m->actions&N_ALARM)&&api->wake_at(self,m->due)!=N_OK)return N_INVALID;
-    cp(state,m->state,APP_STATE);
-    return N_OK;
+    m->api=*api;m->event=*event;m->self=self;
+    return nx_invoke(s,0,NX_DATA,self,NX_DATA+offsetof(NxMail,state),NX_DATA+offsetof(NxMail,event));
 }

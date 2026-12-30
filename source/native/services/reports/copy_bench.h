@@ -10,18 +10,26 @@ static void *byte_copy(void *dst,const void *src,UINTN n){
 }
 static int copy_report(Report *r){
     if(!policy.root||!hz){SAY("Requires verified WB memory and timer.");ENDL();return 0;}
-    UINT64 base=pages_get(9,0);
+    enum { COPY_PAGES=9 };
+#ifdef NATIVE_VM_TEST
+    // QEMU translates the scalar loop instruction by instruction. Two
+    // 64 KiB slices still exercise every path and yield between slices.
+    const unsigned trial_bytes=128*1024;
+#else
+    const unsigned trial_bytes=1024*1024;
+#endif
+    UINT64 base=pages_get(COPY_PAGES,0);
     if(!base){SAY("No scratch pages.");ENDL();return 0;}
     UINT8 *src=(UINT8 *)(UINTN)base+3,*dst=src+16384+77;
     static const unsigned sizes[]={64,1500,4096,16384};
-    int ok=1;
+    const char *failure=NULL;
     SAY("Warm RAM copy | median ns per copy, 5 trials");ENDL();
     unsigned paths=(boot_simd.verified&SIMD_AVX)?3:2;
     SAY("Bytes | scalar | SSE2");
     if(paths==3)SAY(" | Native (AVX from 128 B)");
     ENDL();
-    for(unsigned k=0;k<4&&ok;k++){
-        unsigned n=sizes[k],count=1048576/n;
+    for(unsigned k=0;k<4;k++){
+        unsigned n=sizes[k],count=trial_bytes/n;
         UINT64 times[3][5];
         for(unsigned trial=0;trial<5;trial++)for(unsigned t=0;t<paths;t++){
             unsigned kind=(t+trial)%paths;
@@ -42,17 +50,18 @@ static int copy_report(Report *r){
                 delta+=ordered_time()-start;
                 bench_yield();
             }
-            if(!eq(dst,src,n)||delta>hz/2)ok=0;
+            if(!eq(dst,src,n)){failure="FAIL copy mismatch";goto done;}
+            if(delta>hz/2){failure="FAIL copy trial exceeded 500 ms";goto done;}
             unsigned i=trial;
             while(i&&times[kind][i-1]>delta){times[kind][i]=times[kind][i-1];i--;}
             times[kind][i]=delta;
         }
-        if(ok){
-            DEC(n);
-            for(unsigned t=0;t<paths;t++){SAY(" | ");latency_ns(r,latency_ps(times[t][2],count,hz));}
-            ENDL();
-        }
+        DEC(n);
+        for(unsigned t=0;t<paths;t++){SAY(" | ");latency_ns(r,latency_ps(times[t][2],count,hz));}
+        ENDL();
     }
-    if(!pages_put(base)||!ok){SAY("FAIL copy verification");ENDL();return 0;}
+done:
+    if(!bench_release(base,COPY_PAGES))failure="FAIL copy scratch release";
+    if(failure){SAY(failure);ENDL();return 0;}
     return 1;
 }

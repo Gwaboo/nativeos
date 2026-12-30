@@ -4,13 +4,6 @@
 #include <string.h>
 #include <stdint.h>
 #include "apps/x64/ring0.h"
-int nx_enter_ring0(uint64_t entry,uint64_t cr3,uint64_t stack){
-    (void)entry;(void)cr3;(void)stack;return 1;
-}
-int nx_enter_ring0_step(uint64_t entry,uint64_t cr3,uint64_t stack,
-                        uint64_t api,uint64_t self,uint64_t state,uint64_t event){
-    (void)entry;(void)cr3;(void)stack;(void)api;(void)self;(void)state;(void)event;return 0;
-}
 static uint64_t host_pml4[512] __attribute__((aligned(4096)));
 static uint64_t host_pdpt[512] __attribute__((aligned(4096)));
 static uint64_t host_pd[512] __attribute__((aligned(4096)));
@@ -44,12 +37,12 @@ int main(void){
     assert(pt[31]==((0x410000ULL+15*4096)|pte_flags));
     assert(pt[48]==(0x5000000ULL|3));
     assert(pt[96]==(0x460000ULL|pte_flags));
-    assert(pt[0]==0x1000000ULL|3);
-    assert(pt[15]==(0x1000000ULL+15*4096)|3);
-    assert(pt[32]==0x2000000ULL|3);
-    assert(pt[47]==(0x2000000ULL+15*4096)|3);
-    assert(pt[80]==0x3000000ULL|3);
-    assert(pt[95]==(0x3000000ULL+15*4096)|3);
+    assert(pt[0]==(0x1000000ULL|3));
+    assert(pt[15]==((0x1000000ULL+15*4096)|3));
+    assert(pt[32]==(0x2000000ULL|3));
+    assert(pt[47]==((0x2000000ULL+15*4096)|3));
+    assert(pt[80]==(0x3000000ULL|3));
+    assert(pt[95]==((0x3000000ULL+15*4096)|3));
 
     // Host pointer chain: the clone copies host leaves and stays independent.
     memset(host_pml4,0,sizeof host_pml4);memset(host_pdpt,0,sizeof host_pdpt);
@@ -67,7 +60,7 @@ int main(void){
     assert(pt[16]==(0x410000ULL|3)&&pt[17]==(0x411000ULL|3));
     host_pt[200]=0xdeadbeef001ULL;
     assert(pt[200]==((0x400000ULL+200*4096)|3));
-    assert(pt[0]==0x1000000ULL|3);
+    assert(pt[0]==(0x1000000ULL|3));
 
     // Bad chains are rejected.
     memset(host_pml4,0,sizeof host_pml4);

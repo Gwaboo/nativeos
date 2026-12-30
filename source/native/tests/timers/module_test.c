@@ -58,11 +58,10 @@ static uint32_t mm32(volatile UINT8 *p,unsigned off){return *(volatile uint32_t 
 enum { NX_FULL=NX_MAX/4096, NX_TEXT=0x400000 };
 enum { GOOD, REJECT, BAD_OP, WRONG_PROFILE, CRASH, RENAMED, SPECIFIC };
 #define NATIVE_MODULE_HOST_TEST 1
-typedef struct {uint64_t tables,cr3; uint8_t *code,*data,*scratch,*stack;} NxSpace;
-static int nx_allocate_scratch(NxSpace *s,const uint8_t *code,unsigned bytes){
-    assert(bytes==2);
+typedef struct {uint64_t tables; uint8_t *code,*data,*scratch,*stack;} NxSpace;
+static int nx_allocate(NxSpace *s,unsigned span,const uint8_t *code,unsigned bytes,int scratch){
+    assert(span==NX_FULL&&bytes==2&&scratch);
     s->tables=(uint64_t)(uintptr_t)calloc(1,16);
-    s->cr3=s->tables;
     s->code=malloc(bytes);s->data=calloc(1,NX_MAX);s->scratch=calloc(1,4096);s->stack=NULL;
     assert(s->tables&&s->code&&s->data&&s->scratch);
     memcpy(s->code,code,bytes);spaces++;return 1;
@@ -162,7 +161,7 @@ static void generic(void){
     devices[1].class_rev|=4;
     load(0,ND_PCI,GOOD);
     Module *a=module_get(1);
-    assert(a&&a->device==devices+2&&module_owner(devices+2)==a&&a->attached);
+    assert(a&&a->device==devices+2&&module_owner(devices+2)==a&&a->image.space.tables);
     assert(reads==6&&observed.command==7&&observed.status==0x1234);
     assert(observed.subsystem==config[2]&&observed.flags==(ND_PCI_MSI|ND_PCI_MSIX|ND_PCI_SUBSYSTEM));
     assert(a->image.filter.last==3&&a->image.filter.cls==requested.cls);
@@ -194,7 +193,7 @@ static void direct_edu(void){
     reads=0;absent_at=0;
     load(0,ND_EDU,GOOD);
     Module *m=module_get(1);
-    assert(m&&m->attached&&m->device==devices);
+    assert(m&&m->image.space.tables&&m->device==devices);
     assert((config[0]&2)==2);
     assert(edu_info.address==0&&edu_info.bar_lo==bar&&edu_info.bar_len==1<<20);
     assert((((uint64_t)edu_info.dma_hi<<32)|edu_info.dma_lo)==(uint64_t)(uintptr_t)m->image.space.scratch);
