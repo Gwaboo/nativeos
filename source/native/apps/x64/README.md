@@ -12,7 +12,7 @@ The development image is experimental. Use trusted inputs in a disposable UEFI V
 | Installed Elapsed | The reviewed text section of a pinned ELF object | One address space per window, including across updates or removal |
 | Built-in Elapsed | Linked desktop code | Used when no package is installed |
 | NAPP | Bounded [text interpreter](../napp.h) | Shares one local window slot with NX64 |
-| [Installed PCI driver](../../drivers/modules/README.md) | Trusted ring-0 NX64 image with an optional NRD1 mailbox | One instance per matched function until unload or shutdown |
+| [Installed PCI driver](../../drivers/modules/README.md) | Trusted ring-0 NX64 image using the NRD1 driver protocol | One instance per matched function until unload or shutdown |
 | HDA filter | Signed [audio instructions](../../drivers/audio/README.md) | Matched to the installed driver and copied for a single preview |
 
 The application loader has no path for general ELF, PE, kernel modules or device register access. Its entry points are local desktop actions. A stored file never starts just because the folder was opened. Installed drivers use the separate `driver load` path and always run at CPL0, so only use trusted driver images.

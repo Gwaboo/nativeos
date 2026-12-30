@@ -37,7 +37,7 @@ The cross linker adds only the referenced memory and text helpers. The last 512 
 
 The x86-64 target also provides [`<driver.h>`](include/driver.h). Open Console with **F3** and type `driver example sata`. Choose **Run → Build .nx64...** in Notepad and save to `/workspace/Documents/Sata.nx64`. Back in Console, use `driver load /workspace/Documents/Sata.nx64`. The local driver loader selects compatible hardware. Use `driver list` for slot numbers, `driver run N` to request a new sample and `driver unload N` to detach. Installed drivers execute in ring 0 as trusted kernel code with direct memory and hardware access; use only trusted examples.
 
-Drivers and windows share the NX64 image format. The driver loader provides a 164-byte NRD1 mailbox at `0x42fe00` in place of the window mailbox. An optional 32-byte PCI extension follows it. Existing NRD1 fields keep their offsets. The driver API is optional: drivers run at CPL0 and may also access memory and hardware directly. The RV64 target has neither API.
+Drivers and windows share the NX64 image format. The driver loader provides a 164-byte NRD1 mailbox at `0x42fe00` in place of the window mailbox. An optional 32-byte PCI extension follows it. Existing NRD1 fields keep their offsets. The driver API is required for the identify and event handshake; inside a callback, ring-0 driver code can also access memory and hardware directly. The RV64 target has neither API.
 
 Call `driver_bind(profile, name)` at the start of each turn, keep the identity stable and return zero from `main` for success. The name holds up to 24 printable ASCII characters. `driver_status(text)` publishes up to 64 characters. `driver_state[0]` through `driver_state[7]` provide eight unsigned words between turns.
 

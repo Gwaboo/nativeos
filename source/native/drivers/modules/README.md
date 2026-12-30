@@ -1,6 +1,6 @@
 # Installed PCI drivers in C
 
-An installed driver is a trusted x86-64 kernel program with an optional checked [NRD1 mailbox](../../dev/tiny/include/driver.h). The Console loads a snapshot from the workspace. A running instance keeps its own memory until it closes. Editing or deleting its file has no effect on the instance.
+An installed driver is a trusted x86-64 kernel program with a checked [NRD1 mailbox](../../dev/tiny/include/driver.h). The Console loads a snapshot from the workspace. A running instance keeps its own memory until it closes. Editing or deleting its file has no effect on the instance.
 
 Installed drivers run in ring 0 on the foreground CPU. Each callback executes at CPL0 in a cloned kernel address space that keeps every host mapping and places the driver's code, data and stack at the fixed NX64 addresses. Driver code has full kernel memory and hardware access. There is no user-mode transition, address-space sandbox or time slice. Driver files are unsigned, so use trusted local code only; a fault or bad loop in a driver can stop or corrupt the machine.
 
@@ -24,7 +24,7 @@ Run `driver check` in Console or a provisioned SSH session. The diagnostic compi
 
 ## What can a module do?
 
-The NRD1 mailbox is the bundled host-adapter interface. It is not a privilege boundary: a ring-0 driver can access memory and hardware directly, but the mailbox API provides these checked operations:
+The NRD1 mailbox is the loader protocol and a host-adapter interface. It is not a privilege boundary: a ring-0 driver can access memory and hardware directly. Loading still requires the driver to answer `ND_IDENTIFY` and later events with a valid NRD1 reply. The host-mediated operations below are optional; a driver can instead access hardware itself during its callbacks:
 
 | Profile | Host input | Allowed request |
 |---|---|---|
