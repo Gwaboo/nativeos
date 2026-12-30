@@ -571,7 +571,16 @@ static void vm_elapsed_remove(void){
     }
     if(same_text(elapsed.label[1].text,"0 sec")||elapsed.slot[1].id!=second||
        !elapsed.worst_step||elapsed.live!=2)stop("VM installed callback");
-    desktop_key(HID_W,MOD_CTRL);desktop_key(HID_W,MOD_CTRL);vm_elapsed_pump();
+    desktop_key(HID_W,MOD_CTRL);vm_elapsed_pump();
+    // Retire the installed instance between two rows of the same frame.
+    Bounds b=desk.windows[APP_ELAPSED2].b;
+    elapsed_snapshot();begin_frame();body_row=0;live_frames=1;
+    frame_work.cursor.wake=DISPLAY_WAKE()-1;
+    if(apps[APP_ELAPSED2].body(b)||body_row!=1)stop("VM paint pause");
+    win_action(APP_ELAPSED2,WIN_CLOSE);elapsed_dispatch();
+    live_frames=0;
+    if(!apps[APP_ELAPSED2].body(b)||recording->failed)stop("VM paint resume");
+    body_row=0;vm_elapsed_pump();
     if(elapsed.live!=1||elapsed.alarms!=1||elapsed.slot[1].id||elapsed_memory())stop("VM timer close");
     nav_open(APP_ELAPSED);
     if(elapsed.slot[0].id!=first||!shown(APP_ELAPSED))stop("VM timer restore");
@@ -632,14 +641,37 @@ static void vm_check(void){
     if(!ha_init())stop(sound.status);
     if(!sound.channels[0].count||!sound.channels[1].count)stop("VM analog routes missing");
     if(!sound.channels[1].muted||sound.listening)stop("VM mic default");
-    vm_elapsed_install();
+    vm_elapsed_install();vm_elapsed_pump();
+    unsigned app_bytes=elapsed_memory();
     sound_action(SOUND_PREVIEW,0,0);
     if(!sound.playing)stop("VM sound start");
-    UINT64 audio_end=ticks()+hz;
+    UINT8 latency_text[2048];
+    // Exercise a real timer and workspace read during playback. QEMU
+    // has no NIC here, so feed one ARP request directly to the wire handler.
+    UINT64 due_mix=ticks()+ticks_us(100),audio_end=ticks()+hz;
+    ElapsedSlot *app=elapsed.slot+1;
+    if(!app->armed||!timer_at_ticks(due_mix,&app->alarm))stop("VM mixed alarm");
+    for(unsigned i=0;i<16;i++)desktop_key(HID_LEFT,0);
+    UINT8 arp[42]={[6]=2,[12]=8,6,0,1,8,0,6,4,0,1,2},local[6]={4};
+    put32(arp+38,0xc0000201);
+    if(lease_respond(arp,sizeof arp,local,0xc0000201)!=42||be16(arp+20)!=2||
+       store_read("/workspace/native.cat",latency_text,sizeof latency_text)<=0)
+        stop("VM mixed network or disk");
+    UINT64 worst_turn=0;
+    do{
+        if(!sound.playing||!tick_before(ticks(),audio_end))stop("VM mixed delivery");
+        UINT64 start=ordered_time();
+        engine_dispatch();
+        UINT64 turn=ordered_time()-start;
+        if(turn>worst_turn)worst_turn=turn;
+        if(app->alarm.due==due_mix)engine_wait(audio_end,0);
+    }while(app->alarm.due==due_mix||desk.head!=desk.tail);
+    if(!app->armed||!sound.playing||!ws_all_idle())stop("VM mixed overlap");
     while((sound.playing||audio_busy())&&ticks()<audio_end){engine_dispatch();engine_wait(audio_end,0);}
     if(!hd.complete||sound.playing)stop("VM sound DMA");
     if(!hd.irq||!audio_irqs)stop("VM audio interrupt");
     vm_elapsed_remove();
+    if(elapsed_memory()||!ws_all_idle())stop("VM app leak");
     vm_nxcompile();
     vm_modules();
     sound_action(SOUND_MUTE,0,0);sound_action(SOUND_PREVIEW,0,0);
@@ -651,7 +683,6 @@ static void vm_check(void){
         stop("VM input DMA during IO");
     sound_action(SOUND_CLOSE,1,0);
     if(sound.listening||!sound.channels[1].muted)stop("VM mic mute");
-    UINT8 latency_text[2048];
     if(lab_board(38,latency_text,sizeof(latency_text))<160)stop("VM SIMD report");
     if(lab_board(36,latency_text,sizeof(latency_text))<500)stop("VM memory latency");
     bench_turn=vm_copy_yield;
@@ -1128,8 +1159,9 @@ static void vm_check(void){
     const BootDisk *disk=&nv.vol.disk;
     const UINT32 info[]={nv.stage,nv.err,nv.id,nv.ns,disk->bytes,(UINT32)disk->blocks,
         disk->blocks>>32,nv.read_count,disk->part,(UINT32)disk->count,nv.vol.spc,
-        nv.vol.bytes[0],nv.vol.bytes[1],nv.vol.bytes[2],nv.vol.native_crc,nv.pci};
-    _Static_assert(sizeof info==16*sizeof(UINT32),"VM storage trace");
+        nv.vol.bytes[0],nv.vol.bytes[1],nv.vol.bytes[2],nv.vol.native_crc,nv.pci,
+        elapsed.worst_late*1000000000/hz,elapsed.worst_step*1000000000/hz,
+        elapsed.skipped,app_bytes,sizeof elapsed,worst_turn*1000000000/hz};
     // Refuse a live file without ejecting media, then close the remaining
     // USB disk and the real emulated NVMe controller on the desktop task.
     if(ws_open("/efi/EFI/NVTest.txt",1,&h)||!power_request(2)||power_request(1))
@@ -1170,7 +1202,7 @@ static void vm_check(void){
     for(unsigned i=0;i<xhost_count;i++)
         if(xhosts[i].state==X_RUNNING||xhosts[i].state==X_HALTING||
            xhosts[i].state==X_HALT_FAILED)stop("VM USB shutdown");
-    for(int j=0;j<16;j++){
+    for(unsigned j=0;j<sizeof info/sizeof *info;j++){
         for(int i=7;i>=0;i--)__asm__ volatile("outb %0,$0xe9"::"a"(ht[(info[j]>>(i*4))&15]));
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)' '));
     }

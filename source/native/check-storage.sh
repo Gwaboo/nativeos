@@ -152,9 +152,12 @@ report=(Path(os.environ["LAB_TEST_DIR"])/"debug").read_text().lstrip("?@+%~^<>;:
 fields, marker, _ = report.partition("!")
 if not marker:
     raise SystemExit("VM stopped before completion. " + report)
-n=[int(x,16) for x in fields.split()[:16]]
+n=[int(x,16) for x in fields.split()]
+late,step,skipped,private,state,turn=n[16:]
+assert private and step and state and turn
+print(f"PASS mixed Elapsed, HDA, keys, ARP, NVMe and close during paint: max late {late} ns, callback {step} ns, turn {turn} ns, skipped {skipped}, private {private} B, state {state} B, no open handles")
 print(n)
-assert len(n)==16 and n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
+assert n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
 print("PASS 64-bit worker startup, per-core SIMD validation, timers and dispatch",os.environ.get("NATIVE_VM_CPU","qemu64"))
 import wave,array
 with wave.open(str(Path(os.environ["LAB_TEST_DIR"])/"usb.wav"),"rb") as wav:

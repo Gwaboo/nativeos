@@ -19,7 +19,8 @@ These checks track the portable Live and Install ISO. The Dell profile is a sepa
 - [x] **2A · C contracts** — GCC and Clang build the same two exports without imports or relocations. [Host tests](check.sh) cover ownership conflicts, DMA retirement, tick wrap and stale handles.
 - [x] **2B · Elapsed** — [Window tests](../tests/ui/elapsed_test.c) and QEMU cover two instances, minimise, restore, replacement, interrupted drawing and final alarm removal.
 - [x] **2C · Intel HDA** — [Registry tests](../tests/audio/hda_registry_test.c) check 3,840 PCI combinations, unsupported devices and passive discovery. Device Manager and Console share one binding. QEMU confirms playback and capture.
-- [ ] **2D · Mixed load** — Compare the VM and Dell separately under keyboard, audio, network and file activity. Close during paint and measure timing, memory and released handles.
+- [x] **2D · VM** — [Mixed load](../tests/vm/boot.h) overlaps HDA playback, 16 keys, an injected ARP request and an NVMe read. It closes an installed window mid-paint and checks workspace handles, alarms and pages. `check-storage.sh` prints timing and memory.
+- [ ] **2D · Dell** — Repeat with physical Ethernet and compare both builds. Record worst dispatch turn, callback and lateness, skipped periods, memory and remaining handles. Never boot the destructive VM fixture on a PC.
 - [ ] **3 · Independent apps and drivers**
 - [ ] **4 · Offline packages**
 - [ ] **5 · Distribution**
