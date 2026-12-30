@@ -118,3 +118,36 @@ def reconnect(g, save, credentials):
     save("disconnected")
     join(g,*credentials)
     save("reconnected")
+
+
+def observe(g, save, credentials, seconds):
+    """Join once. Never issue input during the observation window."""
+    join(g,*credentials)
+    save("connected")
+    end = time.monotonic()+seconds
+    first = None
+    longest = 0
+    last = None
+    connected_samples = 0
+    while time.monotonic()<end:
+        time.sleep(.5)
+        image = capture(g)
+        now = time.monotonic()
+        if now>end:
+            break
+        up = matches(image,"WPA2 connected",prefix=True)
+        connected_samples += int(up)
+        if up and first is not None and last-first>=45 and now-last<=2:
+            save("recovered")
+            return "recovered", round(last-first,1), connected_samples
+        if up or not any(matches(image,s) for s in
+                         ("QuZ reconnecting","QuZ waiting for network","Disconnected")):
+            first = None
+        else:
+            if first is None or now-last>2:
+                first = now
+            last = now
+            longest = max(longest,last-first)
+    if longest>=45:
+        return "recovery-unconfirmed", round(longest,1), connected_samples
+    return "no-qualifying-loss", round(longest,1), connected_samples

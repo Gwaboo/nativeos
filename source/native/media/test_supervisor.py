@@ -85,6 +85,31 @@ class WifiTest(unittest.TestCase):
         self.assertFalse(wifi_check.matches(screen,"Test"))
         self.assertFalse(wifi_check.matches(screen,"test."))
 
+    def observe(self, frames):
+        events = []
+        guest = Mock()
+        with patch.object(wifi_check,"join") as join, patch.object(wifi_check,"capture",side_effect=frames), \
+             patch.object(wifi_check,"matches",side_effect=lambda image,label,**kw:image==label), \
+             patch.object(wifi_check.time,"sleep"), patch.object(wifi_check.time,"monotonic",
+                     side_effect=[0]+[t for i in range(len(frames)) for t in (i,i+1)]+[len(frames)]):
+            result = wifi_check.observe(guest,events.append,("Lab",[]),len(frames))
+        join.assert_called_once()
+        guest.key.assert_not_called()
+        return events,result
+
+    def test_passive_recovery(self):
+        down = "QuZ waiting for network"
+        up = "WPA2 connected"
+        events,result = self.observe([down]*46+[up])
+        self.assertEqual(events,["connected","recovered"])
+        self.assertEqual(result,("recovered",45,1))
+        self.assertEqual(self.observe([up]*60)[1],("no-qualifying-loss",0,60))
+        self.assertEqual(self.observe([down]*46)[1][0],"recovery-unconfirmed")
+        for gap in (up,"unknown"):
+            events,result = self.observe([down]*30+[gap]+[down]*30+[up])
+            self.assertEqual(events,["connected"])
+            self.assertEqual(result[0],"no-qualifying-loss")
+
     def test_disconnect_required(self):
         events = []
         with patch.object(wifi_check,"join") as join, patch.object(wifi_check,"wait") as wait:

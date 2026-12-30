@@ -250,3 +250,25 @@ This verifies a supervisor-driven rejoin. It does not establish Internet
 access, automatic recovery after RF loss or AP identity. A rendered name
 cannot distinguish duplicate SSIDs. Missing firmware, incompatible guest
 drivers, a different layout or no matching prompt can prevent the test.
+
+### Passive recovery observation
+
+Use `--wifi-observe 120 --timeout 210` instead of `--wifi-reconnect` with
+the same dedicated PCI device and profile pipe. The observation interval
+starts after the first DHCP indication. Allow additional time for boot,
+the initial join and shutdown. The supervisor never requests a disconnect,
+changes the AP or enters credentials again. It watches Settings until the
+window ends or recovery is observed, then requests normal guest shutdown.
+
+A pass requires at least 45 seconds of consecutive recognized offline
+indications (Disconnected, QuZ reconnecting or QuZ waiting for network)
+followed by WPA2 connected. Unknown screens and sampling gaps longer than
+two seconds break continuity. The supervisor observes guest UI state.
+It cannot measure RF strength or establish the cause of a disconnect.
+
+Exit 0 means observed recovery. Exit 2 with state inconclusive means
+no qualifying loss or no confirmed recovery within the window. Exit 1
+indicates a failed test or deadline. Check the JSON observation field,
+loss_seconds (longest continuous span, or the recovered span on success),
+connected_samples and window_seconds (configured limit). A stable network
+cannot prove recovery. The default and explicit reconnect tests are unchanged.

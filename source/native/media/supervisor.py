@@ -66,7 +66,8 @@ def frame(g, name):
         return image.read(width*(height-64)*3)
 
 
-def exercise(g, save, scan, credentials):
+def exercise(g, save, scan, credentials, observe):
+    observation = None
     g.expect("Live starts in", 36)
     g.key("ret")
     g.desktop()
@@ -85,7 +86,9 @@ def exercise(g, save, scan, credentials):
         devices = g.call("query-pci")
         if not any(d["qdev_id"]=="test-radio" for bus in devices for d in bus["devices"]):
             raise RuntimeError("Assigned PCI function missing from guest")
-        if credentials:
+        if observe:
+            observation = wifi_check.observe(g,save,credentials,observe)
+        elif credentials:
             wifi_check.reconnect(g,save,credentials)
         else:
             g.key("r")
@@ -94,6 +97,7 @@ def exercise(g, save, scan, credentials):
             save("scan-captured")
     g.key("esc")
     g.shutdown()
+    return observation
 
 
 def timeout(*_):
@@ -106,7 +110,7 @@ def test(args):
     report = dict(state="running", stage="preflight", pci=args.wifi)
     def save(stage):
         report["stage"] = stage
-        if stage in ("connected","disconnected","reconnected"):
+        if stage in ("connected","disconnected","reconnected","recovered"):
             report.setdefault("wifi",[]).append(stage)
         tmp = out/"status.tmp"
         tmp.write_text(json.dumps(report)+"\n")
@@ -137,7 +141,7 @@ def test(args):
                 raise ValueError("ISO digest mismatch")
             if "," in str(root):
                 raise ValueError("QEMU drive paths cannot contain commas")
-            credentials = wifi_check.profile(sys.stdin.buffer) if args.wifi_reconnect else None
+            credentials = wifi_check.profile(sys.stdin.buffer) if args.wifi_reconnect or args.wifi_observe else None
             disk = root/"scratch.img"
             with disk.open("xb") as f:
                 f.truncate(192*MiB)
@@ -148,13 +152,16 @@ def test(args):
                     root,disk,"live",media,screens=out,accel=accel,wifi=args.wifi,
                     capture="ppm",log=log
                 ) as guest:
-                    exercise(guest,save,bool(args.wifi),credentials)
+                    result = exercise(guest,save,bool(args.wifi),credentials,args.wifi_observe)
+                    if result:
+                        report["observation"],report["loss_seconds"],report["connected_samples"] = result
+                        report["window_seconds"] = args.wifi_observe
             finally:
                 if (root/"live.log").exists():
                     (root/"live.log").replace(out/"serial.log")
             if digest(disk)!=initial:
                 raise RuntimeError("Live modified scratch storage")
-        report["state"]="passed"
+        report["state"]="inconclusive" if result and result[0]!="recovered" else "passed"
         save("shutdown")
     except (Exception,KeyboardInterrupt) as exc:
         report.update(state="failed", error=str(exc) or type(exc).__name__)
@@ -162,7 +169,7 @@ def test(args):
     finally:
         signal.alarm(0)
     print(json.dumps(report))
-    return int(report["state"]!="passed")
+    return {"passed":0,"failed":1,"inconclusive":2}[report["state"]]
 
 
 def main():
@@ -174,7 +181,10 @@ def main():
     run.add_argument("--sha256",required=True)
     run.add_argument("--accel",choices=["auto","tcg","kvm"],default="auto")
     run.add_argument("--wifi",metavar="PCI")
-    run.add_argument("--wifi-reconnect",action="store_true",
+    mode = run.add_mutually_exclusive_group()
+    mode.add_argument("--wifi-observe",type=int,metavar="SECONDS",
+                      help="Join once and watch for at least 45 seconds of link loss and automatic recovery")
+    mode.add_argument("--wifi-reconnect",action="store_true",
                      help="Test two WPA2 joins separated by a disconnect using a profile on stdin")
     run.add_argument("--timeout",type=int,default=110)
     run.add_argument("--out",type=Path,required=True)
@@ -184,8 +194,10 @@ def main():
     if args.action=="detect":
         print(json.dumps(inventory()))
     elif args.action=="test":
-        if args.wifi_reconnect and not args.wifi:
-            parser.error("--wifi-reconnect requires --wifi PCI")
+        if args.wifi_observe is not None and not 45<args.wifi_observe<args.timeout:
+            parser.error("Observation must exceed 45 seconds and fit within --timeout")
+        if (args.wifi_reconnect or args.wifi_observe) and not args.wifi:
+            parser.error("Wi-Fi checks require --wifi PCI")
         if not 1<=args.timeout<=600:
             parser.error("Timeout must be 1..600 seconds")
         return test(args)
