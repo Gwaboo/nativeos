@@ -2,10 +2,8 @@
 static Bounds level_bar(Bounds b,int row){
     return (Bounds){b.x+8,b.y+40+row*110,b.w-96,24};
 }
-static int level_hit(Bounds t,int x,int y){
-    return hit(x,y,t.x-7,t.y,t.w+15,t.h);
-}
 static int level_at(Bounds t,int x,int limit){
+    if(t.w<=0)return 0;
     return (clamp_value(x-t.x,0,t.w)*limit+t.w/2)/t.w;
 }
 static void paint_level(Bounds t,int value,int limit,unsigned ink){
@@ -32,4 +30,19 @@ static void draw_pointer_speed(Bounds b){
         if(i!=panel.pointer_step)dot(x,t.y+12,3,DESK_DIM);
         label(x-8,t.y+43,x+24,17,i==panel.pointer_step?BLUE:DESK_DIM,text);
     }
+}
+static void level_drag(int x,int release){
+    Bounds b=settings_body(desk.windows[APP_SETTINGS].b);
+    if(desk.section==SEC_MOUSE)pointer_step(level_at(level_bar(b,0),x,3));
+    if(desk.section==SEC_SOUND)sound_level(level_at(level_bar(b,sound_focus),x,100),release);
+    if(release)desk.drag=DRAG_NONE;
+}
+static int level_start(Bounds b,int row,int x,int y){
+    Bounds t=level_bar(b,row);
+    if(desk.section==SEC_MOUSE)t.h+=24; // Include the speed labels.
+    if(t.w<=0||!hit(x,y,t.x-7,t.y,t.w+15,t.h))return 0;
+    if(desk.section==SEC_SOUND)sound_focus=row;
+    desk.drag=DRAG_LEVEL;
+    level_drag(x,0);
+    return 1;
 }

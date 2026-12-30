@@ -22,7 +22,6 @@ static int settings_visible(int i){
 static Bounds settings_body(Bounds b){
     return (Bounds){b.x+SIDE+26,b.y+CONTENT_Y+88,b.w-SIDE-44,b.h-CONTENT_Y-118};
 }
-#include "levels.h"
 #include "sound.h"
 #include "wireless.h"
 static void settings_visit(int n,int history){
@@ -175,9 +174,7 @@ static void settings_click(Bounds b,int x,int y){
     if(desk.section==SEC_WIFI){wireless_click(body,x,y);return;}
     if(desk.section==SEC_SOUND){sound_click(body,x,y);return;}
     if(desk.section==SEC_MOUSE){
-        Bounds t=level_bar(body,0);
-        t.h+=24; // Include the four labels beneath the track.
-        if(level_hit(t,x,y)){desk.drag=DRAG_LEVEL;pointer_step(level_at(t,x,3));}
+        level_start(body,0,x,y);
         return;
     }
     for(int i=0;i<SETTING_ACTIONS;i++){

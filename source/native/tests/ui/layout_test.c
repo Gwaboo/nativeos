@@ -243,7 +243,11 @@ int main(void){
     assert(panel.pointer_step==3);
     for(int i=0;i<4;i++)settings_key(HID_LEFT,0);
     assert(!panel.pointer_step);
-    puts("PASS pointer speed click, drag, release and keyboard limits");
+    settings_click(audio,speed.x,speed.y+5);
+    assert(desk.drag==DRAG_LEVEL);
+    select_section(SEC_SYSTEM);
+    assert(!desk.drag&&!panel.pointer_step);
+    puts("PASS pointer speed click, drag, release, navigation cancel and keyboard limits");
     select_section(SEC_SOUND);
     sound.channels[0].count=2;sound.channels[1].count=1;
     Bounds track=level_bar(settings_body(audio),0);

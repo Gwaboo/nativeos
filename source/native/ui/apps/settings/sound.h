@@ -4,10 +4,7 @@
 static int sound_focus;
 static Button sound_pick(int i){return (Button){114,i*110,199};}
 static Button sound_mute(int i){return (Button){-112,i*110,112};}
-static void sound_drag(int x,int release){
-    Bounds b=settings_body(desk.windows[APP_SETTINGS].b);
-    Bounds t=level_bar(b,sound_focus);
-    unsigned level=level_at(t,x,100);
+static void sound_level(unsigned level,int release){
     if(level!=sound.channels[sound_focus].level){
         if(!sound_focus)sound_action(SOUND_VOLUME,sound_focus,level);
         else sound.channels[1].level=level;
@@ -17,6 +14,7 @@ static void sound_drag(int x,int release){
         else sound_action(SOUND_PREVIEW,0,0);
     }
 }
+#include "levels.h"
 static void sound_click(Bounds b,int x,int y){
     for(int i=0;i<2;i++){
         if(!sound.channels[i].count)continue;
@@ -26,14 +24,11 @@ static void sound_click(Bounds b,int x,int y){
         if(contains(button_rect(b,sound_mute(i)),x,y)){
             sound_focus=i;sound_action(SOUND_MUTE,i,0);return;
         }
-        Bounds t=level_bar(b,i);
-        if(level_hit(t,x,y)){
-            sound_focus=i;desk.drag=DRAG_LEVEL;sound_drag(x,0);return;
-        }
+        if(level_start(b,i,x,y))return;
     }
 }
 static void sound_key(int key,int mods){
-    if((key==HID_I||key==HID_O))sound_focus=key==HID_I;
+    if(key==HID_I||key==HID_O)sound_focus=key==HID_I;
     int i=sound_focus;
     if(!sound.channels[i].count)return;
     if(key==HID_LEFT||key==HID_RIGHT){
