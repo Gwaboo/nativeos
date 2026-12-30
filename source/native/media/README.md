@@ -215,4 +215,38 @@ Do not assign your management adapter. The device remains on vfio-pci.
 This mode checks QEMU PCI enumeration, requests a scan through Settings
 and saves settings.ppm and scan.ppm. The captures may contain nearby network
 names. Review them separately. Success does not certify radio initialization,
-association or DHCP. The supervisor supplies no passwords or firmware.
+association or DHCP. The scan-only mode supplies no passwords or firmware.
+
+### Opt-in Wi-Fi connection cycle
+
+Use a trusted ISO with compatible firmware and an authorized WPA2 Personal
+test network. Keep the display font from the matching source tree. Pass
+`--wifi-reconnect` alongside `--wifi PCI`. Feed two LF-terminated lines on
+standard input using a private pipe from your local profile provider. The
+first is the exact printable ASCII SSID (1–32 bytes, no surrounding spaces)
+and the second is the printable ASCII passphrase (8–63 bytes). Do not put
+passwords in commands, environment variables, traces or the checkout.
+
+```sh
+"$PROFILE_PROVIDER" | python3 media/supervisor.py test build/portable/NativeOS.iso \
+    --sha256 "$EXPECTED_SHA256" --wifi "$PCI_ADDRESS" --wifi-reconnect \
+    --timeout 180 --out run-02
+```
+
+Set PROFILE_PROVIDER to the path of your own executable. It must write only
+the two lines. Use a trusted host and QEMU with no input tracing. The test
+enters the passphrase twice through the guest keyboard. Wi-Fi screen checks
+use temporary PPM files removed after each read. The profile is never added
+to the ISO. Use a private RAM-backed output directory for sensitive runs.
+
+The supervisor checks the 1280×800 English Settings interface. It waits
+for a completed scan, compares the rendered network name and password
+prompt before typing, then requires the WPA2 connected indication shown
+after DHCP. It requests disconnection, waits for Disconnected and repeats
+the join in the same VM. Check for state passed and the ordered wifi array
+`["connected","disconnected","reconnected"]` in status.json.
+
+This verifies a supervisor-driven rejoin. It does not establish Internet
+access, automatic recovery after RF loss or AP identity. A rendered name
+cannot distinguish duplicate SSIDs. Missing firmware, incompatible guest
+drivers, a different layout or no matching prompt can prevent the test.

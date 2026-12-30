@@ -1,4 +1,5 @@
 """Linux host checks without a physical PCI device."""
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -6,6 +7,9 @@ import sys
 import tempfile
 import unittest
 
+from unittest.mock import Mock, patch
+
+import wifi_check
 from supervisor import radio
 
 
@@ -54,6 +58,45 @@ class SupervisorTest(unittest.TestCase):
         self.assertEqual(list(out.iterdir()),[out/"status.json"])
         self.assertNotEqual(subprocess.run(args,capture_output=True).returncode,0)
         self.assertEqual(image.read_bytes(),b"fixture")
+
+
+class WifiTest(unittest.TestCase):
+    def test_private_input(self):
+        name, keys = wifi_check.profile(io.BytesIO(b"Lab 5G\nTest123!\n"))
+        self.assertEqual(name,"Lab 5G")
+        self.assertEqual(keys,["shift-t","e","s","t","1","2","3","shift-1"])
+        for raw in (b"Lab\nabc\n",b"Lab\n12345678",b"Lab\n1234567\x1b\n",b" Lab\nTest123!\n"):
+            with self.assertRaises(ValueError):
+                wifi_check.profile(io.BytesIO(raw))
+
+    def test_exact_network_name(self):
+        metrics,ink = wifi_check.font()
+        screen = bytearray(1280*800*3)
+        pen = 0
+        for c in "Test.":
+            at,left,top,w,h,advance = metrics[ord(c)-32]
+            for i in range(w*h):
+                x = 264 + (pen+32)//64 + left + i%w
+                y = 209 + top + i//w
+                pos = (y*1280+x)*3
+                screen[pos] = max(screen[pos],18+221*ink[at+i]//255)
+            pen += advance
+        self.assertTrue(wifi_check.matches(screen,"Test."))
+        self.assertFalse(wifi_check.matches(screen,"Test"))
+        self.assertFalse(wifi_check.matches(screen,"test."))
+
+    def test_disconnect_required(self):
+        events = []
+        with patch.object(wifi_check,"join") as join, patch.object(wifi_check,"wait") as wait:
+            wait.side_effect = RuntimeError("Still connected")
+            with self.assertRaises(RuntimeError):
+                wifi_check.reconnect(Mock(),events.append,("Lab",[]))
+            self.assertEqual(events,["connected"])
+            self.assertEqual(join.call_count,1)
+            wait.side_effect = None
+            events.clear()
+            wifi_check.reconnect(Mock(),events.append,("Lab",[]))
+            self.assertEqual(events,["connected","disconnected","reconnected"])
 
 
 if __name__=="__main__":

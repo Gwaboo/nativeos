@@ -7,9 +7,11 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import sys
 import tempfile
 import time
 
+import wifi_check
 from guest import Guest, MiB, digest, ovmf, variables
 
 PCI = Path("/sys/bus/pci/devices")
@@ -64,7 +66,7 @@ def frame(g, name):
         return image.read(width*(height-64)*3)
 
 
-def exercise(g, save, scan):
+def exercise(g, save, scan, credentials):
     g.expect("Live starts in", 36)
     g.key("ret")
     g.desktop()
@@ -83,10 +85,13 @@ def exercise(g, save, scan):
         devices = g.call("query-pci")
         if not any(d["qdev_id"]=="test-radio" for bus in devices for d in bus["devices"]):
             raise RuntimeError("Assigned PCI function missing from guest")
-        g.key("r")
-        time.sleep(30)
-        g.screen("scan")
-        save("scan-captured")
+        if credentials:
+            wifi_check.reconnect(g,save,credentials)
+        else:
+            g.key("r")
+            time.sleep(30)
+            g.screen("scan")
+            save("scan-captured")
     g.key("esc")
     g.shutdown()
 
@@ -101,6 +106,8 @@ def test(args):
     report = dict(state="running", stage="preflight", pci=args.wifi)
     def save(stage):
         report["stage"] = stage
+        if stage in ("connected","disconnected","reconnected"):
+            report.setdefault("wifi",[]).append(stage)
         tmp = out/"status.tmp"
         tmp.write_text(json.dumps(report)+"\n")
         tmp.replace(out/"status.json")
@@ -130,6 +137,7 @@ def test(args):
                 raise ValueError("ISO digest mismatch")
             if "," in str(root):
                 raise ValueError("QEMU drive paths cannot contain commas")
+            credentials = wifi_check.profile(sys.stdin.buffer) if args.wifi_reconnect else None
             disk = root/"scratch.img"
             with disk.open("xb") as f:
                 f.truncate(192*MiB)
@@ -140,7 +148,7 @@ def test(args):
                     root,disk,"live",media,screens=out,accel=accel,wifi=args.wifi,
                     capture="ppm",log=log
                 ) as guest:
-                    exercise(guest,save,bool(args.wifi))
+                    exercise(guest,save,bool(args.wifi),credentials)
             finally:
                 if (root/"live.log").exists():
                     (root/"live.log").replace(out/"serial.log")
@@ -166,6 +174,8 @@ def main():
     run.add_argument("--sha256",required=True)
     run.add_argument("--accel",choices=["auto","tcg","kvm"],default="auto")
     run.add_argument("--wifi",metavar="PCI")
+    run.add_argument("--wifi-reconnect",action="store_true",
+                     help="Test two WPA2 joins separated by a disconnect using a profile on stdin")
     run.add_argument("--timeout",type=int,default=110)
     run.add_argument("--out",type=Path,required=True)
     for name in ("status","logs"):
@@ -174,6 +184,8 @@ def main():
     if args.action=="detect":
         print(json.dumps(inventory()))
     elif args.action=="test":
+        if args.wifi_reconnect and not args.wifi:
+            parser.error("--wifi-reconnect requires --wifi PCI")
         if not 1<=args.timeout<=600:
             parser.error("Timeout must be 1..600 seconds")
         return test(args)
