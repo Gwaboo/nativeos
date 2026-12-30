@@ -21,7 +21,7 @@ static int pages_add(uint64_t base,uint64_t n){
     managed+=end-first;available+=end-first;
     return 1;
 }
-static inline uint64_t pages_aligned(unsigned count,int dma32,unsigned align){
+static __attribute__((noinline)) uint64_t pages_aligned(unsigned count,int dma32,unsigned align){
     if(!align||(align&(align-1)))return 0;
     if(!count||count>available)return 0;
     unsigned slot=0;

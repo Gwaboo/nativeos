@@ -15,13 +15,14 @@ nx_enter_shared:
     movq %rsp,nx_host_rsp(%rip)
     cli
     movq %rsi,%rsp
-    movq %rdi,%r13
-    movq %rdx,%rdi
-    movq %rcx,%rsi
-    movq %r8,%rdx
-    movq %r9,%rcx
+    // NX64 takes no arguments. Preserve the zero-valued entry registers.
+    movq %rdi,%rax
+    xorl %edi,%edi
+    xorl %esi,%esi
+    xorl %edx,%edx
+    xorl %ecx,%ecx
     sti
-    call *%r13
+    call *%rax
     cli
     movq nx_host_rsp(%rip),%rsp
     popfq

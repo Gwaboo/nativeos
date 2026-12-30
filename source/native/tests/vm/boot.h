@@ -507,7 +507,7 @@ static void vm_elapsed_start(int target){
 static void vm_elapsed_install(void){
     vm_elapsed_start(GO_ELAPSED);
     if(foreground()!=APP_ELAPSED||elapsed.live!=1||elapsed.alarms!=1||
-       elapsed.slot[0].version||nx_windows[0].code)stop("VM built-in timer");
+       elapsed.slot[0].version||elapsed.slot[0].step!=native_app_step)stop("VM built-in timer");
     desktop_key(HID_F9,0);vm_elapsed_pump();
     if(shown(APP_ELAPSED)||elapsed.alarms!=1)stop("VM timer minimize");
     vm_elapsed_start(APP_STORE);
@@ -557,7 +557,7 @@ static void vm_sandbox_check(void){
 static void vm_elapsed_remove(void){
     vm_elapsed_pump();
     if(foreground()!=APP_ELAPSED2||elapsed.live!=2||elapsed.alarms!=2||
-       !nx_windows[1].code||elapsed_memory()!=NX_PAGES(NX_SMALL)*4096||
+       elapsed.slot[1].step==native_app_step||elapsed_memory()!=APP_PAGE||
        elapsed.slot[1].version!=2)stop("VM loaded timer");
     NativeInstance first=elapsed.slot[0].id,second=elapsed.slot[1].id;
     vm_elapsed_start(APP_STORE);
@@ -580,7 +580,7 @@ static void vm_elapsed_remove(void){
        timer_cancel(&elapsed.slot[1].alarm))stop("VM timer retirement");
     vm_elapsed_start(GO_ELAPSED);
     if(!elapsed.slot[0].id||elapsed.slot[0].id==first||elapsed.slot[0].version||
-       nx_windows[0].code)stop("VM timer reopen");
+       elapsed.slot[0].step!=native_app_step)stop("VM timer reopen");
     vm_sandbox_check();
     desktop_key(HID_W,MOD_CTRL);vm_elapsed_pump();
     if(elapsed.live||elapsed.ready||elapsed.alarms||desk.errors||desk.drops)

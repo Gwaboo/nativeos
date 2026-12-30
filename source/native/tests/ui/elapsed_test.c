@@ -35,21 +35,19 @@ static int store_action(unsigned i,unsigned op){
     return 1;
 }
 static uint8_t *code;
-static _Alignas(16) uint8_t window_state[2][APP_STATE];
-static uint8_t *elapsed_page(unsigned slot){
-    memset(window_state[slot],0,APP_STATE);
+static unsigned live_pages;
+static uint8_t *elapsed_page(void){
+    unsigned slot=live_pages&1;
+    assert(!(live_pages&(1u<<slot)));
+    live_pages|=1u<<slot;
     uint8_t *p=code+APP_PAGE*slot;
     assert(!mprotect(p,APP_PAGE,PROT_READ|PROT_WRITE));
     return p;
 }
-// Only the host fixture calls the sealed test pages directly.
-static unsigned page_calls[2];
-static int nx_window_call(unsigned slot,const NativeServices *api,NativeInstance self,
-                          const NativeEvent *event){
-    assert(slot<2);
-    page_calls[slot]++;
-    NativeAppStep *step=(NativeAppStep *)(uintptr_t)(code+APP_PAGE*slot);
-    return step(api,self,window_state[slot],event);
+static void pages_put(uintptr_t page){
+    unsigned slot=page==(uintptr_t)code?0:1;
+    assert(page==(uintptr_t)(code+APP_PAGE*slot)&&(live_pages&(1u<<slot)));
+    live_pages&=~(1u<<slot);
 }
 static unsigned irq;
 #define DISPLAY_WAKE() irq
@@ -180,7 +178,7 @@ static void test_windows(void){
     assert(apps[APP_ELAPSED].body(b)&&!recording->failed&&!strcmp(elapsed.frame[0].text,"0 s"));
     live_frames=0;body_row=0;
     assert(!elapsed.live&&!elapsed.ready&&!elapsed.alarms&&!timers.head);
-    assert(!page_calls[0]&&!page_calls[1]);
+    assert(!live_pages&&!elapsed_memory());
 }
 static void test_install(void){
     for(unsigned i=0;i<STORE_ROWS;i++)available_versions[i]=1;
@@ -197,14 +195,14 @@ static void test_install(void){
     for(int i=STORE_AUDIO;i<STORE_ROWS;i++)store_key(HID_DOWN,0);
     assert(!store_selected);store_key(HID_I,0);
     assert(installed[0]==1);store_snapshot();store_key(HID_ENTER,0);dispatch();
-    assert(page_calls[0]==1&&!page_calls[1]);
+    assert(live_pages==1&&elapsed_memory()==APP_PAGE&&(uintptr_t)elapsed.slot[0].step==(uintptr_t)code);
     assert(!strcmp(elapsed.label[0].text,"0 s"));
     available_versions[0]=2;
     nav_open(APP_STORE);store_snapshot();
     Bounds b=desk.windows[APP_STORE].b,r=store_button(b,0,1);
     store_click(b,r.x+1,r.y+1);
     assert(installed[0]==2);store_snapshot();store_key(HID_ENTER,0);dispatch();
-    assert(page_calls[0]==1&&page_calls[1]==1);
+    assert(live_pages==3&&elapsed_memory()==2*APP_PAGE&&elapsed.slot[0].step!=elapsed.slot[1].step);
     assert(!strcmp(elapsed.label[1].text,"0 sec"));
     nav_open(APP_STORE);store_snapshot();store_key(HID_DELETE,0);
     memset(source,0,sizeof source);
@@ -215,10 +213,10 @@ static void test_install(void){
     assert(!strcmp(elapsed.label[0].text,"1 s")&&!strcmp(elapsed.label[1].text,"1 sec"));
     assert(elapsed.slot[0].version==1&&elapsed.slot[1].version==2);
     elapsed_quiesce();
-    assert(page_calls[0]==3&&page_calls[1]==3); // Open, timer and close per version.
+    assert(!live_pages&&!elapsed_memory());
     assert(!elapsed.live&&!elapsed.ready&&!elapsed.alarms&&!timers.head);
     bad=1;installed[0]=2;launch(GO_ELAPSED);
-    assert(!elapsed.live&&!elapsed.ready&&!strcmp(elapsed.label[0].text,"Package rejected"));
+    assert(!live_pages&&!elapsed.live&&!elapsed.ready&&!strcmp(elapsed.label[0].text,"Package rejected"));
     win_action(APP_ELAPSED,WIN_CLOSE);
     nav_open(APP_STORE);store_snapshot();store_key(HID_DOWN,0);store_key(HID_I,0);
     assert(installed[1]);store_snapshot();store_key(HID_ENTER,0);

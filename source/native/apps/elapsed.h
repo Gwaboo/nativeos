@@ -6,13 +6,20 @@
 #include "../design/elapsed.c"
 enum { ELAPSED_SLOTS=2 };
 #ifndef PANEL_TEST
-#include "x64/window.h"
+#include "core/memory/identity.h"
+#include "core/memory/pages.h"
+static uint8_t *elapsed_page(void){
+    uint64_t page=pages_get(1,0);
+    if(page&&!identity_code(identity_root,page,APP_PAGE)){pages_put(page);return NULL;}
+    return (uint8_t *)(uintptr_t)page;
+}
 #endif
 typedef struct {
     NativeTimer alarm;
     NativeInstance id;
     uint64_t grants;
     unsigned event,opened,version,armed;
+    NativeAppStep *step;
     _Alignas(16) unsigned char state[APP_STATE];
 } ElapsedSlot;
 typedef struct {
@@ -25,6 +32,11 @@ static struct {
     uint64_t generation[ELAPSED_SLOTS],worst_late,worst_step,skipped;
     unsigned next,ready,live,alarms;
 } elapsed;
+static unsigned elapsed_memory(void){
+    unsigned bytes=0;
+    for(unsigned i=0;i<ELAPSED_SLOTS;i++)if(elapsed.slot[i].version)bytes+=APP_PAGE;
+    return bytes;
+}
 static void elapsed_post(ElapsedSlot *s,unsigned event){
     s->event=event;
     elapsed.ready|=1u<<(s-elapsed.slot);
@@ -72,26 +84,26 @@ static void elapsed_open(unsigned i){
     }
     unsigned version=store_installed(0);
     const NativeAppInfo *metadata=&native_app_info;
+    NativeAppStep *step=native_app_step;
     AppImage image;
     if(version){
         unsigned n=0;
         const uint8_t *bytes=store_payload(0,&n);
-        uint8_t *page=elapsed_page(i);
+        uint8_t *page=elapsed_page();
         if(!page||!app_load(bytes,n,version,page,&image)){
-#ifndef PANEL_TEST
-            if(page)nx_release(nx_windows+i);
-#endif
+            if(page)pages_put((uintptr_t)page);
             copy_text(label->text,sizeof label->text,page?"Package rejected":"Code page unavailable");
             return;
         }
-        // app_load validated the installed metadata before copying code.
+        // Only the exact pinned, relocation-free callback can reach this slot.
+        step=(NativeAppStep *)(uintptr_t)page;
         metadata=&image.info;
     }else if(!app_compatible(metadata)){
         copy_text(label->text,sizeof label->text,"Unsupported ABI");
         return;
     }
     *s=(ElapsedSlot){.alarm={.fire=elapsed_fire},.id=(++elapsed.generation[i]<<8)|(i+1),
-                     .grants=metadata->required,.version=version};
+                     .grants=metadata->required,.version=version,.step=step};
     label->version=version;
     elapsed.live++;
     elapsed_post(s,N_OPEN);
@@ -110,9 +122,7 @@ static void elapsed_release(unsigned i){
     ElapsedSlot *s=elapsed.slot+i;
     elapsed_disarm(s);
     elapsed.ready&=~(1u<<i);
-#ifndef PANEL_TEST
-    if(s->version)nx_release(nx_windows+i);
-#endif
+    if(s->version)pages_put((uintptr_t)s->step);
     *s=(ElapsedSlot){0};
     elapsed.live--;
 }
@@ -139,8 +149,7 @@ static void elapsed_dispatch(void){
     int rc=N_OK;
     if(event!=N_CLOSE||s->opened){
         elapsed.caller=s;
-        if(s->version)rc=nx_window_call(i,&api,s->id,&e);
-        else rc=native_app_step(&api,s->id,s->state,&e);
+        rc=s->step(&api,s->id,s->state,&e);
         elapsed.caller=NULL;
         s->opened=1;
     }

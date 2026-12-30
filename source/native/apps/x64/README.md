@@ -21,24 +21,24 @@ The application loader has no path for general ELF, PE or kernel modules. Its en
 
 All four CPUs use the same identity map after startup. Native admits conventional write-back memory to the page allocator. It keeps firmware reservations and GPU apertures separate. On machines with verified memory types, the boot CPU can combine contiguous, identically mapped RAM into 2 MiB or 1 GiB pages before waking workers.
 
-TinyCC emits relocatable NX64 images. The loader resolves their pointers once in allocated RAM. Store windows already use position-independent code. Both use [the shared call path](transition.S) with a private stack, no CR3 switch and no explicit page invalidation. A driver's scratch page follows its data.
+TinyCC emits relocatable NX64 images. The loader resolves their pointers once in allocated RAM. NX64 programs and drivers use [a private stack](transition.S). The pinned Store timer uses the same typed C callback, foreground stack and instance state as the built-in timer. Neither path switches CR3 or invalidates pages. A driver's scratch page follows its data.
 
 Native accepts only relocatable NXR1 payloads. Rebuild older programs and drivers from source in Notepad. Boot makes all eligible conventional RAM available to the allocator, including the 196 KiB formerly reserved for fixed-address images.
 
 | Shared map allocation | Small Store window | Local program |
 | --- | ---: | ---: |
 | Code | 1 | 16 |
-| Data | 1 | 16 |
-| Stack | 1 | 16 |
-| Total at 4 KiB per page | 12 KiB | 192 KiB |
+| Data | 0 | 16 |
+| Stack | 0 | 16 |
+| Total at 4 KiB per page | 4 KiB | 192 KiB |
 
 These are allocations while running. Shared runtime code, descriptors, compiler memory, temporary file buffers and UI state are additional. Close cancels the alarm and returns the pages. No EFI executable pages are reserved for downloaded programs.
 
-Applications and installed drivers use the same ring-0 runtime. The [runtime](runtime.h) calls the image through [transition.S](transition.S) on core 0 with interrupts enabled. There is no user-mode transition, time slice, execution budget or fault recovery. A long-running or faulty image runs until it returns and can stop or corrupt the machine, like any ring-0 kernel code.
+NX64 applications and installed drivers use the same ring-0 runtime. The [runtime](runtime.h) calls the image through [transition.S](transition.S) on core 0 with interrupts enabled. There is no user-mode transition, time slice, execution budget or fault recovery. A long-running or faulty image runs until it returns and can stop or corrupt the machine, like any ring-0 kernel code.
 
 ## Mailboxes and replies
 
-The host uses mailbox offsets within the allocation, never app-controlled pointers, and checks the reply after the image returns. [Installed Elapsed](window.h) receives the host's checked text and alarm callbacks in the ABI 1.0 mailbox. [Local windows](local.h) publish printable text, progress, an optional alarm and eight state words through the NW1 mailbox. Their input events come from the existing local window queue. The first event runs in the launching task; later events use the same key FIFO, alarm, render snapshot and close path as the interpreter.
+The host uses mailbox offsets within the allocation, never app-controlled pointers, and checks the reply after the image returns. [Installed Elapsed](../elapsed.h) receives checked text and alarm callbacks through the ABI 1.0 service table. [Local windows](local.h) publish printable text, progress, an optional alarm and eight state words through the NW1 mailbox. Their input events come from the existing local window queue. The first event runs in the launching task; later events use the same key FIFO, alarm, render snapshot and close path as the interpreter.
 
 ## Test the boundary
 
