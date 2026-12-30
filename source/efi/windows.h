@@ -1,3 +1,4 @@
+// Shared by the Dell menu and recovery image. Recovery reports discovery progress.
 #include <efi.h>
 #include <efilib.h>
 #include <efigpt.h>
@@ -8,7 +9,7 @@ static void heading(CHAR16 *title) {
     color(EFI_LIGHTGRAY);
     out->ClearScreen(out);
     color(EFI_LIGHTCYAN);
-    Print(L"\r\n  DELL  /  3050                                    OPTIPLEX LAB\r\n");
+    Print(recovery?L"\r\n  DELL  /  3050                                    OPTIPLEX LAB\r\n":L"\r\n  ///  NATIVE\r\n");
     color(EFI_DARKGRAY);
     Print(L"  ------------------------------------------------------------\r\n");
     color(EFI_WHITE);
@@ -36,7 +37,7 @@ static UINTN handles(EFI_GUID *g,EFI_HANDLE **list) {
     return n;
 }
 static void windows(void) {
-    heading(L"Windows Boot Manager");
+    if(recovery)heading(L"Windows Boot Manager");
     CHAR16 *path=L"\\EFI\\Microsoft\\Boot\\bootmgfw.efi";
     EFI_HANDLE *all=NULL,match=NULL,child=NULL;
     // A one-time USB boot may skip connecting internal storage during POST.
@@ -50,7 +51,7 @@ static void windows(void) {
     }
     if (all) FreePool(all);
     n=handles(&FileSystemProtocol,&all);
-    Print(L"  Filesystems found           %d\r\n",n);
+    if(recovery)Print(L"  Filesystems found           %d\r\n",n);
     UINTN count=0;
     for (UINTN i=0;i<n;i++) {
         EFI_BLOCK_IO *io=NULL;
@@ -84,9 +85,11 @@ static void windows(void) {
         out->ClearScreen(out);
         st=BS->StartImage(child,NULL,NULL);
     } else if (child) BS->UnloadImage(child);
+    if(!recovery)heading(L"Windows Boot Manager");
     Print(L"  Windows loader returned (%r).\r\n",st);
     goto advice;
 missing:
+    if(!recovery)heading(L"Windows Boot Manager");
     Print(L"  No unique Windows loader found on a fixed EFI partition.\r\n");
 advice:
     Print(L"  Use F12 > Windows NVMe or Windows Boot Manager.\r\n");

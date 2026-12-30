@@ -32,18 +32,9 @@ grep -q 'No catalogue' storeout
 if client -i good lab@192.0.2.2 'store remove ../file' >storeout; then exit 1; else test "$?" = 127; fi
 echo 'PASS Store SSH listing, unavailable package and invalid command handling'
 client -i good lab@192.0.2.2 fs | grep 'Native.efi 268928 bytes CRC32 dd76d266'
-for pair in 'other lab' 'good wrong';do
- read -r id user <<< "$pair"
- if client -i "$id" "$user@192.0.2.2" status 2>err;then echo "unexpected access";exit 1;fi
- grep -i 'Permission denied' err
-done
-printf 'help\nnet\nidentify\nclear\nexit\n' | client -i good lab@192.0.2.2 > out
-cat out
-grep -q 'Goodbye' out
+check_console
 grep -q 'NativeOS .*type help' out
 ! grep -Eq 'OptiPlex|Dell' out || exit 1
-if client -i good lab@192.0.2.2 invalid; then exit 1; else test "$?" = 127;fi
-for i in {1..5};do client -i good lab@192.0.2.2 net | grep -q 'RTL8168H';done
 client -i good lab@192.0.2.2 fs | grep -F 'NVMe | /workspace | offline'
 if client -i good lab@192.0.2.2 write test demo;then exit 1;fi
 # Updates return only the verified variable. A separate live query still

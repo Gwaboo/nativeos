@@ -1,4 +1,5 @@
-#include "windows.h"
+enum { recovery=0 };
+#include "../efi/windows.h"
 #include "../display/gop.h"
 #include "../display/span.h"
 #include "../display/metrics.h"

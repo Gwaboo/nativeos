@@ -122,16 +122,7 @@ for label, path in [('Workspace','data.img'),('EFI','esp.img')]:
     assert expected in open('fsinfo').read(), expected
     print(expected)
 PYTEST
-for pair in 'other lab' 'good wrong';do
- read -r id user <<< "$pair"
- if client -i "$id" "$user@192.0.2.2" status 2>err;then echo "unexpected access";exit 1;fi
- grep -i 'Permission denied' err
-done
-printf 'help\nnet\nidentify\nclear\nexit\n' | client -i good lab@192.0.2.2 > out
-cat out
-grep -q 'Goodbye' out
-if client -i good lab@192.0.2.2 invalid; then exit 1; else test "$?" = 127;fi
-for i in {1..5};do client -i good lab@192.0.2.2 net | grep -q 'RTL8168H';done
+check_console
 
 client -i good lab@192.0.2.2 'ls /' | grep workspace
 client -i good lab@192.0.2.2 'ls /' | grep usb2
