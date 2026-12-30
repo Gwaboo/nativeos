@@ -60,6 +60,7 @@ static int sta_context(unsigned aid){
     }
     return iwl_runtime_cmd(0x28,c,sizeof c);
 }
+static UINT64 iwl_tx_limit(void){return channel_deadline(ticks(),ticks_ms(750));}
 static void sta_tx_done(const UINT8 *p){
     // Legacy TX_RSP v3, one non-aggregated frame. The scheduler's SSN
     // after the 4-byte status is the first TFD still owned by the device.
@@ -68,6 +69,7 @@ static void sta_tx_done(const UINT8 *p){
     if(((wifi.seq-sta.done)&255)>=count)return;
     if(channel_retire_n(&iwl_tx,channel_ticket(&iwl_tx),count)){
         sta.done+=count;sta.tx_result=u16le(p+44);
+        if(channel_live(&iwl_tx))channel_arm(&iwl_tx,iwl_tx_limit());
     }
 }
 // Each posted descriptor owns a page until its completion notification.
@@ -76,6 +78,10 @@ static int sta_tx(unsigned type,const UINT8 *dest,const UINT8 *body,unsigned len
     if(!wifi.owned||!len||len>2000||!channel_live(&iwl_rx)||
        channel_pending(&iwl_tx)>=STA_SLOTS||!iwl_radio_on())return 0;
     if(!channel_enqueue(&iwl_tx))return 0;
+    if(channel_pending(&iwl_tx)==1){
+        channel_arm(&iwl_tx,iwl_tx_limit());
+        if(tick_before(iwl_tx.end,wifi.next))wifi.next=iwl_tx.end;
+    }
     unsigned idx=sta.sent&255,slot=idx%STA_SLOTS;
     UINT8 *cmd=wifi.dma+4096*(IWL_FRAMES+slot);
     UINT16 *bc=(void *)(wifi.dma+4096*IWL_BC+1024*STA_TXQ);
@@ -95,7 +101,7 @@ static int sta_tx(unsigned type,const UINT8 *dest,const UINT8 *body,unsigned len
 }
 static void sta_exchange(void){
     WlanEntry *a=&sta.ap;
-    sta.attempt++;sta.deadline=ticks()+ticks_ms(500);
+    sta.attempt++;sta.deadline=channel_deadline(ticks(),ticks_ms(500));
     if(sta.phase==STA_AUTH){
         wifi.status="Authenticating station";
         const UINT8 auth[6]={0,0,1};
@@ -161,7 +167,7 @@ static void sta_frame(const UINT8 *f,unsigned len){
         UINT8 multicast[12]={1,0,0,1};
         cp(multicast+4,sta.ap.ap,6);
         if(!iwl_runtime_cmd(0xd0,multicast,12)){sta_stop("Wi-Fi / group setup failed");return;}
-        sta.phase=STA_KEYS;sta.deadline=ticks()+hz*4;wifi.status="Waiting for WPA2";
+        sta.phase=STA_KEYS;sta.deadline=channel_deadline(ticks(),hz*4);wifi.status="Waiting for WPA2";
         return;
     }
     if(sta.phase>=STA_KEYS&&(f[0]==8||f[0]==0x88)&&(f[1]&3)==2){

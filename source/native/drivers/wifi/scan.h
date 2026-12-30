@@ -54,7 +54,7 @@ static void iwl_scan_start(void){
     wifi.status="Scan request failed";
     if(!iwl_runtime_cmd(0x10d,request,sizeof request))return;
     zero((UINT8 *)&wlan,sizeof wlan);
-    wifi.scanning=1;wifi.scan_end=ticks()+hz*10;
+    wifi.scanning=1;wifi.next=ticks();wifi.scan_end=channel_deadline(wifi.next,hz*10);
     wifi.status="Listening for networks";
 }
 static void iwl_beacon(const UINT8 *p,unsigned n){
@@ -99,6 +99,18 @@ static void iwl_beacon(const UINT8 *p,unsigned n){
         wlan.list[wlan.count++]=a;
     }
 }
+// Both radios wake on MSI, a pending TX watchdog or a station deadline.
+static UINT64 station_wake(UINT64 now,const EngineChannel *tx){
+    Engine e={now,INT64_MAX};
+    channel_due(tx,&e);
+    if(sta.phase==STA_UP){
+        UINT64 seconds=sta.ip.lease;
+        if(seconds>INT64_MAX/hz)seconds=INT64_MAX/hz;
+        engine_due(&e,channel_deadline(sta.expiry,seconds*hz));
+    }else if(sta.phase==STA_DHCP)engine_due(&e,sta.ip.deadline);
+    else engine_due(&e,sta.phase>=STA_AUTH?sta.deadline:wifi.scan_end);
+    return now+e.delay;
+}
 static UINT64 wifi_delay(UINT64 now,UINT64 delay){
     if(!wifi.scanning)return delay;
     if(wifi.deferred||wifi.seen!=wifi_irqs||!tick_before(now,wifi.next))return 0;
@@ -119,7 +131,7 @@ static inline const UINT8 *wifi_take(int control){
 }
 static void wifi_drain(UINT64 now,int control){
     if(!wifi.scanning||wifi_delay(now,1))return;
-    wifi.seen=wifi_irqs;wifi.next=now+ticks_ms(20);
+    wifi.seen=wifi_irqs;wifi.next=now;
     unsigned budget=32;
     while(budget){
         const UINT8 *p=wifi_take(control);
@@ -142,17 +154,22 @@ static void wifi_drain(UINT64 now,int control){
             sta_stop(wifi.scan_status==1?"Scan complete":"Scan stopped");return;
         }
     }
-    if(!budget)wifi.next=now;
-    if(!control)return;
-    if((wifi.csr&0x22000000)||!channel_live(&iwl_rx))sta_stop("Radio / device error");
-    else if(!iwl_radio_on())sta_stop("Radio unavailable");
-    else if(sta.phase>=STA_AUTH){
-        if(sta.phase>=STA_DHCP){sta_tick();return;}
-        if(ticks()<sta.deadline)return;
-        if(sta.phase<STA_KEYS&&sta.attempt<3)sta_exchange();
-        else sta_stop(sta.phase==STA_AUTH?"Authentication timeout":
-                      sta.phase==STA_ASSOC?"Association timeout":"WPA2 timeout");
-    }else if(ticks()>=wifi.scan_end)sta_stop("Scan timed out");
+    if(!budget||wifi.deferred)return;
+    if(control){
+        now=ticks();
+        if((wifi.csr&0x22000000)||!channel_live(&iwl_rx))sta_stop("Radio / device error");
+        else if(!iwl_radio_on())sta_stop("Radio unavailable");
+        else if(channel_expired(&iwl_tx,now))sta_stop("Wi-Fi / TX timeout");
+        else if(sta.phase>=STA_DHCP)sta_tick();
+        else if(sta.phase>=STA_AUTH){
+            if(!tick_before(now,sta.deadline)){
+                if(sta.phase<STA_KEYS&&sta.attempt<3)sta_exchange();
+                else sta_stop(sta.phase==STA_AUTH?"Authentication timeout":
+                              sta.phase==STA_ASSOC?"Association timeout":"WPA2 timeout");
+            }
+        }else if(!tick_before(now,wifi.scan_end))sta_stop("Scan timed out");
+    }
+    if(wifi.scanning)wifi.next=station_wake(now,&iwl_tx);
 }
 static void wifi_service(void){
     if(wifi.scanning)wifi_drain(ticks(),1);

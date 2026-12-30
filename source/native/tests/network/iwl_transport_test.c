@@ -16,6 +16,22 @@ int main(void){
     static UINT8 dma[4096*IWL_DMA_PAGES] __attribute__((aligned(4096)));
     static UINT8 bytes[IWL_TRANSFER];
     hz=1000000000;
+    // A quiet link has no periodic wake. IRQs and earlier deadlines win.
+    UINT64 now=UINT64_MAX-hz;
+    wifi.scanning=1;sta.phase=STA_UP;sta.expiry=now;sta.ip.lease=60;
+    wifi.next=station_wake(now,&iwl_tx);
+    assert(wifi_delay(now,90*hz)==60*hz);
+    wifi_irqs++;assert(!wifi_delay(now,hz));wifi.seen=wifi_irqs;
+    assert(channel_begin(&iwl_tx,now+500));
+    assert(station_wake(now,&iwl_tx)==now+500);
+    channel_quiesce(&iwl_tx);
+    sta.phase=STA_DHCP;sta.ip.deadline=now+300;
+    assert(station_wake(now,&iwl_tx)==now+300);
+    sta.phase=STA_AUTH;sta.deadline=now+200;
+    assert(station_wake(now,&iwl_tx)==now+200);
+    sta.phase=STA_FIND;wifi.scan_end=now+100;
+    assert(station_wake(now,&iwl_tx)==now+100);
+    wifi.scanning=0;sta.phase=STA_IDLE;wifi.next=0;
     // Parked startup is exclusive even before the first DMA allocation.
     assert(!radio_busy()&&radio_idle(NULL));
     io_lock(&radio_control);
@@ -183,6 +199,7 @@ int main(void){
     sta.sent=sta.done=255;
     for(unsigned i=0;i<STA_SLOTS;i++)assert(sta_tx(0,radio,bytes,4));
     assert(!sta_tx(0,radio,bytes,4)&&channel_pending(&iwl_tx)==STA_SLOTS);
+    assert(iwl_tx.end&&channel_expired(&iwl_tx,iwl_tx.end));
     // One wrong sequence, one valid station TX completion and its duplicate
     // precede the command reply on the same receive page.
     memset(reply+64,0,256);

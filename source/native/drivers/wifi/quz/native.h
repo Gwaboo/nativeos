@@ -186,12 +186,5 @@ static void quz_service(void){
     sta_tick();
     if(!wifi.scanning)return;
     UINT64 now=ticks();
-    Engine e={now,INT64_MAX};
-    channel_due(quz_channels+Q_TX,&e);
-    if(sta.phase==STA_UP){
-        UINT64 seconds=sta.ip.lease;
-        if(seconds>INT64_MAX/hz)seconds=INT64_MAX/hz;
-        engine_due(&e,channel_deadline(sta.expiry,seconds*hz));
-    }else engine_due(&e,sta.ip.deadline);
-    wifi.next=quz.kick?now:now+e.delay;
+    wifi.next=quz.kick?now:station_wake(now,quz_channels+Q_TX);
 }
