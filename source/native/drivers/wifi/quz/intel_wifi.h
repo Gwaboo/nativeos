@@ -5,15 +5,16 @@
 
 #include <stdbool.h>
 // Linux v6.12 iwlwifi: iwl-csr.h, iwl-config.h, pcie/drv.c and cfg/22000.c.
-static const unsigned control = 0x24, revision = 0x28, radio = 0x9c;
+enum { control = 0x24 };
 // iwlwifi v6.12 fw/file.h, pcie/ctxt-info.c. Offsets refer to the immutable TLV image.
 #include "channels.h"
+enum { QUZ_SECTIONS = 20 };
 typedef struct Firmware
 {
     struct Section
     {
         uint32_t offset, size;
-    } sections[3][64];
+    } sections[3][QUZ_SECTIONS];
     unsigned count[3];
 } Firmware;
 static inline uint32_t little32(const uint8_t *p)
@@ -64,7 +65,7 @@ static inline bool parse_firmware(const uint8_t *data, size_t size, Firmware *ou
             }
             else
             {
-                if (parsed.count[group] >= 64)
+                if (parsed.count[group] >= QUZ_SECTIONS)
                     return false;
                 parsed.sections[group][parsed.count[group]++] = (struct Section){(uint32_t)(pos + 4), len - 4};
                 totals[group] += len - 4;

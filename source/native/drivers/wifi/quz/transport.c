@@ -58,8 +58,6 @@ static bool finish(unsigned id){
     return channel_retire(quz_channels+id,tickets[id]);
 }
 static BootResult rx;
-static Catalog catalog;
-static Network choice;
 static Client client;
 static uint8_t reply[1514];
 static unsigned bytes;
@@ -114,7 +112,6 @@ static const char *next_event(uint8_t *mem,uint64_t bus,BootResult *r,uint64_t e
         uint32_t cause=reg32(8);
         if(cause==~0u||(cause&0x220000c0))return "DEVICE_ERROR";
         acknowledge(cause);
-        r->interrupts|=cause;
     }
     return drain_rx(mem,bus,r);
 }
@@ -267,7 +264,6 @@ static const char *scan(uint8_t *mem, uint64_t bus, BootResult *r)
             return "SCAN_TIMEOUT";
         if (idx == 4 && !r->retry)
         {
-            r->firstPass = r->announcements;
             if (r->targetSize && !r->seen)
             {
                 r->retry = true;
@@ -335,7 +331,6 @@ int quz_close(void){
     bool ok=!claimed||stop();
     claimed=false;
     erase(&client,sizeof client);
-    erase(&choice,sizeof choice);
     erase(&rx,sizeof rx);
     erase(reply,sizeof reply);
     bytes=0;
@@ -347,24 +342,22 @@ const char *quz_start(volatile uint8_t *regs,uint8_t *dma,const uint8_t *image,
     if(!parse_firmware(image,QUZ_BYTES,&fw)||!prepare(dma,(uintptr_t)(dma),image,&fw))
         return "Invalid QuZ firmware";
     base=regs;
-    rx=(BootResult){0};catalog=(Catalog){0};choice=(Network){0};client=(Client){0};
-    rx.catalog=&catalog;
+    rx=(BootResult){0};client=(Client){0};
     if(n){
         if(!ssid||n>32)return "Invalid SSID";
-        memcpy(choice.ssid,ssid,n);
-        choice.length=n;rx.target=choice.ssid;rx.targetSize=n;
+        memcpy(rx.target,ssid,n);rx.targetSize=n;
         if(pmk){
             if(!quz_seed(client.snonce))return "No entropy";
             memcpy(client.pmk,pmk,32);
-            rx.client=&client;rx.choice=&choice;
+            rx.client=&client;
         }
     }
     if(!claim())return "Radio busy";
     claimed=true;
     const char *status=start(dma,(uintptr_t)(dma),&rx);
-    for(unsigned i=0;i<catalog.count;i++){
-        const Network a=catalog.entries[i];
-        quz_found(a.ssid,a.length,a.channel,a.privacy,personal(&a));
+    for(unsigned i=0;i<rx.catalog.count;i++){
+        const ScanEntry *a=rx.catalog.entries+i;
+        quz_found(a->ssid,a->length,a->channel,a->privacy,a->personal);
     }
     return status;
 }

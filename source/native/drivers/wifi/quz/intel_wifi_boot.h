@@ -78,41 +78,36 @@ static inline bool personal(const Network *self)
     return self->length && self->privacy && self->psk && self->ccmp && self->groupCcmp && !self->pmfRequired;
 }
 
-typedef struct Catalog
+// Keep full association data only for the selected peer.
+typedef struct {
+    uint8_t ssid[32],length,channel,energy;
+    bool privacy,personal;
+} ScanEntry;
+typedef struct {ScanEntry entries[64];unsigned count;} Catalog;
+static inline void add(Catalog *list,const Network *ap)
 {
-    Network entries[64];
-    unsigned count;
-} Catalog;
-static inline void add(Catalog *self, Network ap)
-{
-    if (!ap.length || ap.length > 32 || !ap.interval)
-        return;
-    unsigned i = 0;
-    for (; i < self->count; ++i)
-    {
-        Network old = self->entries[i];
-        if (old.length == ap.length && equal(old.ssid, ap.ssid, ap.length) &&
-            (old.channel > 14) == (ap.channel > 14) && personal(&old) == personal(&ap))
-        {
-            if (old.energy && (!ap.energy || ap.energy >= old.energy))
-                return;
-            break;
-        }
+    if(!ap->length||ap->length>32||!ap->interval)return;
+    bool join=personal(ap);
+    unsigned i=0;
+    for(;i<list->count;i++){
+        ScanEntry *old=list->entries+i;
+        if(old->length!=ap->length||old->personal!=join||
+           (old->channel>14)!=(ap->channel>14)||!equal(old->ssid,ap->ssid,ap->length))continue;
+        if(old->energy&&(!ap->energy||ap->energy>=old->energy))return;
+        break;
     }
-    if (i == 64)
-        return;
-    if (i == self->count)
-        ++self->count;
-    self->entries[i] = ap;
-    while (i)
-    {
-        Network prev = self->entries[i - 1];
-        if (personal(&prev) != personal(&ap) ? personal(&prev) :
-            !ap.energy || (prev.energy && prev.energy <= ap.energy))
-            break;
-        self->entries[i--] = prev;
-        self->entries[i] = ap;
+    if(i>=64)return;
+    if(i==list->count)list->count++;
+    while(i){
+        ScanEntry *prev=list->entries+i-1;
+        if(prev->personal!=join?prev->personal:
+           !ap->energy||(prev->energy&&prev->energy<=ap->energy))break;
+        list->entries[i--]=*prev;
     }
+    ScanEntry entry={.length=ap->length,.channel=ap->channel,.energy=ap->energy,
+                     .personal=join,.privacy=ap->privacy};
+    memcpy(entry.ssid,ap->ssid,sizeof entry.ssid);
+    list->entries[i]=entry;
 }
 
 // IEEE 802.11 RSN IE (48). Accept only the IEEE OUI for CCMP-128, PSK and SAE.
@@ -221,106 +216,48 @@ static inline bool parse_network(const uint8_t *desc, size_t bytes, Network *out
 
 typedef struct BootResult
 {
-    const char *stage;
-    uint32_t interrupts, closed, received, status, major, minor;
-    bool retained;
-    unsigned packets, announcements;
-    unsigned submitted, replies, nvm, tx, rx, channels, found, scanStatus;
+    uint32_t closed, received, status, major, minor;
+    unsigned submitted, replies, tx, rx, channels, scanStatus;
     uint8_t allowed[47];
-    uint64_t probeMask, heard;
-    unsigned rx24, rx5, probeResponses, rejected, firstPass;
+    uint64_t probeMask;
     bool retry, directed;
     bool initialized, scanning;
-    const uint8_t *target;
+    uint8_t target[32];
     size_t targetSize;
     uint8_t local[6];
-    bool seen, selected, truncated;
+    bool seen, selected;
     Network peer;
-    unsigned stationStatus, bindingStatus;
+    unsigned stationStatus;
     unsigned queue, next, sent, aid;
-    unsigned txStatus[2], apStatus[2];
     bool session, txDone, answered, accepted;
-    Catalog *catalog;
-    const Network *choice;
+    Catalog catalog;
     Client *client;
-    unsigned dataQueue, dataNext, keyStep, keyTx[2], keysSet;
+    unsigned dataQueue, dataNext, keyStep, keysSet;
     bool keyPending;
     struct { uint64_t pn[2][16]; bool bound,pending; } link;
 
     unsigned recycled;
     uint64_t completed[8];
-    Network networks[16];
 } BootResult;
-static inline void record(BootResult *self, Network network, const uint8_t *rsnIe )
+static inline void record(BootResult *r,const Network *ap,const uint8_t *rsn)
 {
-    ++self->announcements;
-    if (network.channel <= 14)
-        ++self->rx24;
-    else
-        ++self->rx5;
-    bool valid = false;
-    for (unsigned j = 0; j < self->channels; ++j)
-        if (self->allowed[j] == network.channel)
-        {
-            valid = true;
-            self->heard |= 1ull << j;
-            break;
-        }
-    if (self->catalog && valid)
-        add(self->catalog, network);
-    if (self->target && self->targetSize && self->targetSize == network.length && self->targetSize <= sizeof(network.ssid) &&
-        (!self->choice || !self->choice->channel ||
-         (self->choice->channel == network.channel && equal(self->choice->bssid, network.bssid, 6))))
-    {
-        size_t n = 0;
-        while (n < self->targetSize && self->target[n] == network.ssid[n])
-            ++n;
-        if (n == self->targetSize)
-        {
-            self->seen = true;
-            if (valid && network.interval && network.privacy && network.ccmp && (network.psk || network.sae) &&
-                (!self->client || (self->choice && rsnIe && personal(&network) && (!self->choice->channel || network.sae == self->choice->sae))) &&
-                (!self->selected || (network.energy && (!self->peer.energy || network.energy < self->peer.energy))))
-            {
-                self->selected = true;
-                self->peer = network;
-                if (self->client)
-                {
-                    self->client->rsnBytes = 2u + rsnIe[1];
-                    memcpy(self->client->beaconRsn, rsnIe, self->client->rsnBytes);
-                }
-            }
-        }
+    unsigned i=0;
+    while(i<r->channels&&r->allowed[i]!=ap->channel)i++;
+    bool valid=i<r->channels;
+    if(valid)add(&r->catalog,ap);
+    if(!r->targetSize||r->targetSize!=ap->length||r->targetSize>sizeof r->target||
+       !equal(r->target,ap->ssid,r->targetSize))return;
+    r->seen=true;
+    if(!valid||!ap->interval||!ap->privacy||!ap->ccmp||!(ap->psk||ap->sae))return;
+    if(r->client&&(!rsn||!personal(ap)))return;
+    if(r->selected&&(!ap->energy||(r->peer.energy&&ap->energy>=r->peer.energy)))return;
+    r->selected=true;
+    r->peer=*ap;
+    if(r->client){
+        r->client->rsnBytes=2u+rsn[1];
+        memcpy(r->client->beaconRsn,rsn,r->client->rsnBytes);
     }
-    unsigned i = 0;
-    for (; i < self->found; ++i)
-    {
-        unsigned j = 0;
-        while (j < 6 && self->networks[i].bssid[j] == network.bssid[j])
-            ++j;
-        if (j == 6)
-            break;
-    }
-    if (i == 16)
-    {
-        self->truncated = true;
-        // Do not let the first band scanned occupy the whole console.
-        unsigned same = 0, other = 0;
-        for (unsigned j = 0; j < self->found; ++j)
-            if ((self->networks[j].channel <= 14) == (network.channel <= 14))
-                ++same;
-            else
-                other = j;
-        if (same < 8)
-            self->networks[other] = network;
-        return;
-    }
-    if (i == self->found)
-        ++self->found;
-    if (network.length || !self->networks[i].length)
-        self->networks[i] = network;
 }
-
 // API 77: fw/api/nvm-reg.h NVM_GET_INFO response v4 and iwl-nvm-parse.c.
 static inline bool read_channels(const uint8_t *p, unsigned len, BootResult *r)
 {
@@ -329,12 +266,11 @@ static inline bool read_channels(const uint8_t *p, unsigned len, BootResult *r)
     uint32_t count = little32(p + 24), bands = little32(p + 8);
     if (!count || count > 110)
         return false;
-    r->nvm = little32(p + 4) & 0xffff;
     r->tx = little32(p + 12);
     r->rx = little32(p + 16);
     if (!r->tx || !r->rx || ((r->tx | r->rx) & ~7u))
         return false;
-    // QuZ extended NVM order, iwl-nvm-parse.c. Keep the old survey without a target.
+    // QuZ extended NVM order, iwl-nvm-parse.c.
     static const uint8_t profile[] = {1,2,3,4,5,6,7,8,9,10,11,12,13,14,36,40,44,48,52,56,60,64,
                                    68,72,76,80,84,88,92,96,100,104,108,112,116,120,124,128,
                                    132,136,140,144,149,153,157,161,165};
@@ -344,8 +280,7 @@ static inline bool read_channels(const uint8_t *p, unsigned len, BootResult *r)
     for (unsigned i = 0; i < count && i < sizeof(profile); ++i)
     {
         uint32_t flags = little32(p + 28 + 4 * i);
-        if ((!r->targetSize && !r->catalog && ((i >= 11 && i < 14) || i >= 18)) ||
-            !(bands & (i < 14 ? 1 : 2)) || !(flags & 1))
+        if (!(bands & (i < 14 ? 1 : 2)) || !(flags & 1))
             continue;
         // iwl-nvm-parse.c: NVM_CHANNEL_ACTIVE, never radar or indoor-only.
         uint8_t ch = profile[i];
@@ -422,7 +357,7 @@ static inline bool build_command(uint8_t *mem, uint64_t bus, const BootResult *r
         channels[540 + 2] = 1;
         if (r->directed)
         {
-            if (!r->retry || !channels[1] || !r->target || !r->targetSize || r->targetSize > 32)
+            if (!r->retry || !channels[1] || !r->targetSize || r->targetSize > 32)
                 return false;
             // scan_probe_params_v4: five segment descriptors, 512-byte template,
             // four bytes of counts/reserved, then direct_scan. Firmware inserts the SSID.
@@ -560,7 +495,7 @@ static inline bool build_management(uint8_t *mem, uint64_t bus, BootResult *r)
     const Network ap = r->peer;
     if (!r->session || (r->stationStatus & 255) != 1 || !r->queue || r->queue >= 512 || r->next >= 256 || r->sent >= 2 ||
         !r->selected || !ap.length || ap.length > 32 || !ap.psk || (ap.sae && !r->client) || ap.pmfRequired ||
-        !ap.groupCcmp || !ap.ccmp || !r->tx || (r->sent && (!r->txDone || !r->answered || r->apStatus[0])))
+        !ap.groupCcmp || !ap.ccmp || !r->tx || (r->sent && (!r->txDone || !r->answered)))
         return false;
     uint32_t slot = r->next;
     size_t offset = mgmtData + r->sent * page;
@@ -615,10 +550,9 @@ static inline const char *management_reply(const uint8_t *desc, size_t bytes, Bo
     if (r->sent == 1 && little32(body) != 0x00020000)
         return NULL;
     const uint8_t *status = body + (r->sent == 1 ? 4 : 2);
-    r->answered = true;
-    r->apStatus[r->sent - 1] = status[0] | ((unsigned)(status[1]) << 8);
-    if (r->apStatus[r->sent - 1])
+    if (status[0] || status[1])
         return r->sent == 1 ? "AUTH_REJECTED" : "ASSOC_REJECTED";
+    r->answered = true;
     if (r->sent == 2)
     {
         unsigned aid = (body[4] | ((unsigned)(body[5]) << 8)) & 0x3fff;
@@ -716,7 +650,6 @@ static inline const char *quz_receive(const uint8_t *mem, BootResult *r)
             if (len < 4 || len > page - offset - 4)
                 return "BAD_RX_LENGTH";
             offset += (len + 4 + 63) & ~63u;
-            ++r->packets;
             unsigned sequence = p[6] | ((unsigned)(p[7]) << 8);
             if (r->replies < r->submitted && sequence == r->replies)
             {
@@ -747,8 +680,7 @@ static inline const char *quz_receive(const uint8_t *mem, BootResult *r)
                         return "SHORT_STATUS";
                     if (sent[0] == 0x2b)
                     {
-                        r->bindingStatus = little32(p + 8);
-                        if (r->bindingStatus)
+                        if (little32(p + 8))
                             return "BIND_REJECTED";
                     }
                     else
@@ -784,7 +716,6 @@ static inline const char *quz_receive(const uint8_t *mem, BootResult *r)
                 if (len < 52 || p[8] != 1 || (little32(p + 44) & 0xffff) != r->dataQueue ||
                     p[52] != r->dataNext || (r->keyStep != 1 && r->keyStep != 3))
                     return "KEY_TX_INVALID";
-                r->keyTx[r->keyStep / 2] = p[48];
                 if (p[48] != 1 && p[48] != 2)
                     return "KEY_TX_FAILED";
                 r->keyPending = false;
@@ -795,7 +726,6 @@ static inline const char *quz_receive(const uint8_t *mem, BootResult *r)
                 // TX_RSP v7: one status followed by scheduler SSN (mvm/tx.c).
                 if (len < 52 || p[8] != 1 || (little32(p + 44) & 0xffff) != r->queue || p[52] != r->next)
                     return "MGMT_TX_INVALID";
-                r->txStatus[r->sent - 1] = p[48];
                 if (p[48] != 1 && p[48] != 2)
                     return "MGMT_TX_FAILED";
                 r->txDone = true;
@@ -827,12 +757,7 @@ static inline const char *quz_receive(const uint8_t *mem, BootResult *r)
             {
                 const uint8_t *rsn = NULL;
                 if (parse_network(p + 8, len - 4, &network, &rsn))
-                {
-                    record(r, network, rsn);
-                    r->probeResponses += p[8 + 48] == 0x50;
-                }
-                else
-                    ++r->rejected;
+                    record(r, &network, rsn);
             }
             if (p[4] != 1)
                 continue;

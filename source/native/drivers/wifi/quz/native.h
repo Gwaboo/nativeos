@@ -107,6 +107,9 @@ extern int ws_idle(void),ws_stat(const char *,unsigned,unsigned *),ws_close(unsi
 extern int ws_open(const char *,unsigned,unsigned *);
 extern int ws_io(unsigned,int,uint64_t,uint8_t *,unsigned,unsigned *);
 static struct {UINT8 ssid[32],pmk[32];unsigned n,start;} request_quz;
+static UINT8 *quz_buffers(const Device *dev){
+    return dma_alloc32(dev->key,quz_size()/4096,1);
+}
 static int quz_run(void){
     static const char path[]="/workspace/firmware/iwlwifi-QuZ-a0-jf-b0-77.ucode";
     enum {size=QUZ_BYTES};
@@ -130,7 +133,7 @@ static int quz_run(void){
     else if(!(mm32(wifi.regs,0x24)&0x08000000))wifi.status="QuZ radio disabled";
     else{
         quz.command=quz_command();
-        wifi.dma=dma_alloc32(radio_device->key,quz_size()/4096,1);
+        wifi.dma=quz_buffers(radio_device);
         wifi.owned=wifi.dma!=NULL;
         if(!wifi.dma)wifi.status="QuZ DMA unavailable";
         else if(!quz_bus(0))wifi.status="QuZ bus unavailable";
