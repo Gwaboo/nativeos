@@ -12,9 +12,9 @@ static volatile uint32_t *speed_pages[3]={page};
 static unsigned speed_sequence,probes,wakes,barriers;
 enum {worker_count=3};
 static const struct {unsigned count;} cpu_topology={4};
-static int worker_online(unsigned k){return k&&k<=worker_count;}
+static int workers_complete(void){return 0;}
 static unsigned performance_mode;
-static int speed_ready,busy;
+static int busy;
 static int speed_icr_idle(void){probes++;return !busy;}
 static void fence(void){barriers++;}
 static void speed_deliver(uint32_t dest,uint32_t vector){

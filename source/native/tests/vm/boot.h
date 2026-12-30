@@ -1130,7 +1130,7 @@ static void vm_check(void){
     if(!nv_irq_mode)stop("NVMe IRQ timeout");
     if(speed_confirmed(31)!=VM_CPUS || !vm_ratio(12)||speed_confirmed(12)!=VM_CPUS||
        !vm_ratio(31)||speed_confirmed(31)!=VM_CPUS){
-        __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)('A'+speed_ready+2*!!speed_pages[2]+4*speed_confirmed(31))));
+        __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)('A'+!!workers_online+2*!!speed_pages[2]+4*speed_confirmed(31))));
         stop("CPU shared request failed");
     }
     if(!identity_root||identity_active()!=identity_root)stop("VM boot page root");

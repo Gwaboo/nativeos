@@ -30,7 +30,7 @@ static void nvme_events(void){
 // The boot CPU creates pairs once, before publishing any worker requests.
 // Never free a page handed to a controller until queue deletion or reset.
 static __attribute__((cold)) int nv_setup_workers(void){
-    if(!speed_ready||nv_irq_mode!=2||nv.stage!=20||nv.err||!lab_enabled||
+    if(!workers_online||nv_irq_mode!=2||nv.stage!=20||nv.err||!lab_enabled||
        !nv_admin.granted||!nv_queue_idle()||nv_setup_attempted)return 0;
     Device *d=pci_device(nv.pci);
     if(!d||d->id!=nv.id||pci_base(d,0)!=nv.mmio||!d->msix||

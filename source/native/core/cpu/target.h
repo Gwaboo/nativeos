@@ -3,6 +3,10 @@
 #include <stdint.h>
 #include "../../platform/profile.h"
 enum { PERF_INTEL=4, PERF_AMD=5 };
+static inline int frequency_mhz(unsigned value){
+    return value>=PLATFORM_FREQ_MIN&&value<=PLATFORM_FREQ_MAX&&value%PLATFORM_FREQ_STEP==0;
+}
+static inline const char *frequency_unit(unsigned limit){return limit==100?"%":" MHz";}
 // Parse the same bounded argument in the desktop and SSH consoles. Native
 // performance levels are relative. Only the calibrated profile takes MHz.
 static inline unsigned frequency_parse(const char *s,unsigned n,unsigned limit){
@@ -20,6 +24,6 @@ static inline unsigned frequency_parse(const char *s,unsigned n,unsigned limit){
         value=(value*limit+50*PLATFORM_FREQ_STEP)/(100*PLATFORM_FREQ_STEP)*PLATFORM_FREQ_STEP;
         if(value<PLATFORM_FREQ_MIN)value=PLATFORM_FREQ_MIN;
     }
-    return value>=PLATFORM_FREQ_MIN&&value<=limit&&value%PLATFORM_FREQ_STEP==0?value:UINT32_MAX;
+    return value<=limit&&frequency_mhz(value)?value:UINT32_MAX;
 }
 #endif

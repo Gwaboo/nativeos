@@ -8,9 +8,9 @@ static unsigned speed_sequence,probes,wakes,barriers;
 enum {worker_count=3};
 static const struct {unsigned count;} cpu_topology={4};
 static unsigned offline;
-static int worker_online(unsigned k){return k&&k<=worker_count&&k!=offline;}
+static int workers_complete(void){return !offline;}
 static unsigned performance_mode;
-static int speed_ready=1,busy;
+static int busy;
 static uint32_t expected;
 static int speed_icr_idle(void){probes++;return !busy;}
 static void fence(void){barriers++;}

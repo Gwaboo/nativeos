@@ -33,7 +33,7 @@ static unsigned speed_confirmed(unsigned level){return speed_post(level)?4:0;}
 // when every discovered CPU is online and speaks the same protocol.
 static unsigned frequency_limit(void){
     if(performance_mode)return 100;
-    return speed_allowed()&&speed_ready&&workers_complete()?PLATFORM_FREQ_MAX:0;
+    return speed_allowed()&&workers_online&&workers_complete()?PLATFORM_FREQ_MAX:0;
 }
 static void performance_init(void){
     if(speed_allowed())return;
@@ -53,8 +53,7 @@ static int apply_frequency(uint32_t target,uint32_t *state){
     if(mode){
         if(target>100)return 0;
     }else{
-        if(!speed_allowed()||(target&&(target<PLATFORM_FREQ_MIN||target>PLATFORM_FREQ_MAX||
-           target%PLATFORM_FREQ_STEP)))return 0;
+        if(!speed_allowed()||(target&&!frequency_mhz(target)))return 0;
         bins=cpu_counter(0x1ad);
         if((bins&255)!=31)return 0;
         level=target/100;

@@ -66,6 +66,8 @@ static void portable_control(void){
     assert(frequency_parse("50%",3,100)==50&&frequency_parse("3100",4,100)==UINT32_MAX);
     assert(frequency_parse("101%",4,100)==UINT32_MAX&&frequency_parse("0%",2,100)==UINT32_MAX);
     assert(frequency_parse("max",3,0)==UINT32_MAX);
+    assert(frequency_mhz(800)&&frequency_mhz(3100)&&!frequency_mhz(850));
+    assert(!frequency_mhz(700)&&!frequency_mhz(3200));
     for(amd=0;amd<2;amd++){
         enable=updates=reads=percent_target=0;
         unsigned kind=amd?PERF_AMD:PERF_INTEL;

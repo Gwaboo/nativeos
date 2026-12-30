@@ -1,6 +1,7 @@
 // Disk format is fixed-width, with no pointers or C bit fields. The two
 // records alternate. A failed write cannot destroy the last good record.
 #include "ui/desktop/blank_options.h"
+#include "core/cpu/target.h"
 enum { SETTINGS_V2=0x3254534e, DISPLAY_PROFILES=4 };
 typedef struct {
     uint64_t sink;
@@ -53,8 +54,7 @@ static int settings_valid(const SettingsRecord *s){
     if(!s->sequence||s->reserved||s->crc!=settings_crc(s,offsetof(SettingsRecord,crc))||
        p->solid>1||p->clock_off>1||p->pointer_step>3||!blank_minutes_valid(p->blank_minutes)||
        !sound_preferences_valid(&p->audio)||
-       (p->mhz&&(!p->cpu||p->mhz<PLATFORM_FREQ_MIN||p->mhz>PLATFORM_FREQ_MAX||
-                 p->mhz%PLATFORM_FREQ_STEP)))return 0;
+       (p->mhz&&(!p->cpu||!frequency_mhz(p->mhz))))return 0;
     for(unsigned i=0;i<DISPLAY_PROFILES;i++)
         if(p->profile[i].count&&!valid_profile(p->profile+i))return 0;
     return 1;

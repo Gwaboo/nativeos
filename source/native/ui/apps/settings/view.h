@@ -77,7 +77,7 @@ static int draw_settings(Bounds b){
         append_text(number(v,panel.mhz)," MHz");
         prop(x,y+30,end,"Active clock",panel.mhz?v:"--");
         if(panel.freq_limit){
-            append_text(number(v,desk.last_target),panel.freq_limit==100?"%":" MHz");
+            append_text(number(v,desk.last_target),frequency_unit(panel.freq_limit));
             prop(x,y+60,end,"Shared request",desk.last_target?v:"Firmware default");
         }
         append_text(number(v,panel.temperature)," \260C");

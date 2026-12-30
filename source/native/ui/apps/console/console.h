@@ -158,7 +158,7 @@ static void terminal_run(void){
         p=append_text(p,"   /   ");
         p=panel.temperature?append_text(number(p,panel.temperature)," C"):append_text(p,"--");
         if(panel.freq_limit&&desk.last_target)
-            append_text(number(append_text(p,"   /   Target "),desk.last_target),panel.freq_limit==100?"%":" MHz");
+            append_text(number(append_text(p,"   /   Target "),desk.last_target),frequency_unit(panel.freq_limit));
         terminal_line(v);
     }else{
         unsigned code=lab_board_command(s,str_count(s),1);

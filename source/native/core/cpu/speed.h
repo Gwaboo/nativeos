@@ -17,7 +17,7 @@ static int worker_online(unsigned k){
 static int workers_complete(void){
     return worker_count+1==cpu_topology.count&&workers_online==(((1ULL<<worker_count)-1)<<1);
 }
-static int speed_ready,wide_apic;
+static int wide_apic;
 static Simd boot_simd;
 static unsigned speed_sequence;
 static volatile UINT32 *local_apic;
@@ -83,13 +83,12 @@ static void workers_start(unsigned mode){
     }
 }
 static unsigned speed_confirmed(unsigned ratio){
-    if(!performance_mode&&(ratio<8||ratio>31||(speed_ready&&!speed_pages[0][AP_SPEED_MODE/4])))return 0;
+    if(!performance_mode&&(ratio<8||ratio>31||(workers_online&&!speed_pages[0][AP_SPEED_MODE/4])))return 0;
     unsigned count=1;
     for(unsigned i=0;i<worker_count;i++){
         if(!worker_online(i+1))continue;
         volatile UINT32 *p=speed_pages[i];
-        count+=p[AP_ACK/4]!=0 && p[AP_ACK/4]==p[AP_SPEED/4] &&
-               p[AP_RATIO/4]==ratio && p[AP_ID/4]==p[AP_EXPECTED_ID/4];
+        count+=worker_ack(p)&&p[AP_RATIO/4]==ratio;
     }
     return count;
 }
@@ -137,8 +136,7 @@ static int workers_ticking(void *ctx){
     UINT64 ready=0;
     for(unsigned i=0;i<worker_count;i++){
         volatile UINT32 *p=speed_pages[i];
-        if(p[AP_ACK/4]&&p[AP_ACK/4]==p[AP_SPEED/4]&&
-           p[AP_ID/4]==p[AP_EXPECTED_ID/4]&&p[AP_TIMER_COUNT/4])
+        if(worker_ack(p)&&p[AP_TIMER_COUNT/4])
             ready|=1ULL<<(i+1);
     }
     workers_online=ready;
@@ -150,7 +148,6 @@ static __attribute__((cold)) void speed_init(int test){
     if(!worker_mapping())return;
     workers_start(test?SPEED_MOCK:control);
     io_probe(workers_ticking,NULL,NULL,ticks()+ticks_ms(100),ticks_ms(1));
-    speed_ready=workers_online!=0;
     if(!control||speed_confirmed(31)!=cpu_topology.count||!(cpu_leaf(6,0).a&128))return;
     // HWP is package scoped and remains enabled until reset. Only access
     // HWP capabilities after enabling and verifying IA32_PM_ENABLE.
@@ -159,6 +156,6 @@ static __attribute__((cold)) void speed_init(int test){
     speed_caps=(UINT32)cpu_counter(0x771);
     for(unsigned i=0;i<worker_count;i++)speed_pages[i][AP_SPEED_MODE/4]=SPEED_HWP;
     UINT32 state[4]={0};
-    apply_frequency(3100,state);
+    apply_frequency(PLATFORM_FREQ_MAX,state);
 }
 #endif

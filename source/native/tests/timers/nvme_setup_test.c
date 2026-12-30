@@ -48,7 +48,7 @@ static int mock_read(uint32_t rel,unsigned count,uint8_t *buf);
 #include "core/cpu/page.h"
 static unsigned worker_count=3;
 static int worker_online(unsigned k){return k&&k<=worker_count;}
-static int speed_ready=1,clock_ready=1;
+static int workers_online=14,clock_ready=1;
 static UINT32 speed[3][1024],*speed_pages[]={speed[0],speed[1],speed[2]};
 static _Alignas(4096) UINT8 pool[3][4096*NV_PAIR_PAGES];
 static unsigned allocated,capacity;
