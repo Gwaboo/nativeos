@@ -86,7 +86,7 @@ static Device *pci_network(void){
         UINT64 a=pci_base(d,2);
         if(!rtl_candidate(d->id,d->class_rev)||a<0x100000||
            a>=0xfffff000||(a&4095)||!d->assigned||(d->length[2]&&d->length[2]<256)||
-           !cache_mmio(a,256)||!dma_region(ring,sizeof(*ring)))continue;
+           !cache_mmio(a,256)||!dma_region(ring,sizeof(*ring),0))continue;
         // Firmware may leave memory decode off during the handoff. Only
         // inspect XID with decode on. startnic repeats this before reset.
         UINT16 cmd=pci_read(d->key,4);

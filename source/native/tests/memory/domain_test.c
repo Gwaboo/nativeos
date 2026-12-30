@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "core/memory/pages.h"
-enum { MAX_DEVICES=8, MT_WB=1, scanout_types=0 };
+enum { MAX_DEVICES=8, MT_WB=1, mapping_types=0 };
 static _Alignas(4096) uint8_t ram[8<<20];
 static _Alignas(4096) uint64_t entries[512],root[512];
 static const volatile uint64_t *iommu_page(uint64_t a){return (void *)(uintptr_t)a;}

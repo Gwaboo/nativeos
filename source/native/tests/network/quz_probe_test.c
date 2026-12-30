@@ -11,7 +11,7 @@ typedef struct {unsigned key,id,class_rev,bar[1],assigned,length[1];} Device;
 static struct {volatile UINT8 *regs;const char *status;} wifi;
 static unsigned subsystem=0x42a48086;
 static unsigned cmd,rf=0x108110,type;
-static const int *scanout_types;
+static const int *mapping_types;
 enum {MT_UC};
 static UINT64 pci_base(Device *d,unsigned i){return 0x600113c000ULL;}
 static unsigned span_type(const int *m,UINT64 base,unsigned n){assert(base==0x600113c000ULL&&n==16384);return type;}

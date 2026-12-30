@@ -5,9 +5,9 @@ static uint64_t next,freed;
 static int writable;
 static uint64_t pages_get(unsigned n,int low){assert(n&&low);return next;}
 static void pages_put(uint64_t base){assert(!freed);freed=base;}
-static int cache_dma(const void *p,uint64_t bytes){
+static int cache_dma(const void *p,uint64_t bytes,int strict){
     assert((uintptr_t)p==next&&bytes);
-    return writable;
+    return writable>strict;
 }
 #include "core/memory/dma_pages.h"
 static int allow(uint16_t id,uint64_t a,uint64_t end){
@@ -28,6 +28,9 @@ int main(void){
     writable=1;freed=0;dma_guard.allows=allow;
     assert(!dma_pages(0x80000900,1)&&freed==next&&dma_guard.denied==1);
     freed=0;assert((uintptr_t)dma_pages(0x80000800,1)==next&&!freed);
+    assert(!dma_alloc32(0x80000800,1,1)&&freed==next);
+    writable=2;freed=0;
+    assert((uintptr_t)dma_alloc32(0x80000800,1,1)==next&&!freed);
     assert(!dma_span32((void *)(uintptr_t)next,0));
     assert(!dma_span32((void *)(uintptr_t)next,UINT64_MAX));
     puts("PASS DMA32 boundaries, alignment, rejected cache type and unpublished page release");

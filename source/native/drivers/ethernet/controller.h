@@ -96,7 +96,7 @@ static int link_changed(void){return link_status(RTL_INTR_STATUS());}
 // With bus mastering still off, require snooped PCIe traffic before using
 // the Intel WB fast path. Only change Device Control, never its W1C status.
 static int nic_snooped(void){
-    if(!policy.root||!dma_region(ring,sizeof(*ring))||pci_read(nic_key,0)!=RTL_ID||
+    if(!policy.root||!dma_region(ring,sizeof(*ring),0)||pci_read(nic_key,0)!=RTL_ID||
        chip!=RTL_XID||(pci_read(nic_key,4)&0x100004)!=0x100000)return 0;
     PciCaps c=pci_caps(nic_key);
     if(!c.complete||!c.express||c.express>0xf4)return 0;

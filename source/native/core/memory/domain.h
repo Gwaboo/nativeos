@@ -15,14 +15,15 @@ static DmaMap *domains;
 // Non-coherent VT-d units require table writes to reach memory before
 // invalidation. The CPU cache line size is verified at admission.
 static inline void domain_clean(const void *base,unsigned bytes){
-    if(domains&&domains->flush)
-        for(unsigned i=0;i<bytes;i+=domains->flush)
-            __asm__ volatile("clflush (%0)"::"r"((uintptr_t)base+i):"memory");
+    if(!domains||!domains->flush)return;
+    uintptr_t start=(uintptr_t)base,line=domains->flush;
+    for(uintptr_t p=start&~(line-1);p<start+bytes;p+=line)
+        __asm__ volatile("clflush (%0)"::"r"(p):"memory");
 }
 static uint64_t *dma_table(unsigned pages){
     uint64_t p=pages_get(pages,1);
     if(!p)return NULL;
-    if(span_type(scanout_types,p,(uint64_t)pages*4096)!=MT_WB){
+    if(span_type(mapping_types,p,(uint64_t)pages*4096)!=MT_WB){
         pages_put(p);return NULL;
     }
     zero((void *)(uintptr_t)p,pages*4096);
@@ -48,15 +49,26 @@ static volatile uint64_t *dma_pte(DmaDomain *d,uint64_t a,int create){
 // The hardware backend owns context publication and cache invalidation.
 static int domain_attach(DmaDomain *d);
 static int domain_sync(DmaDomain *d,int context);
-static int grant_change(DmaGrant *g,int install){
+enum { GRANT_PREPARE,GRANT_MAP,GRANT_CLEAR };
+static int grant_change(const DmaGrant *g,unsigned op){
     DmaDomain *d=domains->devices+g->domain;
     uint64_t flags=domains->amd?AMD_RW|1:3;
-    for(unsigned i=0;i<g->count;i++){
-        uint64_t a=g->base+4096ULL*i;
-        volatile uint64_t *entry=dma_pte(d,a,0);
-        *entry=install?a|flags:0;
-        domain_clean((const void *)entry,1);
+    // Walk once per leaf table. A contiguous run ends at the next 2 MiB boundary.
+    uint64_t a=g->base;
+    for(unsigned left=g->count;left;){
+        unsigned n=512-((a>>12)&511);
+        if(n>left)n=left;
+        volatile uint64_t *entry=dma_pte(d,a,op==GRANT_PREPARE);
+        if(!entry)return 0;
+        if(op==GRANT_PREPARE){
+            for(unsigned j=0;j<n;j++)if(entry[j])return 0;
+        }else{
+            for(unsigned j=0;j<n;j++)entry[j]=op==GRANT_MAP?(a+4096ULL*j)|flags:0;
+            domain_clean((const void *)entry,n*sizeof *entry);
+        }
+        a+=4096ULL*n;left-=n;
     }
+    if(op==GRANT_PREPARE)return 1;
     dma_release();
     if(domain_sync(d,0))return 1;
     // Unknown translation-cache state. Retain every outstanding grant
@@ -83,7 +95,7 @@ static int domain_retire(unsigned slot){
     if(dma_guard.failed||domains->busy)return 0;
     domains->busy=1;
     DmaDomain *d=domains->devices+g->domain;
-    int ok=d->users==1?domain_close(d):grant_change(g,0);
+    int ok=d->users==1?domain_close(d):grant_change(g,GRANT_CLEAR);
     if(ok){d->users--;dma_guard.mapped-=g->count;g->count=0;}
     domains->busy=0;
     return ok;
@@ -99,7 +111,7 @@ static int domain_install(uint16_t rid,uint64_t start,uint64_t end){
     DmaGrant *g=domains->grants+slot;
     unsigned n=(end-start)>>12,k=0;
     if(g->count)return g->base==start&&g->count==n&&domains->devices[g->domain].rid==rid;
-    if(span_type(scanout_types,start,end-start)!=MT_WB)return 0;
+    if(span_type(mapping_types,start,end-start)!=MT_WB)return 0;
     while(k<domains->count&&domains->devices[k].rid!=rid)k++;
     if(k==MAX_DEVICES)return 0;
     DmaDomain *d=domains->devices+k;
@@ -109,16 +121,14 @@ static int domain_install(uint16_t rid,uint64_t start,uint64_t end){
         if(k==domains->count)domains->count++;
     }
     // Prepare every intermediate page before publishing the first leaf.
-    for(uint64_t a=start;a<end;a+=4096){
-        volatile uint64_t *e=dma_pte(d,a,1);
-        if(!e||*e){
-            if(!d->users)domain_close(d);
-            return 0;
-        }
+    DmaGrant request={start,n,k};
+    if(!grant_change(&request,GRANT_PREPARE)){
+        if(!d->users)domain_close(d);
+        return 0;
     }
-    *g=(DmaGrant){start,n,k};
+    *g=request;
     d->users++;
-    if(!grant_change(g,1))return 0;
+    if(!grant_change(g,GRANT_MAP))return 0;
     dma_guard.mapped+=n;
     return 1;
 }

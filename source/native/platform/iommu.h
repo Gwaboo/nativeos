@@ -15,7 +15,7 @@ static const volatile uint64_t *iommu_page(uint64_t a){
         switch(m->Type){
         case EfiReservedMemoryType:case EfiBootServicesData:case EfiRuntimeServicesData:
         case EfiACPIReclaimMemory:case EfiACPIMemoryNVS:case EfiLoaderData:
-            if(span_type(scanout_types,a,4096)==MT_WB)
+            if(span_type(mapping_types,a,4096)==MT_WB)
                 return (const volatile uint64_t *)(uintptr_t)a;
         }
         break;
@@ -53,7 +53,7 @@ static int iommu_block(uint16_t rid,uint64_t a,uint64_t end){
 // VT-d 5.0 sections 9-11 and AMD 48882 sections 2-3. Read after
 // ExitBootServices, since firmware may change the mode during handoff.
 static int iommu_registers(uint64_t base,unsigned amd,DmaUnit *u){
-    if(!base||(base&4095)||span_type(scanout_types,base,4096)!=MT_UC)return -1;
+    if(!base||(base&4095)||span_type(mapping_types,base,4096)!=MT_UC)return -1;
     const volatile uint64_t *regs=(const volatile uint64_t *)(uintptr_t)base;
     if(amd){
         uint64_t control=regs[3];

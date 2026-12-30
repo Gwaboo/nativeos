@@ -12,7 +12,7 @@ static int boot_acpi=1;
 static uint64_t pages_get(unsigned n,int low){
     assert(n==1&&!low);return (uintptr_t)pool;
 }
-enum { MT_UC,MT_WB,MT_UNKNOWN,scanout_types=0 };
+enum { MT_UC,MT_WB,MT_UNKNOWN,mapping_types=0 };
 static unsigned span_type(int unused,uint64_t a,uint64_t bytes){
     (void)unused;assert(bytes==4096);
     if(a==(uintptr_t)registers)return MT_UC;

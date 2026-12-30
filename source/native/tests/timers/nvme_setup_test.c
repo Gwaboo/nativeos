@@ -32,7 +32,7 @@ static void pci_write32(UINT32 key,unsigned off,UINT32 val){
     assert(key==device.key&&off<256);
     config[off/4]=val;
 }
-static int cache_dma(const void *p,UINT64 n){return p&&n;}
+static int cache_dma(const void *p,UINT64 n,int strict){return !strict&&p&&n;}
 static int cache_mmio(UINT64 p,UINT64 n){return p&&n;}
 static UINT64 nv_irqs,idle_waits;
 static void fence(void){__asm__ volatile("mfence":::"memory");}

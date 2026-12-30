@@ -23,7 +23,7 @@ static int clock_ready;
 static void fence(void){__asm__ volatile("mfence":::"memory");}
 static void cp(UINT8 *d,const UINT8 *s,UINTN n){memcpy(d,s,n);}
 static void zero(UINT8 *p,UINTN n){memset(p,0,n);}
-static int cache_dma(const void *p,UINT64 n){return p&&n;}
+static int cache_dma(const void *p,UINT64 n,int strict){return !strict&&p&&n;}
 static int cache_mmio(UINT64 p,UINT64 n){return p&&n;}
 static UINT64 pages_get(unsigned n,int low){(void)n;(void)low;assert(0);return 0;}
 static void stop(const char *msg){(void)msg;assert(0);}

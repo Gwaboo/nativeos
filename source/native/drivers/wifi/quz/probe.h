@@ -13,7 +13,7 @@ static int quz_probe(Device *d){
     UINT64 base=pci_base(d,0);
     if(!d->assigned||d->length[0]<16384||!base||(base&0x3fff)||(d->bar[0]&8)||
        pci_read(d->key,0)!=d->id)return quz_reject("QuZ PCI resource unavailable");
-    if(span_type(scanout_types,base,16384)!=MT_UC)return quz_reject("QuZ MMIO mapping unverified");
+    if(span_type(mapping_types,base,16384)!=MT_UC)return quz_reject("QuZ MMIO mapping unverified");
     UINT16 cmd=pci_read(d->key,4);
     if(cmd&5)return quz_reject("QuZ PCI already in use");
     if(!(cmd&2))pci_write16(d->key,4,cmd|2);

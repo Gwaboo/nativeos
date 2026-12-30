@@ -95,7 +95,7 @@ int main(void){
     assert(span_type(&policy,0x200000,4096)==MT_WC);
     pd[1]=0x200083;
     pt[3]=0x402003;
-    assert(!cache_mmio(0x403000,4096)&&!cache_dma((void*)0x403000,4096));
+    assert(!cache_mmio(0x403000,4096)&&!cache_dma((void*)0x403000,4096,0));
     pt[3]=0x403001;
     assert(span_type(&policy,0x403000,4096)==MT_UNKNOWN);
     cache_add_ram(0x400000,4);

@@ -1,3 +1,4 @@
+#include "core/memory/dma_region.h"
 // Boot storage. The reference profile pins NVMe LABDATA and the boot ESP.
 // Portable installations bind a single GPT/FAT volume on NVMe or SATA.
 #ifndef LAB_STORAGE_H
@@ -553,8 +554,7 @@ static __attribute__((cold)) void storage_start(void){
     UINT32 bar0=pci_read(nv.pci,16);
     UINT64 base=bar0&~15u;
     if(bar0&4)base|=(UINT64)pci_read(nv.pci,20)<<32;
-    if(base!=nv.mmio||!cache_mmio(base,8192)||!dma_span32(nv.dma,sizeof(*nv.dma))||
-       !cache_dma(nv.dma,sizeof(*nv.dma))||!dma_access(nv.pci,nv.dma,sizeof(*nv.dma)))return;
+    if(base!=nv.mmio||!cache_mmio(base,8192)||!dma_admit32(nv.pci,nv.dma,sizeof(*nv.dma),0))return;
     UINT16 cmd=pci_read(nv.pci,4);
     if((cmd&6)!=6){
         pci_write16(nv.pci,4,cmd|6);

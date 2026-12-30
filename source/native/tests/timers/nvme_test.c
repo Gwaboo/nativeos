@@ -11,7 +11,7 @@ static UINT64 nv_irqs,idle_waits;
 static void fence(void){__asm__ volatile("mfence":::"memory");}
 static void cp(UINT8 *d,const UINT8 *s,UINTN n){memcpy(d,s,n);}
 static void zero(UINT8 *p,UINTN n){memset(p,0,n);}
-static int cache_dma(const void *p,UINT64 n){return p&&n;}
+static int cache_dma(const void *p,UINT64 n,int strict){return !strict&&p&&n;}
 static int cache_mmio(UINT64 p,UINT64 n){return p&&n;}
 static void nv_prepare_irq(void){}
 static void nvme_events(void){}

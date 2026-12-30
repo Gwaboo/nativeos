@@ -146,7 +146,7 @@ static int intel_manage(void){
 static int amd_manage(void){
     volatile uint64_t *r=remap.reg;
     uint64_t control=r[3];
-    if(span_type(scanout_types,(uintptr_t)r+8192,4096)!=MT_UC||
+    if(span_type(mapping_types,(uintptr_t)r+8192,4096)!=MT_UC||
        (control&((7ULL<<34)|(1ULL<<16)))||(r[4]&1))return 0;
     if(control&4096){
         if(!dma_count||!(r[0x2020/8]&16)||r[0x2000/8]!=r[0x2008/8])return 0;

@@ -649,7 +649,7 @@ static void vm_check(void){
     }
     if(!policy.root)stop("VM missing cache features");
     if(frame_type!=MT_WC)stop("VM framebuffer policy");
-    if(!managed||!cache_dma(nv.dma,sizeof(*nv.dma)))stop("VM RAM policy");
+    if(!managed||!cache_dma(nv.dma,sizeof(*nv.dma),0))stop("VM RAM policy");
     vm_async_read();
     vm_owner_check();
     if(!cache_mmio(nv.mmio,8192))stop("VM NVMe policy");
