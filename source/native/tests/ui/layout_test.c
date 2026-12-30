@@ -204,7 +204,18 @@ static void check_controls(Bounds b){
         }
     }
 }
+static void check_number(uint64_t n){
+    char got[22],want[22];
+    memset(got,'!',sizeof got);
+    int len=snprintf(want,sizeof want,"%llu",(unsigned long long)n);
+    assert(number(got,n)==got+len&&!strcmp(got,want)&&got[len+1]=='!');
+}
 int main(void){
+    for(uint64_t i=1;;i*=10){
+        check_number(i-1);check_number(i);check_number(i+1);
+        if(i>UINT64_MAX/10)break;
+    }
+    check_number(UINT64_MAX);
     for(int i=0;i<APPS;i++)desk.order[i]=i;
     desktop_width=1600;desktop_height=900;task_y=867;
     scroll_checks();

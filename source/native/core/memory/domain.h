@@ -67,6 +67,10 @@ static DmaRun domain_run(DmaDomain *d,uint64_t a,unsigned left,int prepare){
                 continue;
             }
         }
+        if(!shift&&left==1){
+            if(prepare?*entry!=0:(!(*entry&1)||(*entry&IO_ADDRESS)!=a))break;
+            return (DmaRun){entry,1,0};
+        }
         if(level>3||(a&((4096ULL<<shift)-1)))break;
         unsigned n=left>>shift;
         if(n>512-index)n=512-index;
@@ -88,7 +92,7 @@ static int domain_sync(DmaDomain *d,int context);
 // Keep short plans on the caller's stack. Longer ranges can re-walk the
 // prepared suffix without allocating scratch memory or limiting grant size.
 enum { SAVED_RUNS=4 };
-static int grant_change(const DmaGrant *g,const DmaRun *plan){
+static inline __attribute__((always_inline)) int grant_change(const DmaGrant *g,const DmaRun *plan){
     DmaDomain *d=domains->devices+g->domain;
     uint64_t a=g->base;
     unsigned left=g->count;

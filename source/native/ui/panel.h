@@ -25,9 +25,29 @@ typedef struct {
 } Panel;
 static int panel_valid;
 static unsigned paint_charts;
-static char *number(char *p,uint64_t n){
-    if(n>=10)p=number(p,n/10);
-    *p++='0'+n%10;*p=0;return p;
+// Peel two digits per step. Even UINT64_MAX leaves at most nine pairs.
+static __attribute__((noinline)) char *number(char *p,uint64_t n){
+    static const char pairs[]=
+        "00010203040506070809101112131415161718192021222324"
+        "25262728293031323334353637383940414243444546474849"
+        "50515253545556575859606162636465666768697071727374"
+        "75767778798081828384858687888990919293949596979899";
+    if(n<10){*p++='0'+n;*p=0;return p;}
+    char digits[18],*end=digits+sizeof digits,*q=end;
+    while(n>=1000){
+        q-=2;
+        __builtin_memcpy(q,pairs+2*(n%100),2);
+        n/=100;
+    }
+    unsigned v=n;
+    if(v>=100){*p++='0'+v/100;v%=100;}
+    __builtin_memcpy(p,pairs+2*v,2);
+    p+=2;
+    while(q!=end){
+        __builtin_memcpy(p,q,2);
+        p+=2;q+=2;
+    }
+    *p=0;return p;
 }
 static char *signed_number(char *p,int value){
     if(value<0)*p++='-';

@@ -15,7 +15,7 @@ static int engine_dispatch(void){
     // this turn before starting a frame. Idle may be skipped on RX,
     // so only a fresh wake can defer service, never the wake latch.
     unsigned was_awake=timers.woke;
-    int dispatched=timer_dispatch(ticks());
+    int dispatched=timers.head?timer_dispatch(ticks()):0;
     if(dispatched==TIMER_WOKE)return 1;
     device_advance(NULL,NULL,0);
     if(!was_awake&&timers.woke)return 1;
@@ -24,7 +24,7 @@ static int engine_dispatch(void){
         if(saving&&power_pending)return 0;
     }
     if(power_pending){power_service();return 0;}
-    if(app_ready()&&app_can_run(ticks())){
+    if(app_ready()&&app_can_run(timers.head?ticks():0)){
         // Alternate when both hosts have work. Never run two app events
         // on a single foreground turn, even after a burst of key presses.
         static unsigned last_local;
@@ -33,10 +33,11 @@ static int engine_dispatch(void){
         }else{
             elapsed_dispatch();last_local=0;
         }
-        if(timers.head&&!tick_before(ticks(),timers.head->due)){
-            if(timers.head==&command_wake)return 1;
-            if(!dispatched){
-                dispatched=timer_dispatch(ticks());
+        if(timers.head){
+            UINT64 now=ticks();
+            if(!tick_before(now,timers.head->due)){
+                if(timers.head==&command_wake)return 1;
+                if(!dispatched)dispatched=timer_dispatch(now);
                 if(dispatched==TIMER_WOKE)return 1;
             }
         }
