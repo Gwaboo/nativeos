@@ -38,9 +38,20 @@ static void quz_session(void){
     quz_rejoining=1;
     quz_stop();
     assert(!quz_silence&&request_quz.n==4&&request_quz.pmk[31]);
+    unsigned delay=0;
+    for(unsigned i=0;i<64;i++){
+        UINT64 start=ticks();
+        quz_schedule_retry(delay);
+        delay=i<4?2000u<<i:30000u;
+        assert(quz_retry_ms==delay&&wifi.scanning&&!wifi.dma);
+        assert(!tick_before(wifi.next,channel_deadline(start,ticks_ms(delay))));
+        assert(quz_can_retry());
+    }
+    radio_cancel=1;assert(!quz_can_retry());radio_cancel=0;
+    radio_closing=1;assert(!quz_can_retry());radio_closing=0;
     quz_rejoining=0;
     quz_stop();
-    assert(!request_quz.n&&!request_quz.pmk[31]);
+    assert(!request_quz.n&&!request_quz.pmk[31]&&!quz_retry_ms&&!wifi.scanning&&!quz_can_retry());
 }
 int main(void){
     Device a={.id=0xa0f08086,.key=1,.class_rev=0x02800020};

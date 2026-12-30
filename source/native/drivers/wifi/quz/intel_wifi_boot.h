@@ -714,7 +714,7 @@ static inline const char *quz_receive(const uint8_t *mem, BootResult *r)
                 if (len < 52 || p[8] != 1 || (little32(p + 44) & 0xffff) != r->dataQueue || p[52] != r->dataNext)
                     return "DATA_TX_INVALID";
                 if (p[48] != 1 && p[48] != 2)
-                    return "DATA_TX_FAILED";
+                    return quz_no_ack;
                 r->link.pending = false;
             }
             if (p[4] == 0x1c && r->keyPending)

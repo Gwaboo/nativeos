@@ -68,6 +68,8 @@ extern const UINT8 *quz_local(void);
 static struct {UINT8 ssid[32],pmk[32];unsigned n,start;} request_quz;
 static UINT64 quz_silence;
 static int quz_rejoining;
+extern const char quz_missing[],quz_no_ack[];
+static unsigned quz_retry_ms;
 // Arm only after observing this BSSID's beacons. Some firmware filters them.
 void quz_beacon(void){quz_silence=quz_due(5000);}
 static int quz_receiving;
@@ -77,6 +79,7 @@ void quz_input(UINT8 *frame,unsigned n){
 static void quz_stop(void){
     wifi.scanning=0;
     quz_silence=0;
+    quz_retry_ms=0;
     if(!quz_rejoining)sta_clear(&request_quz,sizeof request_quz);
     if(quz_receiving||!wifi.owned)return;
     wifi.owned=0;
@@ -164,7 +167,7 @@ static void quz_task(void){
     radio_cancel=0;
 }
 static int quz_submit(int start,const UINT8 *name,unsigned n,const UINT8 *pmk){
-    if(wifi.dma||io_busy(&wifi)||radio_busy())return 0;
+    if(quz_retry_ms||wifi.dma||io_busy(&wifi)||radio_busy())return 0;
     request_quz.start=start;
     if(n){
         cp(request_quz.ssid,name,n);request_quz.n=n;
@@ -180,8 +183,35 @@ static int quz_join(const UINT8 *name,UINTN n,const UINT8 *pmk){
     return name&&pmk&&n&&n<=32&&quz_submit(WIFI_SCAN,name,n,pmk);
 }
 static void quz_load(int start){quz_submit(start,NULL,0,NULL);}
+static int quz_can_retry(void){
+    return request_quz.n&&!radio_cancel&&!power_pending&&!radio_closing;
+}
+// No hardware is owned while waiting. A disconnect cancels the timer via quz_stop.
+static void quz_schedule_retry(unsigned previous){
+    quz_retry_ms=!previous?2000:previous>=16000?30000:previous*2;
+    wifi.status="QuZ waiting for network";
+    wifi.seen=wifi_irqs;
+    wifi.next=quz_due(quz_retry_ms);
+    wifi.scanning=1;
+}
+static void quz_recover(unsigned previous){
+    wifi.scanning=0;
+    quz_retry_ms=0;
+    if(quz_can_retry()&&!wifi.dma&&quz_run())return;
+    quz_rejoining=quz_can_retry()&&wifi.status==quz_missing;
+    sta_stop(radio_cancel?"Disconnected":wifi.status);
+    if(quz_rejoining&&!wifi.dma&&quz_can_retry())quz_schedule_retry(previous);
+    else sta_clear(&request_quz,sizeof request_quz);
+    quz_rejoining=0;
+    radio_cancel=0;
+}
 static void quz_service(void){
     if(!wifi.scanning)return;
+    if(quz_retry_ms){
+        wifi.seen=wifi_irqs;
+        if(!tick_before(ticks(),wifi.next))quz_recover(quz_retry_ms);
+        return;
+    }
     UINT64 seq=wifi_irqs;
     int irq=seq!=wifi.seen;
     wifi.seen=seq;
@@ -190,13 +220,13 @@ static void quz_service(void){
     const char *error=quz_dispatch(wifi.dma,irq,ticks());
     quz_receiving=0;
     if(!wifi.scanning){quz_stop();return;}
-    if(!error&&!radio_cancel&&!power_pending&&!radio_closing&&sta.phase==STA_UP&&
-       request_quz.n&&quz_silence&&!tick_before(ticks(),quz_silence)){
+    if(sta.phase==STA_UP&&quz_can_retry()&&(error==quz_no_ack||
+       (!error&&quz_silence&&!tick_before(ticks(),quz_silence)))){
         quz_rejoining=1;
         sta_stop("QuZ reconnecting");
         quz_rejoining=0;
         // Never reuse a quarantined ring or restart after an explicit disconnect.
-        if(!wifi.dma&&!radio_cancel&&!power_pending&&!radio_closing)quz_task();
+        if(!wifi.dma&&quz_can_retry())quz_recover(0);
         else sta_clear(&request_quz,sizeof request_quz);
         return;
     }

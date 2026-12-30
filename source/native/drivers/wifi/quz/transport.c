@@ -15,6 +15,8 @@ static const uint8_t snap[]={0xaa,0xaa,3,0,0,0};
 void quz_found(const uint8_t *,unsigned,unsigned,int,int);
 void quz_input(uint8_t *,unsigned);
 static void quz_packet(const uint8_t *,const uint8_t *,unsigned);
+const char quz_missing[]="TARGET_NOT_FOUND";
+const char quz_no_ack[]="DATA_TX_FAILED";
 #include "intel_wifi_boot.h"
 
 static volatile uint8_t *base;
@@ -222,7 +224,7 @@ static const char *scan(uint8_t *mem, uint64_t bus, BootResult *r)
             if (!r->targetSize)
                 return "SCAN_COMPLETE";
             if (!r->selected)
-                return r->seen ? "TARGET_INCOMPATIBLE" : "TARGET_NOT_FOUND";
+                return r->seen ? "TARGET_INCOMPATIBLE" : quz_missing;
             if (!local_address(r->local))
                 return "NO_LOCAL_ADDRESS";
         }
