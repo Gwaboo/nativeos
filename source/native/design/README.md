@@ -21,7 +21,7 @@ These checks track the portable Live and Install ISO. The Dell profile is a sepa
 - [x] **2C · Intel HDA** — [Registry tests](../tests/audio/hda_registry_test.c) check 3,840 PCI combinations, unsupported devices and passive discovery. Device Manager and Console share one binding. QEMU confirms playback and capture.
 - [x] **2D · VM** — [Mixed load](../tests/vm/boot.h) overlaps HDA playback, 16 keys, an injected ARP request and an NVMe read. It closes an installed window mid-paint and checks workspace handles, alarms and pages. `check-storage.sh` prints timing and memory.
 - [ ] **2D · Dell** — Repeat with physical Ethernet and compare both builds. Record worst dispatch turn, callback and lateness, skipped periods, memory and remaining handles. Never boot the destructive VM fixture on a PC.
-- [ ] **3 · Independent apps and drivers**
+- [x] **3 · Independent apps and drivers** — Both pinned Elapsed versions pass replacement and removal tests. [QEMU EDU](../tests/vm/modules.h) checks simultaneous owners, failed replacement, detach, page release and shutdown.
 - [ ] **4 · Offline packages**
 - [ ] **5 · Distribution**
 - [ ] **6 · Online Store**
