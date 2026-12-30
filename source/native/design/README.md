@@ -27,7 +27,7 @@ These checks track the portable Live and Install ISO. The Dell profile is a sepa
 - [ ] **5 · GitHub automation** — Actions is disabled on the 2021 account. Verify the [automatic mirror](../../../.github/workflows/mirror-main.yml) after it is restored. Preview publication is a separate manual release decision.
 - [x] **6 · Online Store** — The [HTTPS checks](../network/https/README.md) fetched the signed generation 4 Pages catalogue. [Live media](../media/check.py) also passed offline fallback and dependency installation.
 - [x] **7 · Live and installed systems** — [Live](../media/check.py), [installation](../media/check-install.py) and [update](../media/check-update.py) checks cover unchanged disks on cancellation, SATA, NVMe, signed startup, recovery and rollback.
-- [ ] **8 · Native development**
+- [x] **8 · Native development** — [Compiler tests](../dev/check.sh) and [VM execution](../tests/vm/nxcompile.h) cover local compilation, save, reload, offline removal and repair. The bundled recovery copy is intentional.
 
 ## Public C interface
 
