@@ -2,6 +2,10 @@
 // per-launch state, the fixed output mailbox and page cleanup. Faults and
 // loops are no longer contained, so the VM does not execute them here.
 static void vm_nx64(void){
+    for(unsigned i=0;i<used_ranges;i++)
+        for(unsigned j=0;j<sizeof nx_slots/sizeof *nx_slots;j++)
+            if(ranges[i].first<nx_slots[j].end&&ranges[i].end>nx_slots[j].first)
+                stop("NX64 RAM overlap");
     const unsigned char cpl[]={0x8c,0xc8,0x83,0xe0,0x03,0xc3}; // return CS & 3
     const unsigned char data[]={0xb8,0,0,0x42,0,0x8b,0x08,0xff,0x00,0x89,0xc8,0xc3};
     const unsigned char text[]={0xb8,0xd0,0xff,0x42,0,0xc6,0x00,'H',

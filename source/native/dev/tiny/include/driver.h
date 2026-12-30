@@ -2,7 +2,8 @@
 #ifndef NATIVE_NRD1_H
 #define NATIVE_NRD1_H
 enum { ND_MAGIC=0x3144524e, ND_ABI=1 };
-enum { ND_IDENTIFY, ND_ATTACH, ND_REQUEST, ND_DETACH };
+// Event 3 was ND_COMPLETE. Never reuse it for a different NRD1 event.
+enum { ND_IDENTIFY, ND_ATTACH, ND_REQUEST, ND_DETACH=4 };
 enum { ND_EDU=1, ND_PCH, ND_SATA, ND_PCI };
 enum { ND_IDLE };
 typedef struct {

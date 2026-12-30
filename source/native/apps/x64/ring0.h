@@ -6,6 +6,15 @@
 #define NATIVE_NX_RING0_H
 #include "address.h"
 #include "core/memory/pages.h"
+// Images and IRQ handlers share the host map except for these identity
+// pages. Check the complete map before publishing RAM. The holes between
+// code, data/scratch and stack stay usable even on small machines.
+static const Extent nx_slots[]={
+    {NX_TEXT/4096,NX_TEXT/4096+NX_FULL},
+    {NX_DATA/4096,NX_SCRATCH/4096+1},
+    {NX_TOP/4096-NX_FULL,NX_TOP/4096}
+};
+_Static_assert(NX_DATA+NX_MAX==NX_SCRATCH,"NX64 scratch follows data");
 static int nx_window_ok;
 extern int nx_enter_ring0(uint64_t entry,uint64_t cr3,uint64_t stack_top);
 extern int nx_enter_ring0_step(uint64_t entry,uint64_t cr3,uint64_t stack_top,

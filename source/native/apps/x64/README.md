@@ -19,7 +19,7 @@ The application loader has no path for general ELF, PE or kernel modules. Its en
 
 ## Memory and scheduling
 
-Each launch gets a cloned kernel address space built by [address.h](address.h) from the host's four-level tables. Every host mapping stays in place; only the fixed NX64 window holds the image's own code, data and stack. The original host tables are never modified. Closing the program frees the cloned tables and the window pages.
+Each launch gets a cloned kernel address space built by [address.h](address.h) from the host's four-level tables. Every host mapping stays in place; only the fixed NX64 window holds the image's own code, data and stack. The original host tables are never modified. At boot the allocator sets aside the 49 identity pages that an image can remap (196 KiB). The other 47 pages between them remain available. Closing the program frees the cloned tables and the window pages.
 
 | Cloned kernel pages | Small Store window | Local program |
 | --- | ---: | ---: |
@@ -39,4 +39,4 @@ The host passes fixed mailbox addresses, never app-controlled pointers, and chec
 
 ## Test the boundary
 
-From `source/native`, run `bash check.sh` for the host checks and `bash check-storage.sh` for the disposable UEFI test. The [VM program tests](../../tests/vm/nx64.h) check CPL0 execution, fresh per-launch data, the output mailbox and relaunch. The [VM driver checks](../../tests/vm/modules.h) build and install ring-0 driver examples, transfer through QEMU EDU, replace and unload them. [Compiler integration](../../tests/vm/nxcompile.h) builds a file in Notepad, launches it from the workspace and checks a C window against another running timer. The [media test](../../media/check.py) captures the desktop through normal keyboard actions.
+From `source/native`, run `bash check.sh` for the host checks and `bash check-storage.sh` for the disposable UEFI test. The [VM program tests](../../tests/vm/nx64.h) check CPL0 execution, fresh per-launch data, the output mailbox and relaunch. The [VM driver checks](../../tests/vm/modules.h) build and install ring-0 driver examples, check registers on two emulated EDU devices, then replace and unload the drivers. [Compiler integration](../../tests/vm/nxcompile.h) builds a file in Notepad, launches it from the workspace and checks a C window against another running timer. The [media test](../../media/check.py) captures the desktop through normal keyboard actions.

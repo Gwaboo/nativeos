@@ -8,6 +8,8 @@ The default EFI image carries a compressed copy of both compilers. On first use 
 
 In **Store → TinyCC**, press **Delete** to remove the workspace copy or **I** to reinstall from the EFI image. The empty `tinycc` directory preserves removal across restarts on a persistent workspace. Live sessions start fresh. See [Store commands](../../packages/README.md#manage-tinycc-offline) for Console and SSH.
 
+**Upgrading from 21.13** — The compiler embeds the driver header. On a persistent workspace, select **Store → TinyCC** and press **I** once to install the 21.14 copy offline. Rebuild any driver compiled with the interim header that assigned event 3 to detach. The NRD1 detach event is 4.
+
 ## Build and test
 
 Run from `source/native` on Linux or WSL with Bash, Python 3, Clang with the RISC-V target, LLD and llvm-objcopy. The compiler itself builds offline. The surrounding Native build uses the usual Native toolchain.

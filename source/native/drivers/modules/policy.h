@@ -17,8 +17,8 @@ static int module_valid(const NativeDriver *r,unsigned event,unsigned profile,
        !nx_printable(r->name,sizeof r->name)||!nx_printable(r->status,sizeof r->status))return 0;
     if(!r->profile||r->profile>ND_PCI)return 0;
     if(event==ND_IDENTIFY)return !profile&&r->op==ND_IDLE;
-    if(!generation||r->profile!=profile||event>ND_DETACH)return 0;
-    return r->op==ND_IDLE;
+    if(!generation||r->profile!=profile||r->op!=ND_IDLE)return 0;
+    return event==ND_ATTACH||event==ND_REQUEST||event==ND_DETACH;
 }
 // An optional constraint can only narrow a profile. Generic PCI readers
 // must select an exact vendor/device pair or at least one class bit.

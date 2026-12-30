@@ -10,6 +10,33 @@
 #pragma GCC pop_options
 #endif
 #endif
+static void boot_ram(const EFI_MEMORY_DESCRIPTOR *map,UINTN bytes,UINTN stride){
+    nx_window_ok=0;
+    if(stride<sizeof *map||bytes%stride)return;
+    uint64_t covered=0;
+    for(int publish=0;publish<2;publish++){
+        for(UINTN off=0;off<bytes;off+=stride){
+            const EFI_MEMORY_DESCRIPTOR *m=(const void *)((const UINT8 *)map+off);
+            if(m->Type!=EfiConventionalMemory||!(m->Attribute&EFI_MEMORY_WB)||
+               (m->Attribute&EFI_MEMORY_RUNTIME)||(m->PhysicalStart&4095)||
+               m->NumberOfPages>((UINT64_MAX-m->PhysicalStart)>>12))continue;
+            uint64_t first=m->PhysicalStart>>12,end=first+m->NumberOfPages;
+            if((!publish||nx_window_ok)&&first<NX_TOP/4096&&end>NX_TEXT/4096){
+                for(unsigned i=0;i<sizeof nx_slots/sizeof *nx_slots;i++){
+                    uint64_t lo=first>nx_slots[i].first?first:nx_slots[i].first;
+                    uint64_t hi=end<nx_slots[i].end?end:nx_slots[i].end;
+                    if(lo>=hi)continue;
+                    if(!publish)covered+=hi-lo;
+                    else if(first<lo)cache_add_ram(first<<12,lo-first);
+                    first=hi;
+                }
+            }
+            if(publish&&first<end)cache_add_ram(first<<12,end-first);
+        }
+        if(!publish)nx_window_ok=covered==3*NX_FULL+1;
+    }
+    if(nx_window_ok)skipped+=covered;
+}
 EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     InitializeLib(image,sys);
     reset_prepare(sys);
@@ -63,30 +90,8 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
         if(s==EFI_INVALID_PARAMETER)continue;
         if(EFI_ERROR(s))break;
         __asm__ volatile("cli":::"memory");
-        // Ring-0 NX64 images (applications and drivers) map code, data and
-        // stack at the fixed addresses in a cloned CR3. Require that window to
-        // be ordinary free RAM at handoff so no firmware or kernel object is
-        // hidden while an image runs.
-        nx_window_ok=1;
-        {
-            uint64_t covered=0;
-            for(UINTN off=0;ds>=sizeof(*map)&&off+ds<=bytes;off+=ds){
-                EFI_MEMORY_DESCRIPTOR *m=(void *)((UINT8 *)map+off);
-                uint64_t a=m->PhysicalStart,b=a+(uint64_t)m->NumberOfPages*4096;
-                if(a>=NX_TOP||b<=NX_TEXT)continue;
-                uint64_t lo=a>NX_TEXT?a:NX_TEXT,hi=b<NX_TOP?b:NX_TOP;
-                if(m->Type!=EfiConventionalMemory||!(m->Attribute&EFI_MEMORY_WB)||
-                   (m->Attribute&EFI_MEMORY_RUNTIME)){nx_window_ok=0;break;}
-                covered+=hi-lo;
-            }
-            if(covered!=(uint64_t)(NX_TOP-NX_TEXT))nx_window_ok=0;
-        }
         cache_init();
-        for(UINTN off=0;ds>=sizeof(*map)&&off+ds<=bytes;off+=ds){
-            EFI_MEMORY_DESCRIPTOR *m=(void *)((UINT8 *)map+off);
-            if(m->Type==EfiConventionalMemory && (m->Attribute&EFI_MEMORY_WB) &&
-               !(m->Attribute&EFI_MEMORY_RUNTIME))cache_add_ram(m->PhysicalStart,m->NumberOfPages);
-        }
+        boot_ram(map,bytes,ds);
         pci_discover();
         display_cache_start();
         gpu_start();

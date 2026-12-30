@@ -128,7 +128,10 @@ static void policy(void){
 #define ACCEPT() module_valid(&r,r.event,r.event==ND_IDENTIFY?0:r.profile,1,2,5)
     assert(ACCEPT());r.generation++;assert(!ACCEPT());r.generation--;
     r.op=1;assert(!ACCEPT());r.op=ND_IDLE;
-    r.event=ND_DETACH;assert(ACCEPT());
+    // Test the wire numbers independently of the current SDK header.
+    assert(ND_ABI==1&&ND_DETACH==4);
+    r.event=3;assert(!ACCEPT());
+    r.event=4;assert(ACCEPT());
     r.profile=0;assert(!ACCEPT());r.profile=ND_EDU;
     r.event=ND_IDENTIFY;assert(ACCEPT());
     r.profile=0;assert(!ACCEPT());r.profile=ND_EDU;

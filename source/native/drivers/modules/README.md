@@ -41,7 +41,7 @@ An `ND_EDU` driver receives the physical address of its 4 KiB scratch page in `d
 
 Each callback runs at CPL0 on core 0 and returns before the host reads its mailbox reply. The runtime does not preempt a callback. Keep callbacks short and return control to the foreground.
 
-The host validates NRD1 replies and chooses which PCI function a profile may bind. For `ND_EDU` it enables PCI memory decode, then restores the original command on detach. The driver owns the BAR, registers and any DMA it programs. There is no VT-d domain and no host-mediated EDU transfer path. Unload calls `ND_DETACH`, releases the driver's image pages and returns the device to the unowned list.
+The host validates NRD1 replies and chooses which PCI function a profile may bind. For `ND_EDU` it enables PCI memory decode, then restores the original command on detach. The driver owns the BAR, registers and any DMA it programs. There is no VT-d domain and no host-mediated EDU transfer path. NRD1 keeps detach at event 4. Event 3 is retired. Drivers built with the interim event 3 header need rebuilding. Unload calls `ND_DETACH`, releases the driver's image pages and returns the device to the unowned list.
 
 Drivers are unsigned and execute with kernel privilege. Native's built-in Ethernet, NVMe, graphics, audio, USB and wireless drivers keep ownership of their controllers; the loader refuses functions they own.
 

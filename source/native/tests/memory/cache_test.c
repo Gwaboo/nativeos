@@ -7,7 +7,40 @@ static uint64_t pdpt[512] __attribute__((aligned(4096)));
 static uint64_t pd[512] __attribute__((aligned(4096)));
 static uint64_t pt[512] __attribute__((aligned(4096)));
 static uint64_t copy_tables[5*512] __attribute__((aligned(4096)));
+static void test_boot_ram(void){
+    // Deliberately unordered, with an EFI stride larger than our descriptor.
+    struct Record {EFI_MEMORY_DESCRIPTOR m; uint64_t padding[2];};
+    struct Record map[4]={0};
+    const unsigned start[]={0x428000,0x3ff000,0x44f000,0x408000};
+    const unsigned count[]={39,9,18,32};
+    for(unsigned i=0;i<4;i++){
+        map[i].m=(EFI_MEMORY_DESCRIPTOR){.Type=EfiConventionalMemory,.Attribute=EFI_MEMORY_WB,
+            .PhysicalStart=start[i],.NumberOfPages=count[i]};
+    }
+    boot_ram(&map[0].m,sizeof map,sizeof *map);
+    assert(nx_window_ok&&managed==49&&available==49&&skipped==49);
+    uint64_t page[49];
+    for(unsigned i=0;i<49;i++){
+        uint64_t a=page[i]=pages_get(1,i&1);
+        assert(a==0x3ff000||a==0x460000||(a>=0x410000&&a<0x420000)||(a>=0x431000&&a<0x450000));
+    }
+    assert(!pages_get(1,0)&&!available);
+    for(unsigned i=0;i<49;i++)assert(pages_put(page[i]));
+    // Missing scratch RAM disables NX64 and leaves all other RAM allocatable.
+    used_ranges=managed=available=skipped=0;
+    map[0].m.NumberOfPages=8;
+    boot_ram(&map[0].m,sizeof map,sizeof *map);
+    assert(!nx_window_ok&&managed==67&&available==67&&!skipped);
+    // The same gap outside scratch and data is irrelevant to execution.
+    used_ranges=managed=available=skipped=0;
+    map[0].m.NumberOfPages=9;
+    boot_ram(&map[0].m,sizeof map,sizeof *map);
+    assert(nx_window_ok&&managed==19&&available==19&&skipped==49);
+    used_ranges=managed=available=skipped=0;
+    puts("PASS NX64 RAM exclusions, sparse firmware maps, DMA32 and ordinary allocations");
+}
 int main(void){
+    test_boot_ram();
     assert(!policy.root&&cache_mmio(0x400000,4096));
     pml4[0]=(uintptr_t)pdpt|3;
     pdpt[0]=(uintptr_t)pd|3;
