@@ -19,16 +19,13 @@ static void host_unlock(IoMutex *m){if(!--m->depth)m->holder=NULL;}
 static IoMutex *hold_mutex(IoMutex *m){if(m)FS_LOCK(m);return m;}
 static void drop_mutex(IoMutex **m){if(*m)FS_UNLOCK(*m);}
 #define HOLD_MUTEX(name,gate) IoMutex *name __attribute__((cleanup(drop_mutex)))=hold_mutex(gate)
-#define VOLUME_HOLD(id) \
-    unsigned locked_volume=(id); \
-    HOLD_MUTEX(window,volume_gate+locked_volume); \
-    HOLD_MUTEX(nt_heap_gate,is_nt(locked_volume)?&nt_context:NULL)
 // A mount may have been replaced between queueing and handoff. In that
 // case reject the original path even if the new drive uses the same name.
 #define VOLUME_LIVE(id,fail) \
-    unsigned expected_mount=mount_generation[(id)]; \
-    VOLUME_HOLD(id); \
-    if(expected_mount!=mount_generation[locked_volume])return (fail)
+    unsigned locked_volume=(id),expected_mount=mount_generation[locked_volume]; \
+    HOLD_MUTEX(window,volume_gate+locked_volume); \
+    if(expected_mount!=mount_generation[locked_volume])return (fail); \
+    HOLD_MUTEX(nt_heap_gate,is_nt(locked_volume)?&nt_context:NULL)
 
 static void space_refresh(unsigned p){
     SpaceSnapshot *s=snapshot+p;

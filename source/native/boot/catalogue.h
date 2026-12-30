@@ -111,7 +111,6 @@ static unsigned net_fetch(void){
 static void net_collect(void){
     online_requested=1;
     Print(L"   Checking GitHub Pages with firmware HTTPS...\r\n");
-    web_response.offset=0;
     web_response.size=web_response.length=net_fetch();
     if(!web_response.length)Print(L"   HTTPS unavailable. Continuing offline.\r\n");
 }

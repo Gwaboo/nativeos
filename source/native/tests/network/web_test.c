@@ -56,13 +56,25 @@ static void headers_test(void){
     unsigned n=sizeof h-1+336;
     uint8_t raw[600]={0};
     memcpy(raw,h,sizeof h-1);
+    for(unsigned i=sizeof h-1;i<n;i++)raw[i]=(uint8_t)i;
     for(unsigned i=1;i<n;i++){
         WebBody b={0};
         assert(!web_bytes(&b,raw,i));
         assert(web_bytes(&b,raw+i,n-i)==1);
-        assert(b.length==336&&b.offset==sizeof h-1);
+        assert(web_complete(&b)&&b.length==336&&!memcmp(b.raw,raw+sizeof h-1,336));
         assert(web_bytes(&b,raw,1)<0);
     }
+    uint8_t full[HEADER_LIMIT+STORE_LIMIT+1];
+    int k=snprintf((char *)full,sizeof full,"HTTP/1.1 200 OK\r\nContent-Length: %u\r\nX: ",STORE_LIMIT);
+    memset(full+k,'a',HEADER_LIMIT-4-k);
+    memcpy(full+HEADER_LIMIT-4,"\r\n\r\n",4);
+    memset(full+HEADER_LIMIT,0xa5,STORE_LIMIT+1);
+    WebBody exact={0},extra={0},long_header={0};
+    assert(web_bytes(&exact,full,sizeof full-1)==1&&web_complete(&exact));
+    assert(!memcmp(exact.raw,full+HEADER_LIMIT,STORE_LIMIT));
+    assert(web_bytes(&extra,full,sizeof full)<0);
+    full[HEADER_LIMIT-1]='x';
+    assert(web_bytes(&long_header,full,HEADER_LIMIT)<0);
     const char *bad[]={
         "HTTP/1.1 301 Moved\r\nContent-Length: 336\r\n\r\n",
         "HTTP/1.1 200 OK\r\nContent-Length: 336\r\nContent-Length: 336\r\n\r\n",
@@ -82,7 +94,7 @@ static const char *store_status;
 static unsigned refresh_status,store_busy,imports,clears;
 void native_tls_clear(void){clears++;}
 static void store_download(const uint8_t *p,unsigned n){
-    assert(web_state==WEB_READY&&n==336&&p==web_response.raw+12&&p[0]==9);
+    assert(web_state==WEB_READY&&n==336&&p==web_response.raw&&p[0]==9);
     imports++;
 }
 #include "network/web.h"
@@ -90,11 +102,11 @@ static void delivery_test(void){
     wired.route.mask=0xffffff00;web_online=1;
     web_request();assert(web_state==WEB_PENDING&&lab_web_start()==wired.route.dns);
     assert(web_state==WEB_ACTIVE&&!lab_web_start());
-    web_response=(WebBody){.offset=12,.length=336,.size=347};
+    web_response=(WebBody){.length=336,.size=335};
     lab_web_finish(0);
     assert(web_state==WEB_IDLE&&clears==1&&!imports);
     web_request();assert(lab_web_start());
-    web_response.size++;web_response.raw[12]=9;
+    web_response.size++;web_response.raw[0]=9;
     lab_web_finish(0);
     web_request();assert(web_state==WEB_READY&&!lab_web_start()&&clears==2);
     web_commit();assert(imports==1&&web_state==WEB_IDLE);

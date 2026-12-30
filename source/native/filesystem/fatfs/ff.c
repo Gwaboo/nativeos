@@ -6118,7 +6118,6 @@ FRESULT f_mkfs (
 {
 	static const WORD cst[] = {1, 4, 16, 64, 256, 512, 0};	/* Cluster size boundary for FAT volume (4K sector unit) */
 	static const WORD cst32[] = {1, 2, 4, 8, 16, 32, 0};	/* Cluster size boundary for FAT32 volume (128K sector unit) */
-	static const MKFS_PARM defopt = {FM_ANY, 0, 0, 0, 0};	/* Default parameter */
 	BYTE fsopt, fsty, sys, pdrv, ipart;
 	BYTE *buf;
 	BYTE *pte;
@@ -6133,6 +6132,12 @@ FRESULT f_mkfs (
 	FRESULT res;
 
 
+	/* NativeOS only formats a preselected FAT32 partition. Check before
+	   touching the mount or disk, and let the compiler drop other formats. */
+	if (!opt || opt->fmt != (FM_FAT32 | FM_SFD) || opt->n_fat != 2) return FR_INVALID_PARAMETER;
+	fsopt = FM_FAT32 | FM_SFD;
+	n_fat = 2;
+
 	/* Check mounted drive and clear work area */
 	vol = get_ldnumber(&path);					/* Get logical drive number to be formatted */
 	if (vol < 0) return FR_INVALID_DRIVE;
@@ -6146,7 +6151,6 @@ FRESULT f_mkfs (
 	if (ds & STA_PROTECT) return FR_WRITE_PROTECTED;
 
 	/* Get physical drive parameters (sz_drv, sz_blk and ss) */
-	if (!opt) opt = &defopt;	/* Use default parameter if it is not given */
 	sz_blk = opt->align;
 	if (sz_blk == 0) disk_ioctl(pdrv, GET_BLOCK_SIZE, &sz_blk);					/* Block size from the parameter or lower layer */
  	if (sz_blk == 0 || sz_blk > 0x8000 || (sz_blk & (sz_blk - 1))) sz_blk = 1;	/* Use default if the block size is invalid */
@@ -6158,8 +6162,6 @@ FRESULT f_mkfs (
 #endif
 
 	/* Options for FAT sub-type and FAT parameters */
-	fsopt = opt->fmt & (FM_ANY | FM_SFD);
-	n_fat = (opt->n_fat >= 1 && opt->n_fat <= 2) ? opt->n_fat : 1;
 	n_root = (opt->n_root >= 1 && opt->n_root <= 32768 && (opt->n_root % (ss / SZDIRE)) == 0) ? opt->n_root : 512;
 	sz_au = (opt->au_size <= 0x1000000 && (opt->au_size & (opt->au_size - 1)) == 0) ? opt->au_size : 0;
 	sz_au /= ss;	/* Byte --> Sector */

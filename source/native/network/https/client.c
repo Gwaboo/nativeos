@@ -37,7 +37,7 @@ int native_tls_begin(const uint8_t *entropy){
     tls=native_pages((sizeof *tls+4095)/4096);
     if(!tls)return 0;
     memset(tls,0,sizeof *tls);
-    web_response.size=web_response.offset=web_response.length=0;
+    web_response.size=web_response.length=0;
     br_ssl_client_init_full(&tls->client,&tls->verifier,anchors,2);
     br_x509_minimal_set_time(&tls->verifier,719528+utc/86400,utc%86400);
     br_ssl_engine_context *e=&tls->client.eng;

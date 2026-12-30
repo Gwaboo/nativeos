@@ -39,9 +39,9 @@ if [[ -f "$wall" ]]; then
     [[ $(stat -c %s "$wall") == 8294400 ]]
     payload=$((payload+8294400))
 fi
-mib=$(((payload+262144+1048575)/1048576))
-truncate -s "$((mib<5?5:mib))M" "$img"
-mkfs.fat --invariant -F16 -s 2 -n NATIVELIVE "$img" >/dev/null
+# mkfs.fat takes KiB. Round the payload up to a 64 KiB boundary.
+kib=$(((payload+65535)/65536*64+256))
+mkfs.fat -C --invariant -F16 -s 2 -n NATIVELIVE "$img" "$((kib<5120?5120:kib))" >/dev/null
 mmd -i "$img" ::EFI ::EFI/BOOT ::EFI/NativeOS
 mcopy -i "$img" "$out/native.efi" ::EFI/BOOT/BOOTX64.EFI
 if [[ -n ${NATIVE_UPDATE_MANIFEST:-} ]]; then

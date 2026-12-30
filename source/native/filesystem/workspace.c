@@ -18,11 +18,6 @@ static const char volume_name[FF_VOLUMES][11]={
 #ifdef NATIVE_PORTABLE
 #include "../boot/disk/target.h"
 static InstallSink *format_target;
-static DRESULT format_io(int writing,BYTE *b,LBA_t s,UINT n){
-    InstallSink *t=format_target;
-    if(!n||s>=t->sectors||n>t->sectors-s)return RES_PARERR;
-    return t->transfer(t->ctx,writing,s,n,b)?RES_OK:RES_ERROR;
-}
 #endif
 DSTATUS disk_initialize(BYTE p){
     if(p>=2&&p<FF_VOLUMES)return usb_present[p-2]?(media[p-2].rw?0:STA_PROTECT):STA_NOINIT;
@@ -44,7 +39,11 @@ DRESULT disk_ioctl(BYTE p,BYTE cmd,void *b){
 }
 static DRESULT disk_io(BYTE p,int write,BYTE *b,LBA_t s,UINT n){
 #ifdef NATIVE_PORTABLE
-    if(!p&&format_target)return format_io(write,b,s,n);
+    if(!p&&format_target){
+        InstallSink *t=format_target;
+        if(!n||s>=t->sectors||n>t->sectors-s)return RES_PARERR;
+        return t->transfer(t->ctx,write,s,n,b)?RES_OK:RES_ERROR;
+    }
 #endif
     if(p<2)return (p?esp_blocks(write,s,n,b):lab_blocks(write,s,n,b))?RES_OK:RES_ERROR;
     if(write&&(p>=FF_VOLUMES||!usb_writable(p-2)||media[p-2].nt))return RES_WRPRT;
@@ -128,11 +127,8 @@ int ws_mount(void){
     if(efi_ready)space_prime(1);
     return ready;
 }
-// Called only outside FatFs operations. Invalidate handles before a new
-// stick can reuse that path. Other mounted filesystems remain available.
-void ws_usb_remove(unsigned i){
-    if(i>=USB_MOUNTS)return;
-    VOLUME_HOLD(i+2);
+// Under the volume lock, invalidate handles before another disk can reuse this path.
+static void usb_detach(unsigned i){
     mount_generation[i+2]++;
     snapshot[i+2]=(SpaceSnapshot){0};
     if(usb_present[i])changes[i+2]++;
@@ -141,27 +137,36 @@ void ws_usb_remove(unsigned i){
     invalidate(&remote,i+2);
     usb_present[i]=usb_ready[i]=0;
     char drive[]={'2'+i,':',0};
-    if(media[i].nt)nt_unmount(i);
-    else f_mount(NULL,drive,0);
+    if(media[i].nt){
+        HOLD_MUTEX(allocator,&nt_context);
+        nt_unmount(i);
+    }else f_mount(NULL,drive,0);
     media[i]=(Slice){0};
+}
+void ws_usb_remove(unsigned i){
+    if(i>=USB_MOUNTS)return;
+    HOLD_MUTEX(window,volume_gate+i+2);
+    usb_detach(i);
+}
+static int usb_attach(unsigned i){
+    usb_present[i]=1;
+    if(!slice_find(i))return 0;
+#ifdef NATIVE_PORTABLE
+    if(portable_live())media[i].rw=0;
+#endif
+    if(media[i].nt){
+        HOLD_MUTEX(allocator,&nt_context);
+        return nt_mount(i,media[i].count,&media[i].rw);
+    }
+    char drive[]={'2'+i,':',0};
+    return f_mount(usb_fs+i,drive,1)==FR_OK&&!usb_fs[i].volbase;
 }
 int ws_usb_mount(unsigned i){
     if(i>=USB_MOUNTS)return 0;
-    VOLUME_HOLD(i+2);
-    ws_usb_remove(i);
-    char drive[]={'2'+i,':',0};
-    usb_present[i]=1;
-    if(slice_find(i)){
-#ifdef NATIVE_PORTABLE
-        if(portable_live())media[i].rw=0;
-#endif
-        if(media[i].nt){
-            HOLD_MUTEX(allocator,&nt_context);
-            usb_ready[i]=nt_mount(i,media[i].count,&media[i].rw);
-        }
-        else usb_ready[i]=f_mount(usb_fs+i,drive,1)==FR_OK&&!usb_fs[i].volbase;
-    }
-    if(!usb_ready[i])ws_usb_remove(i);
+    HOLD_MUTEX(window,volume_gate+i+2);
+    usb_detach(i);
+    usb_ready[i]=usb_attach(i);
+    if(!usb_ready[i])usb_detach(i);
     else space_prime(i+2);
     return usb_ready[i];
 }
@@ -175,7 +180,7 @@ int ws_usb_eject(unsigned i){
         media[i].nt=0;
         if(!ok||!slice_sync(i)){usb_ready[i]=0;return 0;}
     }
-    ws_usb_remove(i);
+    usb_detach(i);
     return 1;
 }
 int ws_ready(void){return ready;}

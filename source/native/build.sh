@@ -24,24 +24,24 @@ bash network/https/build.sh "$D"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/build/cargo}"
 export RUSTFLAGS="-Cno-redzone=y -Crelocation-model=pic -Cforce-frame-pointers=y"
 cargo build --manifest-path services/console/Cargo.toml --locked --release
-gcc -mno-red-zone -fpic -ffreestanding -O2 -c core/runtime.c -o "$D/runtime.o"
+freestanding=(-mno-red-zone -fpic -ffreestanding)
+gcc "${freestanding[@]}" -O2 -c core/runtime.c -o "$D/runtime.o"
 bash filesystem/ntfs/build.sh "$D/nt.o"
 for unit in filesystem/fatfs/ff filesystem/workspace; do
   # Only the linked file operations are needed in this standalone image.
-  gcc "${profile[@]}" -mno-red-zone -fpic -ffreestanding -fno-stack-protector -O2 \
+  gcc "${profile[@]}" "${freestanding[@]}" -fno-stack-protector -O2 \
     -ffunction-sections -fvisibility=hidden -c "$unit.c" -o "$D/${unit##*/}.o"
 done
-gcc -mno-red-zone -fpic -ffreestanding -fno-stack-protector -O3 -Wall -Wextra -Werror \
-  -c core/cpu/worker.c -o "$D/worker.o"
-gcc -mno-red-zone -fpic -ffreestanding -fno-stack-protector -O3 -Wall -Wextra -Werror \
-  -c core/cpu/simd.c -o "$D/simd.o"
-gcc -c core/cpu/speed.S -o "$D/speed.o"
-gcc -c core/interrupts/irq.S -o "$D/irq.o"
-gcc -c boot/stack.S -o "$D/stack.o"
+native_flags=("${freestanding[@]}" -fno-stack-protector -O3 -Wall -Wextra -Werror)
+for unit in worker simd; do
+  gcc "${native_flags[@]}" -c "core/cpu/$unit.c" -o "$D/$unit.o"
+done
+for unit in core/cpu/speed core/interrupts/irq boot/stack; do
+  gcc -c "$unit.S" -o "$D/${unit##*/}.o"
+done
 name=native
-gcc "${profile[@]}" -I. -I"$D" -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -ffreestanding -fpic -fshort-wchar \
-  -fno-stack-protector -fno-stack-check -mno-red-zone -maccumulate-outgoing-args \
-  -Wall -Wextra -Werror -O3 -fdata-sections -g -c "$name.c" -o "$D/$name.o"
+gcc "${native_flags[@]}" "${profile[@]}" -I. -I"$D" -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -fshort-wchar \
+  -fno-stack-check -maccumulate-outgoing-args -fdata-sections -g -c "$name.c" -o "$D/$name.o"
 # The ELF is a link intermediate. Nothing imports from the EFI image.
 # Keep local names in the debug file and drop the unused export table.
 echo '{ local: *; };' > "$D/private.map"

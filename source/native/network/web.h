@@ -30,7 +30,7 @@ void lab_web_finish(unsigned failure){
         "HTTPS check failed. Check the clock and network.");
 }
 static void web_commit(void){
-    store_download(web_response.raw+web_response.offset,web_response.length);
+    store_download(web_response.raw,web_response.length);
     web_state=WEB_IDLE;
     refresh_status=1;
 }

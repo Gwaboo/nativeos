@@ -20,7 +20,7 @@ static int ha_streams_idle(unsigned cap){
     for(unsigned i=0;i<count;i++)if(HA8(128+32*i)&2)return 0;
     return 1;
 }
-static int ha_activate(void){
+static __attribute__((cold)) int ha_activate(void){
     hd.regs=device_mapping(hd.dev,0,4096,1);
     if(!hd.regs||!policy.root){sound.status="Audio registers unavailable";return 0;}
     unsigned cap=HA16(0);

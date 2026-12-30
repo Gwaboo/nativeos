@@ -113,7 +113,7 @@ static int module_reserved(const Device *d){
 #endif
 // Startup uses the same resumable stack as later local file actions.
 // USB ownership and the Ethernet PHY can progress during NVMe validation.
-static void boot_devices(void){
+static __attribute__((cold)) void boot_devices(void){
     storage_start();
     turbo_state=start_turbo(platform_power_allowed(nv.stage,nv.id));
     cpu_monitor_start();

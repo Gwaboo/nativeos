@@ -67,7 +67,7 @@ void lab_web_finish(unsigned status){
     if(!status){
         assert(web_complete(&web_response));
         unsigned n=web_response.length;
-        assert(fwrite(web_response.raw+web_response.offset,1,n,stdout)==n);
+        assert(fwrite(web_response.raw,1,n,stdout)==n);
     }
 }
 int lab_read(const uint8_t **p){
