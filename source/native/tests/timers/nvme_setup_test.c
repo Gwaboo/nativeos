@@ -46,6 +46,8 @@ static int mock_read(uint32_t rel,unsigned count,uint8_t *buf);
 #include "drivers/nvme/storage.h"
 #include "core/interrupts/device_irq.h"
 #include "core/cpu/page.h"
+static unsigned worker_count=3;
+static int worker_online(unsigned k){return k&&k<=worker_count;}
 static int speed_ready=1,clock_ready=1;
 static UINT32 speed[3][1024],*speed_pages[]={speed[0],speed[1],speed[2]};
 static _Alignas(4096) UINT8 pool[3][4096*NV_PAIR_PAGES];
@@ -127,6 +129,9 @@ static void check_msi(void){
 }
 int main(void){
     check_msi();
+    worker_count=0;fixture();begin();assert(!nv_admin.requested&&!nv_setup_workers());
+    worker_count=1;fixture();begin();assert(nv_admin.requested==1&&nv_setup_workers()==1);
+    worker_count=3;
     fixture();begin();
     UINT32 (*sq)[16]=nv.dma->q[0].sq;
     assert((sq[0][0]&255)==9&&sq[0][10]==7&&sq[0][11]==0x30003&&!sq[0][6]&&!sq[0][7]);

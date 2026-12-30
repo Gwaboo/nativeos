@@ -176,6 +176,7 @@ static void clock_prepare(void){
 // stay inside the SIPI page so RIP addresses its private counters.
 static unsigned worker_enter(UINT8 *page){
     simd_setup((Simd *)(page+JOB_SIMD));
+    *(UINT32 *)(page+AP_POLICY)=performance_kind();
     UINT32 (*gates)[4]=(void *)(UINTN)*(UINT64 *)(page+AP_STACK);
     _Static_assert(sizeof bsp_vectors==4096,"one page per IDT");
     zero((UINT8 *)gates,32*16);

@@ -1,5 +1,5 @@
 # One SIPI page per idle sibling. No shared stack or firmware calls.
-# Page-relative offsets are identical on all three APs. The BSP fills in
+# Page-relative offsets are identical on all APs. The BSP fills in
 # the GDTR and far pointer before leaving firmware. Each local timer has a private 64-bit IDT.
 #include "../interrupts/vectors.h"
 #include "page.h"

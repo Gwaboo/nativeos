@@ -1,0 +1,38 @@
+// QEMU only. Start with a real, active unit and one mapped EDU page.
+// Hand those tables to a fresh instance as reserved firmware memory.
+static void vm_remap_handoff(void){
+    if(dma_guard.allows!=domain_admit)stop(dma_guard.mode);
+    Device *dev=NULL;
+    for(unsigned i=0;i<device_count;i++)if(module_edu(devices+i)){dev=devices+i;break;}
+    uint64_t base=dev?(uintptr_t)dma_pages(dev->key,1):0;
+    if(!base)stop("VM seed domain");
+    DmaDomain old=domains->devices[0];
+    uint64_t entry=old.slot[0];
+    static EFI_MEMORY_DESCRIPTOR map[EXTENTS];
+    unsigned n=0;
+    for(unsigned i=0;i<EXTENTS;i++)if(live[i].end)
+        map[n++]=(EFI_MEMORY_DESCRIPTOR){.Type=EfiLoaderData,.PhysicalStart=live[i].first<<12,
+            .NumberOfPages=live[i].end-live[i].first};
+    zero((UINT8 *)&remap,sizeof remap);
+    zero((UINT8 *)&dma_guard,sizeof dma_guard);
+    domains=NULL;dma_units=NULL;dma_count=0;
+    iommu_start(map,n*sizeof(*map),sizeof(*map));
+    if(dma_count!=1||dma_guard.allows!=dma_inherited||
+       !dma_inherited(old.rid,base,base+4096))stop("VM active firmware map");
+    iommu_manage();
+    if(dma_guard.allows!=domain_admit||!remap.reserved[old.id]||old.slot[0]!=entry)
+        stop("VM active root switch");
+    uint64_t *slot=domains->amd?remap.root+4*old.rid:
+        (uint64_t *)(uintptr_t)(remap.root[2*(old.rid>>8)]&IO_ADDRESS)+2*(old.rid&255);
+    if(slot==old.slot||slot[0]!=entry||slot[1]!=old.slot[1])stop("VM inherited context");
+}
+static DmaDomain *vm_domain(Module *m){
+    for(unsigned i=0;i<domains->count;i++)
+        if(domains->devices[i].rid==(uint16_t)(m->device->key>>8))return domains->devices+i;
+    stop("VM missing domain");
+    return NULL;
+}
+static int vm_mapped(DmaDomain *d,void *p){
+    volatile uint64_t *entry=dma_pte(d,(uintptr_t)p,0);
+    return entry&&(*entry&1)&&(*entry&IO_ADDRESS)==(uintptr_t)p;
+}

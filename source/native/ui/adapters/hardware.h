@@ -2,7 +2,7 @@
 // PCI rescans or filesystem calls that perform I/O in the paint path.
 _Static_assert((int)MAX_DEVICES<=HW_PCI_LIMIT,"Device Manager capacity");
 static unsigned hw_pci_count(void){return device_count;}
-static unsigned hw_cores(void){return speed_pages[2]?4:1;}
+static const CpuTopology *hw_topology(void){return &cpu_topology;}
 static unsigned hw_load(unsigned index){return loads[index];}
 #ifdef NATIVE_X64_HOST
 static int module_inventory(unsigned index,PciInfo *p);

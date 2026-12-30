@@ -173,7 +173,7 @@ static __attribute__((cold)) int iwl_ready(unsigned phy){
     // Radio type, stepping and dash are supplied by the image's PHY SKU.
     IW(0)=(IW(0)&~0xff0fu)|(wifi.rev&15)|((phy&3)<<10)|((phy&12)<<12)|((phy&48)<<8);
     IW(12)=0;IW(8)=~0u;IW(16)=~0u;
-    wifi.dma=dma_pages(IWL_DMA_PAGES);
+    wifi.dma=dma_pages(d->key,IWL_DMA_PAGES);
     if(!wifi.dma){wifi.status="No DMA32 pages";return 0;}
     iwl_stage(wifi.dma,NULL,IWL_DMA_PAGES*4096);
     UINT32 base=(UINTN)wifi.dma,*desc=(void*)wifi.dma;

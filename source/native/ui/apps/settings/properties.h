@@ -29,9 +29,10 @@ static void device_properties(Bounds b,uint64_t key){
         hw_capacity(v,hardware.incomplete?0:hardware.installed);
         device_prop(b,2,"Installed memory",v,FG);
         p=number(v,hw_pci_count());
-        if(hardware.pci_incomplete)append_text(p," (list truncated)");
-        device_prop(b,3,"PCI functions",v,hardware.pci_incomplete?WARM:FG);
-        number(v,manager.usb);device_prop(b,4,"USB devices",v,FG);
+        if(hardware.pci_incomplete)p=append_text(p,"+");
+        number(append_text(p," / "),manager.usb);
+        device_prop(b,3,"PCI functions / USB devices",v,hardware.pci_incomplete?WARM:FG);
+        device_prop(b,4,"DMA mapping",hardware.mapping?hardware.mapping:"Unknown",FG);
         device_prop(b,5,"Native",NATIVE_VERSION "   /   Bare metal",GREEN);
     }else if(key==HW_MONITORS){
         number(v,displays.count);device_prop(b,0,"Connected displays",v,FG);
@@ -49,12 +50,18 @@ static void device_properties(Bounds b,uint64_t key){
     }else if(key==HW_CPU||(key<HW_DIMM&&key>=HW_CORE)){
         processor_name(v);device_prop(b,0,"Processor",v,FG);
         if(key==HW_CPU){
-            number(v,hw_cores());device_prop(b,1,"Native CPU contexts",v,FG);
+            const CpuTopology *t=hw_topology();
+            number(append_text(number(v,t->cores)," / "),t->count);
+            device_prop(b,1,"Cores / logical CPUs",v,FG);
             append_text(number(v,panel.mhz)," MHz");device_prop(b,2,"Core 0 active clock",panel.mhz?v:"Idle",FG);
             append_text(number(v,panel.temperature)," \260C");device_prop(b,3,"Temperature",panel.temperature?v:"Unknown",FG);
         }else{
             unsigned i=key-HW_CORE;
-            device_prop(b,1,"Role",i?"Worker":"Boot processor",FG);
+            const CpuLocation *loc=hw_topology()->location+i;
+            char *p=append_text(number(v,loc->package)," / ");
+            number(append_text(number(p,loc->core)," / "),loc->thread);
+            device_prop(b,1,"Socket / core / thread",v,FG);
+            number(v,loc->apic);device_prop(b,4,"APIC ID",v,FG);
             int online=!i||panel.job[i]!=4;
             device_prop(b,2,"Status",!online?"Unavailable":i&&panel.job[i]?"Running job":"Online",online?GREEN:WARM);
             append_text(number(v,hw_load(i)),"%");device_prop(b,3,"Load",online?v:"--",FG);

@@ -17,18 +17,20 @@ static inline int worker_post(volatile uint32_t *p,unsigned offset,uint32_t word
     return 1;
 }
 // Every online AP takes the same package request. A single all-except-self
-// IPI covers the whole set after all three stores. Job IPIs stay targeted.
+// IPI covers the whole set after all stores. Job IPIs stay targeted.
 static int speed_post(unsigned ratio){
-    if(!speed_ready||ratio<8||ratio>31)return 0;
+    if(performance_mode?(!ratio||ratio>100):(ratio<8||ratio>31))return 0;
+    if(!worker_count)return performance_mode&&cpu_topology.count==1;
+    if(!speed_ready||worker_count+1!=cpu_topology.count)return 0;
     int kick=0;
-    for(unsigned i=0;i<3;i++){
+    for(unsigned i=0;i<worker_count;i++){
         volatile uint32_t *p=speed_pages[i];
-        if(!p[AP_ACK/4]||p[AP_ID/4]!=p[AP_EXPECTED_ID/4])return 0;
+        if(!worker_online(i+1)||!p[AP_ACK/4]||p[AP_ID/4]!=p[AP_EXPECTED_ID/4])return 0;
         kick|=p[AP_HINT/4]==UINT32_MAX;
     }
     if(kick&&!speed_icr_idle())return 0;
     uint32_t word=(++speed_sequence<<8)|ratio;
-    for(unsigned i=0;i<3;i++)speed_pages[i][AP_SPEED/4]=word;
+    for(unsigned i=0;i<worker_count;i++)speed_pages[i][AP_SPEED/4]=word;
     if(kick)speed_deliver(0,(3u<<18)|VECTOR_WORKER);
     else fence();
     return 1;

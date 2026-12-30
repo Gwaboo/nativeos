@@ -76,7 +76,8 @@ static UsbInfo mock_usb[HW_USB_LIMIT]={
 };
 static unsigned mock_count=16,pci_reads,usb_reads;
 static unsigned hw_pci_count(void){return mock_count;}
-static unsigned hw_cores(void){return 4;}
+static CpuTopology fixture_cpus={.count=4,.cores=4,.packages=1};
+static const CpuTopology *hw_topology(void){return &fixture_cpus;}
 static unsigned hw_load(unsigned i){return 7+i;}
 static PciInfo hw_pci(unsigned i){assert(i<mock_count);pci_reads++;return mock_pci[i];}
 static unsigned mock_slots=8;

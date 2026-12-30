@@ -62,7 +62,10 @@ static void save_sound(void);
 static int recall_display(MonitorList *list);
 static void restore_display(void);
 static const char *settings_warning;
+#include "platform/acpi.h"
 #include "platform/reset.h"
+#include "platform/iommu.h"
+#include "platform/remap.h"
 #include "boot/bootvars.h"
 #include "core/cpu/cores.h"
 #include "core/cpu/port.h"
@@ -125,6 +128,8 @@ static __attribute__((cold)) void boot_devices(void){
 #else
     speed_init(0);
 #endif
+    performance_init();
+    panel.freq_limit=frequency_limit();
     nv_bind_workers();
     store_init();
 #ifdef NATIVE_PORTABLE
@@ -154,6 +159,15 @@ static void run(void){
     ui_first_frame();
     io_start();
     clock_prepare();
+    iommu_manage();
+    hardware.mapping=dma_guard.mode;
+#if defined(NATIVE_VM_TEST) && defined(VM_IOMMU)
+    vm_remap_handoff();
+#endif
+    Device *net=pci_network();
+    if(net&&dma_access(net->key,ring,sizeof(*ring))){
+        nic_key=net->key;bar=(UINT32)pci_base(net,2);
+    }
     if(!task_start_pages(&desktop_job,&desktop_job,boot_devices,32))boot_devices();
 #ifdef NATIVE_VM_TEST
     while(boot_loading){

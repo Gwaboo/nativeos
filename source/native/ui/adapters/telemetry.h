@@ -7,7 +7,7 @@ static void ui_metrics(void);
 static void desktop_start(void);
 static int desktop_charts(void);
 static void refresh_devices(void);
-static uint64_t chart_time,wait_ticks,busy_prev[4];
+static uint64_t chart_time,wait_ticks,busy_prev[CPU_LIMIT];
 static unsigned refresh_status;
 static uint64_t sample_worker(unsigned i){
     Worker w;
@@ -21,7 +21,7 @@ static void sample_load(NativeTimer *timer,uint64_t late){
     uint64_t now=timer->due+late,elapsed=now-chart_time;
     timer_set(now,now+ticks_ms(200),timer);
     chart_time=now;
-    for(unsigned i=0;i<4;i++){
+    for(unsigned i=0;i<cpu_topology.count;i++){
         uint64_t work=i?sample_worker(i):(elapsed>wait_ticks?elapsed-wait_ticks:0);
         loads[i]=work>=elapsed?100:(unsigned)((work*100+elapsed/2)/elapsed);
         uint8_t *line=panel.trace[i];
@@ -63,7 +63,7 @@ static void sample_status(NativeTimer *timer,uint64_t late){
 static void ui_begin(void){
     static NativeTimer chart={.fire=sample_load},stats={.fire=sample_status};
     chart_time=ticks();wait_ticks=0;
-    for(unsigned i=1;i<4;i++)sample_worker(i);
+    for(unsigned i=1;i<cpu_topology.count;i++)sample_worker(i);
     panel.ram[HISTORY-1]=ram_in_use();panel.ram_free=available;
     timer_set(chart_time,chart_time+ticks_ms(200),&chart);
     timer_set(chart_time,chart_time+hz,&stats);

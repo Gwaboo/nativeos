@@ -19,6 +19,22 @@ cp -r "$s/services/"{*.h,reports} "$d/services/"
 cp -r "$s/services/console/"{Cargo.lock,Cargo.toml,src,vendor} "$d/services/console/"
 # Only the isolated copy receives the VM harness.
 sed -i '1i#define NATIVE_VM_TEST 1' "$d/native.c" "$d/core/interrupts/irq.S" "$d/core/cpu/speed.S"
+cpus=${NATIVE_VM_CPUS:-4}
+threads=${NATIVE_VM_SMT:-1}
+[[ $cpus =~ ^([4-9]|[1-5][0-9]|6[0-4])$ && $threads =~ ^[12]$ ]] && ((cpus%threads==0)) ||
+    { echo 'Use 4..64 logical CPUs and 1 or 2 threads per core' >&2; exit 2; }
+sed -i -e "1i#define VM_CPUS $cpus" -e "1i#define VM_CORES $((cpus/threads))" "$d/native.c"
+iommu=()
+case ${NATIVE_VM_IOMMU:-} in
+  intel) signature=DMAR ;;
+  amd) signature=IVRS ;;
+  "") signature= ;;
+  *) echo "NATIVE_VM_IOMMU must be intel or amd" >&2; exit 2 ;;
+esac
+if [[ -n $signature ]]; then
+  iommu=(-device "$NATIVE_VM_IOMMU-iommu")
+  sed -i "1i#define VM_IOMMU \"$signature\"" "$d/native.c"
+fi
 # Keep all GPT and FAT validation, but pin the disposable VM build to a
 # smaller LABDATA partition directly after the parser fixture.
 lab_first=$((288*2048))
@@ -85,7 +101,7 @@ launch_guest(){
 : >"$d/debug"
 {
 sent=0
-for i in $(seq 1 720);do
+for i in $(seq 1 $((720+cpus*12)));do
 count=$(wc -c <"$d/debug")
 if [ "$count" -gt "$sent" ];then
   case "$(tail -c1 "$d/debug")" in
@@ -121,7 +137,7 @@ if [ "$count" -gt "$sent" ];then
 fi
 grep -q '[!A-Z]' "$d/debug" && break; sleep .09;done
 echo "screendump $d/screen.ppm"; sleep .3; echo quit
-} | qemu-system-x86_64 -L "$QEMU_DATA" -machine q35 -rtc base=2027-01-01T00:00:00 -smp 4,cores=4,threads=1,sockets=1 -accel tcg -cpu "${NATIVE_VM_CPU:-qemu64}" -m 384 -no-reboot -nic none \
+} | qemu-system-x86_64 -L "$QEMU_DATA" -machine q35 "${iommu[@]}" -rtc base=2027-01-01T00:00:00 -smp "$cpus,cores=$((cpus/threads)),threads=$threads,sockets=1" -accel tcg -cpu "${NATIVE_VM_CPU:-qemu64}" -m 384 -no-reboot -nic none \
 -drive if=pflash,unit=0,format=raw,readonly=on,file="$OVMF_CODE" \
 -drive if=pflash,unit=1,format=raw,file="$d/vars.fd" \
 -drive if=none,format=raw,id=int,file="$d/hd.img" -device nvme,drive=int,serial=TestOnly,addr=7,bootindex=1 \
@@ -194,7 +210,8 @@ print("PASS two USB mounts, preserved open directory across replacement")
 print("PASS USB MBR exFAT and GPT NTFS read/write/flush, eject, read-only guard, replacement disk and stale handle rejection")
 print("PASS xHCI command ring, HID F1 key and USB BOT READ CAPACITY")
 print("PASS 10 ns request skips idle wait, cancellation and preserved deadline after early IRQ")
-print("PASS timers on 4 CPUs, busy-core IRQ, timer preemption of Ethernet ISR and active wait race")
+if os.environ.get("NATIVE_VM_IOMMU"): print("PASS active DMA translation, inherited root, device ownership and revocation",os.environ["NATIVE_VM_IOMMU"])
+print("PASS timers on",os.environ.get("NATIVE_VM_CPUS","4"),"CPUs, busy-core IRQ, timer preemption of Ethernet ISR and active wait race")
 print("PASS live OVMF boot order, nested IRQs inside a simulated variable read and interrupt flag restoration")
 print("PASS single detached reset, independent timer progress and terminal timeout without a parked task")
 print("PASS worker reply interrupts, concurrent AP jobs, speed change, stops and timed completion")

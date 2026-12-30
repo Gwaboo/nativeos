@@ -45,7 +45,7 @@ label(80, 180, 600, 28, 0x56deb3, link_status);
 int ok = present_frame(0, raster_span);
 ```
 
-The compositor reconstructs the old and new appearance of each changed region from commands and the optional wallpaper. It clips rectangles to the screen and skips spans already covered by earlier rectangles. The CPU backend compares strips in RAM. It never needs to read back from the hardware framebuffer. Each scene allows 64 layers, with a default of 6,144 operations and a desktop limit of 12,288. The [plot limits](canvas.h) reserve five traces for four CPU cores and RAM. Each trace interpolates 61 readings into 361 positions. Each glyph consumes one operation. Keep large static images in the base layer.
+The compositor reconstructs the old and new appearance of each changed region from commands and the optional wallpaper. It clips rectangles to the screen and skips spans already covered by earlier rectangles. The CPU backend compares strips in RAM. It never needs to read back from the hardware framebuffer. Each scene allows 64 layers, with a default of 6,144 operations and a desktop limit of 12,288. The [plot limits](canvas.h) reserve five traces for four visible CPU charts and RAM. Each trace interpolates 61 readings into 361 positions. Each glyph consumes one operation. Keep large static images in the base layer.
 
 ## Prepared animation
 

@@ -41,7 +41,7 @@ static __attribute__((cold)) int ha_activate(void){
     hd.deadline=0;
     if(!found){sound.status="No supported analog path";hd.fault=1;return 0;}
     if(!hd.stream[0])hd.codec->ports[1]=0;
-    hd.dma=dma_pages(HA_PAGES);
+    hd.dma=dma_pages(hd.dev->key,HA_PAGES);
     if(!hd.dma)goto failed;
     for(unsigned i=0;i<HA_PAGES;i++){
         zero(hd.dma+i*4096,4096);

@@ -24,6 +24,24 @@ static inline int dma_span32(const void *p,uint64_t bytes){
         bytes<=UINT64_C(0x100000000)-base;
 }
 
+// The boot CPU checks the complete buffer before a device sees its address.
+// Direct DMA pays no table walks. No per-packet or interrupt-path checks.
+static struct {
+    const char *mode;
+    int (*allows)(uint16_t requester,uint64_t start,uint64_t end);
+    int (*retire)(unsigned slot);
+    uint32_t denied,last,mapped,failed;
+} dma_guard;
+static inline int dma_access(uint32_t key,const void *p,uint64_t bytes){
+    if(!dma_guard.allows)return 1;
+    uint64_t a=(uintptr_t)p;
+    if((key&0xff0000ffu)==0x80000000u&&a&&bytes&&bytes<=UINT64_MAX-a&&
+       dma_guard.allows((uint16_t)(key>>8),a,a+bytes))return 1;
+    dma_guard.last=key;
+    dma_guard.denied++;
+    return 0;
+}
+
 typedef struct {
     uint64_t end;
     uint32_t generation,pending;

@@ -38,16 +38,8 @@ static void cpu_brand(uint8_t *brand){
         for(unsigned j=0;j<16;j++)brand[i*16+j]=s[j];
     }
 }
-static void write_turbo_setting(uint64_t desired){
-    __asm__ volatile("wrmsr"::"c"(0x1a0u),"a"((uint32_t)desired),
-                      "d"((uint32_t)(desired>>32)):"memory");
-}
-static void write_perf_request(uint64_t desired){
-    __asm__ volatile("wrmsr"::"c"(0x199u),"a"((uint32_t)desired),
-                      "d"((uint32_t)(desired>>32)):"memory");
-}
-static void write_speed_request(uint64_t desired){
-    __asm__ volatile("wrmsr"::"c"(0x774u),"a"((uint32_t)desired),
+static void performance_write(uint32_t reg,uint64_t desired){
+    __asm__ volatile("wrmsr"::"c"(reg),"a"((uint32_t)desired),
                       "d"((uint32_t)(desired>>32)):"memory");
 }
 // The sole SSH command owns the scratch buffer, including on a timer wake.
@@ -74,18 +66,16 @@ static void cpu_report(uint64_t *v,uint8_t *brand){
     v[11]=perf_result;
     v[10]=(power.a>>1)&1;
     v[0]=cpu.a;v[1]=cpu.b>>24;
-    if(vendor.a>=0xb){
-        unsigned smt=cpu_leaf(0xb,0).b&65535;
-        unsigned logical=cpu_leaf(0xb,1).b&65535;
-        if(smt&&logical&&!(logical%smt)){v[2]=logical/smt;v[3]=logical;}
-    }
+    v[2]=cpu_topology.cores;v[3]=cpu_topology.count;
+    v[12]=1;
+    for(unsigned k=1;k<cpu_topology.count;k++)v[12]+=worker_online(k);
     if(vendor.a>=0x16){
         CpuId freq=cpu_leaf(0x16,0);
         v[4]=freq.a&65535;v[5]=freq.b&65535;
     }
     v[6]=hz;
     v[7]=ext>=0x80000007 && (cpu_leaf(0x80000007,0).d&(1u<<8));
-    if(monitor_cpu.supported&&(power.c&1))v[8]=monitor_mhz;
+    if(power.c&1)v[8]=monitor_mhz;
 }
 // A connection can close while a measurement future is suspended.
 void lab_sample_cancel(void){
@@ -182,10 +172,9 @@ static void cpu_monitor_start(void){
     monitor_cpu.power=vendor.a>=6?cpu_leaf(6,0):(CpuId){0};
     monitor_cpu.supported=dell_skylake(vendor,monitor_cpu.cpu);
     clock_ref=0;
-    if(!monitor_cpu.supported)return;
-    package_power=(PackagePower){.energy=(uint32_t)cpu_counter(0x611),
+    if(monitor_cpu.supported)package_power=(PackagePower){.energy=(uint32_t)cpu_counter(0x611),
         .shift=(cpu_counter(0x606)>>8)&31,.time=ticks()};
-    if(monitor_cpu.power.c&1){
+    if((monitor_cpu.power.c&1)&&(monitor_cpu.supported||performance_kind())){
         clock_ref=reference_mhz(vendor.a>=0x16?cpu_leaf(0x16,0).a&65535:0);
         previous_clock=active_sample();
     }

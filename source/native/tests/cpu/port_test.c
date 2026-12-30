@@ -10,6 +10,10 @@ static uint64_t ordered_time(void){return now;}
 static _Alignas(4096) uint32_t page[1024];
 static volatile uint32_t *speed_pages[3]={page};
 static unsigned speed_sequence,probes,wakes,barriers;
+enum {worker_count=3};
+static const struct {unsigned count;} cpu_topology={4};
+static int worker_online(unsigned k){return k&&k<=worker_count;}
+static unsigned performance_mode;
 static int speed_ready,busy;
 static int speed_icr_idle(void){probes++;return !busy;}
 static void fence(void){barriers++;}

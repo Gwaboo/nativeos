@@ -3,6 +3,7 @@
 #ifndef LAB_PAGES_H
 #define LAB_PAGES_H
 #include <stdint.h>
+#include "../dma.h"
 typedef struct {uint64_t first,end;} Extent;
 enum { EXTENTS=256 };
 static Extent ranges[EXTENTS],live[EXTENTS];
@@ -54,6 +55,8 @@ static uint64_t pages_get(unsigned count,int dma32){
 static int pages_put(uint64_t base){
     if(!base||(base&4095))return 0;
     for(unsigned i=0;i<EXTENTS;i++)if(live[i].first==base>>12){
+        // Also catches a scratch page inside a larger driver allocation.
+        if(dma_guard.retire&&!dma_guard.retire(i))return 0;
         available+=live[i].end-live[i].first;
         live[i]=(Extent){0};return 1;
     }

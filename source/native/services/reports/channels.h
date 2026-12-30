@@ -35,6 +35,14 @@ static void channel_report(Report *r,const char *storage){
     count_channel(n+RADIO,&iwl_request);
     count_channel(n+RADIO,&iwl_pages);
     count_channel(n+FLIP,&gpu.flip);
+    SAY("DMA mapping  ");SAY(dma_guard.mode?dma_guard.mode:"direct");
+    if(dma_guard.failed)SAY(" | fault, mappings pinned");
+    if(dma_guard.retire){SAY(" | mapped pages ");DEC(dma_guard.mapped);}
+    if(dma_guard.denied){
+        SAY(" | denied ");DEC(dma_guard.denied);
+        SAY(" | last PCI ");HEX((dma_guard.last>>8)&65535,4);
+    }
+    ENDL();
     SAY("Core 0 DMA channels | live / draining\r\n");
     for(unsigned i=0;i<COUNT;i++){
         SAY("  ");SAY(labels[i]);SAY("  ");DEC(n[i].live);SAY(" / ");DEC(n[i].draining);ENDL();

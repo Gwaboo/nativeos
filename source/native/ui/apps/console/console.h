@@ -99,7 +99,7 @@ static void terminal_run(void){
     }
     if(same_text(s,"clear"))term.written=0;
     else if(same_text(s,"help")){
-        terminal_line(UI_FREQ_CONTROL?"status   net   cpu   temp   freq [MHz|max]   mem   fs   ls [path]":
+        terminal_line(panel.freq_limit?"status   net   cpu   temp   freq [percent|max]   mem   fs   ls [path]":
                                      "status   net   cpu   temp   freq   mem   fs   ls [path]");
         terminal_line("board    usb   gpu   audio   wifi   pci   rtc    sensors    sata   watchdog");
         terminal_line("dma    All channels | dma reads N (both), desktop N or remote N (0..3)");
@@ -146,21 +146,19 @@ static void terminal_run(void){
         }
     }else if(same_text(s,"cpu")||same_text(s,"temp")||same_text(s,"freq")||begins(s,"freq ")){
         if(begins(s,"freq ")){
-            if(!UI_FREQ_CONTROL){terminal_line("Frequency is read-only on this build.");return;}
-            unsigned mhz=0;const char *t=s+5;
-            if(same_text(t,"max"))mhz=PLATFORM_FREQ_MAX;
-            else if(str_count(t)<=4)while(*t>='0'&&*t<='9')mhz=mhz*10+(*t++-'0');
-            if((*t&&!same_text(s+5,"max"))||mhz<PLATFORM_FREQ_MIN||mhz>PLATFORM_FREQ_MAX||mhz%PLATFORM_FREQ_STEP||!ui_frequency(mhz)){
-                terminal_line("Use freq " PROFILE_TEXT(PLATFORM_FREQ_MIN) ".." PROFILE_TEXT(PLATFORM_FREQ_MAX) " in " PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz steps. Hardware may limit requests.");return;
+            if(!panel.freq_limit){terminal_line("Frequency is read-only on this CPU.");return;}
+            unsigned target=frequency_parse(s+5,str_count(s+5),panel.freq_limit);
+            if(target==UINT32_MAX||!ui_frequency(target)){
+                terminal_line("Request unavailable. Try freq 50% or freq max.");return;
             }
         }
-        else if(UI_FREQ_CONTROL&&!ui_frequency(0))desk.last_target=0;
+        else if(panel.freq_limit&&!ui_frequency(0))desk.last_target=0;
         p=append_text(v,"Core 0   ");
         p=panel.mhz?append_text(number(p,panel.mhz)," MHz"):append_text(p,"--");
         p=append_text(p,"   /   ");
         p=panel.temperature?append_text(number(p,panel.temperature)," C"):append_text(p,"--");
-        if(UI_FREQ_CONTROL&&desk.last_target)
-            append_text(number(append_text(p,"   /   Target "),desk.last_target)," MHz");
+        if(panel.freq_limit&&desk.last_target)
+            append_text(number(append_text(p,"   /   Target "),desk.last_target),panel.freq_limit==100?"%":" MHz");
         terminal_line(v);
     }else{
         unsigned code=lab_board_command(s,str_count(s),1);

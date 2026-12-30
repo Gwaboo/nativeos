@@ -5,6 +5,11 @@
 static uint32_t pages[3][4096/4];
 static volatile uint32_t *speed_pages[3]={pages[0],pages[1],pages[2]};
 static unsigned speed_sequence,probes,wakes,barriers;
+enum {worker_count=3};
+static const struct {unsigned count;} cpu_topology={4};
+static unsigned offline;
+static int worker_online(unsigned k){return k&&k<=worker_count&&k!=offline;}
+static unsigned performance_mode;
 static int speed_ready=1,busy;
 static uint32_t expected;
 static int speed_icr_idle(void){probes++;return !busy;}
@@ -43,6 +48,9 @@ int main(void){
     assert(speed_post(8)&&speed_sequence==2&&wakes==2);
     assert(probes==4&&barriers==2);
     assert(!speed_post(32)&&!speed_post(7));
+    offline=2;
+    assert(!speed_post(10)&&probes==4&&wakes==2);
+    offline=0;
     pages[2][AP_ID/4]=0;
     assert(!speed_post(10)&&probes==4&&wakes==2);
     puts("PASS monitored stores, busy ICR retry, targeted worker IPI and shared speed wake");

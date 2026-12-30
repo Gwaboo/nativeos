@@ -2,10 +2,8 @@
 #include "platform/profile.h"
 #ifdef NATIVE_PORTABLE
 extern int portable_live(void);
-enum { UI_FREQ_CONTROL=0 };
-#else
-enum { UI_FREQ_CONTROL=1 };
 #endif
+#include "core/cpu/target.h"
 // Favor size when composing the UI. Pixel processing and hardware drivers
 // are outside this scope and retain the build's speed optimizations.
 #if defined(__GNUC__) && !defined(__clang__)
@@ -45,9 +43,9 @@ static int body_pause(int next){
 #include "../apps/notepad/editor.h"
 #include "../apps/notepad/menus.h"
 #include "../apps/console/console.h"
+#include "../adapters/inventory.h"
 #include "../apps/monitor/monitor.h"
 #include "../apps/settings/about.h"
-#include "../adapters/inventory.h"
 #include "../apps/settings/displays.h"
 #include "../apps/settings/devices.h"
 #include "../apps/settings/actions.h"

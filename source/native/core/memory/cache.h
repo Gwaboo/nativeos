@@ -36,7 +36,8 @@ static void cache_init(void){
     CpuId vendor=cpu_leaf(0,0);
     if(!dell_skylake(vendor,cpu)){
         int intel=vendor.b==0x756e6547&&vendor.d==0x49656e69&&vendor.c==0x6c65746e;
-        if(intel||(cpu.c&(1u<<31))){
+        int amd=vendor.b==0x68747541&&vendor.d==0x69746e65&&vendor.c==0x444d4163;
+        if(intel||amd||(cpu.c&(1u<<31))){
             cache_snapshot(&display_types,cpu);
             scanout_types=&display_types;
         }

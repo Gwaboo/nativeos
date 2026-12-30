@@ -87,7 +87,7 @@ static int display_aperture(uint64_t fb,uint64_t bytes){
 static void display_cache_start(void){
     uint64_t fb=(uintptr_t)screen.pixels,bytes=frame_bytes();
     if(!policy.root||frame_type!=MT_UC||!bytes||bytes>64*1024*1024||
-       ((fb|bytes)&4095)||!display_aperture(fb,bytes)||!speed_pages[2])return;
+       ((fb|bytes)&4095)||!display_aperture(fb,bytes)||!worker_count)return;
     uint64_t cr3,cr4;
     __asm__ volatile("mov %%cr3,%0;mov %%cr4,%1":"=r"(cr3),"=r"(cr4));
     if(cr4&(1ULL<<17))return; // PCID not used by this boot path.
@@ -110,7 +110,7 @@ static void display_cache_start(void){
                          "d"((UINT32)(next.pat>>32)):"memory");
         if(cpu_counter(0x277)!=next.pat){pages_put(base);return;}
     }
-    for(unsigned i=0;i<3;i++){
+    for(unsigned i=0;i<worker_count;i++){
         speed_pages[i][AP_PAT/4]=(UINT32)next.pat;
         speed_pages[i][(AP_PAT+4)/4]=(UINT32)(next.pat>>32);
     }

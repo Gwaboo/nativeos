@@ -22,7 +22,6 @@ static void boot_ram(const EFI_MEMORY_DESCRIPTOR *map,UINTN bytes,UINTN stride){
 }
 EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     InitializeLib(image,sys);
-    reset_prepare(sys);
     platform_prepare(sys);
     EFI_LOADED_IMAGE *loaded=NULL;
     if(EFI_ERROR(BS->HandleProtocol(image,&LoadedImageProtocol,(VOID**)&loaded)))loaded=NULL;
@@ -58,7 +57,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     // or hardware address holes as RAM consumed by Native.
     boot_pages=wall_pages+(canvas_bytes()+4095)/4096+sizeof(Area)/4096+
                (loaded?(loaded->ImageSize+4095)/4096:0)+
-               (nv.dma?sizeof(*nv.dma)/4096:0)+(speed_pages[2]?3:0);
+               (nv.dma?sizeof(*nv.dma)/4096:0)+worker_count;
     EFI_MEMORY_DESCRIPTOR *map=NULL;
     UINTN bytes=0,k=0,ds=0;UINT32 ver=0;
     Print(L"Bare Metal " NATIVE_VERSION_W L" - handing off\r\n");
@@ -75,13 +74,12 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
         __asm__ volatile("cli":::"memory");
         cache_init();
         boot_ram(map,bytes,ds);
+        iommu_start(map,bytes,ds);
         pci_discover();
         display_cache_start();
         ram_large_start();
         identity_root=identity_active();
         gpu_start();
-        Device *net=pci_network();
-        if(net){nic_key=net->key;bar=(UINT32)pci_base(net,2);}
         run();
     }
     stop("ExitBootServices failed. Power cycle.");

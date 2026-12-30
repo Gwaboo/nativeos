@@ -52,11 +52,13 @@ client -i good lab@192.0.2.2 boot list | grep 'BootOrder 0001 0000'
 client -i good lab@192.0.2.2 reboot | grep Restarting
 echo PASS
 client -i good lab@192.0.2.2 cpu >cpuinfo
+grep '16 cores / 32 threads detected | 32 online' cpuinfo
 grep 'Desktop active average 2800 MHz' cpuinfo
 grep 'Turbo Boost enabled | enabled at boot, verified' cpuinfo
 grep 'SpeedStep at boot 12x | requested 31x | readback 31x (verified)' cpuinfo
+client -i good lab@192.0.2.2 freq 50% | grep 'Target 1600 MHz'
 client -i good lab@192.0.2.2 freq 2400 | grep 'Target 2400 MHz'
-for value in 0 799 2150 3200 -100 +900 4294967296 invalid; do
+for value in 0 0% 101% 799 2150 3200 -100 +900 4294967296 invalid; do
  if client -i good lab@192.0.2.2 freq "$value"; then exit 1; else test "$?" = 2;fi
 done
 client -i good lab@192.0.2.2 freq | grep 'Target 2400 MHz'
@@ -88,9 +90,16 @@ client -i good lab@192.0.2.2 dma | grep -F 'core 1 default | desktop 1 | remote 
 client -i good lab@192.0.2.2 dma reads 0 | grep -F 'core 0 default | desktop 0 | remote 0'
 echo 'PASS explicit NVMe queue selection, rejection and 64-bit counters'
 client -i good lab@192.0.2.2 cores | grep 'Core 0 | APIC 0 | console'
-for cmd in 'core 0 stop' 'core 4 start' 'core 1 start bad' 'core 2 stop extra' 'core 255'; do
+for cmd in 'core 0 stop' 'core 32 start' 'core +1' 'core 256' 'core 1 start bad' 'core 2 stop extra' 'core 255'; do
  if client -i good lab@192.0.2.2 "$cmd"; then exit 1; else test "$?" = 2;fi
 done
+client -i good lab@192.0.2.2 core 31 start | grep 'Core 31 | APIC 62 | xorshift'
+client -i good lab@192.0.2.2 cores >cpus
+test "$(grep -c '^Core ' cpus)" = 32
+grep 'Core 31 | APIC 62 | xorshift' cpus
+client -i good lab@192.0.2.2 core 31 stop | grep 'Core 31 | APIC 62 | idle'
+client -i good lab@192.0.2.2 core 4 start | grep 'Core 4 | APIC 8 | xorshift'
+client -i good lab@192.0.2.2 core 4 stop | grep 'Core 4 | APIC 8 | idle'
 client -i good lab@192.0.2.2 core 1 start | grep xorshift
 if client -i good lab@192.0.2.2 core 1 benchmark;then exit 1; else test "$?" = 1;fi
 printf 'core 2 start fir\ncore 3 benchmark\ncores\ncore 1 stop\ncore 2 stop\ncore 3 stop\nexit\n' | client -i good lab@192.0.2.2 > jobs
@@ -98,7 +107,7 @@ grep 'Core 2 | APIC 4 | FIR filter' jobs
 grep 'Core 3 | APIC 6 | benchmark' jobs
 grep -F 'FIR | 1024 samples | 100 ms | 10240 samples/s | longest 1024-sample block 1000000 ns | result 00000000' jobs
 grep -F 'Runs for 1 second. Read with core 3 status.' jobs
-test "$(grep -c 'idle' jobs)" = 3
+test "$(grep -c 'idle' jobs)" = 31
 echo "PASS worker command validation, core 0 protection and independent jobs"
 echo "PASS live frequency query, changes, rejection and max"
 client -i good lab@192.0.2.2 'io test' | grep -F 'Read pair resumed after service'

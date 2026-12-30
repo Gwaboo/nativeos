@@ -10,14 +10,15 @@ static const SettingAction settings_actions[]={
     [TOGGLE_CLOCK]={SEC_DISPLAY,HID_C,{171,0,114},"Hide clock"},
     [SCREEN_SAVER]={SEC_DISPLAY,HID_B,{294,0,218},"Screen saver (B)   "},
     [OPEN_FILES]  ={SEC_STORAGE,HID_ENTER,{0,180,128},"Computer"},
-    [CPU_MONITOR] ={SEC_CPU,HID_ENTER,{UI_FREQ_CONTROL?355:0,UI_FREQ_CONTROL?150:110,120},"Monitor"},
-#ifndef NATIVE_PORTABLE
+    [CPU_MONITOR] ={SEC_CPU,HID_ENTER,{355,150,120},"Monitor"},
     [CPU_DOWN]    ={SEC_CPU,HID_LEFT,{0,150,116},"-" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
     [CPU_UP]      ={SEC_CPU,HID_RIGHT,{125,150,116},"+" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
     [CPU_MAX]     ={SEC_CPU,HID_M,{250,150,96},"Max"},
-#endif
 };
 enum { SETTING_ACTIONS=sizeof settings_actions/sizeof settings_actions[0] };
+static int settings_visible(int i){
+    return settings_actions[i].section==desk.section&&(i<CPU_DOWN||panel.freq_limit);
+}
 static Bounds settings_body(Bounds b){
     return (Bounds){b.x+SIDE+26,b.y+CONTENT_Y+88,b.w-SIDE-44,b.h-CONTENT_Y-118};
 }
@@ -58,10 +59,11 @@ static void settings_action(int action){
     }
     case OPEN_FILES:nav_open(GO_COMPUTER);break;
     case CPU_DOWN:case CPU_UP:case CPU_MAX:
-        if(UI_FREQ_CONTROL&&desk.last_target){
-            int step=action==CPU_UP?PLATFORM_FREQ_STEP:-PLATFORM_FREQ_STEP;
-            int target=clamp_value(desk.last_target+step,PLATFORM_FREQ_MIN,PLATFORM_FREQ_MAX);
-            ui_frequency(action==CPU_MAX?PLATFORM_FREQ_MAX:target);
+        if(panel.freq_limit){
+            int max=panel.freq_limit,min=max==100?1:PLATFORM_FREQ_MIN;
+            int step=max==100?5:PLATFORM_FREQ_STEP;
+            int target=desk.last_target?desk.last_target:max;
+            ui_frequency(action==CPU_MAX?max:clamp_value(target+(action==CPU_UP?step:-step),min,max));
         }
         break;
     }
@@ -122,7 +124,7 @@ static void settings_key(int key,int mods){
         if(desk.section==SEC_DISPLAY)display_key(key,mods);
         for(int i=0;key&&i<SETTING_ACTIONS;i++){
             const SettingAction *a=settings_actions+i;
-            if(a->section!=desk.section||a->key!=key)continue;
+            if(!settings_visible(i)||a->key!=key)continue;
             if(i==SCREEN_SAVER&&(mods&(KEY_REPEAT|MOD_SHORTCUT)))return;
             settings_action(i);return;
         }
@@ -168,7 +170,7 @@ static void settings_click(Bounds b,int x,int y){
     if(desk.section==SEC_SOUND){sound_click(body,x,y);return;}
     for(int i=0;i<SETTING_ACTIONS;i++){
         const SettingAction *a=settings_actions+i;
-        if(a->section==desk.section&&contains(button_rect(body,a->bounds),x,y)){
+        if(settings_visible(i)&&contains(button_rect(body,a->bounds),x,y)){
             settings_action(i);return;
         }
     }

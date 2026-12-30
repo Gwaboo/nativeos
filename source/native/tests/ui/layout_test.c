@@ -22,7 +22,13 @@ static void scroll_checks(void){
     s=app_scroll(APP_FILES);assert(!s.limit&&!browser.offset);
     assert(!scroll_press(s,APP_FILES,s.track.x,s.track.y));
     browser.mode=FILE_REMOVE;assert(!app_scroll(APP_FILES).position);
-    assert(!app_scroll(APP_MONITOR).position);
+    assert(!app_scroll(APP_MONITOR).limit);
+    desk.windows[APP_MONITOR].b=apps[APP_MONITOR].initial;
+    fixture_cpus.count=32;
+    assert(app_scroll(APP_MONITOR).limit==28);
+    app_key(APP_MONITOR,HID_END,0);assert(monitor_first==28);
+    app_wheel(APP_MONITOR,1,0);assert(monitor_first==25);
+    fixture_cpus.count=4;assert(!app_scroll(APP_MONITOR).top);
     puts("PASS Files, preview and Console ranges, follow latest, overflow and modal isolation");
 }
 
@@ -152,7 +158,7 @@ static void check_controls(Bounds b){
         }
     }
     desk.section=SEC_CPU;
-    desk.last_target=2200;
+    panel.freq_limit=PLATFORM_FREQ_MAX;desk.last_target=2200;
     // Gaps either side of the Max button previously changed the requested speed.
     settings_click(b,body.x+244,body.y+160);
     settings_click(b,body.x+350,body.y+160);

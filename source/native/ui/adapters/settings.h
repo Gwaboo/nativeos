@@ -76,7 +76,7 @@ static void settings_flush(void){
     unsigned target=pending_settings.frequency;
     int missed=0;
     if(target){
-        if(pending_settings.sequence==speed_sequence&&speed_confirmed(target/100)==4){
+        if(pending_settings.sequence==speed_sequence&&speed_confirmed(target/100)==cpu_topology.count){
             preferences.cpu=cpu_leaf(1,0).a;
             preferences.mhz=target;
         }else if(tick_before(ticks(),pending_settings.confirm_until)){
@@ -112,7 +112,7 @@ static int settings_dispatch(void){
     if(!pending_settings.due){
         if(!power_pending)return 0;
         if(pending_settings.frequency&&tick_before(ticks(),pending_settings.confirm_until)&&
-           speed_confirmed(pending_settings.frequency/100)!=4){
+           speed_confirmed(pending_settings.frequency/100)!=cpu_topology.count){
             timer_at_ticks(pending_settings.confirm_until,&pending_settings.timer);
             return 1;
         }

@@ -6,12 +6,21 @@
 typedef struct {uint32_t a,b,c,d;} CpuId;
 static int match=1,wrong_sku,blocked,unsupported;
 static unsigned writes,reads,perf_writes,peak=31,hwp;
+static unsigned generic,amd,vm,enable,cap,updates;
 static uint64_t request,hwp_value;
-static void write_speed_request(uint64_t desired){if(!blocked)hwp_value=desired;}
 static void write_perf_request(uint64_t desired){perf_writes++;if(!blocked)request=desired;}
 static uint64_t value;
 static CpuId cpu_leaf(unsigned leaf,unsigned sub){
     (void)sub;
+    if(generic){
+        if(!leaf)return amd?(CpuId){8,0x68747541,0x444d4163,0x69746e65}:
+                            (CpuId){6,0x756e6547,0x6c65746e,0x49656e69};
+        if(leaf==1)return (CpuId){.d=32,.c=vm<<31};
+        if(leaf==0x80000000)return (CpuId){.a=0x80000008};
+        if(leaf==0x80000008)return (CpuId){.b=unsupported?0:1<<27};
+        if(leaf==6)return (CpuId){.a=unsupported?0:128};
+        assert(0);
+    }
     if(leaf==6)return (CpuId){.a=unsupported?0:(2|(hwp<<7))};
     if(leaf==0x16)return (CpuId){.b=3100};
     return (CpuId){.a=0x80000004,.c=128};
@@ -22,6 +31,12 @@ static void cpu_brand(uint8_t *brand){
 }
 static uint64_t cpu_counter(unsigned n){
     reads++;
+    if(generic){
+        if(n==(amd?0xc00102b1u:0x770))return enable;
+        if(n==(amd?0xc00102b0u:0x771))return cap;
+        assert(n==(amd?0xc00102b3u:0x774)&&enable);
+        return hwp_value;
+    }
     if(n==0x774)return hwp_value;
     if(n==0x199)return request;
     if(n==0x1ad)return peak;
@@ -29,8 +44,54 @@ static uint64_t cpu_counter(unsigned n){
     assert(n==0x1a0);return value;
 }
 static void write_turbo_setting(uint64_t desired){writes++;if(!blocked)value=desired;}
+static void performance_write(uint32_t reg,uint64_t val){
+    if(reg==0x199){write_perf_request(val);return;}
+    if(reg==0x1a0){write_turbo_setting(val);return;}
+    updates++;
+    if(reg==(amd?0xc00102b1u:0x770)){
+        assert(val==1&&!enable);
+        if(!blocked)enable=1;
+        return;
+    }
+    assert(reg==(amd?0xc00102b3u:0x774));
+    if(!blocked)hwp_value=val;
+}
 #define LAB_SPEED_TEST
 #include "core/cpu/turbo.h"
+static void portable_control(void){
+    uint32_t state[4];
+    generic=1;
+    turbo_state=TURBO_SKIPPED;
+    assert(frequency_parse("50%",3,3100)==1600&&frequency_parse("max",3,100)==100);
+    assert(frequency_parse("50%",3,100)==50&&frequency_parse("3100",4,100)==UINT32_MAX);
+    assert(frequency_parse("101%",4,100)==UINT32_MAX&&frequency_parse("0%",2,100)==UINT32_MAX);
+    assert(frequency_parse("max",3,0)==UINT32_MAX);
+    for(amd=0;amd<2;amd++){
+        enable=updates=reads=percent_target=0;
+        unsigned kind=amd?PERF_AMD:PERF_INTEL;
+        vm=1;assert(!performance_kind());vm=0;
+        unsupported=1;assert(!performance_kind());unsupported=0;
+        assert(performance_kind()==kind);
+        performance_mode=kind;
+        assert(lab_frequency(0,state)&&!state[0]&&!reads&&!updates);
+        assert(!lab_frequency(101,state)&&!updates);
+        cap=amd?0xc8804014:0x144080c8; // 20..200
+        hwp_value=0x40081000000ULL;
+        blocked=1;assert(!lab_frequency(50,state)&&!enable);blocked=0;
+        assert(lab_frequency(50,state)&&state[0]==50&&state[2]==4&&state[3]==kind);
+        assert(enable&&hwp_value==(amd?0x40081646464ULL:0x81646464ULL));
+        assert(speed_request(kind,1,1)==1&&(hwp_value&0xffffff)==0x141414);
+        assert(lab_frequency(100,state)&&(hwp_value&0xffffff)==0xc8c8c8);
+        unsigned old=updates;
+        assert(lab_frequency(0,state)&&state[0]==100&&updates==old);
+        assert(lab_frequency(100,state)&&updates==old);
+        cap=0;assert(!lab_frequency(50,state)&&updates==old);
+        cap=amd?0x64804014:0x14408064;
+        blocked=1;assert(!lab_frequency(50,state));blocked=0;
+        assert(speed_request(kind,50,1)==50&&(hwp_value&0xffffff)==0x323232);
+    }
+    puts("PASS Intel HWP and AMD CPPC discovery, scaling, clamping, register preservation, denied writes and readback");
+}
 int main(void){
     value=0x4000850889ULL;
     assert(start_turbo(0)==TURBO_SKIPPED);
@@ -80,5 +141,6 @@ int main(void){
     assert(start_turbo(1)==TURBO_MISMATCH);
     blocked=0;unsupported=1;
     assert(start_turbo(1)==TURBO_MISMATCH);
+    portable_control();
     puts("PASS: Turbo targeting, change, idempotence and verification failures");
 }

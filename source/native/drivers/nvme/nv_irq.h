@@ -15,8 +15,8 @@ static void nv_prepare_irq(void){
     if(!d||d->id!=nv.id||pci_base(d,0)!=nv.mmio)return;
     nv_prepared=device_vector(d,VECTOR_NV);
     if(nv_prepared!=2)reg_set(0x0c,~0u);
-    else if(clock_ready&&speed_pages[NV_PAIR_WORKERS-1]){
-        for(unsigned core=1;core<=NV_PAIR_WORKERS&&nv_extra_fits(d,core);core++)
+    else if(clock_ready&&worker_count){
+        for(unsigned core=1;core<=worker_count&&core<=NV_PAIR_WORKERS&&nv_extra_fits(d,core);core++)
             nv_admin.requested=core;
     }
 }
@@ -38,11 +38,12 @@ static __attribute__((cold)) int nv_setup_workers(void){
     nv_setup_attempted=1; // a rejected SQ may have left an installed CQ
     unsigned count=0,bsp=cpu_leaf(1,0).b>>24;
     for(unsigned core=1;core<=nv_admin.granted&&core<=NV_PAIR_WORKERS;core++){
+        if(!worker_online(core))break;
         volatile UINT32 *p=speed_pages[core-1];
         if(!p||!p[AP_ACK/4]||p[AP_ID/4]!=p[AP_EXPECTED_ID/4]||!nv_extra_fits(d,core))break;
         volatile UINT32 *entry=device_msix_slot(d,core);
         if(p[AP_ID/4]==bsp||!device_msix_target(entry,p[AP_ID/4],VECTOR_QUEUE))break;
-        UINT64 dma=(UINTN)dma_pages(NV_PAIR_PAGES);
+        UINT64 dma=(UINTN)dma_pages(nv.pci,NV_PAIR_PAGES);
         if(!dma)break;
         zero((UINT8 *)(UINTN)dma,NV_PAIR_PAGES*4096);
         nv_admin.extra=(QueuePages *)(UINTN)dma;

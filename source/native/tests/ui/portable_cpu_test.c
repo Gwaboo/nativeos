@@ -1,4 +1,4 @@
-// The Live and installed profiles share the same read-only CPU controls.
+// The Live and installed profiles share the same CPU controls.
 #define NATIVE_PORTABLE 1
 #include "desktop_fixture.h"
 static int live;
@@ -14,13 +14,13 @@ int main(void){
         nav_open(GO_SETTINGS+SEC_CPU);
         Bounds b=desk.windows[APP_SETTINGS].b,body=settings_body(b);
         // A stale value must never enable the old shortcuts or hit targets.
-        desk.last_target=2200;
+        panel.freq_limit=0;desk.last_target=2200;
         for(int i=0;i<SETTING_ACTIONS;i++)
-            if(settings_actions[i].section==SEC_CPU)assert(i==CPU_MONITOR);
+            if(settings_visible(i))assert(i==CPU_MONITOR);
         settings_key(HID_LEFT,0);settings_key(HID_RIGHT,0);settings_key(HID_M,0);
         settings_click(b,body.x+260,body.y+160);
         assert(desk.last_target==2200);
-        settings_click(b,body.x+8,body.y+116);
+        settings_click(b,body.x+360,body.y+160);
         assert(foreground()==APP_MONITOR);
         panel.mhz=1875;panel.temperature=43;
         assert(!strcmp(command("freq"),"Core 0   1875 MHz   /   43 C"));
@@ -32,6 +32,11 @@ int main(void){
         int row=term.written;
         command("help");
         assert(strstr(term.lines[row+1],"freq")&&!strstr(term.lines[row+1],"max"));
+        panel.freq_limit=100;
+        assert(strstr(command("freq 50%"),"Target 50%"));
+        assert(strstr(command("freq 3100"),"unavailable"));
+        settings_key(HID_RIGHT,0);assert(desk.last_target==55);
+        assert(strstr(command("freq max"),"Target 100%"));
     }
-    puts("PASS Live and installed CPU telemetry, Monitor and read-only frequency");
+    puts("PASS Live and installed CPU controls, Monitor, percent requests and unsupported hardware");
 }

@@ -19,7 +19,7 @@ The application loader has no path for general ELF, PE or kernel modules. Its en
 
 ## Memory and scheduling
 
-All four CPUs use the same identity map after startup. Native admits conventional write-back memory to the page allocator. It keeps firmware reservations and GPU apertures separate. On machines with verified memory types, the boot CPU can combine contiguous, identically mapped RAM into 2 MiB or 1 GiB pages before waking workers.
+All online CPUs use the same identity map after startup. Native admits conventional write-back memory to the page allocator. It keeps firmware reservations and GPU apertures separate. On machines with verified memory types, the boot CPU can combine contiguous, identically mapped RAM into 2 MiB or 1 GiB pages before waking workers.
 
 TinyCC emits relocatable NX64 images. The loader resolves their pointers once in allocated RAM. NX64 programs and drivers use [a private stack](transition.S). The pinned Store timer uses the same typed C callback, foreground stack and instance state as the built-in timer. Neither path switches CR3 or invalidates pages. A driver's scratch page follows its data.
 

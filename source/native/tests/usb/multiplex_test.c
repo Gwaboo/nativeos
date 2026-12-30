@@ -136,7 +136,7 @@ static void endpoints(void){
     event(0,(UINTN)commands[2],33,1,0,1u<<24);
     event(1,(UINTN)commands[3],33,1,0,19u<<24);
     assert(!iso_close(&disk,&pipe,0)&&channel_draining(c)&&data[0]==42);
-    assert(!xring(&disk.rx)&&pipe.fault);
+    assert(!xring(disk.host,&disk.rx)&&pipe.fault);
     puts("PASS EP0 data stall at wrap, ISO stop and drop, failed drop retains DMA");
 }
 int ws_usb_mount(unsigned i){

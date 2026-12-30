@@ -9,7 +9,7 @@ typedef struct {
 static HubState *hub_state(XSlot *s){return (void *)(s->data+1024);}
 _Static_assert(sizeof(HubState)<=2048,"hub page layout");
 static int xhub_bind(XSlot *s,UsbInterface f,unsigned cfg){
-    if(!xring(&s->rx)||!xctrl(s,0x900,cfg,0,0))return 0;
+    if(!xring(s->host,&s->rx)||!xctrl(s,0x900,cfg,0,0))return 0;
     s->packet=f.bytes<2?f.bytes:2;
     unsigned ss=s->speed>=4;
     if(ss&&!xctrl(s,0xc20,usb_depth(s->route),0,0))return 0;

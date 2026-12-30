@@ -24,9 +24,9 @@ static int xhid(XSlot *s,const UsbConfig *cfg,unsigned value){
         if(f.protocol&&!xctrl(s,0xb21,parsed,f.number,0))return 0;
         mouse=f;break;
     }
-    if(s->retiring||(!mouse.in&&!key.in)||!xring(&s->rx))return 0;
+    if(s->retiring||(!mouse.in&&!key.in)||!xring(s->host,&s->rx))return 0;
     XRing *kr=mouse.in?&s->tx:&s->rx;
-    if(mouse.in&&key.in&&!xring(kr))return 0;
+    if(mouse.in&&key.in&&!xring(s->host,kr))return 0;
     xcontext(s,0,0);
     if(mouse.in)xendpoint(s,&s->rx,mouse.in,X_INTERRUPT_IN,mouse.bytes,mouse.interval);
     if(key.in)xendpoint(s,kr,key.in,X_INTERRUPT_IN,key.bytes,key.interval);

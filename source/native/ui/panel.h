@@ -3,6 +3,7 @@
 #define LAB_PANEL_H
 #include <stdint.h>
 #include "version.h"
+#include "core/cpu/topology.h"
 enum { BG=0x09111c, FG=0xeff5fc, BLUE=0x60c2ff,
        GREEN=0x56deb3, WARM=0xffbd70 };
 // Bound the combined eight-window scene, including Store and two active
@@ -13,8 +14,8 @@ enum { HISTORY=PLOT_POINTS, MONITOR_CORES=4, MONITOR_ROWS=MONITOR_CORES+1 };
 _Static_assert(MONITOR_ROWS<=(unsigned)PLOTS,"one plot per core plus RAM");
 #include "network/phase.h"
 typedef struct {
-    uint8_t trace[MONITOR_CORES][HISTORY],job[MONITOR_CORES],points;
-    uint32_t ip,mbps,mhz,temperature;
+    uint8_t trace[CPU_LIMIT][HISTORY],job[CPU_LIMIT],points;
+    uint32_t ip,mbps,mhz,temperature,freq_limit;
     uint64_t total[4],available[4];
     uint8_t drive[4],state[4];
     uint64_t ram[HISTORY],ram_free;

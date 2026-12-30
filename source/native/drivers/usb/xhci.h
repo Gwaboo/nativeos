@@ -280,7 +280,7 @@ static int xassign(XHost *hc,unsigned index,unsigned id){
 }
 static void xbind(XHost *hc,unsigned index,unsigned port,unsigned route,unsigned speed,unsigned tt){
     if(index>=hc->slots||hc->slots_used[index])return;
-    UINT8 *page=xpage(1);
+    UINT8 *page=xpage(hc,1);
     if(!page)return;
     XSlot *s=(void *)(page+SLOT_RECORD);
     s->host=hc;s->output=page;
@@ -289,8 +289,8 @@ static void xbind(XHost *hc,unsigned index,unsigned port,unsigned route,unsigned
     hc->attached++;usb_revision++;
     s->port=port;s->speed=speed;s->route=route;s->tt=tt;
     if(!s->speed||s->speed>5)return;
-    s->input=xpage(1);s->data=xpage(1);
-    if(!s->input||!s->data||!xring(&s->ep0))return;
+    s->input=xpage(hc,1);s->data=xpage(hc,1);
+    if(!s->input||!s->data||!xring(hc,&s->ep0))return;
     unsigned id=0;
     if(!xcommand(hc,s,9<<10,0,&id)||!xassign(hc,index,id))return;
     if(s->retiring)return;
@@ -556,7 +556,7 @@ static __attribute__((cold)) void usb_online(void){
     unsigned n=0;
     for(unsigned i=0;i<device_count;i++)if((devices[i].class_rev>>8)==0x0c0330)n++;
     if(!n)return;
-    xhosts=xpage((n*sizeof(*xhosts)+4095)/4096);
+    xhosts=xpage(NULL,(n*sizeof(*xhosts)+4095)/4096);
     if(!xhosts)return;
     for(unsigned i=0;i<device_count;i++){
         Device *d=devices+i;

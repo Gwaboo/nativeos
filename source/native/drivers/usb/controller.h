@@ -9,20 +9,20 @@ static void xaddr(volatile UINT8 *p,unsigned off,UINT64 val){
 static int xwait(volatile UINT8 *p,unsigned off,UINT32 mask,UINT32 want){
     return io_register(p+off,4,mask,want,hz,ticks_us(100));
 }
-static void *xpage(unsigned n){
-    UINT8 *p=dma_pages(n);
+static void *xpage(XHost *hc,unsigned n){
+    UINT8 *p=hc?dma_pages(hc->dev->key,n):(void *)(UINTN)pages_get(n,0);
     if(p)zero(p,n*4096);
     return p;
 }
-static void *xtable(LinePage *tables,unsigned bytes){
+static void *xtable(XHost *hc,LinePage *tables,unsigned bytes){
     void *p=line_take(tables,bytes);
-    return p?p:xpage((bytes+4095)/4096);
+    return p?p:xpage(hc,(bytes+4095)/4096);
 }
 // Reuse is allowed only after the previous endpoint has been dropped.
-static int xring(XRing *r){
+static int xring(XHost *hc,XRing *r){
     if(channel_busy(&r->channel))return 0;
     if(r->p)zero((UINT8*)r->p,4096);
-    else r->p=xpage(1);
+    else r->p=xpage(hc,1);
     r->tail=0;r->cycle=1;
     return r->p!=NULL;
 }
@@ -239,19 +239,19 @@ static int xstart(XHost *hc){
     hc->state=4;
     // The DCBAA, event ring segment table and scratchpad pointer array
     // have the same lifetime. Rings and scratch buffers stay page-aligned.
-    LinePage tables={xpage(1),0};
+    LinePage tables={xpage(hc,1),0};
     hc->dcbaa=line_take(&tables,(hc->slots+1)*sizeof(UINT64));
-    hc->events=xpage(1);hc->cycle=1;
+    hc->events=xpage(hc,1);hc->cycle=1;
     UINT64 *erst=line_take(&tables,16);
-    hc->slots_used=xtable(&tables,hc->slots*sizeof(*hc->slots_used));
-    hc->root=xtable(&tables,(hc->ports+1)*sizeof(*hc->root));
-    if(!hc->dcbaa||!hc->events||!erst||!hc->slots_used||!hc->root||!xring(&hc->command))return 0;
+    hc->slots_used=xtable(hc,&tables,hc->slots*sizeof(*hc->slots_used));
+    hc->root=xtable(hc,&tables,(hc->ports+1)*sizeof(*hc->root));
+    if(!hc->dcbaa||!hc->events||!erst||!hc->slots_used||!hc->root||!xring(hc,&hc->command))return 0;
     unsigned scratch=((h2>>27)&31)|((h2>>16)&0x3e0);
     if(scratch){
         if(scratch>512)return 0;
         UINT64 *list=line_take(&tables,scratch*sizeof(UINT64));
-        if(!list)list=xpage(1);
-        UINT8 *pool=xpage(scratch);
+        if(!list)list=xpage(hc,1);
+        UINT8 *pool=xpage(hc,scratch);
         if(!list||!pool)return 0;
         for(unsigned i=0;i<scratch;i++)list[i]=(UINTN)(pool+4096*i);
         hc->dcbaa[0]=(UINTN)list;

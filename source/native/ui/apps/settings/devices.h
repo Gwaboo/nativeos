@@ -1,11 +1,11 @@
 #include "platform/pci_names.h"
 #include "drivers/usb/route.h"
 enum { HW_ROOT=1,HW_CPU,HW_RAM,HW_DISPLAY,HW_NET,HW_STORAGE,HW_USB,HW_SOUND,HW_SYSTEM,
-       HW_CORE=32,HW_DIMM=64,HW_PCI=128,HW_PORT=256 };
+       HW_CORE=32,HW_DIMM=HW_CORE+CPU_LIMIT,HW_PCI=128,HW_PORT=256 };
 enum {HW_MONITORS=HW_SYSTEM+1};
 #define HW_MONITOR_KEY (1ULL<<40)
 _Static_assert(HW_PCI_LIMIT<=4096,"port key fits below monitor keys");
-_Static_assert(TREE_CAP>=HW_PCI_LIMIT+HW_USB_LIMIT+MODULE_LIMIT+4+HW_MONITORS+DISPLAY_MAX,"hardware tree");
+_Static_assert(TREE_CAP>=HW_PCI_LIMIT+HW_USB_LIMIT+MODULE_LIMIT+CPU_LIMIT+HW_MONITORS+DISPLAY_MAX,"hardware tree");
 static const char device_groups[][21]={"","Computer","Processors","Memory","Display adapters",
     "Network adapters","Storage controllers","USB controllers","Audio","System devices"};
 static struct {
@@ -86,7 +86,7 @@ static void device_refresh(void){
         int start=t->count;
         tree_add(t,g,1,g==HW_USB);
         if(g==HW_CPU){
-            for(unsigned i=0;i<hw_cores();i++)tree_add(t,HW_CORE+i,2,0);
+            for(unsigned i=0;i<hw_topology()->count;i++)tree_add(t,HW_CORE+i,2,0);
         }else if(g==HW_RAM){
             for(unsigned i=0;i<hardware.count;i++)tree_add(t,HW_DIMM+i,2,0);
         }else for(unsigned i=0;i<total;i++){
@@ -141,7 +141,7 @@ static unsigned device_label(uint64_t key,char *out,unsigned cap){
         color=m&&m->active?GREEN:DESK_DIM;
     }
     else if(key<=HW_SYSTEM)append_text(p,device_groups[key]);
-    else if(key<HW_DIMM)number(append_text(p,"Core "),key-HW_CORE);
+    else if(key<HW_DIMM)number(append_text(p,"CPU "),key-HW_CORE);
     else if(key<HW_PCI){
         MemoryModule *m=hardware.modules+key-HW_DIMM;
         if(*m->slot)append_text(p,m->slot);else number(append_text(p,"Module "),key-HW_DIMM+1);

@@ -25,7 +25,7 @@ static int draw_settings(Bounds b){
     case SEC_SYSTEM:
         prop(x,y,end,"Computer",PLATFORM_MODEL);
         prop(x,y+40,end,"Version","Native " NATIVE_VERSION "   /   Bare metal");
-        prop(x,y+80,end,"Processor",PLATFORM_PROCESSOR);
+        processor_name(v);prop(x,y+80,end,"Processor",v);
         append_text(decimal(v,(unsigned)((panel.ram[HISTORY-1]*100+128)/256))," MiB");
         prop(x,y+120,end,"Native RAM",v);
         capacity(v,panel.ram_free*4096,0);
@@ -70,15 +70,17 @@ static int draw_settings(Bounds b){
         }
         break;
     case SEC_CPU:
-        prop(x,y,end,"Processor",PLATFORM_PROCESSOR);
+        processor_name(v);prop(x,y,end,"Processor",v);
         append_text(number(v,panel.mhz)," MHz");
-        prop(x,y+40,end,"Active clock",panel.mhz?v:"--");
-        if(UI_FREQ_CONTROL){
-            append_text(number(v,desk.last_target)," MHz");
-            prop(x,y+80,end,"Shared request",desk.last_target?v:"Unavailable");
+        prop(x,y+30,end,"Active clock",panel.mhz?v:"--");
+        if(panel.freq_limit){
+            append_text(number(v,desk.last_target),panel.freq_limit==100?"%":" MHz");
+            prop(x,y+60,end,"Shared request",desk.last_target?v:"Firmware default");
         }
         append_text(number(v,panel.temperature)," \260C");
-        prop(x,y+(UI_FREQ_CONTROL?120:80),end,"Temperature",panel.temperature?v:"--");
+        prop(x,y+(panel.freq_limit?90:60),end,"Temperature",panel.temperature?v:"--");
+        number(append_text(number(v,hw_topology()->cores)," / "),hw_topology()->count);
+        prop(x,y+(panel.freq_limit?120:90),end,"Cores / threads",v);
         break;
     case SEC_USB:
         if(desk.key_test){
@@ -109,9 +111,10 @@ static int draw_settings(Bounds b){
     }
     for(int i=0;i<SETTING_ACTIONS;i++){
         const SettingAction *a=settings_actions+i;
-        if(a->section!=desk.section)continue;
+        if(!settings_visible(i))continue;
         const char *text=i==TOGGLE_CLOCK&&desk.clock_off?"Show clock":a->label;
         int active=(i==WALL_ALPINE&&!desk.solid)||(i==WALL_SOLID&&desk.solid);
+        if(panel.freq_limit==100&&(i==CPU_DOWN||i==CPU_UP))text=i==CPU_UP?"+5%":"-5%";
         if(i==SCREEN_SAVER){
             char *p=append_text(v,a->label);
             if(desk.blank_minutes)append_text(number(p,desk.blank_minutes)," min");
@@ -122,12 +125,13 @@ static int draw_settings(Bounds b){
     }
     static const char *const foot[]={"Enter  Open Monitor",NULL,
         "Link and address update automatically","Enter  Open Files",
-        UI_FREQ_CONTROL?"Left / Right  Adjust target     M  Max     Enter  Monitor":"Enter  Open Monitor",
+        "Enter  Open Monitor",
         "F11  Toggle keyboard test",
         [SEC_SOUND]="O Output   I Input   Left/Right Level   M Mute   Enter Source   Space Preview"};
 #ifdef NATIVE_OUTPUT
     if(settings_warning){statusbar(b,settings_warning);return 1;}
 #endif
-    statusbar(b,desk.section==SEC_DISPLAY?display_help():foot[desk.section]);
+    if(desk.section==SEC_CPU&&panel.freq_limit)statusbar(b,"Left / Right  Adjust target     M  Max     Enter  Monitor");
+    else statusbar(b,desk.section==SEC_DISPLAY?display_help():foot[desk.section]);
     return 1;
 }

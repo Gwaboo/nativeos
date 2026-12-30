@@ -39,12 +39,63 @@ entire range, alignment and cache policy before publication. The boot NIC and
 NVMe allocations have the same address constraints. A rejected unpublished
 allocation goes straight back to the allocator.
 
+## Motherboard DMA discovery
+
+[ACPI discovery](../platform/acpi.h) walks the XSDT once with the board scan.
+The clock and reset code consume FADT, sensors use WDAT and the
+[IOMMU handoff](../platform/iommu.h) reads DMAR or IVRS after ExitBootServices.
+Device Manager > Computer and the board and dma commands report the cached
+mode. The `dma` command shows mapped 4 KiB pages, invalidation failures,
+denied requests and the last rejected PCI requester.
+
+Drivers allocate through `dma_pages` or check `dma_access` for a preallocated
+buffer. The device address stays equal to the physical address. No table
+work runs on the packet or interrupt path.
+
+* **Native** operates one segment-zero unit with supported PCI scopes.
+  [Hardware setup](../platform/remap.h) handles legacy Intel VT-d with
+  register invalidation and AMD-Vi with an unsegmented device table.
+  When translation is active, Native copies existing requester entries
+  and reserves their domain IDs before switching roots. Firmware tables
+  stay reserved. Each claimed requester gets a [private map](memory/domain.h)
+  populated only for its buffers. Stop and drain the device before
+  `pages_put`. The allocator waits for invalidation before reuse and frees
+  the table tree on the last release. Unconfirmed invalidation pins memory
+  and blocks new grants.
+* **Identity checks** keeps active firmware mappings when Native cannot
+  manage the configuration, including multiple units or reserved regions.
+  [Admission](memory/iommu.h) requires every active unit to map the full
+  buffer read/write at its physical address. Supported leaves are 4 KiB,
+  2 MiB and 1 GiB. Unreadable or unsupported mappings are denied.
+* **Direct** uses no page walks when translation is inactive and Native
+  cannot start a supported unit, or when there is no DMAR or IVRS.
+  **Blocked** refuses new DMA if discovery or a hardware switch fails.
+
+There is no device passthrough or sandbox for trusted Ring 0 code.
+See [Intel VT-d](https://cdrdv2-public.intel.com/831418/vt-directed-io-spec.pdf)
+and [AMD 48882](https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/specifications/48882_IOMMU.pdf).
+
+Host tests in `tests/memory/{iommu,domain}_test.c` cover table formats,
+admission, release and failure cases. Set `NATIVE_VM_IOMMU` to `intel` or
+`amd` for `check-storage.sh` to require live translation. The guest seeds a
+mapped EDU page, repeats discovery with translation on, checks the copied
+context, and verifies separate driver mappings through replacement and unload.
+
 ## Ownership
 
 Each online CPU owns one foreground loop, one ordered timer queue and one local
-alarm. Only that CPU changes its list or programs its alarm. The firmware starts
-the existing four-processor configuration. An offline worker stays unavailable.
-The caller names a worker explicitly. The engine never moves jobs between cores.
+alarm. Only that CPU changes its list or programs its alarm. Before firmware
+handoff Native reads package, core, thread and APIC IDs from UEFI MP Services.
+CPU 0 is the boot processor. Up to 64 healthy logical CPUs with APIC IDs
+below 255 are addressable. Each additional CPU needs one low startup page
+and four pages for its stack and interrupt table. Native admits a worker
+only after identity, acknowledgement and a local timer interrupt agree.
+Missing MP Services leaves CPU 0 available.
+
+Run `cores` over SSH for the logical IDs. Use `core 12 start fir`,
+`core 12 status` and `core 12 stop` to target a particular worker.
+The engine never moves jobs between CPUs. Monitor scrolls through four CPU
+charts at a time. Device Manager shows socket, core, thread and APIC IDs.
 
 Core 0 discovers devices, configures queues and owns filesystem ordering,
 writes, the boot partition, networking, USB, audio and UI state. Cores 1–3
@@ -53,6 +104,28 @@ worker has separate mailboxes for compute jobs and device requests.
 A callback runs on the CPU which queued it. A remote producer publishes a command.
 The destination validates it and schedules locally. Avoid comparing absolute TSC
 values between CPUs. Pass relative durations or a command with local timing rules.
+
+### Shared CPU performance control
+
+Settings and the local and remote `freq` commands call the same
+[frequency engine](cpu/frequency.h). The SSH transport carries commands.
+The engine dispatches requests through the existing CPU mailboxes and reads
+each worker's acknowledgement. It never schedules compute jobs.
+
+Use `freq` to inspect the current request, `freq 50%` to request half of
+each CPU's highest reported performance level, or `freq max` to request
+its highest level. Each CPU clamps to its own minimum. Readback confirms
+the request. The measured active MHz depends on hardware, load and power
+limits. [Intel HWP](https://docs.kernel.org/admin-guide/pm/intel_pstate.html)
+and [AMD MSR CPPC](https://docs.kernel.org/admin-guide/pm/amd-pstate.html)
+are enabled on first request when advertised by every managed processor.
+These percentage settings last for the boot. The calibrated Dell profile
+also accepts MHz and retains its existing saved preference. Shared-memory
+CPPC and virtual machines without a physical control interface are read-only.
+
+To exercise SMT startup, run check-storage.sh with NATIVE_VM_CPU=EPYC-Milan,
+NATIVE_VM_CPUS=32, NATIVE_VM_SMT=2 and NATIVE_VM_IOMMU=amd. The VM uses
+mock clock controls. The host tests exercise register selection and readback.
 
 ### Choosing a workspace reader
 

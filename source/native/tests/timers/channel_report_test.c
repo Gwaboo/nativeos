@@ -25,18 +25,26 @@ static void snapshot(const char *storage){
     assert(r.n<sizeof buffer);
     buffer[r.n]=0;
 }
+static int retire(unsigned i){return i==0;}
 int main(void){
     snapshot("SATA (AHCI)");
     assert(strstr(buffer,"  SATA (AHCI)  0 / 0\r\n")&&!strstr(buffer,"NVMe"));
     assert(!strstr(buffer,"Loadable")&&!strstr(buffer,"VT-d")&&!strstr(buffer,"Drivers"));
+    dma_guard.mode="VT-d / identity checks";
+    dma_guard.denied=2;dma_guard.last=0x80012300;
     assert(channel_begin(&rtl_rx,0));
     XSlot audio={.cls=USB_AUDIO};
     xhost_count=1;xhosts[0].used=2;xhosts[0].slots_used[1]=&audio;
     assert(channel_begin(&audio.tx.channel,0));
     snapshot("NVMe");
+    assert(strstr(buffer,"VT-d / identity checks | denied 2 | last PCI 0123"));
     assert(strstr(buffer,"  NVMe  0 / 0\r\n"));
     assert(strstr(buffer,"  Ethernet  1 / 0\r\n")&&strstr(buffer,"  USB ISO  1 / 0\r\n"));
     assert(strstr(buffer,"  Scanout  0 / 0\r\n")&&!strstr(buffer,"Loadable"));
+    dma_guard.mode="VT-d / Native";
+    dma_guard.retire=retire;dma_guard.mapped=32;dma_guard.failed=1;
+    snapshot("NVMe");
+    assert(strstr(buffer,"VT-d / Native | fault, mappings pinned | mapped pages 32"));
     unsigned char dst[sizeof buffer];
     for(unsigned i=0;i<=strlen(buffer);i++){
         Report r={dst,0,i};

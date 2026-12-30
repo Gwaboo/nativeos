@@ -94,6 +94,17 @@ static void vm_timer_check(void){
     if(vm_fired!=2||tick_before(ordered_time(),goal)||timer_cancel(&alarm))
         stop("VM timer completion");
 }
+static int vm_ratio(unsigned ratio){
+    UINT32 state[4]={ratio*100};
+    UINT64 until=0;
+    if(!speed_post(ratio))return 0;
+    int rc;
+    while((rc=lab_speed_ack(state,&until))==2){
+        engine_dispatch();engine_wait(0,0);
+    }
+    timer_cancel(&command_wake);
+    return rc==1&&state[2]==VM_CPUS;
+}
 static int vm_core(unsigned k,unsigned op,uint64_t *v){
     uint64_t ticket[2]={0};
     int rc;
@@ -600,6 +611,11 @@ static void vm_elapsed_remove(void){
 #include "modules.h"
 #include "owner.h"
 static void vm_check(void){
+#ifdef VM_IOMMU
+    if(!boot_iommu||!eq(boot_iommu,(const UINT8 *)VM_IOMMU,4)||
+       dma_guard.allows!=domain_admit||dma_guard.failed||dma_guard.denied)stop("VM IOMMU handoff");
+    if(domains->amd?!(remap.reg[3]&1):!(remap.reg[3]>>63))stop("VM translation inactive");
+#endif
     if(gpu.kind!=GPU_BOCHS||!bochs_y||!surface->scratch||gpu.retired<2||
        gpu.failures||outputs.count!=1||connected.count!=1||*bochs_y!=gpu.front*screen.height)
         stop("VM GPU scanout");
@@ -623,8 +639,9 @@ static void vm_check(void){
         if(cpu_leaf(7,0).b&32)features|=SIMD_AVX2;
         if(cpu_leaf(1,0).c&4096)features|=SIMD_FMA;
     }
-    if(speed_confirmed(31)!=4)stop("VM AP startup");
-    for(unsigned k=0;k<4;k++){
+    if(cpu_topology.cores!=VM_CORES||cpu_topology.packages!=1)stop("VM topology mismatch");
+    if(cpu_topology.count!=VM_CPUS||speed_confirmed(31)!=VM_CPUS)stop("VM AP startup");
+    for(unsigned k=0;k<VM_CPUS;k++){
         const Simd *s=k?(const Simd *)((const UINT8 *)speed_pages[k-1]+JOB_SIMD):&boot_simd;
         if(s->bits!=64||s->enabled!=features||s->verified!=features||
            s->selected>=FIR_PATHS||!s->cycles[s->selected])stop("VM SIMD dispatch");
@@ -1110,23 +1127,14 @@ static void vm_check(void){
        ws_close(h) || !eq(payload,readback,7))stop("NVMe write test failed");
     if(!nv_irqs)stop(nv_waits?"No NVMe interrupts":"No NVMe waits");
     if(!nv_irq_mode)stop("NVMe IRQ timeout");
-    if(speed_confirmed(31)!=4 || !speed_all(12)||speed_confirmed(12)!=4||
-       !speed_all(31)||speed_confirmed(31)!=4){
+    if(speed_confirmed(31)!=VM_CPUS || !vm_ratio(12)||speed_confirmed(12)!=VM_CPUS||
+       !vm_ratio(31)||speed_confirmed(31)!=VM_CPUS){
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)('A'+speed_ready+2*!!speed_pages[2]+4*speed_confirmed(31))));
         stop("CPU shared request failed");
     }
     if(!identity_root||identity_active()!=identity_root)stop("VM boot page root");
-    for(unsigned i=0;i<3;i++)
+    for(unsigned i=0;i<worker_count;i++)
         if(*(volatile UINT64 *)(speed_pages[i]+AP_ROOT/4)!=identity_root)stop("VM worker page root");
-    UINT32 target_state[4]={3100};
-    UINT64 until_ack=0;
-    if(!speed_post(31))stop("VM frequency post");
-    int ack;
-    while((ack=lab_speed_ack(target_state,&until_ack))==2){
-        engine_dispatch();engine_wait(0,0);
-    }
-    timer_cancel(&command_wake);
-    if(ack!=1||target_state[2]!=4)stop("VM frequency completion");
     uint64_t result[9]={0};
     #define CHECKJOB(cond) do{if(!(cond)){ \
         const char *hx="0123456789abcdef"; \
@@ -1137,14 +1145,19 @@ static void vm_check(void){
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)'!'));stop("Job test failed");}}while(0)
     CHECKJOB(clock_ready&&clock_irqs&&worker_irqs);
     UINT64 replies=worker_irqs;
-    for(unsigned j=0;j<3;j++)CHECKJOB(speed_pages[j][AP_TIMER_COUNT/4]>0);
+    for(unsigned j=0;j<worker_count;j++)CHECKJOB(speed_pages[j][AP_TIMER_COUNT/4]>0);
     CHECKJOB(interrupts_enabled()&&ether_irqs>0);
-    CHECKJOB(!vm_core(0,1,result)&&!vm_core(4,0,result));
+    CHECKJOB(!vm_core(0,1,result)&&!vm_core(VM_CPUS,0,result));
+    for(unsigned k=4;k<VM_CPUS;k++){
+        CHECKJOB(vm_core(k,1,result)==1&&result[2]==1&&result[4]>0);
+        CHECKJOB(result[1]==cpu_topology.location[k].apic);
+        CHECKJOB(vm_core(k,4,result)==1&&!result[2]);
+    }
     for(unsigned k=1;k<=3;k++)
         CHECKJOB(vm_core(k,k,result)==1&&result[2]==k&&result[4]>0);
     CHECKJOB(worker_irqs>replies);
     CHECKJOB(vm_core(1,2,result)==-1);
-    CHECKJOB(speed_all(15));
+    CHECKJOB(vm_ratio(15));
     io_delay(ticks_ms(30));
     for(unsigned k=1;k<=2;k++){
         CHECKJOB(vm_core(k,0,result)==1&&result[4]>1024);

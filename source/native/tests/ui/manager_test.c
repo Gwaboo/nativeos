@@ -124,10 +124,11 @@ static void manager_cases(void){
     key_event(HID_LEFT,0);assert(tree_value(t)==fixture_key(mock_usb[6]));
     key_event(HID_LEFT,0);assert(!t->nodes[t->rows[t->selected]].open);
     key_event(HID_LEFT,0);assert(tree_value(t)==HW_PCI+100);
+    fixture_cpus.count=CPU_LIMIT;
     mock_slots=HW_USB_LIMIT;
     for(unsigned i=0;i<mock_slots;i++)mock_usb[i]=(UsbInfo){.port=i+1,.cls=3,.ready=1};
     device_refresh();assert(manager.usb==mock_slots);
-    assert(t->count==HW_PCI_LIMIT+mock_slots+MODULE_LIMIT+4+HW_SYSTEM);
+    assert(t->count==HW_PCI_LIMIT+mock_slots+MODULE_LIMIT+CPU_LIMIT+HW_SYSTEM);
     for(int i=0;i<t->count;i++){
         t->nodes[i].open=1;device_label(t->nodes[i].key,text,sizeof text);assert(*text);
     }

@@ -22,6 +22,7 @@
 #define AP_ENTER         0x260
 #define AP_STEP          0x268
 #define AP_QUEUE_PTR     0x270
+#define AP_POLICY        0x278
 
 // MONITOR must cover all requests. The final wake check reads the two
 // adjacent 32-bit IRQ counters together, including on the HLT path.

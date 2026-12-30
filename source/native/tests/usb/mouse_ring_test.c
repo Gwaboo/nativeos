@@ -123,7 +123,7 @@ int main(void){
     puts("PASS idle timeout wrap, stationary reports, wake-only click and GUI chord, normal typing resumes");
     retire_branch(&xc,s->port,s->route);
     assert(channel_draining(&s->rx.channel)&&channel_draining(&s->tx.channel));
-    assert(!xring(&s->rx));
+    assert(!xring(s->host,&s->rx));
     host_deadlines();
     puts("PASS 8000 simulated mouse completions, ring wrap, separate keyboard DMA, rate and disconnect");
 }

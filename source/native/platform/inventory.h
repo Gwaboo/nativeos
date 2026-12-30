@@ -6,6 +6,7 @@ enum { MODULE_LIMIT=16,HW_PCI_LIMIT=128,HW_USB_LIMIT=255 };
 typedef struct {char slot[28];uint64_t bytes;unsigned speed;} MemoryModule;
 static struct {
     char processor[49];
+    const char *mapping;
     MemoryModule modules[MODULE_LIMIT];
     unsigned count,incomplete,pci_incomplete;
     uint64_t installed;

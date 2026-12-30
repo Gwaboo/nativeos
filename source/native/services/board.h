@@ -62,6 +62,7 @@ static void rtc_report(Report *r){
 }
 static void board_report(Report *r){
     SAY(manufacturer);SAY(" ");SAY(model_name);ENDL();
+    SAY("DMA mapping ");SAY(hardware.mapping);ENDL();
     SAY("PCI functions ");DEC(device_count);SAY(" | Ethernet ");if(nic_key)bdf(r,pci_device(nic_key));
     SAY(" | ");SAY(storage_name());
     if(nv.stage==20&&pci_device(nv.pci)){SAY(" ");bdf(r,pci_device(nv.pci));}

@@ -131,7 +131,7 @@ static int ahci_start(BootDisk *d){
        pci_read(nv.pci,8)>>8!=0x010601||pci_base(ctl,5)!=nv.mmio||
        pci_read(nv.pci,0x24)!=ctl->bar[5]||ctl->length[5]<span||
        !cache_mmio(nv.mmio,span)||!dma_span32(nv.dma,sizeof(*nv.dma))||
-       !cache_dma(nv.dma,sizeof(*nv.dma)))return 0;
+       !cache_dma(nv.dma,sizeof(*nv.dma))||!dma_access(nv.pci,nv.dma,sizeof(*nv.dma)))return 0;
     nv.stage=7;
     UINT16 cmd=pci_read(nv.pci,4);
     if(!(cmd&2))pci_write16(nv.pci,4,cmd|2);

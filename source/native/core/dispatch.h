@@ -140,12 +140,14 @@ void lab_wait(uint64_t tcp_us){
     engine_idle(now,delay,1);
 }
 uint32_t lab_irqs(uint64_t *v){
-    v[0]=clock_ready?(tsc_mode?2:1):0;v[1]=hz;v[2]=clock_irqs;
-    for(unsigned i=0;i<3;i++)v[3+i]=speed_ready?speed_pages[i][AP_TIMER_COUNT/4]:0;
-    v[6]=ether_irqs;v[7]=other_irqs;v[8]=irq_stage;
-    v[9]=idle_waits;v[10]=idle_ticks/(hz/1000);v[11]=probe_waits;v[12]=usb_irqs;
-    v[13]=clock_ready&&interrupts_enabled();v[14]=foreground_irqs;
-    v[15]=timers.fired;v[16]=timers.last_late;v[17]=timers.worst_late;v[18]=worker_irqs;
+    v[0]=clock_ready?(tsc_mode?2:1):0;v[1]=hz;
+    v[15]=clock_irqs;
+    for(unsigned k=1;k<cpu_topology.count;k++)
+        v[15+k]=worker_online(k)?speed_pages[k-1][AP_TIMER_COUNT/4]:0;
+    v[2]=ether_irqs;v[3]=other_irqs;v[4]=irq_stage;
+    v[5]=idle_waits;v[6]=idle_ticks/(hz/1000);v[7]=probe_waits;v[8]=usb_irqs;
+    v[9]=clock_ready&&interrupts_enabled();v[10]=foreground_irqs;
+    v[11]=timers.fired;v[12]=timers.last_late;v[13]=timers.worst_late;v[14]=worker_irqs;
     // Resolve only for a report. No addresses or timer references cross the ABI.
     if(!worst_callback)return 0;
     if(worst_callback==sample_load)return 1;

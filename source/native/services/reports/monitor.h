@@ -16,23 +16,23 @@ static void report_interval(Report *r,uint64_t ticks,uint64_t rate){
 }
 static void report_irq(Report *r){
     static const char *const cause[]={"none","load chart","status refresh","I/O test","other"};
-    uint64_t v[19]={0};
+    uint64_t v[15+CPU_LIMIT]={0};
     unsigned late=lab_irqs(v);
     SAY("TSC ");DEC(v[1]);SAY(" Hz | one-shot timers ");
     SAY(v[0]==2?"TSC deadline":v[0]==1?"APIC countdown":"unavailable");ENDL();
     SAY("Timer IRQs");
-    for(unsigned i=0;i<4;i++){SAY(" | core ");DEC(i);SAY(" ");DEC(v[i+2]);}
-    ENDL();SAY("RTL8168H ");SAY(v[8]==4?"MSI":"polling");SAY(" | network IRQs ");DEC(v[6]);
-    SAY(" | other ");DEC(v[7]);SAY(" | setup ");DEC(v[8]);SAY("/4");ENDL();
-    SAY("xHCI USB IRQs ");DEC(v[12]);SAY(" | worker reply IRQs ");DEC(v[18]);ENDL();
+    for(unsigned i=0;i<lab_cpu_count();i++){SAY(" | core ");DEC(i);SAY(" ");DEC(v[15+i]);}
+    ENDL();SAY("RTL8168H ");SAY(v[4]==4?"MSI":"polling");SAY(" | network IRQs ");DEC(v[2]);
+    SAY(" | other ");DEC(v[3]);SAY(" | setup ");DEC(v[4]);SAY("/4");ENDL();
+    SAY("xHCI USB IRQs ");DEC(v[8]);SAY(" | worker reply IRQs ");DEC(v[14]);ENDL();
     if(v[1]){
-        SAY("Timer callbacks ");DEC(v[15]);SAY(" | late last ");report_interval(r,v[16],v[1]);
-        SAY(" | max ");report_interval(r,v[17],v[1]);SAY(" | max callback ");SAY(cause[late<4?late:4]);ENDL();
+        SAY("Timer callbacks ");DEC(v[11]);SAY(" | late last ");report_interval(r,v[12],v[1]);
+        SAY(" | max ");report_interval(r,v[13],v[1]);SAY(" | max callback ");SAY(cause[late<4?late:4]);ENDL();
     }
-    SAY("Core 0 foreground IRQs ");SAY(v[13]?"enabled":"disabled");
-    SAY(" | device and worker interrupts while active ");DEC(v[14]);ENDL();
-    SAY("Core 0 always awake | IRQ waits ");DEC(v[9]);SAY(" | idle ");DEC(v[10]);
-    SAY(" ms | fallback waits ");DEC(v[11]);ENDL();
+    SAY("Core 0 foreground IRQs ");SAY(v[9]?"enabled":"disabled");
+    SAY(" | device and worker interrupts while active ");DEC(v[10]);ENDL();
+    SAY("Core 0 always awake | IRQ waits ");DEC(v[5]);SAY(" | idle ");DEC(v[6]);
+    SAY(" ms | fallback waits ");DEC(v[7]);ENDL();
 }
 static void report_status(Report *r,int net){
     if(net){SAY("RTL8168H | ");DEC(link_mbps());SAY(" Mbps | DHCP ");}
@@ -57,8 +57,10 @@ static void report_cpu(Report *r,const uint64_t *v,char name[49]){
     while(end&&(!name[end-1]||name[end-1]==' '))name[--end]=0;
     while(end&&(!*name||*name==' ')){name++;end--;}
     SAY(end?name:"x86-64");SAY(" | CPUID ");HEX(v[0],8);ENDL();
-    SAY("Turbo Boost ");SAY(v[10]?"enabled":"disabled or unavailable");SAY(" | ");
-    SAY(turbo[v[9]<4?v[9]:0]);ENDL();
+    if(v[9]){
+        SAY("Turbo Boost ");SAY(v[10]?"enabled":"disabled or unavailable");SAY(" | ");
+        SAY(turbo[v[9]<4?v[9]:0]);ENDL();
+    }
     unsigned ratio=(v[11]>>8)&255;
     switch(v[11]&255){
     case 1:SAY("Hardware-managed P-states active\r\n");break;
@@ -68,7 +70,7 @@ static void report_cpu(Report *r,const uint64_t *v,char name[49]){
         SAY("SpeedStep at boot ");DEC(ratio);SAY("x | requested 31x | readback ");DEC(v[11]>>16&255);
         SAY("x (");SAY(v[11]>>24==1?"verified":"mismatch");SAY(")\r\n");break;
     }
-    if(v[2]){DEC(v[2]);SAY(" cores / ");DEC(v[3]);SAY(" threads available\r\n");}
+    if(v[2]){DEC(v[2]);SAY(" cores / ");DEC(v[3]);SAY(" threads detected | ");DEC(v[12]);SAY(" online\r\n");}
     SAY("Console on boot processor | APIC ID ");DEC(v[1]);ENDL();
     SAY("CPUID base ");report_mhz(r,v[4]);SAY(" | max ");report_mhz(r,v[5]);
     SAY(" | Desktop active average ");report_mhz(r,v[8]);ENDL();
@@ -132,19 +134,29 @@ int lab_monitor(unsigned mode,int first,uint64_t v[13],unsigned char *dst,unsign
     }
     return r->n;
 }
+uint32_t lab_freq_parse(const unsigned char *s,uintptr_t n){
+    return n>4?UINT32_MAX:frequency_parse((const char *)s,n,frequency_limit());
+}
 int lab_clock_reply(unsigned request,uint32_t state[4],uint64_t *until,unsigned char *dst,unsigned cap){
     Report out={dst,0,cap},*r=&out;
     if(!*until&&!lab_frequency(request,state)){
         if(request){SAY("Frequency control unavailable or readback failed.\r\n");return -(int)r->n;}
         SAY("Active clock ");report_mhz(r,panel.mhz);SAY(" | target unavailable\r\n");return r->n;
     }
-    if(request&&state[2]!=4){
+    if(request&&state[2]!=lab_cpu_count()){
         int n=lab_speed_ack(state,until);
         if(n==2)return 0;
-        if(n!=1){SAY("Target ");DEC(state[0]);SAY(" MHz | only ");DEC(state[2]);SAY("/4 cores confirmed\r\n");return -(int)r->n;}
+        if(n!=1){SAY("Target ");DEC(state[0]);SAY(state[1]?" MHz | only ":"% | only ");DEC(state[2]);SAY("/");DEC(lab_cpu_count());SAY(" cores confirmed\r\n");return -(int)r->n;}
+    }
+    if(!state[1]){
+        SAY(state[3]==PERF_AMD?"AMD CPPC":"Intel HWP");
+        if(state[0]){SAY(" | requested ");DEC(state[0]);SAY("% | confirmed ");DEC(state[2]);SAY("/");DEC(lab_cpu_count());}
+        else SAY(" | firmware default");
+        SAY(" | active clock ");report_mhz(r,panel.mhz);ENDL();
+        return r->n;
     }
     SAY("Target ");DEC(state[0]);SAY(" MHz | latest desktop sample ");report_mhz(r,monitor_mhz);ENDL();
-    SAY("Shared target confirmed on ");DEC(state[2]);SAY("/4 cores\r\n");
+    SAY("Shared target confirmed on ");DEC(state[2]);SAY("/");DEC(lab_cpu_count());SAY(" cores\r\n");
     if(state[3]){
         SAY("Speed Shift | low ");DEC(state[3]>>24);SAY(" | efficient ");DEC(state[3]>>16&255);
         SAY(" | high ");DEC(state[3]&255);ENDL();
@@ -156,7 +168,7 @@ int lab_clock_reply(unsigned request,uint32_t state[4],uint64_t *until,unsigned 
 
 // Like the clock report, return zero while the worker owns a request.
 // Render only a complete snapshot, so retries never duplicate a prefix.
-int lab_core_reply(unsigned id,unsigned op,uint64_t *ticket,unsigned char *dst,unsigned cap){
+int lab_core_reply(unsigned id,unsigned op,int brief,uint64_t *ticket,unsigned char *dst,unsigned cap){
     Report out={dst,0,cap},*r=&out;
     uint64_t v[9]={0};
     int rc=lab_core(id,op,v,ticket);
@@ -169,7 +181,7 @@ int lab_core_reply(unsigned id,unsigned op,uint64_t *ticket,unsigned char *dst,u
     SAY("APIC ");DEC(v[1]);SAY(" | ");
     SAY(!id?"console":v[2]==1?"xorshift":v[2]==2?"FIR filter":v[2]==3?"benchmark":"idle");
     SAY(" | ");DEC(v[0]);SAY("% load\r\n");
-    if(v[3]&&v[8]){
+    if(!brief&&v[3]&&v[8]){
         uint64_t ms=(__uint128_t)v[5]*1000/v[8],ns=(__uint128_t)v[6]*1000000000/v[8];
         SAY(v[3]==1?"  Xorshift":v[3]==2?"  FIR":"  Benchmark");
         SAY(" | ");DEC(v[4]);SAY(" samples | ");DEC(ms);SAY(" ms");

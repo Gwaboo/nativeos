@@ -3,6 +3,7 @@
 // observations; ND_EDU hands the device BAR to the ring-0 driver directly.
 #ifndef NATIVE_MODULE_PCI_H
 #define NATIVE_MODULE_PCI_H
+#include "../../core/dma.h"
 static int module_pch(Device *d){
     return (d->id==0xa2b18086||d->id==0xa1318086)&&(d->class_rev>>8)==0x118000&&
            d->assigned&&d->length[0]>=12&&pci_base(d,0)>=0x100000;
@@ -59,6 +60,7 @@ static int module_edu_sample(ModuleImage *image,Module *m,uint32_t *value){
     uint64_t bar=pci_base(d,0);
     uint32_t cmd=pci_read(key,4);
     uint64_t dma=(uint64_t)(uintptr_t)image->space.scratch;
+    if(!dma_access(key,image->space.scratch,4096))return 0;
     module_pci_mail(image)->info=(NativePciInfo){
         .command=cmd&65535u,.status=cmd>>16,
         .address=key,.bar_lo=(uint32_t)bar,.bar_hi=(uint32_t)(bar>>32),

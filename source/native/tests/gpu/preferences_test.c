@@ -112,6 +112,7 @@ static void change_wall(unsigned solid){desk.solid=solid;}
 static void sound_preferences_load(const SoundPreferences *p){sound_preferences=*p;}
 typedef struct {uint32_t a;} Cpu;
 static Cpu cpu_leaf(unsigned leaf,unsigned sub){assert(leaf==1&&!sub);return (Cpu){0x506e3};}
+static const struct {unsigned count;} cpu_topology={4};
 static unsigned speed_confirmed(unsigned ratio){assert(ratio);return confirmed;}
 static int apply_frequency(unsigned mhz,uint32_t *state){state[0]=mhz;return 1;}
 int ws_ready(void){return 1;}

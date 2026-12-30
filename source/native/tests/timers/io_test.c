@@ -444,18 +444,44 @@ static void worker_wake(void){
 }
 static void other_timer(NativeTimer *t,uint64_t late){(void)t;(void)late;}
 static void callback_ids(void){
-    uint64_t a[19];
+    uint64_t a[15+CPU_LIMIT];
     hz=1000000;
     TimerCallback cb[]={NULL,sample_load,sample_status,io_test_alarm,other_timer};
     for(unsigned i=0;i<sizeof cb/sizeof *cb;i++){
         worst_callback=cb[i];
-        assert(lab_irqs(a)==i&&!a[3]&&!a[4]&&!a[5]);
+        assert(lab_irqs(a)==i&&a[15]==clock_irqs);
     }
     worst_callback=NULL;
     puts("PASS timer report labels for no lateness, load, status, I/O and other callbacks");
 }
+static void partial_start(void){
+    static uint32_t pages[CPU_LIMIT-1][1024];
+    cpu_topology.count=CPU_LIMIT;
+    worker_count=CPU_LIMIT-1;
+    for(unsigned i=0;i<worker_count;i++){
+        speed_pages[i]=pages[i];
+        pages[i][AP_ID/4]=pages[i][AP_EXPECTED_ID/4]=i+1;
+        pages[i][AP_ACK/4]=pages[i][AP_SPEED/4]=256;
+        pages[i][AP_TIMER_COUNT/4]=1;
+    }
+    pages[2][AP_TIMER_COUNT/4]=0;
+    pages[5][AP_ID/4]=3;
+    pages[10][AP_ACK/4]=0;
+    assert(workers_ticking(NULL)==IO_PENDING);
+    assert(!worker_online(3)&&!worker_online(6)&&!worker_online(11));
+    assert(worker_online(1)&&worker_online(63)&&!worker_online(64));
+    uint64_t a[15+CPU_LIMIT]={0};
+    lab_irqs(a);assert(a[15+63]==1&&!a[15+3]);
+    pages[2][AP_TIMER_COUNT/4]=1;
+    pages[5][AP_ID/4]=6;
+    pages[10][AP_ACK/4]=256;
+    assert(workers_ticking(NULL)==IO_DONE&&workers_online==UINT64_MAX-1);
+    workers_online=worker_count=cpu_topology.count=0;
+    puts("PASS partial AP startup, identity, missing acknowledgement, timer and 64-CPU IRQ bounds");
+}
 int main(void){
     hz=1000000;
+    partial_start();
     EFI_TIME epoch={.Year=1970,.Month=1,.Day=1};
     assert(!wall_valid&&!wall_seconds(3));
     assert(wall_seed(epoch,UINT64_MAX-499999)&&wall_seconds(500000)==1);

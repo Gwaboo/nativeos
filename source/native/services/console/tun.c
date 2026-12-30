@@ -13,6 +13,9 @@
 #include <poll.h>
 #include <assert.h>
 #include "../../core/continuation.h"
+#include "../../core/cpu/topology.h"
+#include "../../core/cpu/target.h"
+uint8_t lab_cpu_count(void){return 32;}
 // Hosted filesystem calls complete inline. Native uses the same ABI and
 // completes the callback from its device queue.
 void lab_async(void (*run)(void *),void *arg){run(arg);}
@@ -285,7 +288,7 @@ int lab_board(unsigned code,unsigned char *out,unsigned cap){
  if(code>=12)return -snprintf((char*)out,cap,"Unavailable\r\n");
  return 0;
 }
-uint32_t lab_irqs(uint64_t *a){a[0]=2;a[1]=2500000000ULL;a[2]=12;a[3]=1;a[4]=3;a[5]=7;a[6]=256;a[8]=4;a[13]=1;a[14]=73;a[15]=91;a[16]=25;a[17]=1250;a[18]=16;return 3;}
+uint32_t lab_irqs(uint64_t *a){a[0]=2;a[1]=2500000000ULL;a[2]=256;a[4]=4;a[9]=1;a[10]=73;a[11]=91;a[12]=25;a[13]=1250;a[14]=16;a[15]=12;a[16]=1;a[17]=3;a[18]=7;return 3;}
 // Exercise the production Ethernet return path with a distinct link
 // address per peer port. The network namespace transports IP via TUN.
 typedef uint8_t UINT8;
@@ -436,12 +439,12 @@ int lab_boot_write(unsigned kind,const uint8_t *b,unsigned n){
 // Deterministic fixtures for the SSH formatter. No privileged reads in userspace.
 int lab_speed_ack(uint32_t *state,uint64_t *until){
  if(!(*until)++){return 2;}
- state[2]=4;return 1;
+ state[2]=lab_cpu_count();return 1;
 }
 int lab_core(unsigned id,unsigned op,uint64_t *v,uint64_t *ticket){
     if(op&&!ticket[1]++){return 2;}
-    static unsigned jobs[4];
-    if(id>3||op>4||(!id&&op))return 0;
+    static unsigned jobs[CPU_LIMIT];
+    if(id>=lab_cpu_count()||op>4||(!id&&op))return 0;
     if(op&&op<4&&jobs[id])return -1;
     if(op)jobs[id]=op==4?0:op;
     v[0]=jobs[id]?100:0;v[1]=id*2;v[2]=v[3]=jobs[id];
@@ -451,12 +454,12 @@ int lab_core(unsigned id,unsigned op,uint64_t *v,uint64_t *ticket){
 int lab_frequency(uint32_t mhz,uint32_t *state){
   static unsigned target=3100;
   if(mhz)target=mhz;
-  state[0]=target;state[1]=0x1c1d1e1f;state[2]=mhz?1:4;return 1;
+  state[0]=target;state[1]=0x1c1d1e1f;state[2]=mhz?1:lab_cpu_count();return 1;
 }
 int lab_telemetry(unsigned mode,uint64_t *v,uint8_t *name){
  if(mode==0){
   memcpy(name,"Fixture CPU",11);
-  v[2]=4;v[3]=4;v[4]=2500;v[6]=2500000000ULL;v[8]=2800;v[9]=2;v[10]=1;v[11]=0x011f0c04;
+  v[2]=16;v[3]=v[12]=lab_cpu_count();v[4]=2500;v[6]=2500000000ULL;v[8]=2800;v[9]=2;v[10]=1;v[11]=0x011f0c04;
  }else if(mode==1){
   v[0]=100;v[1]=0x80390000;v[2]=0x00380000;
  }else if(mode==3){
@@ -488,6 +491,7 @@ int lab_sample(unsigned mode,uint64_t *v,int first){
 #include "version.h"
 static const struct { unsigned width,height; } screen={1920,1080};
 static const struct { unsigned mhz; } panel={3100};
+static unsigned frequency_limit(void){return 3100;}
 static const unsigned monitor_mhz=2800;
 static unsigned link_mbps(void){return 1000;}
 static unsigned acks,icmp_out,frames,sent,dropped,overflows,dma_coherent,swaps,flush_lines,tx_busy;

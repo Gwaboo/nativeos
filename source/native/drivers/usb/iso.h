@@ -10,8 +10,8 @@ typedef struct {
 static int iso_open(XSlot *s,IsoPipe *q,unsigned ep,unsigned packet,unsigned interval,unsigned other){
     if(s->retiring||q->fault||q->configured||ep<2||ep>31||packet>ISO_STRIDE||!packet)return 0;
     XRing *ring=ep&1?&s->rx:&s->tx;
-    if(!xring(ring))return 0;
-    if(!q->dma)q->dma=xpage(1);
+    if(!xring(s->host,ring))return 0;
+    if(!q->dma)q->dma=xpage(s->host,1);
     if(!q->dma)return 0;
     *q=(IsoPipe){.ring=ring,.dma=q->dma,.ep=ep};
     xcontext(s,other,0);

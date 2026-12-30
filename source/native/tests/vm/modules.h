@@ -1,5 +1,8 @@
 // Exercise installed drivers on two independent QEMU EDU PCI functions.
 // The files are compiled on the target and only touch the disposable disk.
+#ifdef VM_IOMMU
+#include "remap.h"
+#endif
 #define VM_MODULE HOME_PATH "/driver.nx64"
 static void vm_driver_build(const char *example,const char *source){
     note_reset();
@@ -59,10 +62,19 @@ static void vm_modules(void){
     terminal_driver("run 2");
     if(module_get(2)!=b||!same_text(b->image.status,"BAR verified")||
        module_mail(&b->image)->state[0]!=0x4e440002)stop("VM second driver run");
+#ifdef VM_IOMMU
+    DmaDomain *da=vm_domain(a),*db=vm_domain(b);
+    void *scratch=a->image.space.scratch;
+    if(da==db||!vm_mapped(da,scratch)||!vm_mapped(db,b->image.space.scratch)||
+       vm_mapped(db,scratch)||vm_mapped(da,b->image.space.scratch))stop("VM DMA ownership");
+#endif
     unsigned old=a->image.generation;
     terminal_driver("replace 1 " VM_MODULE);
     if(module_get(1)!=a||a->image.generation<=old||
        !same_text(a->image.status,"BAR verified"))stop("VM driver replacement");
+#ifdef VM_IOMMU
+    if(!vm_mapped(da,a->image.space.scratch)||vm_mapped(da,scratch))stop("VM DMA replacement");
+#endif
     old=a->image.generation;
     if(ws_change(13,VM_MODULE,NULL))stop("VM driver remove");
     vm_driver_build("example edu","#include <driver.h>\nint main(void){"
@@ -76,6 +88,9 @@ static void vm_modules(void){
        module_mail(&a->image)->state[0]!=0x4e440002u)stop("VM driver state");
     terminal_driver("unload 2");
     if(module_get(2)||modules.count!=1)stop("VM driver unload");
+#ifdef VM_IOMMU
+    if(db->root||db->users||dma_guard.failed)stop("VM DMA retirement");
+#endif
     terminal_driver("run 1");
     if(module_shutdown()!=1||module_get(1)||modules.count||
        available!=before||ws_change(13,VM_MODULE,NULL))stop("VM driver release");

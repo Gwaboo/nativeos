@@ -25,7 +25,7 @@ typedef struct {
     const char *format;
 } UsbInfo;
 static unsigned hw_pci_count(void);
-static unsigned hw_cores(void);
+static const CpuTopology *hw_topology(void);
 static unsigned hw_load(unsigned);
 static PciInfo hw_pci(unsigned);
 static unsigned hw_usb_count(void);

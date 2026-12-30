@@ -32,6 +32,7 @@ static void firmware_leave(int prior){
     assert(inside);
     enabled=prior;inside=0;returns++;
 }
+#include "platform/acpi.h"
 #include "platform/reset.h"
 
 static EFI_STATUS EFIAPI shutdown(EFI_RESET_TYPE kind,EFI_STATUS status,UINTN n,CHAR16 *data){
@@ -82,16 +83,26 @@ static void reset_gate(void){
     for(unsigned i=0;i<sizeof offsets/sizeof offsets[0];i++){
         fadt[offsets[i]]^=i?1:4;
         checksum_table(fadt,sizeof fadt,9);
-        reset_prepare(&sys);
+        acpi_scan(&sys);reset_prepare();
         assert(boot_fadt==fadt&&!lab_can_reboot());
         fadt[offsets[i]]^=i?1:4;
     }
-    reset_prepare(&sys);
+    acpi_scan(&sys);reset_prepare();
     assert(!lab_can_reboot()); // stale checksum
     checksum_table(fadt,sizeof fadt,9);
-    reset_prepare(&sys);
+    acpi_scan(&sys);reset_prepare();
     assert(lab_can_reboot()&&reset_value==0x73);
-    boot_fadt=NULL;
+    // An IOMMU record must be discovered even on a board without a reset port.
+    UINT8 table1[48]="DMAR",table2[48]="IVRS",both[52]="XSDT";
+    table1[4]=table2[4]=48;both[4]=sizeof both;
+    UINT64 root=(UINTN)both,unit=(UINTN)table1;
+    memcpy(rsdp+24,&root,8);checksum_table(rsdp,36,32);
+    memcpy(both+36,&unit,8);checksum_table(both,sizeof both,9);
+    acpi_scan(&sys);reset_prepare();
+    assert(boot_acpi==1&&!boot_fadt&&!reset_value&&boot_iommu==table1);
+    unit=(UINTN)table2;memcpy(both+44,&unit,8);checksum_table(both,sizeof both,9);
+    acpi_scan(&sys);assert(boot_acpi<0);
+    both[9]++;acpi_scan(&sys);assert(!boot_acpi&&!boot_iommu);
 }
 int main(void){
     hz=1000000;

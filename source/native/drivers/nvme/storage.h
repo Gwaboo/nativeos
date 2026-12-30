@@ -554,7 +554,7 @@ static __attribute__((cold)) void storage_start(void){
     UINT64 base=bar0&~15u;
     if(bar0&4)base|=(UINT64)pci_read(nv.pci,20)<<32;
     if(base!=nv.mmio||!cache_mmio(base,8192)||!dma_span32(nv.dma,sizeof(*nv.dma))||
-       !cache_dma(nv.dma,sizeof(*nv.dma)))return;
+       !cache_dma(nv.dma,sizeof(*nv.dma))||!dma_access(nv.pci,nv.dma,sizeof(*nv.dma)))return;
     UINT16 cmd=pci_read(nv.pci,4);
     if((cmd&6)!=6){
         pci_write16(nv.pci,4,cmd|6);
