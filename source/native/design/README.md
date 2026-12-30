@@ -23,7 +23,8 @@ These checks track the portable Live and Install ISO. The Dell profile is a sepa
 - [ ] **2D · Dell** — Repeat with physical Ethernet and compare both builds. Record worst dispatch turn, callback and lateness, skipped periods, memory and remaining handles. Never boot the destructive VM fixture on a PC.
 - [x] **3 · Independent apps and drivers** — Both pinned Elapsed versions pass replacement and removal tests. [QEMU EDU](../tests/vm/modules.h) checks simultaneous owners, failed replacement, detach, page release and shutdown.
 - [x] **4 · Offline packages** — [Store tests](../packages/check.sh) cover partial writes, interrupted activation, dependency repair, downgrade refusal and removal with user files intact.
-- [ ] **5 · Distribution**
+- [x] **5 · Distribution checks** — Both source heads match after direct pushes. The [catalogue checks](../packages/check.sh) verify the signed seed, Pages copy and simulated release downloads, including interrupted transfers.
+- [ ] **5 · GitHub automation** — Actions is disabled on the 2021 account. Verify the [automatic mirror](../../../.github/workflows/mirror-main.yml) after it is restored. Preview publication is a separate manual release decision.
 - [ ] **6 · Online Store**
 - [ ] **7 · Live and installed systems**
 - [ ] **8 · Native development**
