@@ -169,7 +169,7 @@ print("PASS GPU dual-page scanout, stale mode rejection, DISPI resize and pan, K
 print("PASS saved resolution and clock restored from remounted NVMe workspace after simulated restart")
 print("PASS screen saver blank frame, no repeated flips, USB mouse and keyboard wake without click-through")
 print("PASS sandbox workspace app, key events, safe replacement, timer cleanup and stop")
-print("PASS NX64 ring-0 execution, fresh data, output mailbox and relaunch")
+print("PASS shared NXR1 ring-0 execution, relocation, fresh data, mailbox and relaunch")
 print("PASS on-device TinyCC x86-64 build, save, reload and execution")
 print("PASS on-device PCI matching, ownership, read-only hardware check and SATA inventory")
 print("PASS direct ring-0 EDU BAR ownership, two bindings, replacement, unload and shutdown")

@@ -101,10 +101,7 @@ static unsigned speed_confirmed(unsigned ratio){
 // A 32-bit SIPI stub needs a low root. Only mirror a high root for the
 // transition. Every worker then uses the boot CPU's actual page tables.
 static int worker_mapping(void){
-    UINT64 cr3,cr4;
-    __asm__ volatile("mov %%cr3,%0;mov %%cr4,%1":"=r"(cr3),"=r"(cr4));
-    if(cr4&(1ULL<<12))return 0;
-    UINT64 root=cr3&0x000ffffffffff000ULL;
+    UINT64 root=identity_root;
     if(!root||root>=(1ULL<<47))return 0;
     for(unsigned i=0;i<3;i++)
         if(!identity_code(root,(UINTN)speed_pages[i],4096))return 0;

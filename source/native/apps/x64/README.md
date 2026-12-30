@@ -23,7 +23,7 @@ All four CPUs use the same identity map after startup. Native admits conventiona
 
 TinyCC emits relocatable NX64 images. The loader resolves their pointers once in allocated RAM. Store windows already use position-independent code. Both use [the shared call path](transition.S) with a private stack, no CR3 switch and no explicit page invalidation. A driver's scratch page follows its data.
 
-Older fixed-address NX64 binaries still use the compatibility entry. It reserves 49 identity pages at boot when available and clones four table pages for each old image. Rebuild the source in Notepad to use the shared path. Older Native versions reject the new format.
+Native accepts only relocatable NXR1 payloads. Rebuild older programs and drivers from source in Notepad. Boot makes all eligible conventional RAM available to the allocator, including the 196 KiB formerly reserved for fixed-address images.
 
 | Shared map allocation | Small Store window | Local program |
 | --- | ---: | ---: |

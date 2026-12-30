@@ -18,26 +18,27 @@ static void test_boot_ram(void){
             .PhysicalStart=start[i],.NumberOfPages=count[i]};
     }
     boot_ram(&map[0].m,sizeof map,sizeof *map);
-    assert(nx_window_ok&&managed==49&&available==49&&skipped==49);
-    uint64_t page[49];
-    for(unsigned i=0;i<49;i++){
+    // All 98 eligible pages, including the former 49 NX64 slots, are usable.
+    assert(managed==98&&available==98&&!skipped);
+    uint64_t page[98];
+    unsigned char seen[98]={0};
+    for(unsigned i=0;i<98;i++){
         uint64_t a=page[i]=pages_get(1,i&1);
-        assert(a==0x3ff000||a==0x460000||(a>=0x410000&&a<0x420000)||(a>=0x431000&&a<0x450000));
+        assert(a>=0x3ff000&&a<0x461000);
+        unsigned index=(a-0x3ff000)/4096;
+        assert(!seen[index]);seen[index]=1;
     }
     assert(!pages_get(1,0)&&!available);
-    for(unsigned i=0;i<49;i++)assert(pages_put(page[i]));
-    // Missing scratch RAM disables fixed-address NX64 and leaves all other RAM allocatable.
+    for(unsigned i=0;i<98;i++)assert(pages_put(page[i]));
     used_ranges=managed=available=skipped=0;
-    map[0].m.NumberOfPages=8;
+    map[0].m.Attribute|=EFI_MEMORY_RUNTIME;
+    map[1].m.Type=EfiReservedMemoryType;
+    map[2].m.Attribute=EFI_MEMORY_UC;
     boot_ram(&map[0].m,sizeof map,sizeof *map);
-    assert(!nx_window_ok&&managed==67&&available==67&&!skipped);
-    // The same gap outside scratch and data is irrelevant to execution.
+    assert(managed==32&&available==32&&!skipped);
+    assert(pages_get(32,0)==0x408000&&pages_put(0x408000));
     used_ranges=managed=available=skipped=0;
-    map[0].m.NumberOfPages=9;
-    boot_ram(&map[0].m,sizeof map,sizeof *map);
-    assert(nx_window_ok&&managed==19&&available==19&&skipped==49);
-    used_ranges=managed=available=skipped=0;
-    puts("PASS NX64 RAM exclusions, sparse firmware maps, DMA32 and ordinary allocations");
+    puts("PASS full conventional RAM, reserved and runtime exclusions, DMA32 and ordinary allocations");
 }
 static void test_large(void){
     MemoryTypes m={.root=(uintptr_t)pml4,.mask=0x000ffffffffff000ULL};

@@ -2,7 +2,7 @@
 
 An installed driver is a trusted x86-64 kernel program with a checked [NRD1 mailbox](../../dev/tiny/include/driver.h). The Console loads a snapshot from the workspace. A running instance keeps its own memory until it closes. Editing or deleting its file has no effect on the instance.
 
-Installed drivers run in ring 0 on the foreground CPU. Newly built drivers run directly from their own allocation in the shared address space. Older fixed-address binaries retain the compatibility loader. Driver code has full kernel memory and hardware access. There is no user-mode transition, address-space sandbox or time slice. Driver files are unsigned, so use trusted local code only; a fault or bad loop in a driver can stop or corrupt the machine.
+Installed drivers run in ring 0 on the foreground CPU. Drivers run directly from their own allocation in the shared address space. Rebuild fixed-address drivers from source before loading them. Driver code has full kernel memory and hardware access. There is no user-mode transition, address-space sandbox or time slice. Driver files are unsigned, so use trusted local code only; a fault or bad loop in a driver can stop or corrupt the machine.
 
 ## Try it in a Live VM
 

@@ -11,31 +11,14 @@
 #endif
 #endif
 static void boot_ram(const EFI_MEMORY_DESCRIPTOR *map,UINTN bytes,UINTN stride){
-    nx_window_ok=0;
     if(stride<sizeof *map||bytes%stride)return;
-    uint64_t covered=0;
-    for(int publish=0;publish<2;publish++){
-        for(UINTN off=0;off<bytes;off+=stride){
-            const EFI_MEMORY_DESCRIPTOR *m=(const void *)((const UINT8 *)map+off);
-            if(m->Type!=EfiConventionalMemory||!(m->Attribute&EFI_MEMORY_WB)||
-               (m->Attribute&EFI_MEMORY_RUNTIME)||(m->PhysicalStart&4095)||
-               m->NumberOfPages>((UINT64_MAX-m->PhysicalStart)>>12))continue;
-            uint64_t first=m->PhysicalStart>>12,end=first+m->NumberOfPages;
-            if((!publish||nx_window_ok)&&first<NX_TOP/4096&&end>NX_TEXT/4096){
-                for(unsigned i=0;i<sizeof nx_slots/sizeof *nx_slots;i++){
-                    uint64_t lo=first>nx_slots[i].first?first:nx_slots[i].first;
-                    uint64_t hi=end<nx_slots[i].end?end:nx_slots[i].end;
-                    if(lo>=hi)continue;
-                    if(!publish)covered+=hi-lo;
-                    else if(first<lo)cache_add_ram(first<<12,lo-first);
-                    first=hi;
-                }
-            }
-            if(publish&&first<end)cache_add_ram(first<<12,end-first);
-        }
-        if(!publish)nx_window_ok=covered==3*NX_FULL+1;
+    for(UINTN off=0;off<bytes;off+=stride){
+        const EFI_MEMORY_DESCRIPTOR *m=(const void *)((const UINT8 *)map+off);
+        if(m->Type!=EfiConventionalMemory||!(m->Attribute&EFI_MEMORY_WB)||
+           (m->Attribute&EFI_MEMORY_RUNTIME)||(m->PhysicalStart&4095)||
+           m->NumberOfPages>((UINT64_MAX-m->PhysicalStart)>>12))continue;
+        cache_add_ram(m->PhysicalStart,m->NumberOfPages);
     }
-    if(nx_window_ok)skipped+=covered;
 }
 EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     InitializeLib(image,sys);
@@ -95,6 +78,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
         pci_discover();
         display_cache_start();
         ram_large_start();
+        identity_root=identity_active();
         gpu_start();
         Device *net=pci_network();
         if(net){nic_key=net->key;bar=(UINT32)pci_base(net,2);}

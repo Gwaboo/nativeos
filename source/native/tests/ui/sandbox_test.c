@@ -65,7 +65,7 @@ static int pages_put(uint64_t base){
     assert(loaded&&(uintptr_t)loaded==base);free(loaded);loaded=NULL;return 1;
 }
 static int native_x64_run(const uint8_t *code,unsigned n,unsigned entry_offset,int *result){
-    assert(!opened&&loaded&&code==loaded+8&&size==n+8&&entry_offset==1&&!memcmp(code,file+8,n));
+    assert(!opened&&loaded&&code==loaded+8&&size==n+8&&entry_offset==8&&!memcmp(code,file+8,n));
     calls++;
     if(failed){nx_reason="Program fault.";return 0;}
     strcpy(nx_output,"Local");*result=INT32_MIN;return 1;
@@ -73,7 +73,7 @@ static int native_x64_run(const uint8_t *code,unsigned n,unsigned entry_offset,i
 static const char *last_line(void){return term.lines[(term.written-1)%96];}
 static unsigned driver_calls,driver_slot;
 static const char *module_load(unsigned slot,const uint8_t *code,unsigned length,unsigned entry){
-    assert(!opened&&loaded&&code==loaded+NX64_HEADER&&size==length+NX64_HEADER&&entry==1);
+    assert(!opened&&loaded&&code==loaded+NX64_HEADER&&size==length+NX64_HEADER&&entry==8);
     assert(!memcmp(code,file+NX64_HEADER,length));
     driver_slot=slot;driver_calls++;return slot?"Replacement":"Loaded";
 }
@@ -83,6 +83,13 @@ static void module_list(void){driver_calls++;terminal_line("Slot list");}
 static void nx_local_close(void){abort();}
 static int nx_local_event(unsigned event,unsigned age,NappResult *result){
     (void)event;(void)age;(void)result;abort();
+}
+static void nx_fixture(unsigned n){
+    assert(n>=18&&n<=NX64_CAP);
+    memcpy(file,"NX64\x08\x00\x00\x80NXR1",12);
+    unsigned last=n-NX64_HEADER-1;
+    file[12]=last;file[13]=last>>8;file[14]=file[15]=0;
+    size=n;
 }
 static void check_drivers(void){
     unsigned initial=reads,apps=calls;
@@ -94,6 +101,8 @@ static void check_drivers(void){
     for(unsigned i=0;i<sizeof bad/sizeof *bad;i++)command(bad[i]);
     assert(!driver_calls&&reads==initial&&!loaded);
     size=10;memcpy(file,"NX64\1\0\0\0\0\0",10);
+    command(load);assert(!driver_calls&&!loaded);
+    nx_fixture(18);
     file[0]=0;command(load);file[0]='N';
     assert(!strcmp(last_line(),"Invalid NX64 image."));
     changed=1;command(load);changed=0;
@@ -127,26 +136,29 @@ static void check_nx64(void){
     unsigned entry_offset,initial=reads;
     command("app example");sandbox_dispatch();assert(sandbox.armed);
     uint64_t alarm=sandbox.alarm.due;
-    memcpy(file,"NX64\1\0\0\0\0\0",10);
-    for(unsigned n=0;n<10;n++)assert(!nx64_image(file,n,&entry_offset));
+    nx_fixture(18);
+    for(unsigned n=0;n<18;n++)assert(!nx64_image(file,n,&entry_offset));
+    assert(nx64_image(file,18,&entry_offset)&&entry_offset==8);
+    nx_fixture(NX64_CAP);
     assert(!nx64_image(file,NX64_CAP+1,&entry_offset)&&nx64_image(file,NX64_CAP,&entry_offset));
     command("app run /efi/a.nx64");command("app run /workspace/../a.nx64");
     assert(!strcmp(last_line(),"Choose a .nx64 program under Home."));
     size=NX64_CAP+1;command(run);
-    size=10;directory=1;command(run);directory=0;
+    nx_fixture(18);directory=1;command(run);directory=0;
     no_pages=1;command(run);no_pages=0;
     assert(reads==initial&&!strcmp(last_line(),"Insufficient memory."));
     for(unsigned i=0;i<4;i++){file[i]^=1;command(run);file[i]^=1;}
-    file[7]=255;command(run);file[7]=0;
+    file[7]=0;command(run);file[7]=128;
+    file[8]=0;command(run);file[8]='N';
     assert(!strcmp(last_line(),"Invalid NX64 image."));
     changed=1;command(run);changed=0;
     short_read=1;command(run);short_read=0;
     close_error=1;command(run);close_error=0;
     assert(!loaded&&!calls);
-    size=NX64_CAP;command(run);
+    nx_fixture(NX64_CAP);command(run);
     assert(calls==1&&!loaded&&!strcmp(last_line(),"x86-64 returned -2147483648"));
     assert(!strcmp(term.lines[(term.written-2)%96],"Local"));
-    size=10;failed=1;command(run);failed=0;
+    nx_fixture(18);failed=1;command(run);failed=0;
     assert(calls==2&&!loaded&&!strcmp(last_line(),"Program fault."));
     // Simulate a selected row. Enter alone or repeated Enter cannot run it.
     desk.windows[APP_FILES].visible=1;nav_open(APP_FILES);

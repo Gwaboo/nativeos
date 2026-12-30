@@ -557,7 +557,7 @@ static void vm_sandbox_check(void){
 static void vm_elapsed_remove(void){
     vm_elapsed_pump();
     if(foreground()!=APP_ELAPSED2||elapsed.live!=2||elapsed.alarms!=2||
-       !nx_windows[1].code||nx_windows[1].tables||elapsed_memory()!=NX_PAGES(NX_SMALL)*4096||
+       !nx_windows[1].code||elapsed_memory()!=NX_PAGES(NX_SMALL)*4096||
        elapsed.slot[1].version!=2)stop("VM loaded timer");
     NativeInstance first=elapsed.slot[0].id,second=elapsed.slot[1].id;
     vm_elapsed_start(APP_STORE);
@@ -1084,8 +1084,9 @@ static void vm_check(void){
         __asm__ volatile("outb %0,$0xe9"::"a"((UINT8)('A'+speed_ready+2*!!speed_pages[2]+4*speed_confirmed(31))));
         stop("CPU shared request failed");
     }
+    if(!identity_root||identity_active()!=identity_root)stop("VM boot page root");
     for(unsigned i=0;i<3;i++)
-        if(*(volatile UINT64 *)(speed_pages[i]+AP_ROOT/4)!=nx_host_cr3())stop("VM worker page root");
+        if(*(volatile UINT64 *)(speed_pages[i]+AP_ROOT/4)!=identity_root)stop("VM worker page root");
     UINT32 target_state[4]={3100};
     UINT64 until_ack=0;
     if(!speed_post(31))stop("VM frequency post");

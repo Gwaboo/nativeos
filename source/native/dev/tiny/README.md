@@ -51,7 +51,7 @@ Call `driver_bind(profile, name)` at the start of each turn, keep the identity s
 | `ND_ATTACH`, `ND_REQUEST` | Process the first or next sample and return. |
 | `ND_DETACH` | Stop using the device and return. |
 
-For `ND_EDU`, `driver_pci_info()` also carries the PCI config address (`address`), BAR0 location and length (`bar_lo`, `bar_hi`, `bar_len`), and the physical address of a 4 KiB scratch page (`dma_lo`, `dma_hi`) that is mapped at `0x430000` as `ND_SCRATCH`. The driver owns the BAR directly and can program the device registers and DMA engine itself.
+For `ND_EDU`, `driver_pci_info()` also carries the PCI config address (`address`), BAR0 location and length (`bar_lo`, `bar_hi`, `bar_len`), and the physical address of a 4 KiB scratch page (`dma_lo`, `dma_hi`) that the driver accesses through `ND_SCRATCH`. The driver owns the BAR directly and can program the device registers and DMA engine itself.
 
 The [PCI sample](../examples/pci.c) uses `driver_bind(ND_PCI, "PCI SMBus")` and `driver_pci_class(0x0c0500, 0xffff00)` to select an unclaimed SMBus controller regardless of its programming interface. Use `driver example pci` to open it. Change the class and mask or use `driver_match(vendor, device)` to select another function. At least one selector is required. Class and mask are 24-bit values with no class bits outside the mask. Optional `driver_pci_revision(first, last)` narrows the inclusive 0–255 revision range. The host combines every constraint during identification and reserves built-in devices for their existing owners.
 

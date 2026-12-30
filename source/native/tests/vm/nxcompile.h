@@ -69,7 +69,7 @@ static void vm_nxcompile(void){
     uint64_t free_pages=available;
     note_command(NOTE_CMD_X64);
     if(note_result.error)stop(note_result.error);
-    if(!other||nx_local.tables||!nx_local.code||pad.prompt||!pad.dirty||!sandbox.native||!sandbox.armed||
+    if(!other||!nx_local.code||pad.prompt||!pad.dirty||!sandbox.native||!sandbox.armed||
        foreground()!=APP_SANDBOX||!same_text(sandbox.program.title,"Demo"))stop("VM C window start");
     uint64_t until=ordered_time()+2*hz;
     while(sandbox.armed||sandbox_ready()){

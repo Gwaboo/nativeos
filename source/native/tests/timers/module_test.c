@@ -55,20 +55,18 @@ static volatile UINT8 *mapped(Device *d,unsigned bar,unsigned size){
 static uint32_t mm32(volatile UINT8 *p,unsigned off){return *(volatile uint32_t *)((unsigned char *)p+off);}
 
 // A two-byte fixture represents a driver's profile and behaviour.
-enum { NX_FULL=NX_MAX/4096, NX_TEXT=0x400000 };
 enum { GOOD, REJECT, BAD_OP, WRONG_PROFILE, CRASH, RENAMED, SPECIFIC };
 #define NATIVE_MODULE_HOST_TEST 1
-typedef struct {uint64_t tables; uint8_t *code,*data,*scratch,*stack;} NxSpace;
+typedef struct {uint8_t *code,*data,*scratch;} NxSpace;
 static int nx_allocate(NxSpace *s,const uint8_t *code,unsigned bytes,unsigned entry,int scratch){
     assert(entry<bytes&&bytes==2&&scratch);
-    s->tables=(uint64_t)(uintptr_t)calloc(1,16);
-    s->code=malloc(bytes);s->data=calloc(1,NX_MAX);s->scratch=calloc(1,4096);s->stack=NULL;
-    assert(s->tables&&s->code&&s->data&&s->scratch);
+    s->code=calloc(1,2*NX_MAX+4096);assert(s->code);
+    s->data=s->code+NX_MAX;s->scratch=s->data+NX_MAX;
     memcpy(s->code,code,bytes);spaces++;return 1;
 }
 static void nx_release(NxSpace *s){
-    if(!s->tables)return;
-    assert(spaces);spaces--;free(s->code);free(s->data);free(s->scratch);free((void *)(uintptr_t)s->tables);
+    if(!s->code)return;
+    assert(spaces);spaces--;free(s->code);
     *s=(NxSpace){0};
 }
 static NativePciMatch requested;
@@ -161,7 +159,7 @@ static void generic(void){
     devices[1].class_rev|=4;
     load(0,ND_PCI,GOOD);
     Module *a=module_get(1);
-    assert(a&&a->device==devices+2&&module_owner(devices+2)==a&&a->image.space.tables);
+    assert(a&&a->device==devices+2&&module_owner(devices+2)==a&&a->image.space.code);
     assert(reads==6&&observed.command==7&&observed.status==0x1234);
     assert(observed.subsystem==config[2]&&observed.flags==(ND_PCI_MSI|ND_PCI_MSIX|ND_PCI_SUBSYSTEM));
     assert(a->image.filter.last==3&&a->image.filter.cls==requested.cls);
@@ -193,7 +191,7 @@ static void direct_edu(void){
     reads=0;absent_at=0;
     load(0,ND_EDU,GOOD);
     Module *m=module_get(1);
-    assert(m&&m->image.space.tables&&m->device==devices);
+    assert(m&&m->image.space.code&&m->device==devices);
     assert((config[0]&2)==2);
     assert(edu_info.address==0&&edu_info.bar_lo==bar&&edu_info.bar_len==1<<20);
     assert((((uint64_t)edu_info.dma_hi<<32)|edu_info.dma_lo)==(uint64_t)(uintptr_t)m->image.space.scratch);
