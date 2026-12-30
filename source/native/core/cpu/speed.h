@@ -97,41 +97,30 @@ static unsigned speed_confirmed(unsigned ratio){
     return count;
 }
 #include "core/timers/clock.h"
-// Enter long mode with the same four-level mapping as the boot processor.
-// CR3 is initially loaded from 32-bit code, so mirror the top level below
-// 4 GiB even when the active root lives high in RAM.
+#include "../memory/identity.h"
+// A 32-bit SIPI stub needs a low root. Only mirror a high root for the
+// transition. Every worker then uses the boot CPU's actual page tables.
 static int worker_mapping(void){
     UINT64 cr3,cr4;
     __asm__ volatile("mov %%cr3,%0;mov %%cr4,%1":"=r"(cr3),"=r"(cr4));
     if(cr4&(1ULL<<12))return 0;
     UINT64 root=cr3&0x000ffffffffff000ULL;
     if(!root||root>=(1ULL<<47))return 0;
-    // The SIPI trampoline must remain writable and executable after PG.
-    for(unsigned i=0;i<3;i++){
-        UINT64 a=(UINTN)speed_pages[i],table=root;
-        for(unsigned shift=39;shift>=12;shift-=9){
-            if(!table||table>=(1ULL<<47))return 0;
-            UINT64 e=((const UINT64 *)(UINTN)table)[(a>>shift)&511];
-            if((e&3)!=3||(e>>63))return 0;
-            table=e&0x000ffffffffff000ULL;
-            if(shift==12||(e&128)){
-                if(shift==39||((a^table)>>shift))return 0;
-                break;
-            }
-        }
-    }
-    UINT64 low=pages_get(1,1);
+    for(unsigned i=0;i<3;i++)
+        if(!identity_code(root,(UINTN)speed_pages[i],4096))return 0;
+    UINT64 low=root>>32?pages_get(1,1):root;
     if(!low)return 0;
     // Reserve each worker's three stack pages and a private IDT above
     // its stack. No interrupt tables are stored in the EFI for idle slots.
     enum { STACK_PAGES=3, WORKER_PAGES=STACK_PAGES+1 };
     UINT64 stacks=pages_get(3*WORKER_PAGES,0);
-    if(!stacks){pages_put(low);return 0;}
-    cp((UINT8 *)(UINTN)low,(const UINT8 *)(UINTN)root,4096);
+    if(!stacks){if(low!=root)pages_put(low);return 0;}
+    if(low!=root)cp((UINT8 *)(UINTN)low,(const UINT8 *)(UINTN)root,4096);
     UINT32 nx=cpu_counter(0xc0000080)&0x800,bsp=cpu_leaf(1,0).b>>24;
     for(unsigned i=0;i<3;i++){
         volatile UINT32 *p=speed_pages[i];
         p[AP_PML4/4]=(UINT32)low;
+        cp((UINT8 *)p+AP_ROOT,(UINT8 *)&root,8);
         p[AP_NX/4]=nx;
         p[AP_FAR64/4]=(UINT32)(UINTN)p+AP_ENTRY64;
         p[(AP_FAR64+4)/4]=24;

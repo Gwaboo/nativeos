@@ -69,7 +69,7 @@ static void vm_nxcompile(void){
     uint64_t free_pages=available;
     note_command(NOTE_CMD_X64);
     if(note_result.error)stop(note_result.error);
-    if(!other||pad.prompt||!pad.dirty||!sandbox.native||!sandbox.armed||
+    if(!other||nx_local.tables||!nx_local.code||pad.prompt||!pad.dirty||!sandbox.native||!sandbox.armed||
        foreground()!=APP_SANDBOX||!same_text(sandbox.program.title,"Demo"))stop("VM C window start");
     uint64_t until=ordered_time()+2*hz;
     while(sandbox.armed||sandbox_ready()){
@@ -82,7 +82,7 @@ static void vm_nxcompile(void){
     desktop_key(HID_SPACE,0);vm_elapsed_pump();
     if(!sandbox.native||sandbox.state.r[0]!=6)stop("VM C window key");
     desktop_key(HID_ENTER,0);vm_elapsed_pump();
-    if(sandbox.active||nx_local.tables||sandbox_ready()||timer_cancel(&sandbox.alarm)||
+    if(sandbox.active||nx_local.code||sandbox_ready()||timer_cancel(&sandbox.alarm)||
        !elapsed.alarms||elapsed.slot[0].id!=other||available!=free_pages)stop("VM C window cleanup");
     nav_open(APP_ELAPSED);desktop_key(HID_W,MOD_CTRL);vm_elapsed_pump();
     if(elapsed.live)stop("VM C window cleanup");

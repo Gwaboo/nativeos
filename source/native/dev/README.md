@@ -58,7 +58,7 @@ TinyCC supports functions, recursion, integer arithmetic, structs, macros, array
 
 ## Build and run x86-64
 
-Choose **Run → Run x86-64** to compile the current document and run it on the processor. Try the example with `total` above. The result should be 29, with the text “Sum of four integers”. The TinyCC compiler runs inside the same bounded RV64 interpreter used by the previous command. Its [x86-64 backend](tiny/nxlink.h) emits a freestanding executable. Native loads this output as trusted ring-0 kernel code in a cloned kernel address space. A fault or loop in the program can stop the machine, so use trusted code only.
+Choose **Run → Run x86-64** to compile the current document and run it on the processor. Try the example with `total` above. The result should be 29, with the text “Sum of four integers”. The TinyCC compiler runs inside the same bounded RV64 interpreter used by the previous command. Its [x86-64 backend](tiny/nxlink.h) emits a freestanding executable. Native loads this output as trusted ring-0 kernel code in the shared address space. A fault or loop in the program can stop the machine, so use trusted code only.
 
 To keep a build, choose **Run → Build .nx64...** and enter a new path such as `/workspace/Documents/Sum.nx64`. Building writes only the executable. The source keeps its name and unsaved state. Existing targets are refused. Use **Ctrl+S** to save your source separately. Files in a Live session last until shutdown.
 

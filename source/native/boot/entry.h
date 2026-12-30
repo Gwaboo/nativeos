@@ -94,6 +94,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
         boot_ram(map,bytes,ds);
         pci_discover();
         display_cache_start();
+        ram_large_start();
         gpu_start();
         Device *net=pci_network();
         if(net){nic_key=net->key;bar=(UINT32)pci_base(net,2);}

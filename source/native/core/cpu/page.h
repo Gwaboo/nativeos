@@ -18,6 +18,7 @@
 #define AP_PAT           0x240
 #define AP_STACK         0x248
 #define AP_REQUEST       0x250
+#define AP_ROOT          0x258
 #define AP_ENTER         0x260
 #define AP_STEP          0x268
 #define AP_QUEUE_PTR     0x270

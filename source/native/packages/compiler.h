@@ -54,6 +54,21 @@ static int tiny_change(int remove){
     tiny_installed=1;
     return store_message("TinyCC installed. Open Notepad and choose Run.",1);
 }
+// Upgrade only the published 21.15 compiler. Leave missing packages
+// removed, and leave custom or damaged files for explicit Store repair.
+enum { TINY_PREVIOUS_BYTES=316176 };
+static int tiny_previous(void){
+    static const uint8_t digest[32]={
+        0xa6,0xe1,0xdf,0x84,0x60,0x95,0xec,0x37,0x50,0x52,0x22,0xea,0x7f,0xc4,0xd2,0x74,
+        0xbe,0x73,0x24,0x76,0xbc,0xc1,0x53,0x96,0x78,0x9a,0x31,0xf3,0x49,0xcb,0xf6,0x95};
+    uint64_t base=pages_get((TINY_PREVIOUS_BYTES+4095)/4096,0);
+    if(!base)return 0;
+    uint8_t *data=(uint8_t *)(uintptr_t)base;
+    int match=store_read(TINY_FILE,data,TINY_PREVIOUS_BYTES)==TINY_PREVIOUS_BYTES&&
+        firmware_sha256(data,TINY_PREVIOUS_BYTES,digest);
+    pages_put(base);
+    return match;
+}
 static int tiny_restore(void){
     unsigned a[3];
     tiny_installed=0;
@@ -62,6 +77,8 @@ static int tiny_restore(void){
     if(rc||(a[1]&0170000)!=0040000)return store_message("Cannot access the TinyCC folder.",0);
     rc=ws_stat(TINY_FILE,0,a);
     if(rc==2)return 1;
+    if(!rc&&!a[2]&&(a[1]&0170000)==0100000&&a[0]==TINY_PREVIOUS_BYTES&&tiny_previous())
+        return store_action(STORE_TINYCC,1);
     if(rc||a[2]||a[0]!=TINY_PACKAGE_BYTES||(a[1]&0170000)!=0100000)
         return store_message("Install TinyCC to repair the compiler package.",0);
     tiny_installed=1;

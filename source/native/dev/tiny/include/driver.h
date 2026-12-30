@@ -10,7 +10,8 @@ typedef struct {
     unsigned magic, abi, event, profile, id, class_rev, generation, input, op, value, state[8];
     char name[25], status[65];
 } NativeDriver;
-#define ND_MAIL ((volatile NativeDriver *)0x42fe00)
+extern volatile unsigned char __nx_mail[];
+#define ND_MAIL ((volatile NativeDriver *)__nx_mail)
 #define driver_state (ND_MAIL->state)
 // Optional extension immediately after the original 164-byte NRD1 mailbox.
 // ND_PCI receives a read-only standard-field snapshot. ND_EDU receives the
@@ -25,7 +26,8 @@ typedef struct {
 } NativePciInfo;
 typedef struct {NativePciMatch match; NativePciInfo info;} NativePci;
 #define ND_PCI_DATA ((volatile NativePci *)(ND_MAIL+1))
-#define ND_SCRATCH ((volatile unsigned *)0x430000)
+extern volatile unsigned __nx_scratch[];
+#define ND_SCRATCH __nx_scratch
 
 static inline unsigned driver_event(void){return ND_MAIL->event;}
 static inline unsigned driver_input(void){return ND_MAIL->input;}

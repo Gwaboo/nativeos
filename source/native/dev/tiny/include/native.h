@@ -6,7 +6,8 @@ typedef struct {
     unsigned magic, event, seconds, after_ms, level, maximum, state[8];
     char title[33], line[4][65];
 } NativeWindow;
-#define NW_MAIL ((volatile NativeWindow *)0x42fe00)
+extern volatile unsigned char __nx_mail[];
+#define NW_MAIL ((volatile NativeWindow *)__nx_mail)
 #define native_state (NW_MAIL->state)
 
 static inline unsigned native_event(void){return NW_MAIL->event;}

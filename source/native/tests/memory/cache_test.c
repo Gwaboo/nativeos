@@ -26,7 +26,7 @@ static void test_boot_ram(void){
     }
     assert(!pages_get(1,0)&&!available);
     for(unsigned i=0;i<49;i++)assert(pages_put(page[i]));
-    // Missing scratch RAM disables NX64 and leaves all other RAM allocatable.
+    // Missing scratch RAM disables fixed-address NX64 and leaves all other RAM allocatable.
     used_ranges=managed=available=skipped=0;
     map[0].m.NumberOfPages=8;
     boot_ram(&map[0].m,sizeof map,sizeof *map);
@@ -39,7 +39,39 @@ static void test_boot_ram(void){
     used_ranges=managed=available=skipped=0;
     puts("PASS NX64 RAM exclusions, sparse firmware maps, DMA32 and ordinary allocations");
 }
+static void test_large(void){
+    MemoryTypes m={.root=(uintptr_t)pml4,.mask=0x000ffffffffff000ULL};
+    pml4[0]=(uintptr_t)pdpt|3;
+    pdpt[0]=(uintptr_t)pd|3;
+    pd[2]=(uintptr_t)pt|3;
+    for(unsigned i=0;i<512;i++)pt[i]=(0x400000ULL+(i<<12))|0x83;
+    pt[1]|=0x60;
+    assert(ram_leaf(pd[2],0x400000,21,m.mask)==0x4010e3);
+    pt[33]|=1ULL<<63;
+    assert(!ram_leaf(pd[2],0x400000,21,m.mask));
+    pt[33]^=1ULL<<63;pt[44]^=0x80;
+    assert(!ram_leaf(pd[2],0x400000,21,m.mask));
+    pt[44]^=0x80;pt[55]^=2;
+    assert(!ram_leaf(pd[2],0x400000,21,m.mask));
+    pt[55]^=2;pt[77]^=1;
+    assert(!ram_leaf(pd[2],0x400000,21,m.mask));
+    pt[77]^=1;
+    assert(!ram_promote(&m,m.root,0x400000,21)&&m.root==(uintptr_t)pml4);
+    assert(pages_add((uintptr_t)copy_tables,5));
+    assert(ram_promote(&m,(uintptr_t)pml4,0x400000,21));
+    assert(m.root==(uintptr_t)copy_tables&&available==2&&copy_tables[1026]==0x4010e3);
+    assert(pd[2]==((uintptr_t)pt|3));
+    for(unsigned i=0;i<512;i++)pd[i]=(0x40000000ULL+((uint64_t)i<<21))|0x83;
+    pdpt[1]=(uintptr_t)pd|3;
+    assert(ram_leaf(pdpt[1],0x40000000,30,m.mask)==0x40000083);
+    pd[511]=0;assert(!ram_leaf(pdpt[1],0x40000000,30,m.mask));
+    assert(pages_put((uintptr_t)copy_tables));
+    used_ranges=managed=available=0;
+    __builtin_memset(pd,0,sizeof pd);__builtin_memset(pt,0,sizeof pt);
+    puts("PASS 2 MiB and 1 GiB promotion, private path, holes, permissions and cache attributes");
+}
 int main(void){
+    test_large();
     test_boot_ram();
     assert(!policy.root&&cache_mmio(0x400000,4096));
     pml4[0]=(uintptr_t)pdpt|3;

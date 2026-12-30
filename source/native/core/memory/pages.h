@@ -21,7 +21,8 @@ static int pages_add(uint64_t base,uint64_t n){
     managed+=end-first;available+=end-first;
     return 1;
 }
-static uint64_t pages_get(unsigned count,int dma32){
+static inline uint64_t pages_aligned(unsigned count,int dma32,unsigned align){
+    if(!align||(align&(align-1)))return 0;
     if(!count||count>available)return 0;
     unsigned slot=0;
     while(slot<EXTENTS&&live[slot].end)slot++;
@@ -31,6 +32,8 @@ static uint64_t pages_get(unsigned count,int dma32){
             uint64_t start=ranges[i].first,end=ranges[i].end;
             if(dma32&&end>0x100000)end=0x100000;
             if(!dma32&&!pass&&start<0x100000)start=0x100000;
+            uint64_t mask=align-1;
+            start=(start+mask)&~mask;
             while(start+count<=end){
                 uint64_t next=start;
                 for(unsigned j=0;j<EXTENTS;j++)
@@ -39,11 +42,14 @@ static uint64_t pages_get(unsigned count,int dma32){
                     live[slot]=(Extent){start,start+count};
                     available-=count;return start<<12;
                 }
-                start=next;
+                start=(next+mask)&~mask;
             }
         }
     }
     return 0;
+}
+static uint64_t pages_get(unsigned count,int dma32){
+    return pages_aligned(count,dma32,1);
 }
 static int pages_put(uint64_t base){
     if(!base||(base&4095))return 0;

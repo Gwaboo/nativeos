@@ -220,6 +220,8 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
         SAY("Managed ");DEC(managed*4);SAY(" KiB | free ");DEC(available*4);
         SAY(" KiB | ranges ");DEC(used_ranges);SAY(" | skipped pages ");DEC(skipped);ENDL();
         if(!policy.root){SAY("Cache policy | firmware (unverified)");ENDL();break;}
+        SAY("RAM mappings merged at boot | 2 MiB ");DEC(merged_2m);
+        SAY(" | 1 GiB ");DEC(merged_1g);ENDL();
         SAY("Pool WB | excluded pages ");DEC(cache_excluded);
         SAY(" | framebuffer ");SAY(type_name(frame_type));
         SAY(" (");SAY(display_request);SAY(")");ENDL();

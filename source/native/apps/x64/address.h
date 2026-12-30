@@ -1,6 +1,5 @@
-// NX64 images execute as trusted ring-0 kernel code. Each launch gets a
-// cloned kernel address space that keeps every host mapping and replaces only
-// the code, data, scratch and stack pages at the fixed addresses below.
+// Native images share the boot map. Only old fixed-address binaries
+// need the cloned 4 MiB window below.
 #ifndef NATIVE_NX_ADDRESS
 #define NATIVE_NX_ADDRESS
 #define NX_TEXT 0x400000
@@ -17,9 +16,8 @@ typedef struct {
     uint64_t tables;
     uint8_t *code,*data,*scratch,*stack;
 } NxSpace;
-// Four table pages plus span pages each for code, data and stack. Installed
-// drivers add one scratch page at NX_SCRATCH.
-#define NX_PAGES(span) (NX_TABLES+3*(span))
+#define NX_PAGES(span) (3*(span))
+#include "../../core/memory/identity.h"
 static int nx_table_flags(uint64_t entry){
     return (int)((entry&6ULL)|1ULL);
 }

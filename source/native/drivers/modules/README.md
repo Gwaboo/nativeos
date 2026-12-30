@@ -2,7 +2,7 @@
 
 An installed driver is a trusted x86-64 kernel program with a checked [NRD1 mailbox](../../dev/tiny/include/driver.h). The Console loads a snapshot from the workspace. A running instance keeps its own memory until it closes. Editing or deleting its file has no effect on the instance.
 
-Installed drivers run in ring 0 on the foreground CPU. Each callback executes at CPL0 in a cloned kernel address space that keeps every host mapping and places the driver's code, data, scratch page and stack at the fixed NX64 addresses. Driver code has full kernel memory and hardware access. There is no user-mode transition, address-space sandbox or time slice. Driver files are unsigned, so use trusted local code only; a fault or bad loop in a driver can stop or corrupt the machine.
+Installed drivers run in ring 0 on the foreground CPU. Newly built drivers run directly from their own allocation in the shared address space. Older fixed-address binaries retain the compatibility loader. Driver code has full kernel memory and hardware access. There is no user-mode transition, address-space sandbox or time slice. Driver files are unsigned, so use trusted local code only; a fault or bad loop in a driver can stop or corrupt the machine.
 
 ## Try it in a Live VM
 
@@ -35,7 +35,7 @@ The NRD1 mailbox is the loader protocol and a small host-adapter interface. It i
 
 Call `driver_bind(profile, name)` on every event. During identification, optionally use `driver_match(vendor, device)` to narrow the profile to an exact PCI ID. Native chooses the first available matching PCI function by bus, device and function. Attach receives the device identity, revision, generation and bounded input. Return zero to accept, or a nonzero status to decline. Store persistent values in `driver_state[0..7]`. Use `driver_status(text)` for up to 64 printable characters.
 
-An `ND_EDU` driver receives the physical address of its 4 KiB scratch page in `driver_pci_info()->dma_lo`/`dma_hi`; the same page is mapped at `0x430000` as `ND_SCRATCH`. It can program the device's DMA engine or registers through BAR0 directly. No host callback or IOMMU translation is involved.
+An `ND_EDU` driver receives the physical address of its 4 KiB scratch page in `driver_pci_info()->dma_lo`/`dma_hi`; the same page is available as `ND_SCRATCH`. It can program the device's DMA engine or registers through BAR0 directly. No host callback or IOMMU translation is involved.
 
 ## Resource ownership
 

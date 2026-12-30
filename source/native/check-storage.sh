@@ -18,7 +18,7 @@ cp -r "$s/"{apps,boot,core,design,dev,packages,platform,drivers,filesystem,netwo
 cp -r "$s/services/"{*.h,reports} "$d/services/"
 cp -r "$s/services/console/"{Cargo.lock,Cargo.toml,src,vendor} "$d/services/console/"
 # Only the isolated copy receives the VM harness.
-sed -i '1i#define NATIVE_VM_TEST 1' "$d/native.c" "$d/core/interrupts/irq.S"
+sed -i '1i#define NATIVE_VM_TEST 1' "$d/native.c" "$d/core/interrupts/irq.S" "$d/core/cpu/speed.S"
 # Keep all GPT and FAT validation, but pin the disposable VM build to a
 # smaller LABDATA partition directly after the parser fixture.
 lab_first=$((288*2048))

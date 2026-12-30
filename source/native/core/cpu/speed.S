@@ -35,7 +35,7 @@ speed_start:
     jne .Labort
     mov %ebx,AP_ID(%esi)
     call .Lpat
-    # A low PML4 mirrors the boot CPU's active mappings. Enable PAE,
+    # The low root maps the boot CPU address space. Enable PAE,
     # OSFXSR and OSXMMEXCPT before entering the shared x86-64 image.
     movl %cr4,%eax
     orl $0x620,%eax
@@ -86,6 +86,16 @@ speed_start:
 .org speed_start+AP_ENTRY64
 .code64
     movl %esi,%r12d
+    movq AP_ROOT(%r12),%rax
+    movl AP_PML4(%r12),%ecx
+    cmpq %rcx,%rax
+    je .Lroot_ready
+    movq %rax,%cr3
+.Lroot_ready:
+#ifdef NATIVE_VM_TEST
+    movq %cr3,%rax
+    movq %rax,AP_ROOT(%r12)
+#endif
     movq AP_STACK(%r12),%rsp
     movq %r12,%rdi
     # Setup returns the MONITOR hint, or -1 for IPI + HLT.

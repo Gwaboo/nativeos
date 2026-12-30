@@ -1,0 +1,24 @@
+#ifndef NATIVE_IDENTITY_H
+#define NATIVE_IDENTITY_H
+#include <stdint.h>
+// Check every leaf used for code without changing firmware permissions.
+static int identity_code(uint64_t root,uint64_t a,uint64_t bytes){
+    if(!bytes||a>=(1ULL<<47)||bytes>(1ULL<<47)-a)return 0;
+    uint64_t end=a+bytes;
+    while(a<end){
+        uint64_t table=root;
+        for(int shift=39;shift>=12;shift-=9){
+            if(!table||table>=(1ULL<<47))return 0;
+            uint64_t e=((const uint64_t *)(uintptr_t)table)[(a>>shift)&511];
+            if((e&3)!=3||(e>>63))return 0;
+            table=e&UINT64_C(0x000ffffffffff000);
+            if(shift==12||(e&128)){
+                if(shift==39||((a^table)>>shift))return 0;
+                a=((a>>shift)+1)<<shift;
+                break;
+            }
+        }
+    }
+    return 1;
+}
+#endif

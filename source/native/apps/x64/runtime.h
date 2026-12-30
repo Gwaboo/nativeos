@@ -1,5 +1,4 @@
-// NX64 programs run as trusted ring-0 kernel code in a cloned kernel address
-// space. There is no user-mode transition, time slice or fault recovery: a
+// NX64 programs run as trusted ring-0 code. There is no user-mode transition, time slice or fault recovery: a
 // bad program can stop or corrupt the machine, like any other kernel code.
 #include "ring0.h"
 #include "local.h"
@@ -8,7 +7,7 @@ static int native_x64_run(const unsigned char *code,unsigned size,unsigned entry
     nx_output[0]=0;
     if(!code||!size||size>NX_MAX||entry>=size||!result||nx_busy)return 0;
     NxSpace s={0};
-    if(!nx_allocate(&s,NX_FULL,code,size,0)){
+    if(!nx_allocate(&s,code,size,entry,0)){
         nx_reason="No NX64 address space.";return 0;
     }
     int value=nx_call(&s,entry);

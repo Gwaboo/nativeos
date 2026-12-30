@@ -1,7 +1,6 @@
 // LGPL-2.1-or-later. TinyCC cross-linker for Native's flat x86-64 ABI.
-// This file executes in the compiler guest. Values at and above NX_TEXT
-// refer to the future process and must never be dereferenced here.
-enum { NX_TEXT=0x400000,NX_DATA=0x420000,NX_CAP=65536,NX_INIT=23 };
+// Link relative to the image base. PC-relative references need no loader work.
+enum { NX_TEXT=0,NX_DATA=65536,NX_CAP=65536,NX_INIT=8 };
 static struct {
     uint32_t length;
     unsigned char magic[4];
@@ -23,7 +22,10 @@ static void nx_supply(TCCState *s,char *library,const char *name,const char *sou
 static int nx_link(TCCState *s){
     unsigned used[2]={NX_INIT,0},initial=0;
     char library[1024]="";
-    nx_supply(s,library,"puts","int puts(const char *s){char *out=(char *)0x42ffd0;"
+    tcc_add_symbol(s,"__nx_mail",(void *)(NX_DATA+NX_CAP-512));
+    tcc_add_symbol(s,"__nx_output",(void *)(NX_DATA+NX_CAP-48));
+    tcc_add_symbol(s,"__nx_scratch",(void *)(NX_DATA+NX_CAP));
+    nx_supply(s,library,"puts","extern char __nx_output[];int puts(const char *s){char *out=__nx_output;"
               "unsigned i=0;while(i<47&&s[i]){out[i]=s[i];i++;}out[i]=0;return 0;}");
     nx_supply(s,library,"memcpy","void *memcpy(void *p,const void *q,unsigned long n){"
               "char *d=p;const char *s=q;while(n--)*d++=*s++;return p;}");
@@ -74,16 +76,30 @@ static int nx_link(TCCState *s){
         if(off>NX_CAP||p->data_offset>NX_CAP-off)abort();
         memcpy(nx.bytes+off,p->data,p->data_offset);
     }
-    // Tiny startup for initialized globals. Copy the template from RX to
-    // the process's private RW mapping, then tail-call main on the same stack.
-    unsigned char *b=nx.bytes;
-    b[0]=0xbe;write32le(b+1,NX_TEXT+used[0]); // mov esi,template
-    b[5]=0xbf;write32le(b+6,NX_DATA);        // mov edi,data
-    b[10]=0xb9;write32le(b+11,initial);      // mov ecx,length
-    b[15]=0xfc;b[16]=0xf3;b[17]=0xa4;      // cld; rep movsb
-    b[18]=0xe9;write32le(b+19,start-NX_TEXT-NX_INIT);
-    nx.entry=initial?0:start-NX_TEXT;
+    // NXR1 stores text end, initial data length and then, after the
+    // template, one 16-bit file offset per absolute pointer (including GOT).
+    memcpy(nx.bytes,"NXR1",4);
+    write16le(nx.bytes+4,used[0]-1);
+    write16le(nx.bytes+6,initial);
+    nx.entry=0x80000000u|start;
     nx.length=used[0]+initial;
+    for(int i=1;i<s->nb_sections;i++){
+        Section *p=s->sections[i];
+        if(!(p->sh_flags&SHF_ALLOC)||!p->reloc||p->sh_type==SHT_NOBITS)continue;
+        ElfW_Rel *r;
+        for_each_elem(p->reloc,0,r,ElfW_Rel){
+            int type=ELFW(R_TYPE)(r->r_info);
+            if(type==R_X86_64_32||type==R_X86_64_32S)
+                error(NULL,"Absolute 32-bit image pointer");
+            if(type!=R_X86_64_64&&type!=R_X86_64_GLOB_DAT&&type!=R_X86_64_JUMP_SLOT)continue;
+            size_t off=p->sh_addr+r->r_offset;
+            if(p->sh_flags&SHF_WRITE)off=used[0]+off-NX_DATA;
+            if(off+8>used[0]+initial||nx.length>NX_CAP-2)
+                error(NULL,"x86-64 relocations exceed 64 KiB");
+            write16le(nx.bytes+nx.length,off);
+            nx.length+=2;
+        }
+    }
     memcpy(nx.magic,"NX64",4);
     return (int)(uintptr_t)&nx;
 }

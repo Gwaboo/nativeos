@@ -1,5 +1,5 @@
 // Execute only the fixed, reviewed inputs below in a separate test process.
-// Linux PIE keeps the flat ABI addresses free. Never overwrite a mapping.
+// Load into ordinary address space at a base chosen by the host.
 #define _GNU_SOURCE
 #include <assert.h>
 #include <stdio.h>
@@ -33,7 +33,6 @@ static void window_turn(unsigned char *entry,NativeWindow *w,unsigned event,unsi
 static void window_test(unsigned char *entry,NativeWindow *w){
     _Static_assert(offsetof(NativeWindow,state)==24&&offsetof(NativeWindow,title)==56&&
                    offsetof(NativeWindow,line)==89&&sizeof(NativeWindow)==352,"NW1 layout");
-    assert((uintptr_t)w==0x42fe00);
     assert(NW_OPEN==0&&NW_TIMER==1&&NW_ENTER==2&&NW_SPACE==3&&
            NW_UP==4&&NW_DOWN==5&&NW_LEFT==6&&NW_RIGHT==7);
     window_turn(entry,w,NW_OPEN,0,"Running",1000);
@@ -64,16 +63,16 @@ static void driver_turn(unsigned char *entry,NativeDriver *m,unsigned profile,un
 static void driver_test(unsigned char *entry,NativeDriver *m,unsigned profile){
     _Static_assert(offsetof(NativeDriver,state)==40&&offsetof(NativeDriver,name)==72&&
                    offsetof(NativeDriver,status)==97&&sizeof(NativeDriver)==164,"NRD1 layout");
-    assert((uintptr_t)m==(uintptr_t)ND_MAIL);
+    NativePci *pci=(NativePci *)(m+1);
     driver_turn(entry,m,profile,ND_IDENTIFY,0,"",0);
     if(profile==ND_PCI){
-        assert(ND_PCI_DATA->match.cls==0x0c0500&&ND_PCI_DATA->match.mask==0xffff00);
-        ND_PCI_DATA->info.command=0;
+        assert(pci->match.cls==0x0c0500&&pci->match.mask==0xffff00);
+        pci->info.command=0;
         driver_turn(entry,m,profile,ND_ATTACH,0,"SMBus 1234:0000 rev 42  I/O off",0);
-        ND_PCI_DATA->info.command=1;
+        pci->info.command=1;
         driver_turn(entry,m,profile,ND_REQUEST,0,"SMBus 1234:0000 rev 42  I/O on",0);
     }else if(profile==ND_EDU){
-        memset((void *)&ND_PCI_DATA->info,0,sizeof(NativePciInfo));
+        memset((void *)&pci->info,0,sizeof(NativePciInfo));
         driver_turn(entry,m,profile,ND_ATTACH,0,"EDU unavailable",0);
         driver_turn(entry,m,profile,ND_REQUEST,0,"EDU unavailable",0);
     }else if(profile==ND_PCH){
@@ -108,13 +107,13 @@ static void check(const char *s,int expected,const char *error){
     assert(!memcmp(im.file,"NX64",4));
     unsigned entry;
     memcpy(&entry,im.file+4,4);
-    assert(entry==im.entry);
+    assert(entry==(0x80000000u|im.entry));
+    entry=im.entry;
 #if defined(__x86_64__)
-    unsigned char *rx=(unsigned char *)0x400000,*rw=(unsigned char *)0x420000;
-    int flags=MAP_ANONYMOUS|MAP_PRIVATE|MAP_FIXED_NOREPLACE;
-    assert(mmap(rx,65536,PROT_READ|PROT_WRITE,flags,-1,0)==rx);
-    assert(mmap(rw,65536,PROT_READ|PROT_WRITE,flags,-1,0)==rw);
-    memcpy(rx,im.file+8,im.length-8);
+    unsigned char *rx=mmap(NULL,2*NX_MAX,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+    assert(rx!=MAP_FAILED);
+    unsigned char *rw=rx+NX_MAX;
+    assert(nx_unpack(rx,im.file+8,im.length-8,entry));
     assert(!mprotect(rx,65536,PROT_READ|PROT_EXEC));
     int got=0;
     if(s==tiny_window_demo)window_test(rx+entry,(NativeWindow *)(rw+0xfe00));
@@ -126,7 +125,7 @@ static void check(const char *s,int expected,const char *error){
     assert(!output[47]);
     if(got!=expected)fprintf(stderr,"Expected %d, got %d in %s\n",expected,got,s);
     assert(got==expected);
-    assert(!munmap(rx,65536)&&!munmap(rw,65536));
+    assert(!munmap(rx,2*NX_MAX));
 #else
     (void)expected;
 #endif
@@ -160,6 +159,7 @@ int main(void){
     check("int square(int x){return x*x;} int main(void){return square(9);}",81,NULL);
     check("int fact(int x){return x<2?1:x*fact(x-1);} int main(){return fact(6);}",720,NULL);
     check("int main(){int a[]={1,2,3}; int *p=a; return p[2];}",3,NULL);
+    check("int a=41; int *p=&a; int f(int n){return n+1;} int (*op)(int)=f; int main(){return op(*p);}",42,NULL);
     check("int x=35,y; int main(){y+=7; return x+=y;}",42,NULL);
     check("int (*f)(int); int add(int n){return n+3;} int main(){f=add;return f(-10);}",-7,NULL);
     check("int main(){const char *s=\"Native\";return s[1];}",'a',NULL);

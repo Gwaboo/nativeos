@@ -14,12 +14,40 @@ static inline int nx_printable(const char *p,unsigned cap){
     }
     return 0;
 }
+// NXR1 is an NX64 payload with contiguous 64 KiB text and data regions.
+// The file carries initialized bytes only. Pointer fixups follow the data.
+static inline int nx_relative(const uint8_t *p,unsigned n){
+    return n>=4&&p[0]=='N'&&p[1]=='X'&&p[2]=='R'&&p[3]=='1';
+}
+static inline unsigned nx_u16(const uint8_t *p){return p[0]|(unsigned)p[1]<<8;}
+static inline int nx_unpack(uint8_t *base,const uint8_t *p,unsigned n,unsigned entry){
+    if(n<8||n>NX_MAX||!nx_relative(p,n))return 0;
+    unsigned text=nx_u16(p+4)+1,data=nx_u16(p+6),end=text+data;
+    if(entry<8||entry>=text||data>NX_MAIL_OFFSET||end>n||((n-end)&1))return 0;
+    __builtin_memcpy(base,p,text);
+    __builtin_memset(base+text,0,NX_MAX-text);
+    __builtin_memcpy(base+NX_MAX,p+text,data);
+    __builtin_memset(base+NX_MAX+data,0,NX_MAX-data);
+    for(unsigned i=end;i<n;i+=2){
+        unsigned off=nx_u16(p+i);
+        if(off<8||off+8>(off<text?text:end))return 0;
+        uint64_t v;
+        __builtin_memcpy(&v,p+off,8);
+        v+=(uintptr_t)base;
+        __builtin_memcpy(base+off+(off<text?0:NX_MAX-text),&v,8);
+    }
+    return 1;
+}
 static inline int nx64_image(const uint8_t *file,unsigned length,unsigned *entry){
     if(!file||length<=NX64_HEADER||length>NX64_CAP||
        file[0]!='N'||file[1]!='X'||file[2]!='6'||file[3]!='4')return 0;
     uint32_t offset;
     __builtin_memcpy(&offset,file+4,4);
-    if(offset>=length-NX64_HEADER)return 0;
+    // The high bit makes old fixed-only loaders reject relative files.
+    unsigned bytes=length-NX64_HEADER;
+    if((offset>>31)!=(unsigned)nx_relative(file+NX64_HEADER,bytes))return 0;
+    offset&=0x7fffffff;
+    if(offset>=bytes)return 0;
     *entry=offset;
     return 1;
 }

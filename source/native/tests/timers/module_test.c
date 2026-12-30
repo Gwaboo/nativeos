@@ -59,8 +59,8 @@ enum { NX_FULL=NX_MAX/4096, NX_TEXT=0x400000 };
 enum { GOOD, REJECT, BAD_OP, WRONG_PROFILE, CRASH, RENAMED, SPECIFIC };
 #define NATIVE_MODULE_HOST_TEST 1
 typedef struct {uint64_t tables; uint8_t *code,*data,*scratch,*stack;} NxSpace;
-static int nx_allocate(NxSpace *s,unsigned span,const uint8_t *code,unsigned bytes,int scratch){
-    assert(span==NX_FULL&&bytes==2&&scratch);
+static int nx_allocate(NxSpace *s,const uint8_t *code,unsigned bytes,unsigned entry,int scratch){
+    assert(entry<bytes&&bytes==2&&scratch);
     s->tables=(uint64_t)(uintptr_t)calloc(1,16);
     s->code=malloc(bytes);s->data=calloc(1,NX_MAX);s->scratch=calloc(1,4096);s->stack=NULL;
     assert(s->tables&&s->code&&s->data&&s->scratch);

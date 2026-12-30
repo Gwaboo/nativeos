@@ -1,6 +1,5 @@
-// Installed driver callbacks run as trusted ring-0 kernel code. Each image
-// has a cloned address space with the host mappings intact and driver pages
-// at the NX64 addresses. The NRD1 mailbox is the loader protocol, not a
+// Installed driver callbacks run as trusted ring-0 code. Each has its
+// own allocation. The NRD1 mailbox is the loader protocol, not a
 // sandbox. ND_EDU drivers receive their device BAR and own it directly.
 #ifndef NATIVE_MODULE_IMAGE_H
 #define NATIVE_MODULE_IMAGE_H
@@ -48,7 +47,7 @@ static const char *module_call(ModuleImage *image,unsigned event,Device *d,uint3
 }
 static const char *module_prepare(ModuleImage *image,const uint8_t *code,unsigned bytes,unsigned entry){
     if(!code||!bytes||bytes>NX_MAX||entry>=bytes)return "Invalid driver image.";
-    if(!nx_allocate(&image->space,NX_FULL,code,bytes,1))return "No driver memory.";
+    if(!nx_allocate(&image->space,code,bytes,entry,1))return "No driver memory.";
     image->entry=entry;
     return module_call(image,ND_IDENTIFY,NULL,0);
 }

@@ -42,7 +42,8 @@ static void vm_modules(void){
     terminal_driver("load " VM_MODULE);
     Module *b=module_get(2);
     if(!b)stop(term.lines[(term.written+95)%96]);
-    if(a->device==b->device||a->image.space.tables==b->image.space.tables||
+    if(a->device==b->device||a->image.space.tables||b->image.space.tables||
+       a->image.space.code==b->image.space.code||a->image.space.data==b->image.space.data||
        a->image.space.scratch==b->image.space.scratch)stop("VM driver resource alias");
     terminal_driver("load " VM_MODULE);
     if(modules.count!=2||!same_text(term.lines[(term.written+95)%96],"No free matching device."))

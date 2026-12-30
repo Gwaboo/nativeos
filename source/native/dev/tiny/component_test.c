@@ -24,9 +24,13 @@ static void pages_put(uint64_t addr){free((void *)(uintptr_t)addr);}
 // Check both the pinned digest selection and the exact bytes passed to it.
 static int firmware_sha256(const uint8_t *data,uintptr_t n,const uint8_t *pin){
     assert(!opened);
+    if(n==316176&&pin[0]==0xa6&&pin[31]==0x95)return data[0]==42;
     if(pin==tiny_digest)return n==sizeof original&&!memcmp(data,original,n);
     if(pin==tiny_rv_digest)return n==TINY_RV_BYTES&&!memcmp(data,original,n);
     return pin==tiny_x64_digest&&n==TINY_X64_BYTES&&!memcmp(data,original+TINY_RV_BYTES,n);
+}
+static int store_read(const char *path,void *data,unsigned cap){
+    assert(path&&cap>=size);memcpy(data,disk,size);return size;
 }
 static int store_folder(const char *path){
     assert(held);
@@ -76,6 +80,10 @@ int main(int argc,char **argv){
     full=1;assert(!tiny_restore()&&!folder);full=0;
     readonly=1;assert(!tiny_restore()&&!size);readonly=0;
     assert(tiny_restore()&&tiny_installed&&!held&&!store_busy);
+    size=TINY_PREVIOUS_BYTES;disk[0]=7;
+    assert(!tiny_restore()&&!tiny_installed&&disk[0]==7&&size==TINY_PREVIOUS_BYTES);
+    disk[0]=42;
+    assert(tiny_restore()&&tiny_installed&&size==sizeof original&&!memcmp(disk,original,size));
     busy=1;assert(tiny_load(guest,0));busy=0;
     short_read=1;assert(tiny_load(guest,0)&&!opened);short_read=0;
     assert(tiny_restore()&&tiny_installed);

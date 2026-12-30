@@ -92,6 +92,7 @@ void native_release(void *p){pages_put((UINTN)p);}
 #include "ui/adapters/native.h"
 #include "ui/adapters/usb.h"
 #include "boot/display_cache.h"
+#include "core/memory/large.h"
 #include "drivers/gpu/driver.h"
 #include "ui/adapters/settings.h"
 #include "services/board.h"
