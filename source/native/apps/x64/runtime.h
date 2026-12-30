@@ -101,7 +101,6 @@ static void nx_irq(unsigned v){
         case VECTOR_USB: usb_irqs++; break;
         case VECTOR_NV: nv_irqs++; break;
         case VECTOR_WORKER: worker_irqs++; break;
-        case VECTOR_MODULE: module_irqs++; break;
         case VECTOR_WIFI: wifi_irqs++; break;
         default: other_irqs++; break;
         }

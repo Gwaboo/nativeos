@@ -90,9 +90,7 @@ static inline int device_streams(unsigned was_awake){
     return !was_awake&&timers.woke;
 }
 static UINT64 device_delay(UINT64 now,UINT64 delay,int reserve){
-    // A queued DMA completion is runnable even when the transport wants
-    // to defer a turn to protect a command deadline.
-    if(module_ready())return 0;
+    // A queued device completion keeps the foreground runnable.
     delay=usb_window(now,delay,reserve);
     if(!power_pending){
         delay=audio_delay(now,delay);

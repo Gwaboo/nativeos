@@ -87,7 +87,6 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
                !(m->Attribute&EFI_MEMORY_RUNTIME))cache_add_ram(m->PhysicalStart,m->NumberOfPages);
         }
         pci_discover();
-        vtd_start();
         display_cache_start();
         gpu_start();
         Device *net=pci_network();

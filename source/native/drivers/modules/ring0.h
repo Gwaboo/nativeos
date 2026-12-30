@@ -11,7 +11,7 @@ enum { DRIVER_WINDOW_BASE=NX_TEXT, DRIVER_WINDOW_END=NX_TOP };
 
 typedef struct {
     uint64_t tables,cr3;
-    uint8_t *code,*data,*stack;
+    uint8_t *code,*data,*scratch,*stack;
 } DriverSpace;
 
 static int driver_window_ok;
@@ -31,9 +31,9 @@ static int r0_table_flags(uint64_t entry){
 // Host page tables describe an identity map. Clone the branch that covers the
 // NX64 window, splitting 1 GiB/2 MiB leaves where needed so the window can use
 // 4 KiB pages. The original host tables are never modified.
-static int r0_build_tables(uint64_t tables,uint64_t host_cr3,uint64_t code,uint64_t data,uint64_t stack){
+static int r0_build_tables(uint64_t tables,uint64_t host_cr3,uint64_t code,uint64_t data,uint64_t scratch,uint64_t stack){
     if(!tables||(tables&4095)||!host_cr3||(host_cr3&4095)||
-       (code&4095)||(data&4095)||(stack&4095))return 0;
+       (code&4095)||(data&4095)||(scratch&4095)||(stack&4095))return 0;
     uint64_t *pml4=(uint64_t *)(uintptr_t)tables;
     uint64_t *pdpt=pml4+512,*pd=pdpt+512,*pt=pd+512;
     const uint64_t addr=UINT64_C(0x000ffffffffff000);
@@ -80,6 +80,7 @@ static int r0_build_tables(uint64_t tables,uint64_t host_cr3,uint64_t code,uint6
         pt[(NX_DATA-NX_TEXT)/4096+i]=(data+(uint64_t)i*4096)|3;
         pt[(NX_TOP-NX_FULL*4096-NX_TEXT)/4096+i]=(stack+(uint64_t)i*4096)|3;
     }
+    pt[(NX_SCRATCH-NX_TEXT)/4096]=scratch|3;
     pd[2]=((uint64_t)(uintptr_t)pt)|(uint64_t)r0_table_flags(pde);
     pdpt[0]=((uint64_t)(uintptr_t)pd)|(uint64_t)r0_table_flags(pe);
     pml4[0]=((uint64_t)(uintptr_t)pdpt)|(uint64_t)r0_table_flags(e0);
@@ -93,25 +94,28 @@ static int r0_allocate(DriverSpace *s,const uint8_t *code,unsigned bytes){
     __asm__ volatile("mov %%cr4,%0":"=r"(cr4));
     if(cr4&(1u<<12))return 0;
     uint64_t tables=pages_get(4,0);
-    uint64_t cp=pages_get(NX_FULL,0),dp=pages_get(NX_FULL,0),sp=pages_get(NX_FULL,0);
-    if(!tables||!cp||!dp||!sp){
+    uint64_t cp=pages_get(NX_FULL,0),dp=pages_get(NX_FULL,0),xp=pages_get(1,0),sp=pages_get(NX_FULL,0);
+    if(!tables||!cp||!dp||!xp||!sp){
         if(tables)pages_put(tables);
         if(cp)pages_put(cp);
         if(dp)pages_put(dp);
+        if(xp)pages_put(xp);
         if(sp)pages_put(sp);
         return 0;
     }
     __builtin_memset((void *)(uintptr_t)cp,0,NX_MAX);
     __builtin_memset((void *)(uintptr_t)dp,0,NX_MAX);
+    __builtin_memset((void *)(uintptr_t)xp,0,4096);
     __builtin_memset((void *)(uintptr_t)sp,0,NX_MAX);
     __builtin_memcpy((void *)(uintptr_t)cp,code,bytes);
-    if(!r0_build_tables(tables,r0_host_cr3(),cp,dp,sp)){
-        pages_put(tables);pages_put(cp);pages_put(dp);pages_put(sp);
+    if(!r0_build_tables(tables,r0_host_cr3(),cp,dp,xp,sp)){
+        pages_put(tables);pages_put(cp);pages_put(dp);pages_put(xp);pages_put(sp);
         return 0;
     }
     s->tables=tables;s->cr3=tables;
     s->code=(uint8_t *)(uintptr_t)cp;
     s->data=(uint8_t *)(uintptr_t)dp;
+    s->scratch=(uint8_t *)(uintptr_t)xp;
     s->stack=(uint8_t *)(uintptr_t)sp;
     return 1;
 }
@@ -120,6 +124,7 @@ static void r0_release(DriverSpace *s){
     if(!s)return;
     if(s->code)pages_put((uintptr_t)s->code);
     if(s->data)pages_put((uintptr_t)s->data);
+    if(s->scratch)pages_put((uintptr_t)s->scratch);
     if(s->stack)pages_put((uintptr_t)s->stack);
     if(s->tables)pages_put((uintptr_t)s->tables);
     __builtin_memset(s,0,sizeof *s);

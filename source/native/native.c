@@ -73,7 +73,6 @@ static const char *settings_warning;
 #include "drivers/nvme/nv_irq.h"
 #include "drivers/nvme/owners.h"
 #include "platform/platform.h"
-#include "drivers/iommu/vtd.h"
 #include "drivers/audio/hda.h"
 #include "drivers/wifi/iwl8265.h"
 #include "core/host.h"
@@ -96,8 +95,6 @@ void native_release(void *p){pages_put((UINTN)p);}
 #include "drivers/gpu/driver.h"
 #include "ui/adapters/settings.h"
 #include "services/board.h"
-static inline int module_ready(void);
-static void module_service(void);
 static int module_shutdown(void);
 #include "core/dispatch.h"
 #include "apps/x64/runtime.h"
@@ -108,7 +105,6 @@ static int module_reserved(const Device *d){
            xhost_for(d)||wifi.dev==d||(d->class_rev>>16)==0x0403;
 }
 #include "drivers/modules/runtime.h"
-#include "services/reports/modules.h"
 #include "drivers/modules/check.h"
 #include "network/dhcp.h"
 #ifdef NATIVE_VM_TEST

@@ -6,15 +6,10 @@ static inline void count_channel(ChannelCount *n,const EngineChannel *c){
     n->live+=channel_live(c);
     n->draining+=channel_draining(c);
 }
-typedef struct {
-    unsigned loaded,dma,isolated,quarantined;
-    const char *isolation;
-} ModuleCounts;
-static ModuleCounts module_counts(ChannelCount *channels);
 static void channel_report(Report *r,const char *storage){
-    enum { NV,ETH,HOST,ISO,HDA,RADIO,FLIP,LOCAL,COUNT };
+    enum { NV,ETH,HOST,ISO,HDA,RADIO,FLIP,COUNT };
     const char *const labels[]={
-        storage,"Ethernet","USB xHCI","USB ISO","HD Audio","Wi-Fi","Scanout","Loadable"
+        storage,"Ethernet","USB xHCI","USB ISO","HD Audio","Wi-Fi","Scanout"
     };
     ChannelCount n[COUNT]={0};
     count_channel(n+NV,&nv_io.lease);
@@ -40,12 +35,8 @@ static void channel_report(Report *r,const char *storage){
     count_channel(n+RADIO,&iwl_request);
     count_channel(n+RADIO,&iwl_pages);
     count_channel(n+FLIP,&gpu.flip);
-    ModuleCounts drivers=module_counts(n+LOCAL);
     SAY("Core 0 DMA channels | live / draining\r\n");
     for(unsigned i=0;i<COUNT;i++){
         SAY("  ");SAY(labels[i]);SAY("  ");DEC(n[i].live);SAY(" / ");DEC(n[i].draining);ENDL();
     }
-    SAY("Drivers ");DEC(drivers.loaded);SAY(" | DMA bindings ");DEC(drivers.dma);
-    SAY(" | isolated ");DEC(drivers.isolated);SAY(" | quarantined ");DEC(drivers.quarantined);ENDL();
-    SAY("VT-d | ");SAY(drivers.isolation);ENDL();
 }

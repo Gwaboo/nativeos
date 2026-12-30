@@ -9,7 +9,6 @@
 #define IRQ_STAMPED 3
 #define VECTOR_WORKER 0xe6
 #define VECTOR_QUEUE 0xe7
-#define VECTOR_MODULE 0xe8
 #define VECTOR_WIFI 0xe5
 #define VECTOR_AUDIO 0xe4
 #define VECTOR_USB 0xe3

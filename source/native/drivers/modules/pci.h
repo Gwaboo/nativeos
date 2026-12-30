@@ -1,5 +1,8 @@
-// The guest declares a PCI match. Only host code chooses which fixed
-// observations and operations a matching function can provide.
+// The driver declares a PCI match. The host chooses the matching function
+// and validates mailbox replies. ND_PCI, ND_PCH and ND_SATA return read-only
+// observations; ND_EDU hands the device BAR to the ring-0 driver directly.
+#ifndef NATIVE_MODULE_PCI_H
+#define NATIVE_MODULE_PCI_H
 static int module_pch(Device *d){
     return (d->id==0xa2b18086||d->id==0xa1318086)&&(d->class_rev>>8)==0x118000&&
            d->assigned&&d->length[0]>=12&&pci_base(d,0)>=0x100000;
@@ -9,6 +12,10 @@ static int module_sata(Device *d){
 }
 static int module_pci_free(Device *d){
     return !module_reserved(d);
+}
+static int module_edu(Device *d){
+    return d&&d->id==0x11e81234u&&d->class_rev==0x00ff0010u&&d->assigned&&
+           d->bar[0]>=0x100000&&!(d->bar[0]&0xfffff)&&d->length[0]==0x100000;
 }
 static int module_snapshot(ModuleImage *image,Module *m,uint32_t *value){
     Device *d=m->device;
@@ -28,10 +35,6 @@ static int module_snapshot(ModuleImage *image,Module *m,uint32_t *value){
     *value=0;
     return 1;
 }
-static int module_invert(ModuleImage *image,Module *m,uint32_t *value){
-    (void)image;
-    return edu_invert(&m->port,0x3144524e,value);
-}
 static int module_sensor(ModuleImage *image,Module *m,uint32_t *value){
     Device *d=m->device;
     unsigned bar=image->profile==ND_PCH?0:5;
@@ -48,11 +51,27 @@ static int module_sensor(ModuleImage *image,Module *m,uint32_t *value){
     }
     return 1;
 }
+static int module_edu_sample(ModuleImage *image,Module *m,uint32_t *value){
+    Device *d=m->device;
+    if(!d||!module_edu(d))return 0;
+    unsigned key=d->key;
+    if(pci_read(key,0)!=d->id||pci_read(key,8)!=d->class_rev||pci_read(key,16)!=d->bar[0])return 0;
+    uint64_t bar=pci_base(d,0);
+    uint32_t cmd=pci_read(key,4);
+    uint64_t dma=(uint64_t)(uintptr_t)image->space.scratch;
+    module_pci_mail(image)->info=(NativePciInfo){
+        .command=cmd&65535u,.status=cmd>>16,
+        .address=key,.bar_lo=(uint32_t)bar,.bar_hi=(uint32_t)(bar>>32),
+        .bar_len=(uint32_t)d->length[0],
+        .dma_lo=(uint32_t)dma,.dma_hi=(uint32_t)(dma>>32)};
+    *value=0;
+    return 1;
+}
 static const struct {
     int (*accept)(Device *);
     int (*sample)(ModuleImage *,Module *,uint32_t *);
 } module_profiles[]={
-    [ND_EDU]={edu_available,module_invert},
+    [ND_EDU]={module_edu,module_edu_sample},
     [ND_PCH]={module_pch,module_sensor},
     [ND_SATA]={module_sata,module_sensor},
     [ND_PCI]={module_pci_free,module_snapshot}
@@ -70,3 +89,23 @@ static const char *module_sample(ModuleImage *image,Module *m,unsigned event,uin
         return "Device reading unavailable.";
     return module_call(image,event,m->device,*value);
 }
+// ND_EDU drivers own the BAR. The host only enables memory decode before
+// the driver attaches and restores the original command on detach.
+static int module_edu_enable(Module *m,Device *d){
+    if(!d||!d->assigned||!module_edu(d))return 0;
+    unsigned key=d->key;
+    if(pci_read(key,0)!=d->id||pci_read(key,8)!=d->class_rev||pci_read(key,16)!=d->bar[0])return 0;
+    uint32_t cmd=pci_read(key,4);
+    m->command=cmd&65535u;
+    uint32_t want=(cmd|2u)&65535u;
+    if((cmd&2u)!=2u){
+        pci_write16(key,4,(uint16_t)want);
+        if((pci_read(key,4)&2u)!=2u){pci_write16(key,4,(uint16_t)(cmd&65535u));return 0;}
+    }
+    return 1;
+}
+static void module_edu_restore(Module *m,Device *d){
+    if(!d||!d->assigned)return;
+    pci_write16(d->key,4,(uint16_t)m->command);
+}
+#endif

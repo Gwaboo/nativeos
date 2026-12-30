@@ -31,14 +31,15 @@ static int module_check_one(Report *r,unsigned i,unsigned char *scratch){
     if(d){
         bdf(r,d);say(r,"  ");
         uint32_t value;
-        if(!m->attached||m->quarantined||m->port.dev)error="Unexpected binding.";
+        if(!m->attached)error="Unexpected binding.";
         else error=module_sample(&m->image,m,ND_REQUEST,&value);
         if(!error){
             if(!m->image.status[0])error="Missing driver result.";
             else if(m->image.profile==ND_PCH&&(value<100||value>400))error="Sensor unavailable.";
             else say(r,m->image.status);
         }
-        if(module_retire(m)!=1||module_owner(d))error="Driver release failed.";
+        module_retire(m);
+        if(module_owner(d))error="Driver release failed.";
     }
     r0_release(&image.space);
     modules.locked=0;

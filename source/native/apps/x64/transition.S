@@ -165,6 +165,7 @@ nx_enter_ring0:
     movq %rdx,%rsp
     pushq nx_host_flags(%rip)
     popfq
+    sti
     call *%rdi
     cli
     movq nx_host_cr3(%rip),%r11

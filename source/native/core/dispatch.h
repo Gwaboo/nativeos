@@ -23,7 +23,6 @@ static int engine_dispatch(void){
         int saving=settings_dispatch();
         if(saving&&power_pending)return 0;
     }
-    if(module_ready())module_service();
     if(power_pending){power_service();return 0;}
     if(app_ready()&&app_can_run(ticks())){
         // Alternate when both hosts have work. Never run two app events

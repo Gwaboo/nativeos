@@ -10,7 +10,6 @@ static int acpi_valid(const UINT8 *b,UINT32 n){
     for(UINT32 i=0;i<n;i++)sum+=b[i];
     return sum==0;
 }
-#include "drivers/iommu/dmar.h"
 static void reset_prepare(EFI_SYSTEM_TABLE *sys){
     EFI_GUID acpi=ACPI_20_TABLE_GUID;
     for(UINTN i=0;i<sys->NumberOfTableEntries;i++){
@@ -25,7 +24,6 @@ static void reset_prepare(EFI_SYSTEM_TABLE *sys){
         if(n<44||(n-36)%8||!acpi_valid(x,n))return;
         for(UINT32 k=36;k<n;k+=8){
             const UINT8 *f=(const UINT8*)(UINTN)u64le(x+k);
-            if(f)vtd_capture(f);
             if(f&&eq(f,(const UINT8*)"WDAT",4)&&acpi_valid(f,u32le(f+4)))has_wdat=1;
             if(!f||!eq(f,(const UINT8*)"FACP",4))continue;
             UINT32 len=u32le(f+4);

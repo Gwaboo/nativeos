@@ -1,6 +1,6 @@
-// NRD1 is a value ABI for optional host-mediated operations on a matched
-// device. Installed drivers run at CPL0; the host still chooses mailbox
-// memory, PCI targets and IRQ vectors for the mediated paths.
+// NRD1 is the loader's value ABI. A callback identifies itself and reports
+// results. The ND_PCI, ND_PCH and ND_SATA profiles also request checked
+// host-mediated observations; ND_EDU owns its device BAR directly.
 #ifndef NATIVE_MODULE_POLICY
 #define NATIVE_MODULE_POLICY
 #include <stdint.h>
@@ -18,8 +18,7 @@ static int module_valid(const NativeDriver *r,unsigned event,unsigned profile,
     if(!r->profile||r->profile>ND_PCI)return 0;
     if(event==ND_IDENTIFY)return !profile&&r->op==ND_IDLE;
     if(!generation||r->profile!=profile||event>ND_DETACH)return 0;
-    if(r->op==ND_IDLE)return 1;
-    return r->op==ND_TRANSFER&&profile==ND_EDU&&(event==ND_ATTACH||event==ND_REQUEST);
+    return r->op==ND_IDLE;
 }
 // An optional constraint can only narrow a profile. Generic PCI readers
 // must select an exact vendor/device pair or at least one class bit.

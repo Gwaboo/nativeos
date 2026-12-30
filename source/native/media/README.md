@@ -118,9 +118,8 @@ then "driver unload 1" with the actual slot number. Installed drivers run
 in ring 0 with kernel privilege. Use trusted code only. Local bindings
 last until unload or shutdown.
 
-The EDU driver requires a QEMU Q35 virtual machine with the following
-options for isolated DMA. Use "dma" to inspect the current state.
--machine q35 -device intel-iommu,intremap=off,caching-mode=off -device edu
+The EDU example takes over the QEMU EDU PCI function's BAR directly in
+ring 0. Use QEMU with `-machine q35 -device edu` to try it.
 
 The bundled catalogue works offline with the clock set between January
 2026 and December 2028. A live session loses all files on shutdown.

@@ -1,6 +1,7 @@
 // Installed driver callbacks run as trusted ring-0 kernel code. Each image
 // has a cloned address space with the host mappings intact and driver pages
-// at the NX64 addresses. The NRD1 mailbox is the driver API, not a sandbox.
+// at the NX64 addresses. The NRD1 mailbox is the loader protocol, not a
+// sandbox. ND_EDU drivers receive their device BAR and own it directly.
 #ifndef NATIVE_MODULE_IMAGE_H
 #define NATIVE_MODULE_IMAGE_H
 #include "policy.h"
@@ -29,8 +30,8 @@ static const char *module_call(ModuleImage *image,unsigned event,Device *d,uint3
     __builtin_memset(m->name,0,sizeof m->name);
     __builtin_memset(m->status,0,sizeof m->status);
     pci->match=event==ND_IDENTIFY?(NativePciMatch){.last=255}:image->filter;
-    if(image->profile!=ND_PCI||(event!=ND_ATTACH&&event!=ND_REQUEST))
-        pci->info=(NativePciInfo){0};
+    if(!((image->profile==ND_PCI||image->profile==ND_EDU)&&
+         (event==ND_ATTACH||event==ND_REQUEST)))pci->info=(NativePciInfo){0};
     m->event=event;m->input=input;m->id=id;m->class_rev=cls;m->generation=image->generation;
     int rc=r0_call(&image->space,image->entry);
     if(rc)return "Driver declined the event.";

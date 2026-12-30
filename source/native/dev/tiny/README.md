@@ -37,22 +37,23 @@ The cross linker adds only the referenced memory and text helpers. The last 512 
 
 The x86-64 target also provides [`<driver.h>`](include/driver.h). Open Console with **F3** and type `driver example sata`. Choose **Run → Build .nx64...** in Notepad and save to `/workspace/Documents/Sata.nx64`. Back in Console, use `driver load /workspace/Documents/Sata.nx64`. The local driver loader selects compatible hardware. Use `driver list` for slot numbers, `driver run N` to request a new sample and `driver unload N` to detach. Installed drivers execute in ring 0 as trusted kernel code with direct memory and hardware access; use only trusted examples.
 
-Drivers and windows share the NX64 image format. The driver loader provides a 164-byte NRD1 mailbox at `0x42fe00` in place of the window mailbox. An optional 32-byte PCI extension follows it. Existing NRD1 fields keep their offsets. The driver API is required for the identify and event handshake; inside a callback, ring-0 driver code can also access memory and hardware directly. The RV64 target has neither API.
+Drivers and windows share the NX64 image format. The driver loader provides a 164-byte NRD1 mailbox at `0x42fe00` in place of the window mailbox. The `NativePci` extension follows it; existing NRD1 fields keep their offsets. The driver API is required for the identify and event handshake; inside a callback, ring-0 driver code can also access memory and hardware directly. The RV64 target has neither API.
 
 Call `driver_bind(profile, name)` at the start of each turn, keep the identity stable and return zero from `main` for success. The name holds up to 24 printable ASCII characters. `driver_status(text)` publishes up to 64 characters. `driver_state[0]` through `driver_state[7]` provide eight unsigned words between turns.
 
 | Event from `driver_event()` | Action |
 | --- | --- |
 | `ND_IDENTIFY` | Declare the profile and name. Optionally call `driver_match(vendor, device)` to require an exact PCI ID within that profile. |
-| `ND_ATTACH`, `ND_REQUEST` | Process the first or next sample. Only EDU can request a one-word round trip with `driver_transfer(value)`. Return immediately. |
-| `ND_COMPLETE` | Read the returned word with `driver_input()`. The host owns the DMA buffer and interrupt. |
-| `ND_DETACH` | Return without requesting new work. |
+| `ND_ATTACH`, `ND_REQUEST` | Process the first or next sample and return. |
+| `ND_DETACH` | Stop using the device and return. |
+
+For `ND_EDU`, `driver_pci_info()` also carries the PCI config address (`address`), BAR0 location and length (`bar_lo`, `bar_hi`, `bar_len`), and the physical address of a 4 KiB scratch page (`dma_lo`, `dma_hi`) that is mapped at `0x430000` as `ND_SCRATCH`. The driver owns the BAR directly and can program the device registers and DMA engine itself.
 
 The [PCI sample](../examples/pci.c) uses `driver_bind(ND_PCI, "PCI SMBus")` and `driver_pci_class(0x0c0500, 0xffff00)` to select an unclaimed SMBus controller regardless of its programming interface. Use `driver example pci` to open it. Change the class and mask or use `driver_match(vendor, device)` to select another function. At least one selector is required. Class and mask are 24-bit values with no class bits outside the mask. Optional `driver_pci_revision(first, last)` narrows the inclusive 0–255 revision range. The host combines every constraint during identification and reserves built-in devices for their existing owners.
 
 On attach and request, use `driver_pci_vendor()`, `driver_pci_device()` and `driver_pci_rev()` for the matched identity. The read-only `driver_pci_info()` snapshot contains the command and status words. The `flags` field reports `ND_PCI_MSI`, `ND_PCI_MSIX` and `ND_PCI_SUBSYSTEM` when available. Only type-zero headers supply the subsystem pair, with subsystem vendor in the low 16 bits. The NRD1 PCI profile exposes no DMA, register-write or raw configuration request; a ring-0 driver can access those directly if it owns the hardware.
 
-The [SATA sample](../examples/sata.c) counts implemented ports in the AHCI mask, including empty ports. The [PCH sample](../examples/pch.c) converts a supported chipset's raw temperature reading to degrees Celsius. The [EDU sample](../examples/edu.c) checks each returned word against the value it previously submitted on a QEMU EDU device. The host tests execute the compiled examples against synthetic inputs, including a mismatched completion.
+The [SATA sample](../examples/sata.c) counts implemented ports in the AHCI mask, including empty ports. The [PCH sample](../examples/pch.c) converts a supported chipset's raw temperature reading to degrees Celsius. The [EDU sample](../examples/edu.c) takes over the EDU BAR, verifies its identification and writes/reads its virtual-card register directly. The host tests execute the compiled examples against synthetic inputs.
 
 ## Source and license
 

@@ -47,7 +47,7 @@ static void window_test(unsigned char *entry,NativeWindow *w){
 }
 static void driver_turn(unsigned char *entry,NativeDriver *m,unsigned profile,unsigned event,
                         unsigned input,const char *text,int rc){
-    static const char *const names[]={"","EDU DMA","PCH temperature","SATA ports","PCI SMBus"};
+    static const char *const names[]={"","EDU BAR","PCH temperature","SATA ports","PCI SMBus"};
     m->magic=m->abi=m->profile=0;
     m->event=event;m->input=input;
     m->generation=42;m->id=0x1234;m->class_rev=0x42;
@@ -58,9 +58,7 @@ static void driver_turn(unsigned char *entry,NativeDriver *m,unsigned profile,un
     assert(m->generation==42&&m->id==0x1234&&m->class_rev==0x42);
     assert(m->event==event&&m->input==input);
     assert(!strcmp(m->name,names[profile])&&!strcmp(m->status,text));
-    if(profile==ND_EDU&&(event==ND_ATTACH||event==ND_REQUEST)){
-        assert(m->op==ND_TRANSFER&&m->value==m->state[0]);
-    }else if(profile==ND_EDU&&event==ND_IDENTIFY)assert(m->op==ND_IDLE&&m->value==0x11e81234);
+    if(profile==ND_EDU&&event==ND_IDENTIFY)assert(m->op==ND_IDLE&&m->value==0x11e81234);
     else assert(m->op==ND_IDLE&&!m->value);
 }
 static void driver_test(unsigned char *entry,NativeDriver *m,unsigned profile){
@@ -75,12 +73,9 @@ static void driver_test(unsigned char *entry,NativeDriver *m,unsigned profile){
         ND_PCI_DATA->info.command=1;
         driver_turn(entry,m,profile,ND_REQUEST,0,"SMBus 1234:0000 rev 42  I/O on",0);
     }else if(profile==ND_EDU){
-        driver_turn(entry,m,profile,ND_ATTACH,0,"DMA pending",0);
-        unsigned first=m->value;
-        driver_turn(entry,m,profile,ND_COMPLETE,first,"DMA verified",0);
-        driver_turn(entry,m,profile,ND_REQUEST,0,"DMA pending",0);
-        assert(m->value==first+1);
-        driver_turn(entry,m,profile,ND_COMPLETE,first,"DMA mismatch",1);
+        memset((void *)&ND_PCI_DATA->info,0,sizeof(NativePciInfo));
+        driver_turn(entry,m,profile,ND_ATTACH,0,"EDU unavailable",0);
+        driver_turn(entry,m,profile,ND_REQUEST,0,"EDU unavailable",0);
     }else if(profile==ND_PCH){
         driver_turn(entry,m,profile,ND_ATTACH,185,"42.5 C",0);
         driver_turn(entry,m,profile,ND_REQUEST,100,"0.0 C",0);

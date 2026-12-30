@@ -26,7 +26,7 @@ int main(void){
     host_pml4[7]=0x12345067;
     host_pdpt[0]=attr1; // 1 GiB leaf at physical address zero
     host_pdpt[3]=0xabcdef03;
-    assert(r0_build_tables((uintptr_t)tables,(uintptr_t)host_pml4,0x1000000,0x2000000,0x3000000));
+    assert(r0_build_tables((uintptr_t)tables,(uintptr_t)host_pml4,0x1000000,0x2000000,0x5000000,0x3000000));
     assert(pml4[7]==0x12345067&&pdpt[3]==0xabcdef03);
     assert((pml4[0]&addr)==(uintptr_t)pdpt&&(pml4[0]&0x1f)==3);
     assert((pdpt[0]&addr)==(uintptr_t)pd&&(pdpt[0]&0x1f)==3);
@@ -37,7 +37,7 @@ int main(void){
     // The 2 MiB leaf is split into identity 4 KiB pages: PAT moves to bit 7.
     assert(pt[16]==(0x410000ULL|pte_flags));
     assert(pt[31]==((0x410000ULL+15*4096)|pte_flags));
-    assert(pt[48]==(0x430000ULL|pte_flags));
+    assert(pt[48]==(0x5000000ULL|3));
     assert(pt[96]==(0x460000ULL|pte_flags));
     assert(pt[0]==0x1000000ULL|3);
     assert(pt[15]==(0x1000000ULL+15*4096)|3);
@@ -54,7 +54,7 @@ int main(void){
     host_pd[2]=(uintptr_t)host_pt|3;
     for(unsigned i=0;i<512;i++)host_pt[i]=(0x400000ULL+i*4096)|3;
     memset(tables,0,sizeof tables);
-    assert(r0_build_tables((uintptr_t)tables,(uintptr_t)host_pml4,0x1000000,0x2000000,0x3000000));
+    assert(r0_build_tables((uintptr_t)tables,(uintptr_t)host_pml4,0x1000000,0x2000000,0x5000000,0x3000000));
     assert((pml4[0]&addr)==(uintptr_t)pdpt);
     assert((pdpt[0]&addr)==(uintptr_t)pd);
     assert((pd[2]&addr)==(uintptr_t)pt);
@@ -65,14 +65,14 @@ int main(void){
 
     // Bad chains are rejected.
     memset(host_pml4,0,sizeof host_pml4);
-    assert(!r0_build_tables((uintptr_t)tables,(uintptr_t)host_pml4,0x1000000,0x2000000,0x3000000));
+    assert(!r0_build_tables((uintptr_t)tables,(uintptr_t)host_pml4,0x1000000,0x2000000,0x5000000,0x3000000));
     host_pml4[0]=(uintptr_t)host_pdpt|3;memset(host_pdpt,0,sizeof host_pdpt);
-    assert(!r0_build_tables((uintptr_t)tables,(uintptr_t)host_pml4,0x1000000,0x2000000,0x3000000));
+    assert(!r0_build_tables((uintptr_t)tables,(uintptr_t)host_pml4,0x1000000,0x2000000,0x5000000,0x3000000));
     host_pdpt[0]=(uintptr_t)host_pd|3;memset(host_pd,0,sizeof host_pd);
-    assert(!r0_build_tables((uintptr_t)tables,(uintptr_t)host_pml4,0x1000000,0x2000000,0x3000000));
+    assert(!r0_build_tables((uintptr_t)tables,(uintptr_t)host_pml4,0x1000000,0x2000000,0x5000000,0x3000000));
     host_pd[2]=(uintptr_t)host_pt|3;
-    assert(!r0_build_tables((uintptr_t)tables+1,(uintptr_t)host_pml4,0x1000000,0x2000000,0x3000000));
-    assert(!r0_build_tables(0,(uintptr_t)host_pml4,0x1000000,0x2000000,0x3000000));
+    assert(!r0_build_tables((uintptr_t)tables+1,(uintptr_t)host_pml4,0x1000000,0x2000000,0x5000000,0x3000000));
+    assert(!r0_build_tables(0,(uintptr_t)host_pml4,0x1000000,0x2000000,0x5000000,0x3000000));
     puts("PASS ring-0 driver page-table clone, 1G/2M split, PAT/NX preservation and window mapping");
     return 0;
 }

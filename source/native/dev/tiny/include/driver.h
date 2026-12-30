@@ -2,9 +2,9 @@
 #ifndef NATIVE_NRD1_H
 #define NATIVE_NRD1_H
 enum { ND_MAGIC=0x3144524e, ND_ABI=1 };
-enum { ND_IDENTIFY, ND_ATTACH, ND_REQUEST, ND_COMPLETE, ND_DETACH };
+enum { ND_IDENTIFY, ND_ATTACH, ND_REQUEST, ND_DETACH };
 enum { ND_EDU=1, ND_PCH, ND_SATA, ND_PCI };
-enum { ND_IDLE, ND_TRANSFER };
+enum { ND_IDLE };
 typedef struct {
     unsigned magic, abi, event, profile, id, class_rev, generation, input, op, value, state[8];
     char name[25], status[65];
@@ -12,13 +12,19 @@ typedef struct {
 #define ND_MAIL ((volatile NativeDriver *)0x42fe00)
 #define driver_state (ND_MAIL->state)
 // Optional extension immediately after the original 164-byte NRD1 mailbox.
-// The match is read at identification only. Each PCI event receives a
-// fresh snapshot of standard fields, with no BAR or DMA addresses.
+// ND_PCI receives a read-only standard-field snapshot. ND_EDU receives the
+// matched function address, BAR0 location/length and the physical address of
+// the 4 KiB scratch page mapped at ND_SCRATCH. The driver owns the EDU BAR
+// and performs its own transfers.
 typedef struct {unsigned cls, mask, first, last;} NativePciMatch;
 enum { ND_PCI_MSI=1, ND_PCI_MSIX=2, ND_PCI_SUBSYSTEM=4 };
-typedef struct {unsigned command, status, subsystem, flags;} NativePciInfo;
+typedef struct {
+    unsigned command, status, subsystem, flags;
+    unsigned address, bar_lo, bar_hi, bar_len, dma_lo, dma_hi;
+} NativePciInfo;
 typedef struct {NativePciMatch match; NativePciInfo info;} NativePci;
 #define ND_PCI_DATA ((volatile NativePci *)(ND_MAIL+1))
+#define ND_SCRATCH ((volatile unsigned *)0x430000)
 
 static inline unsigned driver_event(void){return ND_MAIL->event;}
 static inline unsigned driver_input(void){return ND_MAIL->input;}
@@ -63,9 +69,5 @@ static inline unsigned driver_pci_rev(void){return ND_MAIL->class_rev&255u;}
 static inline const volatile NativePciInfo *driver_pci_info(void){return &ND_PCI_DATA->info;}
 static inline void driver_status(const char *text){
     driver_copy(ND_MAIL->status,text,64);
-}
-static inline void driver_transfer(unsigned value){
-    ND_MAIL->value=value;
-    ND_MAIL->op=ND_TRANSFER;
 }
 #endif

@@ -89,10 +89,8 @@ static void power_service(void){
         power_cancel("Storage busy. Power action cancelled.");
         return;
     }
-    int stopped=module_shutdown();
-    if(stopped<=0){
-        if(stopped<0||!tick_before(ticks(),power_deadline))
-            power_cancel("Driver drain unconfirmed. Power action cancelled.");
+    if(!module_shutdown()){
+        power_cancel("Driver service busy. Power action cancelled.");
         return;
     }
     if(!task_start_pages(&desktop_job,&desktop_job,power_action,32)){
