@@ -32,10 +32,10 @@ static void vm_remap_handoff(void){
     DmaDomain *domain=domains->devices;
     if(!arena||domain->rid!=old.rid||domain->id==old.id||domain->slot!=slot||
        dma_guard.mapped!=quz_size()/4096)stop("VM QuZ DMA request");
-    for(UINTN off=0;off<quz_size();off+=4096){
-        UINTN addr=(UINTN)(arena+off);
-        volatile uint64_t *pte=dma_pte(domain,addr,0);
-        if(!pte||(*pte&IO_ADDRESS)!=addr)stop("VM QuZ DMA page");
+    for(UINTN off=0;off<quz_size();){
+        DmaRun run=domain_run(domain,(UINTN)arena+off,(quz_size()-off)>>12,0);
+        if(!run.pages)stop("VM QuZ DMA page");
+        off+=4096ULL*run.pages;
     }
     if(!pages_put((UINTN)arena)||dma_guard.mapped||domain->root||available!=before||
        old.slot[0]!=entry)stop("VM QuZ DMA release");
@@ -47,6 +47,5 @@ static DmaDomain *vm_domain(Module *m){
     return NULL;
 }
 static int vm_mapped(DmaDomain *d,void *p){
-    volatile uint64_t *entry=dma_pte(d,(uintptr_t)p,0);
-    return entry&&(*entry&1)&&(*entry&IO_ADDRESS)==(uintptr_t)p;
+    return domain_run(d,(uintptr_t)p,1,0).pages==1;
 }

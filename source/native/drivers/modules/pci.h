@@ -4,6 +4,7 @@
 #ifndef NATIVE_MODULE_PCI_H
 #define NATIVE_MODULE_PCI_H
 #include "../../core/dma.h"
+#include "../../platform/endpoint.h"
 static int module_pch(Device *d){
     return (d->id==0xa2b18086||d->id==0xa1318086)&&(d->class_rev>>8)==0x118000&&
            d->assigned&&d->length[0]>=12&&pci_base(d,0)>=0x100000;
@@ -54,9 +55,8 @@ static int module_sensor(ModuleImage *image,Module *m,uint32_t *value){
 }
 static int module_edu_sample(ModuleImage *image,Module *m,uint32_t *value){
     Device *d=m->device;
-    if(!d||!module_edu(d))return 0;
+    if(!module_edu(d)||!pci_endpoint(d))return 0;
     unsigned key=d->key;
-    if(pci_read(key,0)!=d->id||pci_read(key,8)!=d->class_rev||pci_read(key,16)!=d->bar[0])return 0;
     uint64_t bar=pci_base(d,0);
     uint32_t cmd=pci_read(key,4);
     uint64_t dma=(uint64_t)(uintptr_t)image->space.scratch;
@@ -94,9 +94,8 @@ static const char *module_sample(ModuleImage *image,Module *m,unsigned event,uin
 // ND_EDU drivers own the BAR. The host only enables memory decode before
 // the driver attaches and restores the original command on detach.
 static int module_edu_enable(Module *m,Device *d){
-    if(!d||!d->assigned||!module_edu(d))return 0;
+    if(!module_edu(d)||!pci_endpoint(d))return 0;
     unsigned key=d->key;
-    if(pci_read(key,0)!=d->id||pci_read(key,8)!=d->class_rev||pci_read(key,16)!=d->bar[0])return 0;
     uint32_t cmd=pci_read(key,4);
     m->command=cmd&65535u;
     uint32_t want=(cmd|2u)&65535u;
@@ -107,7 +106,6 @@ static int module_edu_enable(Module *m,Device *d){
     return 1;
 }
 static void module_edu_restore(Module *m,Device *d){
-    if(!d||!d->assigned)return;
-    pci_write16(d->key,4,(uint16_t)m->command);
+    if(pci_endpoint(d))pci_write16(d->key,4,(uint16_t)m->command);
 }
 #endif

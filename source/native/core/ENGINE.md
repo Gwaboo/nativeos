@@ -58,10 +58,19 @@ work runs on the packet or interrupt path.
   When translation is active, Native copies existing requester entries
   and reserves their domain IDs before switching roots. Firmware tables
   stay reserved. Each claimed requester gets a [private map](memory/domain.h)
-  populated only for its buffers. Stop and drain the device before
+  populated only for its buffers. Native uses aligned 1 GiB and 2 MiB
+  leaves when a complete leaf fits inside the grant and hardware supports
+  it. Intel uses CAP.SLLPS and AMD uses standard host page-table levels.
+  Edges use smaller leaves. Existing directories stay in use until the
+  last grant retires. The mapped count stays in 4 KiB units.
+  Stop and drain the device before
   `pages_put`. The allocator waits for invalidation before reuse and frees
   the table tree on the last release. Unconfirmed invalidation pins memory
-  and blocks new grants.
+  and blocks new grants. On admission and release, Native checks the
+  endpoint ID, class, revision and BARs against its boot inventory.
+  An observed mismatch revokes the requester and pins its buffers until
+  reboot. These checks do not detect every surprise removal or identical
+  swap between checks. Native does not own PCIe slot hot-plug interrupts.
 * **Identity checks** keeps active firmware mappings when Native cannot
   manage the configuration, including multiple units or reserved regions.
   [Admission](memory/iommu.h) requires every active unit to map the full

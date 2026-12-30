@@ -45,7 +45,8 @@ static void module_list(void){
 // Only successfully attached images enter the slot table. Replacement
 // keeps the device binding and its PCI configuration until final unload.
 static void module_detach(Module *m,int replacing){
-    module_call(&m->image,ND_DETACH,m->device,0);
+    if(m->image.profile!=ND_EDU||pci_endpoint(m->device))
+        module_call(&m->image,ND_DETACH,m->device,0);
     if(!replacing&&m->image.profile==ND_EDU)module_edu_restore(m,m->device);
     nx_release(&m->image.space);
 }

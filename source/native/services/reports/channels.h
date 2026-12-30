@@ -42,6 +42,7 @@ static void channel_report(Report *r,const char *storage){
     SAY("DMA mapping  ");SAY(dma_guard.mode?dma_guard.mode:"direct");
     if(dma_guard.failed)SAY(" | fault, mappings pinned");
     if(dma_guard.retire){SAY(" | mapped pages ");DEC(dma_guard.mapped);}
+    if(dma_guard.lost){SAY(" | lost devices ");DEC(dma_guard.lost);SAY(" (buffers pinned)");}
     if(dma_guard.denied){
         SAY(" | denied ");DEC(dma_guard.denied);
         SAY(" | last PCI ");HEX((dma_guard.last>>8)&65535,4);

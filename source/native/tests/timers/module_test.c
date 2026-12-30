@@ -209,6 +209,12 @@ static void direct_edu(void){
     assert((config[0]&2)==2);
     module_unload(1);
     assert((config[0]&0xffff)==1);clean();
+    // Never restore a previous owner's command to a replacement endpoint.
+    load(0,ND_EDU,GOOD);
+    unsigned calls=detached;
+    absent_at=reads+1;
+    module_unload(1);
+    assert(calls==detached&&!devices[0].assigned&&(config[0]&0xffff)==3);clean();
 }
 static void sensors(void){
     device_count=2;

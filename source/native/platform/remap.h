@@ -1,5 +1,6 @@
 // One unambiguous segment-zero unit. Inherited tables are copied before
 // switching the hardware root. Unclaimed active requesters keep their entries.
+#include "endpoint.h"
 #include "core/memory/domain.h"
 static struct {
     volatile uint64_t *reg,*iotlb;
@@ -39,11 +40,13 @@ static int domain_sync(DmaDomain *d,int context){
     return remap_wait((volatile uint32_t *)remap.iotlb+1,1u<<31,0)&&
            ((*remap.iotlb>>57)&3)==1;
 }
+static int domain_present(uint16_t rid){
+    return pci_endpoint(pci_device(0x80000000u|((unsigned)rid<<8)));
+}
 static int domain_attach(DmaDomain *d){
     if(!remap_covers(d->rid))return 0;
     uint32_t key=0x80000000u|((unsigned)d->rid<<8);
-    Device *dev=pci_device(key);
-    if(!dev||!dev->assigned||pci_read(key,0)!=dev->id)return 0;
+    if(!domain_present(d->rid))return 0;
     unsigned id=d->id?d->id:1;
     if(!d->id)while(id<=remap.limit&&remap.reserved[id])id++;
     if(id>remap.limit)return 0;
@@ -113,6 +116,7 @@ static int intel_manage(void){
        (r[5]>>63)||(r[off/8]>>63)||(cap&7)>6)return 0;
     domains->levels=(cap&1024)?4:(cap&512)?3:0;
     if(!domains->levels)return 0;
+    domains->max_leaf=intel_leaf_level(cap);
     remap.cap=cap;remap.iotlb=r+off/8;
     // CAP.ND encodes 4, 6, 8, ... 16 domain-ID bits. Reserve ID zero.
     remap.limit=(1u<<(4+2*(cap&7)))-1;
@@ -151,7 +155,7 @@ static int amd_manage(void){
     if(control&4096){
         if(!dma_count||!(r[0x2020/8]&16)||r[0x2000/8]!=r[0x2008/8])return 0;
     }else if(r[0x2020/8]&16)return 0;
-    domains->levels=4;
+    domains->levels=4;domains->max_leaf=3;
     remap.limit=MAX_DEVICES;
     // One 32-byte entry per requester, rounded to a 4 KiB table boundary.
     unsigned n=1;

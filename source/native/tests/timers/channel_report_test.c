@@ -46,9 +46,10 @@ int main(void){
     assert(strstr(buffer,"  Ethernet  1 / 0\r\n")&&strstr(buffer,"  USB ISO  1 / 0\r\n"));
     assert(strstr(buffer,"  Scanout  0 / 0\r\n")&&!strstr(buffer,"Loadable"));
     dma_guard.mode="VT-d / Native";
-    dma_guard.retire=retire;dma_guard.mapped=32;dma_guard.failed=1;
+    dma_guard.retire=retire;dma_guard.mapped=32;dma_guard.failed=1;dma_guard.lost=1;
     snapshot("NVMe");
     assert(strstr(buffer,"VT-d / Native | fault, mappings pinned | mapped pages 32"));
+    assert(strstr(buffer,"lost devices 1 (buffers pinned)"));
     unsigned char dst[sizeof buffer];
     for(unsigned i=0;i<=strlen(buffer);i++){
         Report r={dst,0,i};

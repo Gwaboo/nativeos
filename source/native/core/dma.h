@@ -30,7 +30,7 @@ static struct {
     const char *mode;
     int (*allows)(uint16_t requester,uint64_t start,uint64_t end);
     int (*retire)(unsigned slot);
-    uint32_t denied,last,mapped,failed;
+    uint32_t denied,last,mapped,failed,lost;
 } dma_guard;
 static inline int dma_access(uint32_t key,const void *p,uint64_t bytes){
     if(!dma_guard.allows)return 1;
