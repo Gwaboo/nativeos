@@ -109,6 +109,7 @@ static void desktop_draw(void){
 // Power messages take ownership of the scene buffers. An I/O completion
 // during shutdown must never resume a cursor into the replaced scene.
 static inline void desktop_quiesce(void){
+    wireless_cancel();
 #ifdef NATIVE_OUTPUT
     gpu_shutdown();
 #endif

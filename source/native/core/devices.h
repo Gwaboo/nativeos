@@ -4,8 +4,9 @@
 // The radio owns its RX ring until its entire command sequence finishes.
 // No stack or time read is needed when the radio is offline.
 static void radio_turn(UINT64 now,int foreground){
+    if(radio_cancel&&!radio_busy()){radio_disconnect();return;}
     if(!wifi.scanning||radio_busy()||wifi_delay(now,1)||io_busy(&wifi))return;
-    if(!task_start(&radio_task,&wifi,wifi_service))
+    if(radio&&!task_start(&radio_task,&wifi,radio->service)&&wifi.dev)
         wifi_drain(now,foreground);
 }
 static inline UINT64 radio_window(UINT64 now,UINT64 delay){
@@ -62,7 +63,7 @@ static inline void device_advance(Engine *wait,void *owner,unsigned backlog){
             wait->delay=ha_delay(wait->now,wait->delay);
         }
     }else if(trial.due)gpu_service();
-    if(wifi.scanning&&owner!=&wifi&&(wait||!power_pending))
+    if((wifi.scanning||radio_cancel)&&owner!=&wifi&&(wait||!power_pending))
         radio_turn(wait?wait->now:ticks(),!wait);
     if(io_work){
         Engine local;

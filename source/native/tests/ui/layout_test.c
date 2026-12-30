@@ -215,6 +215,15 @@ int main(void){
     wlan.count=2;settings_key(HID_DOWN,0);assert(wlan.selected==1);
     Bounds wb=settings_body(audio);
     settings_click(audio,wb.x+5,wb.y+50);assert(wlan.selected==0);
+    strcpy(wlan.list[0].name,"test");wlan.list[0].rsn_len=1;
+    settings_key(HID_ENTER,0);settings_key(HID_A,0);settings_key(HID_ENTER,0);
+    assert(wifi_prompt.len==1&&!join_requests);
+    settings_key(HID_ESC,0);assert(!wifi_prompt.name[0]&&!wifi_prompt.pass[0]);
+    settings_click(audio,wb.x+5,wb.y+50);
+    for(int i=0;i<8;i++)settings_key(HID_A,0);
+    settings_key(HID_ENTER,0);
+    assert(join_requests==1&&!wifi_prompt.name[0]);
+    for(unsigned i=0;i<sizeof wifi_prompt.pass;i++)assert(!wifi_prompt.pass[i]);
     wlan.count=32;settings_key(HID_PAGE_DOWN,0);
     assert(wlan.top>0&&wlan.selected==wireless_rows(wb));
     assert(!settings_wheel(audio,-1,wb.x));

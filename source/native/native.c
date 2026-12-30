@@ -77,7 +77,7 @@ static const char *settings_warning;
 #include "drivers/nvme/owners.h"
 #include "platform/platform.h"
 #include "drivers/audio/hda.h"
-#include "drivers/wifi/iwl8265.h"
+#include "drivers/wifi/radio.h"
 #include "core/host.h"
 void *native_pages(unsigned n){return (void*)(UINTN)pages_get(n,0);}
 void native_release(void *p){pages_put((UINTN)p);}
@@ -106,7 +106,7 @@ static int module_shutdown(void);
 // binding being considered here so replacement rechecks built-in ownership.
 static int module_reserved(const Device *d){
     return !d||gpu_name(d)||(d->key==nic_key&&bar)||(d->key==nv.pci&&d->id==nv.id)||
-           xhost_for(d)||wifi.dev==d||(d->class_rev>>16)==0x0403;
+           xhost_for(d)||radio_owns(d)||(d->class_rev>>16)==0x0403;
 }
 #include "drivers/modules/runtime.h"
 #include "drivers/modules/check.h"

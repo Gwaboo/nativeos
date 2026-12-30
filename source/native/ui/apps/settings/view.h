@@ -19,7 +19,7 @@ static int draw_settings(Bounds b){
         break;
     case SEC_WIFI:
         if(!draw_wireless(body))return 0;
-        append_text(number(v,wlan.count)," networks     Enter  Scan     Up / Down  Select     Tab  Sections     Offline");
+        append_text(number(v,wlan.count)," networks    R  Scan / Stop    Enter  Join    Tab  Sections");
         statusbar(b,v);
         return 1;
     case SEC_SYSTEM:

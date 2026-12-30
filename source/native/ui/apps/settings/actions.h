@@ -32,6 +32,7 @@ static void settings_visit(int n,int history){
         if(n==SEC_ABOUT&&!history)about.offset=0;
         desk.last_section=history<0?-1:desk.section;
         desk.next_section=history<0?desk.section:-1;
+        wireless_cancel();
         desk.section=n;
     }
     sound_action(desk.section==SEC_SOUND?SOUND_OPEN:SOUND_CLOSE,0,0);
@@ -103,6 +104,7 @@ static void settings_key(int key,int mods){
         display_key(key,mods);return;
     }
     if((mods&KEY_REPEAT)&&desk.section==SEC_CPU&&(key==HID_RIGHT||key==HID_LEFT||key==HID_M))return;
+    if(desk.section==SEC_WIFI&&wifi_prompt.name[0]){wireless_key(key,mods);return;}
     if(key==HID_ESC){win_action(APP_SETTINGS,WIN_CLOSE);return;}
     if(desk.section==SEC_DEVICES&&!(mods&(MOD_ALT|MOD_CTRL))){
         if(key==HID_S&&!(mods&(KEY_REPEAT|MOD_SHORTCUT))){store_focus(device_package());return;}

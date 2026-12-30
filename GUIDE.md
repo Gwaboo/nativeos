@@ -67,6 +67,10 @@ python3 media/check.py build/portable/NativeOS.iso --power-only
 
 This uses the same Live ISO test as the full suite. It opens Start, cancels one power request and confirms shutdown with the other Windows key.
 
+## Wireless adapters
+
+The standard Live/Install build supports the Intel 8265 path and a [QuZ/JF1 transport](source/native/drivers/wifi/quz/README.md). The standard C build includes both drivers. Set `NATIVE_QUZ_FIRMWARE` to the verified API 77 file to include it on the ISO and installed drive. Open Settings → Wi-Fi to scan, select a WPA2 Personal network and enter its password for this session.
+
 ## Dell debug profile
 
 The original Dell installation is a separate hardware test target. From the repository root, `bash source/native/build.sh --dell-debug` writes `source/native/build/dell-debug/native.efi`. The ISO never needs this file. The older instrumented VM uses a synthetic Dell layout and builds its own copy in a temporary directory. To run it, add G++, exfatprogs and ntfs-3g.

@@ -25,6 +25,20 @@ static void vm_remap_handoff(void){
     uint64_t *slot=domains->amd?remap.root+4*old.rid:
         (uint64_t *)(uintptr_t)(remap.root[2*(old.rid>>8)]&IO_ADDRESS)+2*(old.rid&255);
     if(slot==old.slot||slot[0]!=entry||slot[1]!=old.slot[1])stop("VM inherited context");
+
+    // Exercise the QuZ allocator on an idle synthetic PCI function.
+    UINT64 before=available;
+    UINT8 *arena=quz_buffers(dev);
+    DmaDomain *domain=domains->devices;
+    if(!arena||domain->rid!=old.rid||domain->id==old.id||domain->slot!=slot||
+       dma_guard.mapped!=quz_size()/4096)stop("VM QuZ DMA request");
+    for(UINTN off=0;off<quz_size();off+=4096){
+        UINTN addr=(UINTN)(arena+off);
+        volatile uint64_t *pte=dma_pte(domain,addr,0);
+        if(!pte||(*pte&IO_ADDRESS)!=addr)stop("VM QuZ DMA page");
+    }
+    if(!pages_put((UINTN)arena)||dma_guard.mapped||domain->root||available!=before||
+       old.slot[0]!=entry)stop("VM QuZ DMA release");
 }
 static DmaDomain *vm_domain(Module *m){
     for(unsigned i=0;i<domains->count;i++)

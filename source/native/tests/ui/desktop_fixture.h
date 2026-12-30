@@ -36,6 +36,13 @@ static int ui_diagnostic(unsigned code,unsigned char *b,unsigned cap){assert(!de
 static int ui_frequency(unsigned n){assert(!desk.borrowed);desk.last_target=n;return 1;}
 static int scan_requests;
 static void wifi_load(int start){assert(!desk.borrowed&&start==WIFI_UI_SCAN);scan_requests++;}
+static int ui_wifi_busy(void){return 0;}
+static void ui_wifi_stop(void){}
+static int join_requests;
+static int ui_wifi_join(const char *name,const char *pass){
+    assert(!strcmp(name,"test")&&!strcmp(pass,"aaaaaaaa"));
+    join_requests++;return 1;
+}
 static const char *ui_wifi_status(void){return "No supported radio";}
 static void ui_metrics(void){assert(!desk.borrowed);desk.last_target=3100;copy_text(desk.time,10,"14:36");}
 static int ui_keys(char *out){(void)out;return 0;}

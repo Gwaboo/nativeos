@@ -28,9 +28,9 @@ static PciInfo hw_pci(unsigned i){
     }else if(hc){
         p.driver="Native xHCI";p.irq=hc->mode;p.ports=hc->ports;
         p.status=hc->state==X_RUNNING?DEVICE_RUNNING:DEVICE_STOPPED;
-    }else if(wifi.dev==d){
-        p.driver="Intel 8265";p.irq=wifi.irq;
-        p.status=wifi.regs?DEVICE_NO_LINK:DEVICE_FAILED;
+    }else if(radio_owns(d)){
+        p.driver=radio->name;p.irq=wifi.irq;
+        p.status=sta.phase==STA_UP?DEVICE_RUNNING:DEVICE_NO_LINK;
     }else if((d->class_rev>>16)==0x0403){
         unsigned match=nd_pci.candidate[i];
         if(!match||match==ND_AMBIGUOUS){
