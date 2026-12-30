@@ -174,3 +174,45 @@ a unique EFI/NativeOS/Console.key is provisioned separately.
 The optical filesystem includes TinyCC-source.tar.gz and licenses for
 TinyCC and BearSSL. For the complete source and rebuild instructions see
 https://github.com/terrafirma2026/nativeos and the matching source ZIP.
+
+## Supervise a Live boot on Linux
+
+Run from `source/native` with Python 3, qemu-system-x86_64 and matching
+OVMF code and variable templates. Override their locations with OVMF_CODE,
+OVMF_VARS and QEMU_DATA as for the existing media checks. No Python packages
+or network connection are required. Use an ordinary user account.
+
+```sh
+python3 media/supervisor.py detect
+python3 media/supervisor.py test build/portable/NativeOS.iso --sha256 "$EXPECTED_SHA256" --out run-01
+python3 media/supervisor.py status run-01
+python3 media/supervisor.py logs run-01
+python3 media/test_supervisor.py
+```
+
+Set EXPECTED_SHA256 from the trusted build manifest. Choose a fresh output
+directory for each test. The supervisor verifies a private ISO copy before
+starting QEMU and uses a scratch NVMe disk and temporary firmware variables.
+It checks the Live handoff, keyboard and mouse display changes, guest shutdown
+and unchanged scratch storage. The host stays up. Exit zero means the smoke
+test passed. The deadline defaults to 110 seconds. Use `--timeout 300` on
+slower hosts. The supervisor terminates a stalled guest and removes scratch
+files. Keep status.json, serial.log, qemu.log and PPM captures private.
+
+Auto selects KVM on x86-64 when /dev/kvm is accessible, otherwise TCG.
+Use `--accel tcg` to force emulation. The guest always targets x86-64 UEFI.
+A Linux live environment with these dependencies can also run the tool.
+
+### Optional physical radio
+
+The default test has no network adapter. For a dedicated test device only,
+append `--wifi 0000:05:00.0` with an address from detect. PCI class 028000
+is a candidate, not proof of Wi-Fi or guest driver support. The controller
+must already use vfio-pci, have its own IOMMU group and prefer function-level
+reset. The tool refuses unsuitable requests and never rebinds a driver.
+Do not assign your management adapter. The device remains on vfio-pci.
+
+This mode checks QEMU PCI enumeration, requests a scan through Settings
+and saves settings.ppm and scan.ppm. The captures may contain nearby network
+names. Review them separately. Success does not certify radio initialization,
+association or DHCP. The supervisor supplies no passwords or firmware.
