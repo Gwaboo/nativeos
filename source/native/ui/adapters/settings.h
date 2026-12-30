@@ -22,6 +22,7 @@ static void save_desktop(void){
     // Absence of the optional wallpaper is not a request to disable it.
     if(desk.wall)preferences.solid=!!desk.solid;
     preferences.clock_off=!!desk.clock_off;
+    preferences.pointer_step=panel.pointer_step;
     preferences.blank_minutes=desk.blank_minutes;
     settings_changed_later();
 }
@@ -42,6 +43,7 @@ static void settings_load(void){
     pending_settings=(PendingSettings){0};
     gpu.restore=0;
     preferences=(Preferences){0};
+    panel.pointer_step=0;
     settings_sequence=settings_last_crc=0;
     settings_warning=NULL;
     if(!ws_ready()||!ws_idle())return;
@@ -58,6 +60,7 @@ static void settings_load(void){
     if(preferences.profile[0].count)gpu.restore=1;
     if(latest<0)return;
     desk.clock_off=preferences.clock_off;
+    panel.pointer_step=preferences.pointer_step;
     desk.blank_minutes=preferences.blank_minutes;
     change_wall(preferences.solid);
     sound_preferences_load(&preferences.audio);

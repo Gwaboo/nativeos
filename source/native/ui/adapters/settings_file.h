@@ -15,7 +15,9 @@ typedef struct {
     DisplayProfile profile[DISPLAY_PROFILES];
     SoundPreferences audio;
     uint32_t solid;
-    uint16_t clock_off,blank_minutes;
+    // The high byte of the original 0/1 clock flag was always zero (1x).
+    uint8_t clock_off,pointer_step;
+    uint16_t blank_minutes;
     uint32_t cpu,mhz;
 } Preferences;
 typedef struct {
@@ -49,7 +51,7 @@ static int valid_profile(const DisplayProfile *p){
 static int settings_valid(const SettingsRecord *s){
     const Preferences *p=&s->value;
     if(!s->sequence||s->reserved||s->crc!=settings_crc(s,offsetof(SettingsRecord,crc))||
-       p->solid>1||p->clock_off>1||!blank_minutes_valid(p->blank_minutes)||
+       p->solid>1||p->clock_off>1||p->pointer_step>3||!blank_minutes_valid(p->blank_minutes)||
        !sound_preferences_valid(&p->audio)||
        (p->mhz&&(!p->cpu||p->mhz<PLATFORM_FREQ_MIN||p->mhz>PLATFORM_FREQ_MAX||
                  p->mhz%PLATFORM_FREQ_STEP)))return 0;

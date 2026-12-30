@@ -2,15 +2,12 @@
 // slider previews, and only once on release.
 #include "drivers/audio/control.h"
 static int sound_focus;
-static Bounds level_bar(Bounds b,int input){
-    return (Bounds){b.x+8,b.y+40+input*110,b.w-96,24};
-}
 static Button sound_pick(int i){return (Button){114,i*110,199};}
 static Button sound_mute(int i){return (Button){-112,i*110,112};}
 static void sound_drag(int x,int release){
     Bounds b=settings_body(desk.windows[APP_SETTINGS].b);
     Bounds t=level_bar(b,sound_focus);
-    unsigned level=(clamp_value(x-t.x,0,t.w)*100+t.w/2)/t.w;
+    unsigned level=level_at(t,x,100);
     if(level!=sound.channels[sound_focus].level){
         if(!sound_focus)sound_action(SOUND_VOLUME,sound_focus,level);
         else sound.channels[1].level=level;
@@ -30,7 +27,7 @@ static void sound_click(Bounds b,int x,int y){
             sound_focus=i;sound_action(SOUND_MUTE,i,0);return;
         }
         Bounds t=level_bar(b,i);
-        if(hit(x,y,t.x-7,t.y,t.w+15,t.h)){
+        if(level_hit(t,x,y)){
             sound_focus=i;desk.drag=DRAG_LEVEL;sound_drag(x,0);return;
         }
     }
@@ -61,10 +58,8 @@ static int draw_sound(Bounds b){
         paint_button(b,sound_pick(i),v,0);
         paint_button(b,sound_mute(i),c->muted?"Unmute":"Mute",c->muted);
         Bounds t=level_bar(b,i);
-        int pos=t.w*c->level/100;
         unsigned ink=c->muted?DESK_DIM:BLUE;
-        box(t.x,t.y+10,t.w,4,DESK_EDGE);if(pos)box(t.x,t.y+10,pos,4,ink);
-        dot(t.x+pos,t.y+12,7,ink);
+        paint_level(t,c->level,100,ink);
         append_text(number(v,c->level),"%");
         label(end-64,t.y+18,end,17,ink,v);
         if(i&&sound.listening){

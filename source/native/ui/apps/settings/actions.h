@@ -22,6 +22,7 @@ static int settings_visible(int i){
 static Bounds settings_body(Bounds b){
     return (Bounds){b.x+SIDE+26,b.y+CONTENT_Y+88,b.w-SIDE-44,b.h-CONTENT_Y-118};
 }
+#include "levels.h"
 #include "sound.h"
 #include "wireless.h"
 static void settings_visit(int n,int history){
@@ -33,6 +34,7 @@ static void settings_visit(int n,int history){
         desk.last_section=history<0?-1:desk.section;
         desk.next_section=history<0?desk.section:-1;
         wireless_cancel();
+        if(desk.drag==DRAG_LEVEL)desk.drag=DRAG_NONE;
         desk.section=n;
     }
     sound_action(desk.section==SEC_SOUND?SOUND_OPEN:SOUND_CLOSE,0,0);
@@ -122,6 +124,8 @@ static void settings_key(int key,int mods){
     if(cycle_row(&section,SECTIONS,row_keycode,mods))select_section(section);
     else if((mods&MOD_ALT)&&(key==HID_LEFT||key==HID_RIGHT))settings_history(key==HID_RIGHT);
     else if(desk.section==SEC_SOUND)sound_key(key,mods);
+    else if(desk.section==SEC_MOUSE&&!(mods&MOD_SHORTCUT)&&(key==HID_LEFT||key==HID_RIGHT))
+        pointer_step(panel.pointer_step+(key==HID_RIGHT?1:-1));
     else{
         if(desk.section==SEC_DISPLAY)display_key(key,mods);
         for(int i=0;key&&i<SETTING_ACTIONS;i++){
@@ -170,6 +174,12 @@ static void settings_click(Bounds b,int x,int y){
     }
     if(desk.section==SEC_WIFI){wireless_click(body,x,y);return;}
     if(desk.section==SEC_SOUND){sound_click(body,x,y);return;}
+    if(desk.section==SEC_MOUSE){
+        Bounds t=level_bar(body,0);
+        t.h+=24; // Include the four labels beneath the track.
+        if(level_hit(t,x,y)){desk.drag=DRAG_LEVEL;pointer_step(level_at(t,x,3));}
+        return;
+    }
     for(int i=0;i<SETTING_ACTIONS;i++){
         const SettingAction *a=settings_actions+i;
         if(settings_visible(i)&&contains(button_rect(body,a->bounds),x,y)){

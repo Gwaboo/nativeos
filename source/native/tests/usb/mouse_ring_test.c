@@ -121,6 +121,17 @@ int main(void){
     page[KEY_DATA+2]=HID_A;xinput_event(&xc,s->pending,1,s->in,1,0);
     assert(desk.tail==(tail+1)%INPUT_QUEUE&&desk.queue[tail].key==HID_A);
     puts("PASS idle timeout wrap, stationary reports, wake-only click and GUI chord, normal typing resumes");
+    assert(!panel.pointer_step);
+    for(int speed=1;speed<=4;speed++){
+        panel.pointer_step=speed-1;
+        panel.mx=400;panel.my=300;page[1]=3;page[2]=(UINT8)-2;
+        xinput_event(&xc,m->posted[0],1,m->endpoint,13,61);
+        assert(panel.mx==400+3*speed&&panel.my==300-2*speed);
+    }
+    panel.mx=1598;panel.my=2;
+    xinput_event(&xc,m->posted[0],1,m->endpoint,13,61);
+    assert(panel.mx==1599&&!panel.my);
+    puts("PASS pointer speed x1 through x4, signed motion and screen edges");
     retire_branch(&xc,s->port,s->route);
     assert(channel_draining(&s->rx.channel)&&channel_draining(&s->tx.channel));
     assert(!xring(s->host,&s->rx));

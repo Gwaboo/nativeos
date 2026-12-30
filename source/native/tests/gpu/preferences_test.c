@@ -93,6 +93,7 @@ static unsigned power_pending,speed_sequence,confirmed,refuse_task;
 static uint64_t now;
 static const char *settings_warning;
 static SoundPreferences sound_preferences;
+static struct {int pointer_step;} panel;
 static struct {unsigned solid,clock_off,blank_minutes,wall,last_target,dirty,borrowed;} desk;
 typedef struct NativeTimer {void (*fire)(struct NativeTimer *,uint64_t);uint64_t at;} NativeTimer;
 typedef struct {int run;} Task;
@@ -142,6 +143,7 @@ static void reset(void){
     assert(!opened);
     memset(files,0,sizeof files);
     writes=short_write=changed=requests=choice=0;
+    panel.pointer_step=0;
     now=0;confirmed=4;desk.wall=1;desk.solid=desk.clock_off=desk.last_target=desk.blank_minutes=0;
     sound_preferences=(SoundPreferences){0};reload();
     displays.scale=100;displays.message=NULL;
@@ -350,6 +352,7 @@ static void global_test(void){
     reset();single(1280,720);
     save_mode(17,59940);
     single(1920,1080);trial.phase=1;
+    panel.pointer_step=3;
     desk.blank_minutes=15;desk.solid=desk.clock_off=1;save_desktop();
     sound_preferences.data[1]=42;save_sound();
     save_frequency(2100);
@@ -359,7 +362,9 @@ static void global_test(void){
     assert(!writes&&pending_settings.due);
     assert(settings_dispatch()&&writes==1&&!pending_settings.dirty);
     desk.clock_off=desk.solid=desk.blank_minutes=0;sound_preferences=(SoundPreferences){0};
+    panel.pointer_step=0;
     trial.phase=0;reload();
+    assert(panel.pointer_step==3);
     assert(desk.blank_minutes==15&&desk.clock_off&&desk.solid&&desk.last_target==2100&&sound_preferences.data[1]==42);
     assert(preferences.profile[0].entry[0].w==1280&&preferences.profile[0].entry[0].rate==59941);
     confirmed=3;save_frequency(2600);
@@ -382,7 +387,11 @@ static void global_test(void){
     short_write=0;save_desktop();
     assert(settings_dispatch()&&!pending_settings.power_error&&settings_sequence==1);
     power_pending=0;
-    SettingsRecord bad=record(0);bad.value.blank_minutes=600;
+    SettingsRecord bad=record(0);
+    assert(!bad.value.pointer_step);
+    bad.value.pointer_step=4;replace(0,bad);reload();
+    assert(settings_warning&&!settings_sequence&&!panel.pointer_step);
+    bad.value.pointer_step=0;bad.value.blank_minutes=600;
     replace(0,bad);reload();
     assert(settings_warning&&!settings_sequence);
     puts("PASS shutdown drain, failed write warning and unsupported blanking interval rejected");

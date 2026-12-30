@@ -30,7 +30,7 @@ enum { DRAG_NONE,DRAG_MOVE,DRAG_SIZE,DRAG_SCROLL,DRAG_LEVEL,DRAG_MONITOR };
 #include "../apps/catalog.h"
 #include "blank_options.h"
 enum { WIN_MINIMIZE,WIN_MAXIMIZE,WIN_CLOSE };
-static const char sections[SECTIONS][16]={"System","Display","Network","Storage","Processor","USB","Sound","Wi-Fi","Device Manager","About"};
+static const char sections[SECTIONS][16]={"System","Display","Network","Storage","Processor","USB","Sound","Wi-Fi","Mouse","Device Manager","About"};
 static struct {
     Window windows[APPS];
     int order[APPS],tab,menu,menu_x,menu_y,item,drag,owner,grab_x,grab_y,buttons;

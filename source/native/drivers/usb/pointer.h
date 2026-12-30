@@ -68,7 +68,9 @@ static void mouse_input(XSlot *s,UINT64 ptr,unsigned result,unsigned left){
 #endif
         if(!panel.pointer)output_center(&panel.mx,&panel.my);
         panel.pointer=1;
-        output_move(&panel.mx,&panel.my,motion.x,motion.y);
+        // Scale relative motion before clipping and monitor transitions.
+        int speed=1+panel.pointer_step;
+        output_move(&panel.mx,&panel.my,motion.x*speed,motion.y*speed);
         panel.buttons=m->buttons;
         desktop_mouse(panel.mx,panel.my,panel.buttons,motion.wheel);
         return;

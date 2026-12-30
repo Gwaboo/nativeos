@@ -32,7 +32,11 @@ static void mouse_event(UiInput e){
     if(power_dialog.request){if(edge&1)power_click(x,y);return;}
     if(desk.drag==DRAG_LEVEL){
         if(desk.section==SEC_SOUND)sound_drag(x,!(e.buttons&1));
-        if(!(e.buttons&1)||desk.section!=SEC_SOUND)desk.drag=0;
+        else if(desk.section==SEC_MOUSE){
+            Bounds b=settings_body(desk.windows[APP_SETTINGS].b);
+            pointer_step(level_at(level_bar(b,0),x,3));
+        }
+        if(!(e.buttons&1))desk.drag=DRAG_NONE;
         return;
     }
     if(desk.drag==DRAG_MONITOR){display_drag(x,y,!(e.buttons&1));return;}

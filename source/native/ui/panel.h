@@ -21,7 +21,7 @@ typedef struct {
     uint64_t ram[HISTORY],ram_free;
     NetPhase phase;
     int ssh,identify;
-    int pointer,mx,my,buttons;
+    int pointer,mx,my,buttons,pointer_step;
 } Panel;
 static int panel_valid;
 static unsigned paint_charts;

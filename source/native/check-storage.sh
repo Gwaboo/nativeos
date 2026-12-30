@@ -157,7 +157,7 @@ if [ "${NATIVE_VM_RESTART:-0}" = 1 ];then
   grep -qx STORED "$d/debug"
   launch_guest
   grep -qx RESTORED "$d/debug"
-  echo 'PASS resolution, clock and blanking timeout restored after a cold boot on the same NVMe disk'
+  echo 'PASS resolution, clock, pointer speed and blanking timeout restored after a cold boot on the same NVMe disk'
   exit 0
 fi
 python3 - <<'PY'

@@ -228,6 +228,22 @@ int main(void){
     assert(wlan.top>0&&wlan.selected==wireless_rows(wb));
     assert(!settings_wheel(audio,-1,wb.x));
     wlan.count=0;wlan.top=0;wlan.selected=0;
+    select_section(SEC_MOUSE);
+    Bounds speed=level_bar(wb,0);
+    assert(!panel.pointer_step);
+    settings_click(audio,speed.x+speed.w,speed.y+38);
+    assert(desk.drag==DRAG_LEVEL&&panel.pointer_step==3);
+    for(int i=3;i>=0;i--){
+        mouse_event((UiInput){.x=speed.x+speed.w*i/3,.buttons=1});
+        assert(panel.pointer_step==i);
+    }
+    mouse_event((UiInput){.x=speed.x+speed.w/2});
+    assert(panel.pointer_step==2&&!desk.drag);
+    for(int i=0;i<4;i++)settings_key(HID_RIGHT,0);
+    assert(panel.pointer_step==3);
+    for(int i=0;i<4;i++)settings_key(HID_LEFT,0);
+    assert(!panel.pointer_step);
+    puts("PASS pointer speed click, drag, release and keyboard limits");
     select_section(SEC_SOUND);
     sound.channels[0].count=2;sound.channels[1].count=1;
     Bounds track=level_bar(settings_body(audio),0);

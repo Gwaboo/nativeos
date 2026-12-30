@@ -474,6 +474,7 @@ static void vm_cold_settings(void){
         if(!ui_try_mode(id,pick,ui_display_revision())||!ui_confirm_mode(1))stop("VM cold mode");
         settings_action(TOGGLE_CLOCK);
         settings_action(SCREEN_SAVER);
+        pointer_step(2);
         // Exercise the fast shutdown path without resetting the host test harness.
         power_pending=1;
         int submitted=settings_dispatch();
@@ -488,7 +489,7 @@ static void vm_cold_settings(void){
            desktop_job.run)stop("VM cold write");
         stop("STORED");
     }
-    if(settings_sequence!=1||gpu.restore||ui_mode_trial()||!desk.clock_off||desk.blank_minutes!=1||
+    if(settings_sequence!=1||gpu.restore||ui_mode_trial()||!desk.clock_off||desk.blank_minutes!=1||panel.pointer_step!=2||
        pending_settings.dirty)
         stop("VM cold restore");
     vm_mode_geometry(w,h,0);

@@ -67,6 +67,10 @@ python3 media/check.py build/portable/NativeOS.iso --power-only
 
 This uses the same Live ISO test as the full suite. It opens Start, cancels one power request and confirms shutdown with the other Windows key.
 
+## Pointer speed
+
+Open **Settings → Mouse** and drag the slider, click a label, or use the left and right arrow keys. The four settings multiply horizontal and vertical movement by 1, 2, 3 or 4. The default is 1×. The wheel and USB report rate stay unchanged. Installed systems save the choice with the other desktop settings.
+
 ## Wireless adapters
 
 The standard Live/Install build supports the Intel 8265 path and a [QuZ/JF1 transport](source/native/drivers/wifi/quz/README.md). The standard C build includes both drivers. Set `NATIVE_QUZ_FIRMWARE` to the verified API 77 file to include it on the ISO and installed drive. Open Settings → Wi-Fi to scan, select a WPA2 Personal network and enter its password for this session.

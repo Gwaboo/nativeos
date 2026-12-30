@@ -29,7 +29,7 @@ static const MenuEntry browser_view[]={
 static const MenuEntry system_view[]={
     {"System","F6",GO_SETTINGS+SEC_SYSTEM},{"Display","",GO_SETTINGS+SEC_DISPLAY},
     {"Network","",GO_SETTINGS+SEC_NETWORK},{"Storage","",GO_SETTINGS+SEC_STORAGE},
-    {"Processor","",GO_SETTINGS+SEC_CPU},{"USB","",GO_SETTINGS+SEC_USB},
+    {"Processor","",GO_SETTINGS+SEC_CPU},{"USB","",GO_SETTINGS+SEC_USB},{"Mouse","",GO_SETTINGS+SEC_MOUSE},
     {"Device Manager","",GO_SETTINGS+SEC_DEVICES},{"Monitor","F4",APP_MONITOR}
 };
 static const MenuEntry console_edit[]={

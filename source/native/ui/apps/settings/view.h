@@ -14,6 +14,9 @@ static int draw_settings(Bounds b){
     }
     y=body.y;
     switch(desk.section){
+    case SEC_MOUSE:
+        draw_pointer_speed(body);
+        break;
     case SEC_SOUND:
         if(!draw_sound(body))return 0;
         break;
@@ -127,6 +130,7 @@ static int draw_settings(Bounds b){
         "Link and address update automatically","Enter  Open Files",
         "Enter  Open Monitor",
         "F11  Toggle keyboard test",
+        [SEC_MOUSE]="Left / Right  Adjust pointer speed",
         [SEC_SOUND]="O Output   I Input   Left/Right Level   M Mute   Enter Source   Space Preview"};
 #ifdef NATIVE_OUTPUT
     if(settings_warning){statusbar(b,settings_warning);return 1;}
