@@ -32,7 +32,7 @@ static void device_properties(Bounds b,uint64_t key){
         p=number(v,hw_pci_count());
         if(hardware.pci_incomplete)p=append_text(p,"+");
         number(append_text(p," / "),manager.usb);
-        device_prop(b,3,"PCI functions / USB devices",v,hardware.pci_incomplete?WARM:FG);
+        device_prop(b,3,HW_BUS " devices / USB devices",v,hardware.pci_incomplete?WARM:FG);
         device_prop(b,4,"DMA mapping",hardware.mapping?hardware.mapping:"Unknown",FG);
         device_prop(b,5,"Native",NATIVE_MODE(""),GREEN);
     }else if(key==HW_MONITORS){
@@ -62,7 +62,7 @@ static void device_properties(Bounds b,uint64_t key){
             char *p=append_text(number(v,loc->package)," / ");
             number(append_text(number(p,loc->core)," / "),loc->thread);
             device_prop(b,1,"Socket / core / thread",v,FG);
-            number(v,loc->apic);device_prop(b,4,"APIC ID",v,FG);
+            number(v,loc->apic);device_prop(b,4,HW_ID,v,FG);
             int online=!i||panel.job[i]!=4;
             device_prop(b,2,"Status",!online?"Unavailable":i&&panel.job[i]?"Running job":"Online",online?GREEN:WARM);
             append_text(number(v,hw_load(i)),"%");device_prop(b,3,"Load",online?v:"--",FG);
@@ -94,6 +94,12 @@ static void device_properties(Bounds b,uint64_t key){
             number(append_text(copy_text(v,64,d.driver),"   #"),d.generation);
             device_prop(b,1,"Driver",v,FG);
         }else device_prop(b,1,"Driver",d.driver?d.driver:"No Native driver",d.driver?FG:DESK_DIM);
+#ifdef NATIVE_PI
+        hw_address(v,d.address);device_prop(b,2,d.id?"PCI address":"Register base",v,FG);
+        if(d.id){hw_pair(v,d.id,d.id>>16);device_prop(b,3,"Vendor / Device",v,FG);}
+        else if(d.irq){number(v,d.irq);device_prop(b,3,"GIC interrupt",v,FG);}
+        device_prop(b,4,"Source",d.id?"PCI Express":"Firmware device tree",FG);
+#else
         hw_pair(v,d.id,d.id>>16);device_prop(b,2,"Vendor / Device",v,FG);
         hw_address(v,d.address);device_prop(b,3,"PCI address",v,FG);
         p=hw_hex(v,d.cls,6);hw_hex(append_text(p,"   /   "),d.revision,2);
@@ -104,6 +110,7 @@ static void device_properties(Bounds b,uint64_t key){
             device_prop(b,5,active?"Driver result":"Reason",d.reason,active?FG:WARM);
         else if(d.generation&&!active)device_prop(b,5,"IRQ capabilities",cap,FG);
         else device_prop(b,5,d.driver?"Interrupt mode":"IRQ capabilities",d.driver?mode:cap,FG);
+#endif
     }else{
         UsbInfo u=port_info(key);
         if(!u.port){device_prop(b,0,"Status","Disconnected",DESK_DIM);return;}

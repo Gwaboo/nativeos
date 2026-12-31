@@ -56,7 +56,11 @@ DWORD ff_wtoupper(DWORD c){return c>='a'&&c<='z'?c-32:c;}
 static FATFS fs,efi_fs,usb_fs[USB_MOUNTS];
 static int readonly(unsigned p){return p>=2&&!usb_writable(p-2);}
 static int is_nt(unsigned p){
+#ifdef NATIVE_FAT_ONLY
+    (void)p;return 0;
+#else
     return p>=2&&media[p-2].nt;
+#endif
 }
 #include "ownership.h"
 _Static_assert(FF_FS_LOCK>=4,"FatFs must lock both clients' file and directory handles");
@@ -138,7 +142,7 @@ static void usb_detach(unsigned i){
     invalidate(&remote,i+2);
     usb_present[i]=usb_ready[i]=0;
     char drive[]={'2'+i,':',0};
-    if(media[i].nt){
+    if(is_nt(i+2)){
         HOLD_MUTEX(allocator,&nt_context);
         nt_unmount(i);
     }else f_mount(NULL,drive,0);
@@ -155,7 +159,7 @@ static int usb_attach(unsigned i){
 #ifdef NATIVE_PORTABLE
     if(portable_live())media[i].rw=0;
 #endif
-    if(media[i].nt){
+    if(is_nt(i+2)){
         HOLD_MUTEX(allocator,&nt_context);
         return nt_mount(i,media[i].count,&media[i].rw);
     }
@@ -176,7 +180,7 @@ int ws_usb_eject(unsigned i){
     VOLUME_LIVE(i+2,0);
     if(!usb_ready[i]||volume_busy(i+2)||auditing(i+2))return 0;
     if(!slice_sync(i))return 0;
-    if(media[i].nt){
+    if(is_nt(i+2)){
         int ok=nt_unmount(i);
         media[i].nt=0;
         if(!ok||!slice_sync(i)){usb_ready[i]=0;return 0;}

@@ -119,12 +119,33 @@ static char *hw_hex(char *p,unsigned value,int digits){
 static char *hw_pair(char *p,unsigned a,unsigned b){
     p=hw_hex(p,a,4);*p++=':';return hw_hex(p,b,4);
 }
+#ifdef NATIVE_PI
+#define HW_BUS "SoC / PCIe"
+#define HW_ID "Core ID"
+static char *hw_address(char *s,unsigned a){
+    if(a>=pi_count)return append_text(s,"Unknown");
+    uint64_t base=pi_device[a].base;
+    if(pi_device[a].id){
+        char *p=hw_hex(s,base>>8,2);
+        return number(append_text(p,":00."),base&7);
+    }
+    char *p=append_text(s,"0x");
+    if(base>>32)p=hw_hex(p,base>>32,2);
+    return hw_hex(p,base,8);
+}
+#else
+#define HW_BUS "PCI"
+#define HW_ID "APIC ID"
 static char *hw_address(char *s,unsigned a){
     char *p=hw_hex(s,a>>16,2);*p++=':';p=hw_hex(p,a>>11&31,2);
     *p++='.';return number(p,a>>8&7);
 }
+#endif
 static const char *device_model(void){return *model_name?model_name:"Computer";}
 static const char *device_pci_type(PciInfo p){
+#ifdef NATIVE_PI
+    if(!p.id&&p.address<pi_count)return pi_device[p.address].name;
+#endif
     if(p.id==0x816810ec)return "Realtek Ethernet";
     if(p.id==0x24fd8086)return "Intel Wireless";
     if((p.id&65535)==0x8086&&(p.cls>>16)==3)return "Intel Graphics";
@@ -174,7 +195,7 @@ static int draw_devices(Bounds b){
     if(!body_row){
         char summary[60];
         char *p=number(summary,hw_pci_count());
-        p=number(append_text(p," PCI   /   "),manager.usb);append_text(p," USB");
+        p=number(append_text(p," " HW_BUS "   /   "),manager.usb);append_text(p," USB");
         unsigned row=device_package();
         label(x,y+36,end-(row?290:165),23,FG,"Device Manager");
         if(row){

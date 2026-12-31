@@ -11,6 +11,9 @@ static int select_slice(unsigned i,uint32_t start,uint32_t size){
     uint8_t b[512];
     if(!size||!usb_blocks(i,start,1,b)||b[510]!=85||b[511]!=170)return 0;
     int nt=!memcmp(b+3,"NTFS    ",8),ex=!memcmp(b+3,"EXFAT   ",8);
+#ifdef NATIVE_FAT_ONLY
+    if(nt)return 0;
+#endif
     uint64_t sectors;
     unsigned safe=1;
     if(ex){

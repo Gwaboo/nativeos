@@ -76,20 +76,7 @@ static void start_clock(void){
 #include "ui/adapters/hardware.h"
 static const CpuTopology *hw_topology(void){return &topology;}
 static unsigned hw_load(unsigned i){return i?0:panel.trace[0][HISTORY-1];}
-static unsigned ui_display_revision(void){return 1;}
-static unsigned ui_monitors(UiMonitor *out){
-    *out=(UiMonitor){.width=screen.width,.height=screen.height,.primary=1,.active=1,.id=1,.name="Boot framebuffer"};
-    return 1;
-}
-static int ui_primary_rect(Damage *out){*out=(Damage){0,0,screen.width,screen.height};return 1;}
-static int ui_arrange(const UiMonitor *out,unsigned count){return count==1&&out->primary;}
-static void ui_detect(void){display_sync();}
-static unsigned ui_modes(unsigned id,UiMode *out,unsigned *current){
-    *out=(UiMode){screen.width,screen.height,0};*current=0;return id==1;
-}
-static unsigned ui_mode_trial(void){return 0;}
-static int ui_try_mode(unsigned id,unsigned c,unsigned rev){(void)id;(void)c;(void)rev;return 0;}
-static int ui_confirm_mode(int keep){(void)keep;return 0;}
+#include "ui/adapters/framebuffer.h"
 static int ui_frequency(unsigned target){(void)target;return 0;}
 static void save_sound(void){ /* i686 preferences last for this session. */ }
 #include "ui/adapters/wifi.h"

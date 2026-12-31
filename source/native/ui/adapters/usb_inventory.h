@@ -1,10 +1,10 @@
 #include "filesystem/usb_format.h"
-static unsigned hw_usb_count(void){
+static unsigned xhci_count(void){
     unsigned n=0;
     for(unsigned i=0;i<xhost_count;i++)n+=xhosts[i].used;
     return n;
 }
-static UsbInfo hw_usb(unsigned i){
+static UsbInfo xhci_device(unsigned i){
     const XSlot *s=NULL;
     for(unsigned j=0;j<xhost_count;j++){
         const XHost *hc=xhosts+j;
@@ -25,3 +25,7 @@ static UsbInfo hw_usb(unsigned i){
     }
     return u;
 }
+#ifndef NATIVE_PI
+static unsigned hw_usb_count(void){return xhci_count();}
+static UsbInfo hw_usb(unsigned i){return xhci_device(i);}
+#endif

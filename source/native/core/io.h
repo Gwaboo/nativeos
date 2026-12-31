@@ -78,7 +78,12 @@ static inline int register_match(RegisterCheck *r,void *owner,UINT64 timeout,UIN
     r->value=pending.value;
     return rc==IO_DONE;
 }
-static __attribute__((noipa)) int io_register(volatile void *ptr,unsigned bytes,UINT32 mask,UINT32 want,
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((noipa))
+#else
+__attribute__((noinline))
+#endif
+static int io_register(volatile void *ptr,unsigned bytes,UINT32 mask,UINT32 want,
                                               UINT64 timeout,UINT64 step){
     RegisterCheck r={ptr,mask,want,bytes,0};
     return register_match(&r,NULL,timeout,step);

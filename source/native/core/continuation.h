@@ -10,7 +10,13 @@ enum { IO_STACK_PAGES=8 };
 // The caller supplies a 16-byte aligned stack. Entry must never return.
 static inline uint64_t *io_frame_pages(uint64_t *base,unsigned pages,void (*entry)(void)){
     *base=IO_GUARD;
-#ifdef __i386__
+#if defined(__aarch64__)
+    // AAPCS64 callee-saved pairs x19..x30, including the return address.
+    uint64_t *sp=base+pages*512-12;
+    for(unsigned i=0;i<11;i++)sp[i]=0;
+    sp[11]=(uintptr_t)entry;
+    return sp;
+#elif defined(__i386__)
     // Four saved words, return PC and a four-byte dummy return address.
     uint32_t *words=(uint32_t *)(base+pages*512)-6;
     for(unsigned i=0;i<4;i++)words[i]=0;

@@ -1,0 +1,96 @@
+// Firmware passes the flattened device tree in x0. All native code runs at EL1.
+.section .text.entry,"ax"
+.global _start
+_start:
+    msr daifset,#15
+    mrs x1,mpidr_el1
+    tst x1,#0xffffff
+    b.ne park
+    mrs x1,CurrentEL
+    cmp x1,#8
+    b.ne el1
+    mov x1,#(1<<31)
+    msr hcr_el2,x1
+    mov x1,#3
+    msr cnthctl_el2,x1
+    msr cntvoff_el2,xzr
+    mov x1,#0x3c5
+    msr spsr_el2,x1
+    adr x1,el1
+    msr elr_el2,x1
+    eret
+el1:
+    msr spsel,#1
+    ldr x1,=__stack
+    mov sp,x1
+    ldr x1,=__zero
+    ldr x2,=__end
+1:  stp xzr,xzr,[x1],#16
+    cmp x1,x2
+    b.lo 1b
+    adr x1,vectors
+    msr vbar_el1,x1
+    isb
+    bl pi_main
+park:
+    wfe
+    b park
+.balign 2048
+vectors:
+.rept 4
+    b park
+    .balign 128
+    b irq
+    .balign 128
+    b park
+    .balign 128
+    b park
+    .balign 128
+.endr
+// AAPCS64. C is compiled with general registers only.
+irq:
+    sub sp,sp,#160
+    stp x0,x1,[sp]
+    stp x2,x3,[sp,#16]
+    stp x4,x5,[sp,#32]
+    stp x6,x7,[sp,#48]
+    stp x8,x9,[sp,#64]
+    stp x10,x11,[sp,#80]
+    stp x12,x13,[sp,#96]
+    stp x14,x15,[sp,#112]
+    stp x16,x17,[sp,#128]
+    stp x18,x30,[sp,#144]
+    bl pi_irq
+    ldp x18,x30,[sp,#144]
+    ldp x16,x17,[sp,#128]
+    ldp x14,x15,[sp,#112]
+    ldp x12,x13,[sp,#96]
+    ldp x10,x11,[sp,#80]
+    ldp x8,x9,[sp,#64]
+    ldp x6,x7,[sp,#48]
+    ldp x4,x5,[sp,#32]
+    ldp x2,x3,[sp,#16]
+    ldp x0,x1,[sp]
+    add sp,sp,#160
+    eret
+
+// Exchange a parked I/O stack with the current one. No FP/SIMD in this build.
+.global io_switch
+io_switch:
+    stp x19,x20,[sp,#-96]!
+    stp x21,x22,[sp,#16]
+    stp x23,x24,[sp,#32]
+    stp x25,x26,[sp,#48]
+    stp x27,x28,[sp,#64]
+    stp x29,x30,[sp,#80]
+    ldr x1,[x0]
+    mov x2,sp
+    str x2,[x0]
+    mov sp,x1
+    ldp x21,x22,[sp,#16]
+    ldp x23,x24,[sp,#32]
+    ldp x25,x26,[sp,#48]
+    ldp x27,x28,[sp,#64]
+    ldp x29,x30,[sp,#80]
+    ldp x19,x20,[sp],#96
+    ret

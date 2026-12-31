@@ -1,11 +1,7 @@
 #pragma once
 // Segment zero enumeration is shared by the 32- and 64-bit desktops.
 enum {MAX_DEVICES=128};
-typedef struct {
-    UINT32 key,id,class_rev,bar[6];
-    UINT8 msi,msix,assigned;
-    UINT64 length[6];
-} Device;
+#include "pci_device.h"
 static Device devices[MAX_DEVICES];
 #include "inventory.h"
 static unsigned device_count,firmware_count;

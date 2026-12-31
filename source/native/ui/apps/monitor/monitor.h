@@ -82,7 +82,7 @@ static unsigned task_state_bytes(int id){
     }
 }
 static void task_duration(char *s,uint64_t ticks_spent){
-#if defined(NATIVE_OUTPUT) || defined(NATIVE_MULTIBOOT)
+#if defined(NATIVE_OUTPUT) || defined(NATIVE_MULTIBOOT) || defined(NATIVE_PI)
     uint64_t rate=hz;
 #else
     uint64_t rate=1000;
@@ -181,7 +181,7 @@ static const char *service_status(int i,char *v){
         return panel.ssh==2?"Connected":panel.ssh==1?"Listening on port 2222":"Offline";
     case 2:return ui_wifi_status();
     case 3:return sound.listening?"Recording":sound.playing?"Playing":"Idle";
-    default:append_text(number(v,hw_pci_count())," PCI devices");return v;
+    default:append_text(number(v,hw_pci_count())," " HW_BUS " devices");return v;
     }
 }
 static void task_info_row(int x,int y,int end,unsigned i){
@@ -342,6 +342,6 @@ static int draw_monitor(Bounds b){
         append_text(number(v,n)," processes    /    CPU and time measure callbacks on core 0    /    Data shows tracked state only");
         statusbar(b,v);
     }else statusbar(b,task_view.page==TM_EVENTS?"Cumulative counters since startup":
-                       task_view.page==TM_SERVICES?"Services share the Native event engine":"PCI and USB bindings   /   Open Device Manager for details");
+                       task_view.page==TM_SERVICES?"Services share the Native event engine":HW_BUS " and USB bindings   /   Open Device Manager for details");
     return 1;
 }

@@ -218,12 +218,16 @@ static void ui_locks(unsigned locks){
         for(unsigned i=0;i<hc->used;i++)if(hc->slots_used[i]&&hc->slots_used[i]->ready)xled(hc->slots_used[i]);
     }
 }
+#ifndef NATIVE_NO_USB_AUDIO
 #include "audio.h"
+#endif
 static void xinput_event(XHost *hc,UINT64 ptr,unsigned slot,unsigned ep,unsigned result,unsigned left){
     if(!slot||slot>hc->used||(!ptr&&result!=14&&result!=15))return;
     XSlot *s=hc->slots_used[slot-1];
     if(!s||s->slot!=slot||s->retiring)return;
+#ifndef NATIVE_NO_USB_AUDIO
     if(s->audio){ua_event(s,ptr,ep,result,left);return;}
+#endif
     if(!ptr)return;
     if(ep==1){
         if(!s->led_pending||(ptr!=s->led_pending&&!xcontrol_fault(&s->ep0,ptr,result)))return;
@@ -330,7 +334,9 @@ static __attribute__((cold)) void xprobe(XSlot *s){
     s->storage_probe=0;
     s->ready=ok;
     usb_revision++;
-#ifdef NATIVE_MULTIBOOT
+#ifdef NATIVE_PI
+    if(ok&&s->cls==USB_HID)pi_log(s->protocol&HID_KEYS?"xHCI keyboard ready\n":"xHCI mouse ready\n");
+#elif defined(NATIVE_MULTIBOOT)
     if(ok&&s->cls==USB_AUDIO)mb_log("USB audio ready\n");
     if(ok&&s->cls==USB_HID){
         if(s->protocol&HID_KEYS)mb_log("USB keyboard ready\n");
@@ -379,7 +385,9 @@ static void xdetach(XHost *hc,unsigned index){
     int disabled=!id||(xstop_endpoint(s,&s->rx)&&xstop_endpoint(s,&s->tx)&&
                        xstop_endpoint(s,&s->ep0)&&xcmd(hc,10,id,0,NULL));
     usb_revision++;
+#ifndef NATIVE_NO_USB_AUDIO
     if(s->audio)ua_disconnect(s);
+#endif
     if(s->mouse){panel.pointer=panel.buttons=0;desktop_mouse(panel.mx,panel.my,0,0);}
     for(unsigned i=0;i<X_MOUNTS;i++)if(s==usb_disk[i]){
         ws_usb_remove(i);usb_disk[i]=NULL;
@@ -392,7 +400,9 @@ static void xdetach(XHost *hc,unsigned index){
     }
     xslot_stop(s,1);
     if(id){hc->dcbaa[id]=0;fence();}
+#ifndef NATIVE_NO_USB_AUDIO
     if(s->audio)for(unsigned in=0;in<2;in++)pages_put((UINTN)s->audio->stream[in].pipe.dma);
+#endif
     pages_put((UINTN)s->input);
     pages_put((UINTN)s->data);pages_put((UINTN)s->ep0.p);
     pages_put((UINTN)s->rx.p);pages_put((UINTN)s->tx.p);

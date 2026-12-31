@@ -14,8 +14,8 @@ static inline uint64_t ticks_for(uint64_t rate,uint64_t amount,uint32_t units){
     if(amount<=INT64_MAX/TSC_MAX_HZ)
         return (rate*amount+units-1)/units;
     // Rare long intervals. Avoid wrapping a large request into a short one.
-#ifndef __SIZEOF_INT128__
-    // Divide first on i686. Split the remainder to keep the product in 64 bits.
+#if !defined(__SIZEOF_INT128__) || defined(__aarch64__)
+    // Divide first on targets without a linked 128-bit division runtime. Split the remainder to keep the product in 64 bits.
     uint64_t q=amount/units,r=amount%units;
     uint64_t tail=r*(rate/units)+(r*(rate%units)+units-1)/units;
     return rate&&q>(INT64_MAX-tail)/rate?UINT64_MAX:q*rate+tail;
