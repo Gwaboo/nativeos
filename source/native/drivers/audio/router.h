@@ -54,6 +54,11 @@ static void sound_action(unsigned action,unsigned in,unsigned value){
     io_unlock(&audio_control);
     if(changed)save_sound();
 }
+static inline UsbPcm *active_usb(unsigned in){
+    if(!sound_active(in))return NULL;
+    XSlot *s=sound_usb(in);
+    return s&&!s->retiring?s->audio->stream+in:NULL;
+}
 // Completion drops RUN immediately. The route and endpoint teardown can
 // then park without delaying the dispatcher or a different controller.
 static void audio_retire(void){
@@ -64,9 +69,8 @@ static void audio_retire(void){
     if(hd.stopping&2)ha_stop(1);
 #endif
     for(unsigned in=0;in<2;in++){
-        XSlot *s=sound_usb(in);
-        if(!s||!sound_active(in)||s->retiring)continue;
-        UsbPcm *a=s->audio->stream+in;
+        UsbPcm *a=active_usb(in);
+        if(!a)continue;
         if(!a->finished&&!channel_expired(ua_channel(a),ticks()))continue;
         int failed=a->error||!a->finished;
         if(!sound_stop(in)||failed){
@@ -78,21 +82,22 @@ done:
     if(sound_pending)sound_restore();
     io_unlock(&audio_control);
 }
-static UINT64 audio_delay(UINT64 now,UINT64 delay){
-    if(audio_busy())return delay;
+static UINT64 stream_delay(UINT64 now,UINT64 delay){
 #ifndef USB_AUDIO_ONLY
     if(hd.stopping)return 0;
     if(ha_active())delay=ha_delay(now,delay);
 #endif
     Engine turn={now,delay};
     for(unsigned in=0;in<2;in++){
-        XSlot *s=sound_usb(in);
-        if(!s||!sound_active(in)||s->retiring)continue;
-        UsbPcm *a=s->audio->stream+in;
+        UsbPcm *a=active_usb(in);
+        if(!a)continue;
         if(a->finished)return 0;
         channel_due(ua_channel(a),&turn);
     }
     return turn.delay;
+}
+static inline UINT64 audio_delay(UINT64 now,UINT64 delay){
+    return !delay||audio_busy()?delay:stream_delay(now,delay);
 }
 static void audio_service(void){
     if(!(sound.playing||sound.listening)||audio_busy())return;
@@ -103,7 +108,7 @@ static void audio_service(void){
 #else
     void *owner=&audio_control;
 #endif
-    if(!audio_delay(now,1))task_start(&audio_task,owner,audio_retire);
+    if(!stream_delay(now,1))task_start(&audio_task,owner,audio_retire);
 }
 static void audio_quiesce(void){
     audio_closing=1;

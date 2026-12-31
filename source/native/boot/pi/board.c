@@ -4,13 +4,7 @@
 static PiDevices hw;
 uint64_t hz;
 static uint64_t start;
-static inline uint64_t counter(void){
-    uint64_t t;
-    __asm__ volatile("isb; mrs %0,cntpct_el0":"=r"(t));
-    return t;
-}
-uint64_t pi_ticks(void){return counter()-start;}
-uint64_t pi_ms(void){return pi_ticks()*1000/hz;}
+uint64_t pi_ms(void){return (pi_ticks()-start)*1000/hz;}
 static inline uint32_t read32(uintptr_t a){return *(volatile uint32_t *)a;}
 static inline void write32(uintptr_t a,uint32_t v){*(volatile uint32_t *)a=v;}
 static uint64_t table[512] __attribute__((aligned(4096)));
@@ -40,9 +34,9 @@ static void uart_start(void){
 }
 void pi_log(const char *s){
     if(!hw.uart)return;
-    uint64_t end=counter()+hz/10;
+    uint64_t end=pi_ticks()+hz/10;
     while(*s){
-        if(counter()>=end)return;
+        if(pi_ticks()>=end)return;
         if(!(read32(hw.uart+0x18)&32))write32(hw.uart,*s++);
     }
 }
@@ -58,11 +52,11 @@ static int property(const uint32_t *data,unsigned words){
     for(unsigned i=0;i<words;i++)mail[i]=data[i];
     mail[0]=words*4;
     uint32_t request=(uint32_t)(uintptr_t)mail|8;
-    uint64_t end=counter()+hz;
+    uint64_t end=pi_ticks()+hz;
     cache_mail(1);
-    while(read32(hw.mbox+0x38)&0x80000000)if(counter()>=end)return 0;
+    while(read32(hw.mbox+0x38)&0x80000000)if(pi_ticks()>=end)return 0;
     write32(hw.mbox+0x20,request);
-    while(counter()<end){
+    while(pi_ticks()<end){
         if(read32(hw.mbox+0x18)&0x40000000)continue;
         if(read32(hw.mbox)!=request)continue;
         cache_mail(0);
@@ -118,13 +112,13 @@ static void inventory(const void *dt){
         if(enabled_node(dt,node))pi_pcie(dt,node,reg_address(dt,node,0));
     }
 }
+static void gic_enable(unsigned id);
 #include "drivers/usb/dwc2.h"
 #include "drivers/ethernet/genet.h"
 #include "interrupts.h"
 uintptr_t pi_sd_port(void){
     if(hw.workspace!=1||!hw.sd||!hw.sd_irq||!hw.cpu||!hw.gic)return 0;
-    *(volatile uint8_t *)(hw.gic+0x800+hw.sd_irq)=1;
-    enable(hw.sd_irq);
+    gic_enable(hw.sd_irq);
     return hw.sd;
 }
 const char *pi_power(int off){
@@ -139,7 +133,7 @@ const char *pi_power(int off){
 }
 void pi_main(const void *tree){
     __asm__ volatile("mrs %0,cntfrq_el0":"=r"(hz));
-    start=counter();
+    start=pi_ticks();
     if(!pi_discover(tree,&hw))return;
     uart_start();
     pi_log("NativeOS Pi 4 ARM64\n");

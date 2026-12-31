@@ -466,12 +466,11 @@ static void portable_mount(BootDisk *d){
 static __attribute__((cold)) void storage_start(void){
 #ifdef NATIVE_PORTABLE
     if(live_mode){
-        live_ram=(void *)(UINTN)pages_get(LIVE_SECTORS/8,0);
-        if(!live_ram)stop("Live workspace needs 32 MiB of contiguous RAM.");
-        zero(live_ram,LIVE_SECTORS*512);
-        live_format(live_ram);
+        UINT8 *ram=(void *)(UINTN)pages_get(LIVE_SECTORS/8,0);
+        if(!ram)stop("Live workspace needs 32 MiB of contiguous RAM.");
+        zero(ram,LIVE_SECTORS*512);
         lab_enabled=1;
-        if(!ws_mount())stop("Live RAM volume failed to mount.");
+        if(!live_mount(ram))stop("Live RAM volume failed to mount.");
         return;
     }
     if(nv.ns!=binding.ns)return;

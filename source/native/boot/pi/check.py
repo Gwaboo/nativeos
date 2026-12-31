@@ -184,3 +184,11 @@ with tempfile.TemporaryDirectory() as tmp:
     text=subprocess.check_output(["mtype","-i",disk,"::workspace/Documents/Untitled.txt"])
     assert text==b"hello",text
     print("PASS file saved to the emulated microSD card")
+    if extended:
+        # The original USB disk is absent. An unrelated FAT stick must
+        # remain external when the boot job reaches its deadline.
+        with tempfile.TemporaryDirectory() as missing:
+            cmd=guest(source,missing,False)
+            cmd[cmd.index("-append")+1]="native.workspace=usb-0123456789abcdef"
+            run(missing,None,"USB workspace unavailable, using RAM","kbd",True)
+            print("PASS missing USB workspace falls back to RAM with another stick present")

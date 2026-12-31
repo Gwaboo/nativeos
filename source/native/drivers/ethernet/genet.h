@@ -55,8 +55,7 @@ static void genet_start(void){
         for(unsigned j=0;j<FRAME;j+=64)__asm__ volatile("dc civac,%0"::"r"(rx_mem[i]+j):"memory");
     __asm__ volatile("dsb sy":::"memory");
     genet_ring(RX,rx_mem);genet_ring(TX,tx_mem);
-    *(volatile uint8_t *)(hw.gic+0x800+hw.genet_irq)=1;
-    enable(hw.genet_irq);
+    gic_enable(hw.genet_irq);
     gen_set(0x214,EVENTS);
     for(unsigned i=0;i<pi_count;i++)if(pi_device[i].base==hw.genet)pi_device[i].driver="GENET";
     // Inspect a link that was already established before interrupts were enabled.
@@ -114,11 +113,11 @@ static int negotiated(void){
     return 1;
 }
 static void genet_step(void){
-    if(!net.active||(!net.event&&(!net.due||counter()<net.due)))return;
+    if(!net.active||(!net.event&&(!net.due||pi_ticks()<net.due)))return;
     __asm__ volatile("msr daifset,#2":::"memory");
     unsigned event=net.event;net.event=0;
     __asm__ volatile("msr daifclr,#2; isb":::"memory");
-    uint64_t now=counter();
+    uint64_t now=pi_ticks();
     if(event&(UP|DOWN)){
         forget_lease();net.due=0;net.reg=0;net.mbps=0;
         gen_set(0x808,0);

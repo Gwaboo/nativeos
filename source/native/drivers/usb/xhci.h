@@ -556,6 +556,9 @@ static __attribute__((cold)) void xonline(XHost *hc){
             if(st&1)hc->due=hc->root[i].due=settled;
         }
         hc->state=X_RUNNING;
+#ifdef usb_log
+        usb_log("xHCI online\n");
+#endif
         usb_polling|=!hc->mode;
         usb_revision++;
     }else if(hc->state==5){
