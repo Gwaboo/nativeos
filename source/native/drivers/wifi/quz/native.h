@@ -27,13 +27,13 @@ int quz_route(void){
     wifi.seen=wifi_irqs;
     wifi.irq=device_vectors(radio_device,VECTOR_WIFI,2);
     if(!wifi.irq&&!radio_device->msi&&!radio_device->msix)
-        wifi.irq=intx_claim(radio_device,&wifi_irqs);
+        wifi.irq=intx_claim(radio_device,&radio_pin,0,&wifi_irqs,
+                            (volatile UINT32 *)(wifi.regs+8),(volatile UINT32 *)(wifi.regs+12));
     return wifi.irq;
 }
 int quz_enable_irq(void){
-    return wifi.irq==IRQ_INTX?intx_enable(radio_device):device_irq_enable(radio_device,wifi.irq,2);
+    return wifi.irq==IRQ_INTX?intx_enable(&radio_pin):device_irq_enable(radio_device,wifi.irq,2);
 }
-void quz_rearm_pin(void){intx_rearm();}
 static int quz_step(void *ctx,Engine *e){
     if(power_pending||radio_cancel)return IO_FAILED;
     UINT64 seq=wifi_irqs;
@@ -95,8 +95,8 @@ static void quz_stop(void){
     wifi.owned=0;
     quz.kick=0;
     int idle=quz_close();
+    if(!radio_irq_stop())idle=0;
     if(pci_read(radio_device->key,0)==radio_device->id){
-        if(!radio_irq_stop())idle=0;
         pci_write16(radio_device->key,4,quz.command);
         if((UINT16)quz_command()!=quz.command)idle=0;
     }else idle=0;

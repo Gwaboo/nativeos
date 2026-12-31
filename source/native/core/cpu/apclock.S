@@ -43,3 +43,8 @@
     movl $VECTOR_WORKER,(%rcx)
 .Lnotify_done:
     ret
+.org speed_start+AP_INTX_STUB
+    pin_dispatch .Lpage+AP_INTX_HEAD, *.Lpage+AP_INTX_FN(%rip)
+    jz .Lap_eoi
+    incl .Lpage+AP_QUEUE_IRQ(%rip)
+    jmp .Lap_eoi

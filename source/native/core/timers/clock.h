@@ -4,6 +4,7 @@
 #ifndef LAB_CLOCK_H
 #define LAB_CLOCK_H
 #include "../interrupts/vectors.h"
+#include "../interrupts/intx_source.h"
 #include "timer.h"
 #include "../cpu/page.h"
 typedef struct __attribute__((packed)){UINT16 limit;UINT64 base;} TablePtr;
@@ -185,6 +186,8 @@ static unsigned worker_enter(UINT8 *page){
     for(unsigned j=32;j<256;j++)set_gate(gates[j],24,(UINTN)page+AP_EOI_STUB);
     set_gate(gates[VECTOR_CLOCK],24,(UINTN)page+AP_CLOCK_STUB);
     set_gate(gates[VECTOR_QUEUE],24,(UINTN)page+AP_QUEUE_STUB);
+    *(UINT64 *)(page+AP_INTX_FN)=(UINTN)intx_dispatch;
+    set_gate(gates[VECTOR_INTX],24,(UINTN)page+AP_INTX_STUB);
     set_gate(gates[VECTOR_SPURIOUS],24,(UINTN)page+AP_SPURIOUS_STUB);
     TablePtr idtr={sizeof bsp_vectors-1,(UINTN)gates};
     __asm__ volatile("lidt %0"::"m"(idtr):"memory");

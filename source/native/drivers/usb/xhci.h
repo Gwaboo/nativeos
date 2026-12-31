@@ -40,6 +40,7 @@ enum { ROOT_IDLE,ROOT_RESET,ROOT_RECOVER };
 typedef struct {UINT64 due;unsigned waiting,phase;} RootPort;
 struct XHost {
     Device *dev;
+    IntxSource pin;
     volatile UINT8 *cap,*op,*db,*intr;
     unsigned ports,slots,stride,head,cycle,state,used,code;
     unsigned mode,changes,attached,removed,quarantined,last_port,last_connected;
@@ -544,6 +545,7 @@ static __attribute__((cold)) void xonline(XHost *hc){
     }else if(hc->state==5){
         // Keep every page reserved even if a failed start cannot halt.
         xwr(hc->op,0,0);
+        if(hc->mode==IRQ_INTX)intx_release(&hc->pin);
         if(xwait(hc->op,4,1,1))channel_quiesce(&hc->command.channel);
     }
     usb_starting--;
@@ -620,6 +622,7 @@ static void usb_quiesce(void){
             xslot_stop(s,0);
         }
         xwr(hc->op,0,0);
+        if(hc->mode==IRQ_INTX&&!intx_release(&hc->pin))hc->state=X_HALT_FAILED;
         started++;
     }
     if(!started||io_probe(usb_halt_probe,NULL,NULL,ticks()+hz,ticks_ms(1))==IO_DONE)return;

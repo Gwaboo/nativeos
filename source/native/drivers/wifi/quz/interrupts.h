@@ -55,9 +55,6 @@ static int quz_ack(void){
     write_reg(8,cause&CSR_EVENTS);
     if(cause&0x80000000u)write_reg(0x10,0x40030000u);
     if(cause&0x220000c0)return -1;
-    if(irq_mode==IRQ_INTX){
-        (void)reg32(8);
-        quz_rearm_pin();
-    }
+    if(irq_mode==IRQ_INTX)write_reg(12,CSR_EVENTS);
     return cause&1;
 }

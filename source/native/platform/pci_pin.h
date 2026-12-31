@@ -1,6 +1,15 @@
 // MP spec 1.4 tables 4-8..4-10 and appendix D. Direct PCI assignments
 // only. Neither a PCI Interrupt Line byte nor an ISA override proves a route.
 static const UINT8 *mp_table;
+static UINT32 pin_read(volatile UINT32 *io,unsigned reg){
+    io[0]=reg;
+    return io[4];
+}
+static int pin_write(volatile UINT32 *io,unsigned reg,UINT32 value){
+    io[0]=reg;
+    io[4]=value;
+    return io[4]==value;
+}
 static void pin_inventory(EFI_SYSTEM_TABLE *sys){
     EFI_GUID guid=MPS_TABLE_GUID;
     for(UINTN i=0;i<sys->NumberOfTableEntries;i++){
@@ -23,6 +32,11 @@ static void pin_inventory(EFI_SYSTEM_TABLE *sys){
         return;
     }
 }
+static int pci_pin_entry(const UINT8 *p){
+    unsigned flags=u16le(p+2);
+    return !p[1]&&p[6]!=255&&p[5]<128&&
+           (flags==0||flags==3||flags==12||flags==15);
+}
 static UINT32 pin_target(const UINT8 *table,UINT32 key,unsigned pin,unsigned *input){
     if(!table||!pin||pin>4)return 0;
     unsigned bus=(key>>16)&255,source=((key>>9)&124)|(pin-1);
@@ -37,9 +51,7 @@ static UINT32 pin_target(const UINT8 *table,UINT32 key,unsigned pin,unsigned *in
             pci=1;
         }
         if(*p==3&&p[4]==bus&&p[5]==source){
-            unsigned flags=u16le(p+2);
-            if(route||p[1]||p[6]==255||(flags&3)==1||(flags&3)==2||
-               (flags>>2!=0&&flags>>2!=3))return 0;
+            if(route||!pci_pin_entry(p))return 0;
             route=p;
         }
         p+=len;
@@ -51,7 +63,14 @@ static UINT32 pin_target(const UINT8 *table,UINT32 key,unsigned pin,unsigned *in
             if(addr||!(p[3]&1))return 0;
             addr=u32le(p+4);
         }
-        if(*p==3&&p!=route&&(p[6]==route[6]||p[6]==255)&&p[7]==route[7])return 0;
+        if(*p!=3||p==route||p[7]!=route[7]||(p[6]!=255&&p[6]!=route[6]))continue;
+        if(!pci_pin_entry(p))return 0;
+        if(p[4]!=bus){
+            unsigned matches=0;
+            for(const UINT8 *b=table+44;b<end;b+=*b?8:20)
+                if(*b==1&&b[1]==p[4]&&eq(b+2,(const UINT8 *)"PCI   ",6))matches++;
+            if(matches!=1)return 0;
+        }
     }
     *input=route[7];
     return addr;

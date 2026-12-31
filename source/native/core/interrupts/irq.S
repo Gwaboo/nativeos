@@ -38,26 +38,9 @@ device usb
 device nv
 .globl intx_vector
 intx_vector:
-    # Level-triggered PCI pin. Mask before EOI until the driver clears
-    # the source. Message-signalled vectors keep their normal fast path.
-    push %rax
-    push %rdx
-    movq intx_io(%rip),%rax
-    test %rax,%rax
-    jz .Lpin_stale
-    movl intx_index(%rip),%edx
-    movl %edx,(%rax)
-    movl $(0x1a000 | VECTOR_INTX),16(%rax)
-    movl 16(%rax),%edx
-    movq intx_events(%rip),%rax
-    incq (%rax)
-    pop %rdx
-    pop %rax
+    pin_dispatch intx_bsp, intx_dispatch
+    jz .Leoi
     jmp .Ldefer
-.Lpin_stale:
-    pop %rdx
-    pop %rax
-    jmp .Leoi
 other_vector:
     incq other_irqs(%rip)
     jmp .Leoi

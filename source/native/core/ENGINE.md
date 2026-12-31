@@ -50,11 +50,18 @@ slots at individual workers. The driver owns the cause registers and
 acknowledges completions before releasing its DMA buffers.
 
 [QuZ](../drivers/wifi/quz/README.md) uses two MSI-X slots or a single MSI.
-For pin-only functions the engine supports one exclusive INTx line on the
-boot CPU. This requires a [direct firmware MP assignment](../platform/pci_pin.h),
-a masked I/O APIC input and direct DMA mode. The interrupt gate masks the
-line before EOI. The driver clears its source and rearms the line. Shared
-lines and ACPI link devices require additional routing support.
+QuZ and xHCI can also share a level-triggered INTx pin on core 0. The
+[INTx engine](interrupts/intx.h) accepts an explicit core for each line.
+Devices sharing the line must agree on its destination. Other lines may
+target online workers with their own IDT gates and DMA queue wake counters.
+Each gate checks its core's active sources and masks only requesting
+devices before EOI. The driver acknowledges and reenables its own source.
+The last release restores the original I/O APIC entry.
+
+Pin routing requires a [direct firmware MP assignment](../platform/pci_pin.h),
+a masked I/O APIC input and direct DMA mode. Native rejects unmanaged live
+sharers, incompatible trigger modes and ambiguous mappings. ACPI link
+devices need a separate routing implementation.
 
 ## Motherboard DMA discovery
 

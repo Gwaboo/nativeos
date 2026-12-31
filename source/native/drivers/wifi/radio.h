@@ -11,6 +11,7 @@ typedef struct {
 } RadioDriver;
 static const RadioDriver *radio;
 static Device *radio_device;
+static IntxSource radio_pin;
 static int radio_cancel;
 #include "networks.h"
 #include "../../core/dma.h"
@@ -46,7 +47,7 @@ static int radio_is_quz(void){return radio_device&&radio_device->id==QUZ_PCI;}
 static int radio_irq_stop(void){
     if(!wifi.irq)return 1;
     if(wifi.irq==IRQ_INTX){
-        if(!intx_release(radio_device))return 0;
+        if(!intx_release(&radio_pin))return 0;
     }else if(!device_interrupts(radio_device,wifi.irq,0,0))return 0;
     wifi.irq=0;
     return 1;

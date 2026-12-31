@@ -1,66 +1,88 @@
-// One exclusive level-triggered pin on the BSP. The ISR masks the line
-// before EOI. Re-arm only after the owner flushes its cause acknowledgement.
-volatile UINT32 *volatile intx_io;
-volatile UINT64 *intx_events;
-UINT32 intx_index;
-static UINT32 pin_key,pin_low,pin_high;
+// PCI and I/O APIC configuration are serialized on the BSP. A physical
+// line has one destination. Multiple devices may share it on that CPU.
 enum { PIN_LOW=0xa000|VECTOR_INTX, PIN_MASK=1u<<16 };
-static UINT32 pin_read(volatile UINT32 *io,unsigned reg){
-    io[0]=reg;
-    return io[4];
+static IntxSource *pin_peer(IntxSource *head,volatile UINT32 *io,unsigned index,UINT32 key){
+    for(IntxSource *p=head;p;p=p->next)
+        if(p->io==io&&p->index==index&&(!key||p->key==key))return p;
+    return NULL;
 }
-static int pin_write(volatile UINT32 *io,unsigned reg,UINT32 value){
-    io[0]=reg;
-    io[4]=value;
-    return io[4]==value;
+static int intx_release(IntxSource *s){
+    volatile UINT32 *io=s->io;
+    if(!io)return 1;
+    if(pci_read(s->key,0)==s->id){
+        pci_write16(s->key,4,pci_read(s->key,4)|0x400);
+        if(!(pci_read(s->key,4)&0x400))return 0;
+    }
+    // A remote CPU may still be acknowledging this member. Keep its
+    // storage pinned on a busy result. Never wait inside the IRQ engine.
+    UINT32 active=1;
+    if(!__atomic_compare_exchange_n(&s->active,&active,0,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)&&active)return 0;
+    for(IntxSource *p=*s->owner;p;p=p->next)
+        if(p!=s&&p->io==io&&p->index==s->index){s->io=NULL;return 1;}
+    if(!pin_write(io,s->index,PIN_LOW|PIN_MASK)||
+       !pin_write(io,s->index+1,s->high)||!pin_write(io,s->index,s->low))return 0;
+    s->io=NULL;
+    return 1;
 }
-static int intx_release(const Device *d){
-    volatile UINT32 *io=intx_io;
-    if(!io||d->key!=pin_key)return 0;
-    if(!pin_write(io,intx_index,PIN_LOW|PIN_MASK))return 0;
-    intx_io=NULL;
-    return pin_write(io,intx_index+1,pin_high)&&pin_write(io,intx_index,pin_low);
-}
-static int intx_claim(const Device *d,volatile UINT64 *events){
-    if(!d||!events||intx_io||!mp_table||dma_guard.allows||hardware.pci_incomplete||
-       pci_read(d->key,0)!=d->id||(pci_read(d->key,4)&0x406)!=0x406)return 0;
-    if(pci_read(d->key,4)&(1u<<20)){
+static int intx_claim(const Device *d,IntxSource *s,unsigned core,volatile UINT64 *events,
+                      volatile UINT32 *status,volatile UINT32 *mask){
+    if(!d||!s||!events||!status||!mask||s->io||!mp_table||dma_guard.allows||
+       hardware.pci_incomplete||pci_read(d->key,0)!=d->id)return 0;
+    UINT32 cmd=pci_read(d->key,4);
+    if((cmd&0x406)!=0x406)return 0;
+    if(cmd&(1u<<20)){
         PciCaps caps=pci_caps(d->key);
         if(!caps.complete||caps.msi||caps.msix)return 0;
     }
-    unsigned pin=(pci_read(d->key,60)>>8)&255,input=0,id=cpu_leaf(1,0).b>>24;
+    IntxSource **owner=&intx_bsp;
+    unsigned id=cpu_leaf(1,0).b>>24;
+    if(core){
+        if(!worker_online(core))return 0;
+        volatile UINT32 *page=speed_pages[core-1];
+        if(!page||!worker_identified(page))return 0;
+        id=page[AP_ID/4];
+        owner=(IntxSource **)(page+AP_INTX_HEAD/4);
+    }
+    if(id>=255||(s->owner&&s->owner!=owner))return 0;
+    unsigned pin=(pci_read(d->key,60)>>8)&255,input=0;
     UINT32 base=pin_target(mp_table,d->key,pin,&input);
-    if(!base||(base&4095)||id>=255||input>119||span_type(mapping_types,base,4096)!=MT_UC)return 0;
+    if(!base||(base&4095)||input>119||span_type(mapping_types,base,4096)!=MT_UC)return 0;
+    volatile UINT32 *io=(void *)(UINTN)base;
+    unsigned index=16+input*2;
+    if(pin_peer(*owner,io,index,d->key))return 0;
+    // A live unmanaged peer could hold the line asserted forever.
     for(unsigned i=0;i<device_count;i++){
         UINT32 other=devices[i].key;
-        if(other!=d->key&&!((other^d->key)&~0x700u)&&((pci_read(other,60)>>8)&255)==pin)return 0;
+        if(other==d->key||pci_read(other,0)==~0u||(pci_read(other,4)&0x400))continue;
+        unsigned line=0,other_pin=(pci_read(other,60)>>8)&255;
+        if(pin_target(mp_table,other,other_pin,&line)==base&&line==input&&
+           !pin_peer(*owner,io,index,other))return 0;
     }
-    volatile UINT32 *io=(void *)(UINTN)base;
-    UINT32 version=pin_read(io,1);
-    if(version==~0u||input>((version>>16)&255))return 0;
-    intx_index=16+input*2;
-    pin_low=pin_read(io,intx_index);
-    pin_high=pin_read(io,intx_index+1);
-    if((pin_low&0x15000)!=PIN_MASK||(pin_high&0x10000))return 0;
-    if(!pin_write(io,intx_index+1,id<<24)||!pin_write(io,intx_index,PIN_LOW|PIN_MASK)){
-        pin_write(io,intx_index+1,pin_high);
-        pin_write(io,intx_index,pin_low);
-        return 0;
+    IntxSource *peer=pin_peer(*owner,io,index,0);
+    if(peer){
+        s->low=peer->low;s->high=peer->high;
+    }else{
+        UINT32 version=pin_read(io,1);
+        if(version==~0u||input>((version>>16)&255))return 0;
+        s->low=pin_read(io,index);s->high=pin_read(io,index+1);
+        if((s->low&0x15000)!=PIN_MASK||(s->high&0x10000))return 0;
+        if(!pin_write(io,index+1,id<<24)||!pin_write(io,index,PIN_LOW)){
+            pin_write(io,index,PIN_LOW|PIN_MASK);
+            pin_write(io,index+1,s->high);pin_write(io,index,s->low);
+            return 0;
+        }
     }
-    pin_key=d->key;
-    intx_events=events;
-    fence();
-    intx_io=io;
+    s->key=d->key;s->id=d->id;s->index=index;s->io=io;
+    s->events=events;s->status=status;s->mask=mask;
+    if(!s->owner){
+        s->owner=owner;s->next=*owner;
+        __atomic_store_n(owner,s,__ATOMIC_RELEASE);
+    }
     return IRQ_INTX;
 }
-static void intx_rearm(void){
-    intx_io[0]=intx_index;
-    intx_io[4]=PIN_LOW;
-}
-static int intx_enable(const Device *d){
-    if(!intx_io||pin_key!=d->key||pci_read(d->key,0)!=d->id)return 0;
-    pci_write16(d->key,4,pci_read(d->key,4)&~0x400u);
-    if(pci_read(d->key,4)&0x400)return 0;
-    intx_rearm();
-    return 1;
+static int intx_enable(IntxSource *s){
+    if(!s->io||pci_read(s->key,0)!=s->id)return 0;
+    __atomic_store_n(&s->active,1,__ATOMIC_RELEASE);
+    pci_write16(s->key,4,pci_read(s->key,4)&~0x400u);
+    return !(pci_read(s->key,4)&0x400);
 }

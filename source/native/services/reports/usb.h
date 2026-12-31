@@ -11,7 +11,7 @@ static void usb_host_report(Report *r,Device *d){
     volatile UINT8 *p=hc->cap;
     unsigned n=hc->ports;
     SAY(" | ports ");DEC(n);SAY(" | running | slot limit ");DEC(hc->slots);
-    SAY(" | ");SAY(hc->mode==2?"MSI-X":hc->mode?"MSI":"no MSI");ENDL();
+    SAY(" | ");SAY(hc->mode==IRQ_INTX?"INTx":hc->mode==IRQ_MSIX?"MSI-X":hc->mode?"MSI":"no MSI");ENDL();
     SAY("Changes ");DEC(hc->changes);SAY(" | attached ");DEC(hc->attached);SAY(" | released ");DEC(hc->removed);
     if(hc->last_port){SAY(" | last port ");DEC(hc->last_port);SAY(hc->last_connected?" connected":" disconnected");}
     if(hc->quarantined){SAY(" | quarantined ");DEC(hc->quarantined);}

@@ -94,6 +94,11 @@ static int xpending(XHost *hc){
 }
 static int xdrain(XHost *hc,XCompletion *current){
     int rc=IO_PENDING;
+    // An INTx assertion can race a drain that already consumed the event.
+    if(hc->mode==IRQ_INTX&&!xpending(hc)&&(mm32(hc->intr,0)&3)==1){
+        xwr(hc->op,4,8);
+        xwr(hc->intr,0,3);
+    }
     for(unsigned scanned=0;scanned<32;scanned++){
         volatile UINT32 *p=hc->events[hc->head];
         if((p[3]&1)!=hc->cycle)return IO_PENDING;
@@ -264,6 +269,14 @@ static int xstart(XHost *hc){
     xwr(hc->intr,8,1);xaddr(hc->intr,24,(UINTN)hc->events);
     fence();xaddr(hc->intr,16,(UINTN)erst);
     if(clock_ready)hc->mode=device_irq_start(d,VECTOR_USB,1);
+    if(clock_ready&&!hc->mode&&!d->msi&&!d->msix&&mp_table){
+        volatile UINT32 *iman=(volatile UINT32 *)hc->intr;
+        pci_write16(d->key,4,pci_read(d->key,4)|0x400);
+        hc->mode=intx_claim(d,&hc->pin,0,&usb_irqs,iman,iman);
+        if(hc->mode&&!intx_enable(&hc->pin)){
+            intx_release(&hc->pin);hc->mode=0;
+        }
+    }
     if(hc->mode){
         xwr(hc->intr,4,0); // one event can wake the idle CPU immediately
         xwr(hc->intr,0,3);

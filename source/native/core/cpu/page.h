@@ -40,6 +40,8 @@
 #define AP_QUEUE_ACK     0x310
 #define AP_QUEUE_DONE    0x314
 #define AP_QUEUE_SEEN    0x318
+#define AP_INTX_HEAD     0x320
+#define AP_INTX_FN       0x328
 #define JOB_REPLY        0x340
 #define JOB_ACK          (JOB_REPLY+4)
 #define JOB_PRIVATE      (JOB_REPLY+CACHE_LINE)
@@ -49,5 +51,6 @@
 #define AP_EOI_STUB      0x550
 #define AP_SPURIOUS_STUB 0x590
 #define AP_QUEUE_STUB    0x5a0
+#define AP_INTX_STUB     0x600
 #define AP_CODE_LIMIT    0xb00
 #endif

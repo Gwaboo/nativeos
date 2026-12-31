@@ -47,19 +47,34 @@ static EFI_STATUS EFIAPI vm_slow_read(CHAR16 *name,EFI_GUID *guid,UINT32 *attr,
 }
 static void vm_irq_check(void){
     if(!clock_ready||!interrupts_enabled())stop("VM foreground IRQs disabled");
-    // Exercise the installed pin gate with a synthetic I/O APIC window.
-    volatile UINT32 window[5]={0};
-    volatile UINT64 events=0;
-    if(intx_io)stop("VM INTx already claimed");
-    intx_index=50;intx_events=&events;intx_io=window;
+    // Real IDT gates with synthetic device registers. Each CPU sees only
+    // its own sources, even when both use the same vector number.
+    static volatile UINT32 cause=1,mask=1,iman=2,worker_iman=3;
+    static volatile UINT64 events,usb,remote;
+    static IntxSource a={.owner=&intx_bsp,.status=&cause,.mask=&mask,.events=&events,.active=1};
+    static IntxSource b={.owner=&intx_bsp,.next=&a,.status=&iman,.mask=&iman,.events=&usb,.active=1};
+    static IntxSource c={.status=&worker_iman,.mask=&worker_iman,.events=&remote,.active=1};
+    if(intx_bsp||!worker_online(1))stop("VM INTx setup");
+    intx_bsp=&b;
     __asm__ volatile("int %0"::"i"(VECTOR_INTX):"memory");
-    if(events!=1||!device_pending||window[0]!=50||window[4]!=(PIN_LOW|PIN_MASK))
-        stop("VM INTx mask or dispatch");
-    intx_rearm();
-    if(window[4]!=PIN_LOW)stop("VM INTx rearm");
-    intx_io=NULL;intx_events=NULL;
+    if(events!=1||!device_pending||mask||usb||iman!=2)stop("VM INTx source isolation");
+    mask=1;iman=3;
     __asm__ volatile("int %0"::"i"(VECTOR_INTX):"memory");
-    if(events!=1)stop("VM stale INTx");
+    if(events!=2||usb!=1||mask||iman)stop("VM simultaneous INTx");
+    volatile UINT32 *ap=speed_pages[0];
+    IntxSource **head=(IntxSource **)(ap+AP_INTX_HEAD/4);
+    UINT32 before=ap[AP_QUEUE_IRQ/4];
+    __atomic_store_n(head,&c,__ATOMIC_RELEASE);
+    mask=1;
+    if(!speed_ipi(ap[AP_ID/4],VECTOR_INTX))stop("VM INTx IPI");
+    UINT64 end=ticks()+hz;
+    while(ap[AP_QUEUE_IRQ/4]==before&&tick_before(ticks(),end))__asm__ volatile("pause");
+    if(remote!=1||worker_iman||events!=2||!mask||ap[AP_QUEUE_IRQ/4]==before)
+        stop("VM INTx owner wake");
+    __atomic_store_n(head,NULL,__ATOMIC_RELEASE);
+    intx_bsp=NULL;
+    __asm__ volatile("int %0"::"i"(VECTOR_INTX):"memory");
+    if(events!=2)stop("VM stale INTx");
     // Exercise OVMF's runtime boundary without writing a boot variable.
     EFI_TIME t;
     UINT8 order[128];UINT32 attr;

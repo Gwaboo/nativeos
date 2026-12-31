@@ -11,7 +11,6 @@ int quz_event(uint64_t end);
 int quz_continue(uint64_t end);
 int quz_route(void);
 int quz_enable_irq(void);
-void quz_rearm_pin(void);
 void quz_settle(unsigned us);
 void quz_kick(void);
 static const uint8_t snap[]={0xaa,0xaa,3,0,0,0};
