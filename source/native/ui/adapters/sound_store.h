@@ -14,7 +14,9 @@ static int sound_choice_valid(const SoundChoice *p,unsigned in){
     if(!p->kind)return eq((const uint8_t *)p,(const uint8_t *)&(SoundChoice){0},sizeof *p);
     if(p->level>100||p->muted>1||(in&&!p->muted)||p->bdf>65535||
        !p->controller||p->controller==~0u||!p->device||p->device==~0u)return 0;
+#ifndef USB_AUDIO_ONLY
     if(p->kind==SOUND_HDA)return p->port<15&&p->route&&p->route<HD_NODES;
+#endif
     if(p->kind!=SOUND_USB||!p->port||!(p->device&65535)||p->route>0xfffff)return 0;
     for(unsigned path=p->route;path;path>>=4)if(!(path&15))return 0;
     return 1;
@@ -31,12 +33,16 @@ static int sound_identify(unsigned in,const SoundPort *port,SoundChoice *p){
         p->kind=SOUND_USB;p->device=s->vid|(s->pid<<16);
         p->port=s->port;p->route=s->route;
     }else{
+#ifdef USB_AUDIO_ONLY
+        return 0;
+#else
         if(!hd.started||hd.fault||!hd.codec||port->route>=hd.codec->ports[in])return 0;
         const HDRoute *r=&hd.codec->routes[in][port->route];
         if(!r->count)return 0;
         dev=hd.dev;
         p->kind=SOUND_HDA;p->device=hd.codec->id;
         p->port=hd.codec->address;p->route=r->node[in?r->count-1:0];
+#endif
     }
     if(!dev)return 0;
     p->bdf=(dev->key>>8)&65535;p->controller=dev->id;

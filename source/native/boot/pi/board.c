@@ -115,16 +115,18 @@ static void inventory(const void *dt){
     device("Broadcom GENET",hw.genet,0x020000,hw.genet_irq,NULL);
     int node=-1;
     while((node=fdt_node_offset_by_compatible(dt,node,"brcm,bcm2711-pcie"))>=0){
-        int len;
-        const char *s=fdt_getprop(dt,node,"status",&len);
-        if(s&&len==9&&!memcmp(s,"disabled",9))continue;
-        pi_pcie(dt,node,reg_address(dt,node,0));
+        if(enabled_node(dt,node))pi_pcie(dt,node,reg_address(dt,node,0));
     }
 }
 #include "drivers/usb/dwc2.h"
 #include "drivers/ethernet/genet.h"
 #include "interrupts.h"
-#include "drivers/sd/sdhci.h"
+uintptr_t pi_sd_port(void){
+    if(hw.workspace!=1||!hw.sd||!hw.sd_irq||!hw.cpu||!hw.gic)return 0;
+    *(volatile uint8_t *)(hw.gic+0x800+hw.sd_irq)=1;
+    enable(hw.sd_irq);
+    return hw.sd;
+}
 const char *pi_power(int off){
     if(!hw.pm)return "Power controller unavailable";
     uintptr_t p=hw.pm;

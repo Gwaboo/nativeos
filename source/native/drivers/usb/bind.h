@@ -5,9 +5,7 @@ static int driver_bind_usb(XSlot *s,const UsbConfig *config,unsigned cfg){
     s->cls=f.cls;s->in=f.in;s->out=f.out;s->protocol=f.protocol;
     switch(s->cls){
     case USB_HID:return xhid(s,config,cfg);
-#ifndef NATIVE_NO_USB_AUDIO
     case USB_AUDIO:return ua_bind(s,config->audio,cfg);
-#endif
     case USB_STORAGE:return xstorage_bind(s,f,cfg);
     case USB_HUB:return xhub_bind(s,f,cfg);
     default:return 0;

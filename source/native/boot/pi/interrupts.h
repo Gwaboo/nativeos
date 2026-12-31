@@ -1,5 +1,5 @@
 // GICv2. Interrupts capture input, the foreground dispatches it to the UI.
-static volatile unsigned head,tail,sd_events;
+static volatile unsigned head,tail;
 static uint8_t serial_input[128];
 static void enable(unsigned id){
     if(id)write32(hw.gic+0x100+(id/32)*4,1u<<(id%32));
@@ -35,7 +35,7 @@ void pi_irq(void){
     else if(id==hw.sd_irq){
         uint32_t flags=read32(hw.sd+0x30);
         write32(hw.sd+0x30,flags);
-        sd_events|=flags;
+        pi_sd_irq(flags);
     }
     else if(id==hw.uart_irq){
         for(unsigned n=0;n<32&&!(read32(hw.uart+0x18)&16);n++){

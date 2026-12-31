@@ -84,8 +84,6 @@ with tempfile.TemporaryDirectory() as tmp:
                 try:screen()
                 finally:vm.terminate()
             shutil.copyfile(log,out/(mode+".log"))
-    if sd_target:
-        assert subprocess.check_output(["mtype","-i",f"{sd}@@{1<<20}","::cmdline.txt"]).strip()==b"native.workspace=sd"
-        subprocess.run(["mdir","-i",f"{sd}@@{65<<20}","::workspace"],check=True)
-    elif install:
-        subprocess.run([sys.executable,"-Bu","boot/pi/check.py","--usb",usb],check=True)
+    if install:
+        target=["--sd",sd] if sd_target else ["--usb",usb]
+        subprocess.run([sys.executable,"-Bu","boot/pi/check.py",*target],check=True)

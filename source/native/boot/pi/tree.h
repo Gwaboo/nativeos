@@ -44,6 +44,12 @@ static unsigned spi(const void *dt,int node){
     const fdt32_t *r=fdt_getprop(dt,node,"interrupts",&len);
     return r&&len>=12&&!r[0]&&fdt32_to_cpu(r[1])<988?32+fdt32_to_cpu(r[1]):0;
 }
+static int enabled_node(const void *dt,int node){
+    if(node<0)return 0;
+    int n;
+    const char *s=fdt_getprop(dt,node,"status",&n);
+    return !s||(n==5&&!memcmp(s,"okay",5))||(n==3&&!memcmp(s,"ok",3));
+}
 static int pi_discover(const void *dt,PiDevices *d){
     if(!dt||fdt_check_header(dt))return 0;
     if(fdt_node_check_compatible(dt,0,"raspberrypi,4-model-b")||
@@ -80,51 +86,43 @@ static int pi_discover(const void *dt,PiDevices *d){
     d->uart=reg_address(dt,u,0);d->uart_irq=spi(dt,u);
     d->mbox=reg_address(dt,fdt_node_offset_by_compatible(dt,-1,"brcm,bcm2835-mbox"),0);
     d->gic=reg_address(dt,g,0);d->cpu=reg_address(dt,g,1);
-    d->sd=reg_address(dt,sd,0);d->sd_irq=spi(dt,sd);
+    if(enabled_node(dt,sd)&&(!fdt_node_check_compatible(dt,sd,"brcm,bcm2711-emmc2")||
+       !fdt_node_check_compatible(dt,sd,"brcm,bcm2835-sdhci"))){
+        d->sd=reg_address(dt,sd,0);d->sd_irq=spi(dt,sd);
+    }
     d->pm=reg_address(dt,fdt_node_offset_by_compatible(dt,-1,"brcm,bcm2835-pm-wdt"),0);
     int thermal=fdt_node_offset_by_compatible(dt,-1,"brcm,bcm2711-thermal");
     int zone=fdt_path_offset(dt,"/thermal-zones/cpu-thermal"),size;
-    if(thermal>=0&&zone>=0){
-        const char *status=fdt_getprop(dt,thermal,"status",&size);
-        if(!status||(size==5&&!memcmp(status,"okay",5))){
-            const fdt32_t *coeff=fdt_getprop(dt,zone,"coefficients",&size);
-            if(coeff&&size==8){
-                d->avs=reg_address(dt,fdt_parent_offset(dt,thermal),0);
-                d->slope=fdt32_to_cpu(coeff[0]);d->offset=fdt32_to_cpu(coeff[1]);
-            }
+    if(enabled_node(dt,thermal)&&zone>=0){
+        const fdt32_t *coeff=fdt_getprop(dt,zone,"coefficients",&size);
+        if(coeff&&size==8){
+            d->avs=reg_address(dt,fdt_parent_offset(dt,thermal),0);
+            d->slope=fdt32_to_cpu(coeff[0]);d->offset=fdt32_to_cpu(coeff[1]);
         }
     }
     int nic=fdt_node_offset_by_compatible(dt,-1,"brcm,bcm2711-genet-v5");
-    if(nic>=0){
+    if(enabled_node(dt,nic)){
         int n;
-        const char *status=fdt_getprop(dt,nic,"status",&n);
-        if(!status||(n==5&&!memcmp(status,"okay",5))){
-            const fdt32_t *ref=fdt_getprop(dt,nic,"phy-handle",&n);
-            int phy=ref&&n==4?fdt_node_offset_by_phandle(dt,fdt32_to_cpu(*ref)):-1;
-            const fdt32_t *reg=phy>=0?fdt_getprop(dt,phy,"reg",&n):NULL;
-            d->phy=reg&&n==4?fdt32_to_cpu(*reg):32;
-            d->genet=reg_address(dt,nic,0);d->genet_irq=spi(dt,nic);
-            const void *mac=fdt_getprop(dt,nic,"local-mac-address",&n);
-            if(!mac)mac=fdt_getprop(dt,nic,"mac-address",&n);
-            if(mac&&n==6)memcpy(d->mac,mac,6);
-        }
+        const fdt32_t *ref=fdt_getprop(dt,nic,"phy-handle",&n);
+        int phy=ref&&n==4?fdt_node_offset_by_phandle(dt,fdt32_to_cpu(*ref)):-1;
+        const fdt32_t *reg=phy>=0?fdt_getprop(dt,phy,"reg",&n):NULL;
+        d->phy=reg&&n==4?fdt32_to_cpu(*reg):32;
+        d->genet=reg_address(dt,nic,0);d->genet_irq=spi(dt,nic);
+        const void *mac=fdt_getprop(dt,nic,"local-mac-address",&n);
+        if(!mac)mac=fdt_getprop(dt,nic,"mac-address",&n);
+        if(mac&&n==6)memcpy(d->mac,mac,6);
     }
     int usb=fdt_node_offset_by_compatible(dt,-1,"brcm,bcm2835-usb");
     if(usb<0)usb=fdt_node_offset_by_compatible(dt,-1,"brcm,bcm2708-usb");
-    if(usb>=0){
-        int n;
-        const char *status=fdt_getprop(dt,usb,"status",&n);
-        if(!status||(n==5&&!memcmp(status,"okay",5))){
-            d->usb=reg_address(dt,usb,0);d->usb_irq=spi(dt,usb);
-        }
+    if(enabled_node(dt,usb)){
+        d->usb=reg_address(dt,usb,0);d->usb_irq=spi(dt,usb);
     }
     int a=fdt_address_cells(dt,0),s=fdt_size_cells(dt,0),node,len;
     int cpus=fdt_path_offset(dt,"/cpus");
     if(cpus>=0)fdt_for_each_subnode(node,dt,cpus){
         const char *kind=fdt_getprop(dt,node,"device_type",&len);
         if(!kind||len!=4||memcmp(kind,"cpu",4))continue;
-        const char *status=fdt_getprop(dt,node,"status",&len);
-        if(!status||(len==5&&!memcmp(status,"okay",5)))d->cores++;
+        if(enabled_node(dt,node))d->cores++;
     }
     if(!d->cores)d->cores=1;
     if(a==2&&(s==1||s==2)){

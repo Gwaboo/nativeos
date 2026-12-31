@@ -24,8 +24,8 @@ void pi_keys(const unsigned char report[8]);
 void pi_pointer(int,int,int,int);
 void pi_network(unsigned phase,uint32_t ip,unsigned mbps);
 void pi_log(const char *);
-int pi_sd_start(void);
-int pi_blocks(int,uint32_t,unsigned,uint8_t *);
+uintptr_t pi_sd_port(void);
+void pi_sd_irq(uint32_t);
 typedef struct {
     uintptr_t cfg,mmio;
     unsigned irq,index;

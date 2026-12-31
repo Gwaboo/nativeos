@@ -32,6 +32,16 @@ int main(int argc,char **argv){
     d=(PiDevices){0};
     assert(pi_discover(blob,&d)&&d.workspace==2&&!memcmp(d.usb_id,"0123456789abcdef",16));
     puts("PASS explicit SD opt-in and ambiguous workspace options");
+    int sd=fdt_path_offset(blob,"mmc0");
+    assert(sd>=0);
+    assert(!fdt_setprop_string(blob,sd,"status","disabled"));
+    d=(PiDevices){0};
+    assert(pi_discover(blob,&d)&&!d.sd&&!d.sd_irq);
+    assert(!fdt_setprop_string(blob,sd,"status","okay"));
+    assert(!fdt_setprop_string(blob,sd,"compatible","unsupported,mmc"));
+    d=(PiDevices){0};
+    assert(pi_discover(blob,&d)&&!d.sd&&!d.sd_irq);
+    puts("PASS disabled and unsupported SD controllers skipped");
     assert(!pi_discover(NULL,&d));
     puts("PASS Pi 4 device tree, bus ranges, PHY and IRQs");
 }

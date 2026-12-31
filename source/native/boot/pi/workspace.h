@@ -52,7 +52,7 @@ static void lost_workspace(unsigned i){
     pi_log("USB workspace disconnected\n");
 }
 static void open_workspace(const PiBoard *board){
-    if(board->workspace==1&&pi_sd_start()){
+    if(board->workspace==1&&sd_start()){
         uint8_t b[512];
         persistent=1;
         if(raw_blocks(0,0,1,b)&&volume_matches(b)&&mount_data()){

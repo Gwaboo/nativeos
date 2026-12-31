@@ -218,16 +218,12 @@ static void ui_locks(unsigned locks){
         for(unsigned i=0;i<hc->used;i++)if(hc->slots_used[i]&&hc->slots_used[i]->ready)xled(hc->slots_used[i]);
     }
 }
-#ifndef NATIVE_NO_USB_AUDIO
 #include "audio.h"
-#endif
 static void xinput_event(XHost *hc,UINT64 ptr,unsigned slot,unsigned ep,unsigned result,unsigned left){
     if(!slot||slot>hc->used||(!ptr&&result!=14&&result!=15))return;
     XSlot *s=hc->slots_used[slot-1];
     if(!s||s->slot!=slot||s->retiring)return;
-#ifndef NATIVE_NO_USB_AUDIO
     if(s->audio){ua_event(s,ptr,ep,result,left);return;}
-#endif
     if(!ptr)return;
     if(ep==1){
         if(!s->led_pending||(ptr!=s->led_pending&&!xcontrol_fault(&s->ep0,ptr,result)))return;
@@ -383,9 +379,7 @@ static void xdetach(XHost *hc,unsigned index){
     int disabled=!id||(xstop_endpoint(s,&s->rx)&&xstop_endpoint(s,&s->tx)&&
                        xstop_endpoint(s,&s->ep0)&&xcmd(hc,10,id,0,NULL));
     usb_revision++;
-#ifndef NATIVE_NO_USB_AUDIO
     if(s->audio)ua_disconnect(s);
-#endif
     if(s->mouse){panel.pointer=panel.buttons=0;desktop_mouse(panel.mx,panel.my,0,0);}
     for(unsigned i=0;i<X_MOUNTS;i++)if(s==usb_disk[i]){
 #ifdef USB_WORKSPACE
@@ -401,9 +395,7 @@ static void xdetach(XHost *hc,unsigned index){
     }
     xslot_stop(s,1);
     if(id){hc->dcbaa[id]=0;fence();}
-#ifndef NATIVE_NO_USB_AUDIO
     if(s->audio)for(unsigned in=0;in<2;in++)pages_put((UINTN)s->audio->stream[in].pipe.dma);
-#endif
     pages_put((UINTN)s->input);
     pages_put((UINTN)s->data);pages_put((UINTN)s->ep0.p);
     pages_put((UINTN)s->rx.p);pages_put((UINTN)s->tx.p);

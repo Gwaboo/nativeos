@@ -1,10 +1,17 @@
 // One selection per direction. The old owner stops before a selection
 // changes. An input is never left open when the Sound page closes.
 #include "ui/adapters/sound_store.h"
-static int sound_stop(unsigned in){
-    if(!sound_active(in))return 1;
+static int sound_stream(unsigned in,int start){
     XSlot *usb=sound_usb(in);
-    return usb?ua_stream(usb,in,0):ha_stop(in);
+    if(usb)return ua_stream(usb,in,start);
+#ifdef USB_AUDIO_ONLY
+    return 0;
+#else
+    return start?ha_start(in):ha_stop(in);
+#endif
+}
+static int sound_stop(unsigned in){
+    return !sound_active(in)||sound_stream(in,0);
 }
 // Return true only for a successful change that should be persisted.
 static int sound_change(unsigned action,unsigned in,unsigned value){
@@ -12,7 +19,9 @@ static int sound_change(unsigned action,unsigned in,unsigned value){
         sound_stop(1);sound.channels[1].muted=1;return 0;
     }
     if(in>1)return 0;
+#ifndef USB_AUDIO_ONLY
     if(!hd.started&&hd.dev&&!hd.fault)ha_initialize();
+#endif
     if(sound_pending)sound_restore();
     SoundChannel *c=&sound.channels[in];
     if(!c->count)return 0;
@@ -30,8 +39,7 @@ static int sound_change(unsigned action,unsigned in,unsigned value){
     if(!c->muted&&c->level&&(in||action==SOUND_PREVIEW)){
         // Do not start DMA unless its completion can retire asynchronously.
         if(!task_prepare(&audio_task,IO_STACK_PAGES))goto failed;
-        XSlot *usb=sound_usb(in);
-        if(!(usb?ua_stream(usb,in,1):ha_start(in)))goto failed;
+        if(!sound_stream(in,1))goto failed;
     }
     return action==SOUND_SELECT||action==SOUND_VOLUME||(!in&&action==SOUND_MUTE);
 failed:
@@ -51,8 +59,10 @@ static void sound_action(unsigned action,unsigned in,unsigned value){
 static void audio_retire(void){
     io_lock(&audio_control);
     if(audio_closing)goto done;
+#ifndef USB_AUDIO_ONLY
     if(hd.stopping&1)ha_stop(0);
     if(hd.stopping&2)ha_stop(1);
+#endif
     for(unsigned in=0;in<2;in++){
         XSlot *s=sound_usb(in);
         if(!s||!sound_active(in)||s->retiring)continue;
@@ -70,8 +80,10 @@ done:
 }
 static UINT64 audio_delay(UINT64 now,UINT64 delay){
     if(audio_busy())return delay;
+#ifndef USB_AUDIO_ONLY
     if(hd.stopping)return 0;
     if(ha_active())delay=ha_delay(now,delay);
+#endif
     Engine turn={now,delay};
     for(unsigned in=0;in<2;in++){
         XSlot *s=sound_usb(in);
@@ -85,13 +97,20 @@ static UINT64 audio_delay(UINT64 now,UINT64 delay){
 static void audio_service(void){
     if(!(sound.playing||sound.listening)||audio_busy())return;
     UINT64 now=ticks();
+#ifndef USB_AUDIO_ONLY
     if(ha_active())ha_progress(now);
-    if(!audio_delay(now,1))task_start(&audio_task,&hd,audio_retire);
+    void *owner=&hd;
+#else
+    void *owner=&audio_control;
+#endif
+    if(!audio_delay(now,1))task_start(&audio_task,owner,audio_retire);
 }
 static void audio_quiesce(void){
     audio_closing=1;
     io_lock(&audio_control);
     for(unsigned in=0;in<2;in++)if(sound_usb(in))sound_stop(in);
+#ifndef USB_AUDIO_ONLY
     ha_quiesce();
+#endif
     io_unlock(&audio_control);
 }

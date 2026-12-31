@@ -49,13 +49,11 @@ static int ui_wifi_busy(void){return 0;}
 static void ui_wifi_stop(void){}
 static int ui_wifi_join(const char *name,const char *pass){(void)name;(void)pass;return 0;}
 static const char *ui_wifi_status(void){return "No supported radio";}
-static void sound_action(unsigned action,unsigned input,unsigned value){
-    (void)action;(void)input;(void)value;
-}
 static unsigned long long ui_ms(void){return pi_ms();}
 static const char *ui_power(int off){
     if(!ws_all_idle()||!usb_idle())return "Storage busy";
     if(!usb_flush_all())return "Storage flush failed";
+    audio_quiesce();
     usb_quiesce();
     return pi_power(off);
 }
@@ -83,7 +81,10 @@ void pi_pointer(int x,int y,int buttons,int wheel){
 void pi_key(unsigned key,unsigned mods){desktop_key(key,mods);}
 void device_turn(void){pi_events();}
 static uint8_t ram[LIVE_SECTORS*512] __attribute__((aligned(4096)));
+#include "drivers/sd/sdhci.h"
 #include "workspace.h"
+static const PiBoard *boot_board;
+static void start_storage(void){open_workspace(boot_board);}
 static unsigned refresh;
 static void sample_due(NativeTimer *timer,uint64_t late){
     uint64_t now=timer->due+late;
@@ -94,6 +95,7 @@ uint64_t pi_io_deadline(void){
     if(wake||ui_pending())return 0;
     uint64_t now=ticks();
     uint64_t delay=foreground_delay(now,remaining(now,INT64_MAX,keyboard.due));
+    delay=audio_delay(now,delay);
     return delay?now+delay:0;
 }
 static void start_ui(void){
@@ -118,8 +120,10 @@ void pi_desktop(const PiBoard *board){
         if(i)panel.job[i]=4;
     }
     panel.phase=NET_ABSENT;
+    sound.status="No USB audio device";
     pi_io_start();
-    open_workspace(board);
+    boot_board=board;
+    if(!task_start(&desktop_job,&desktop_job,start_storage))stop("Storage startup failed");
     static NativeTimer sample_timer={.fire=sample_due};
     uint64_t last=ticks(),idle=0;
     timer_set(last,last+hz,&sample_timer);
@@ -127,6 +131,7 @@ void pi_desktop(const PiBoard *board){
         wake=0;
         foreground_events();
         if(refresh&&ready_ui&&!desktop_job.run)foreground_sample(&last,&idle);
+        audio_service();
         foreground_io();
         pi_io_step();
         if(!ready_ui&&!desktop_job.run){

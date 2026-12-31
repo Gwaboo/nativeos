@@ -1,5 +1,5 @@
 """Exercise the shared desktop through a real ARM64 guest and its UART."""
-import json, os, shutil, socket, subprocess, sys, tempfile, threading, time
+import json, os, shutil, socket, subprocess, sys, tempfile, threading, time, wave
 from pathlib import Path
 from pi4 import guest, otg
 from PIL import Image, ImageChops
@@ -11,10 +11,13 @@ def run(tmp, card, expect, hid=None, extended=False, disk=None):
     opt=[] if not card else ["-drive",f"if=sd,format=raw,file={card}"]
     opt+=["-nic","user,id=lan,restrict=on" if extended else "none"]
     if extended:
+        audio=Path(tmp)/"usb.wav"
         stick=Path(tmp)/"usb.fat"
         subprocess.run(["mkfs.fat","-C","-F16",str(stick),"16384"],check=True,stdout=subprocess.DEVNULL)
         opt+=["-drive",f"if=none,file={stick},id=stick,format=raw,readonly=on",
               "-device","qemu-xhci,id=x,bus=pcie.1,msi=off,msix=off",
+              "-audiodev",f"wav,id=sound,path={audio},out.frequency=48000",
+              "-device","usb-audio,bus=x.0,audiodev=sound,id=headset",
               "-device","usb-kbd,id=k,bus=x.0","-device","usb-mouse,id=m,bus=x.0",
               "-device","usb-storage,drive=stick,bus=x.0"]
         if disk:
@@ -78,6 +81,7 @@ def run(tmp, card, expect, hid=None, extended=False, disk=None):
                 with Image.open(path) as im:return im.convert("RGB")
             if extended:
                 wait_for("xHCI online")
+                wait_for("USB audio ready")
                 wait_for("USB storage mounted")
                 print("PASS read-only xHCI FAT volume mounted")
                 wait_for("USB mouse ready")
@@ -101,6 +105,10 @@ def run(tmp, card, expect, hid=None, extended=False, disk=None):
                 w,h=desktop.size
                 assert ImageChops.difference(desktop,mouse).crop((w//2-10,h//2-10,w//2+130,h//2+80)).getbbox()
                 print("PASS xHCI pointer")
+                send(["f5"]+["down"]*6+["spc"])
+                snap("audio")
+                q("device_del",id="headset")
+                send(["esc"])
             if hid=="mouse":
                 q("human-monitor-command",**{"command-line":"mouse_move 60 20"})
                 mouse=snap("mouse")
@@ -123,21 +131,27 @@ def run(tmp, card, expect, hid=None, extended=False, disk=None):
                 vm.kill()
                 vm.wait()
             uart.close()
+    if extended:
+        with wave.open(str(audio)) as wav:
+            assert wav.getframerate()==48000 and wav.getnchannels()==2
+            assert any(wav.readframes(wav.getnframes())),"No USB audio samples"
+        print("PASS USB audio playback at 48 kHz")
 with tempfile.TemporaryDirectory() as tmp:
     # Boot from the actual FAT partition in either product. Firmware is
     # outside the emulator, so pass its command line and DT explicitly.
     usb=len(sys.argv)>1 and sys.argv[1]=="--usb"
-    live=len(sys.argv)>1 and not usb
-    source=Path(sys.argv[1]).resolve() if live else out/"NativeOS-Pi4.img"
-    if usb:source=Path(sys.argv[2]).resolve()
+    installed=usb or (len(sys.argv)>1 and sys.argv[1]=="--sd")
+    live=len(sys.argv)>1 and not installed
+    source=Path(sys.argv[-1]).resolve() if len(sys.argv)>1 else out/"NativeOS-Pi4.img"
     cmd=guest(source,tmp,live,usb)
-    if usb:
+    if installed:
         disk=Path(tmp)/"system.img"
         shutil.copyfile(source,disk)
-        run(tmp,None,"USB workspace ready","kbd",True,disk)
+        if usb:run(tmp,None,"USB workspace ready","kbd",True,disk)
+        else:run(tmp,disk,"SD workspace ready","kbd",True)
         text=subprocess.check_output(["mtype","-i",f"{disk}@@{65<<20}","::workspace/Documents/Untitled.txt"])
         assert text==b"hello",text
-        print("PASS USB workspace file saved without an SD card")
+        print("PASS installed workspace saved with only the target attached")
         sys.exit(0)
     extended=os.getenv("PI_TEST_EXTENDED")=="1"
     if live:

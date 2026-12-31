@@ -20,6 +20,7 @@ def guest(source, tmp, live=True, usb=False):
         raise ValueError("Unexpected NativeOS workspace mode")
     # The emulator wires its card to the original SDHCI, not EMMC2.
     subprocess.run(["fdtput","-t","s",tree,"/aliases","mmc0","/soc/mmc@7e300000"],check=True)
+    subprocess.run(["fdtput","-t","s",tree,"/soc/mmc@7e300000","status","okay"],check=True)
     return ["qemu-system-aarch64","-M","raspi4b","-kernel",Path(tmp)/"kernel8.img",
             "-dtb",tree,"-append",cmdline,"-no-reboot"]
 

@@ -1,85 +1,80 @@
-// SDHCI, one owner and one outstanding sector. The controller signals
-// command, FIFO and transfer completion through the same GIC line.
-static void sd_sleep(uint64_t until){
-    __asm__ volatile("msr cntp_cval_el0,%0; msr cntp_ctl_el0,%1; isb; wfi"
-        ::"r"(until),"r"(1UL):"memory");
+// One outstanding command. The interrupt can report FIFO and transfer
+// completion together, so retain all flags until the next command.
+static uintptr_t sd;
+static volatile uint32_t sd_events;
+void pi_sd_irq(uint32_t flags){
+    sd_events|=flags;
+    wake=1;
 }
-static void delay_us(unsigned us){
-    uint64_t end=counter()+us*hz/1000000;
-    while(counter()<end)sd_sleep(end);
+static int sd_result(void *ctx){
+    unsigned flags=sd_events;
+    if(flags&0xffff8000u)return IO_FAILED;
+    return (flags&*(unsigned *)ctx)?IO_DONE:IO_PENDING;
 }
 static int sd_wait(unsigned mask){
-    uint64_t end=counter()+hz/2;
-    for(;;){
-        __asm__ volatile("msr daifset,#2":::"memory");
-        unsigned flags=sd_events;
-        int done=(flags&(mask|0xffff8000u))||counter()>=end;
-        if(done)sd_events&=~mask;
-        else sd_sleep(end);
-        __asm__ volatile("msr daifclr,#2; isb":::"memory");
-        if(done)return !(flags&0xffff8000u)&&(flags&mask);
-    }
+    int rc=sd_result(&mask);
+    if(!rc)rc=park_probe(sd_result,&mask,&sd,ticks()+hz/2,hz/2);
+    return rc==IO_DONE;
 }
+static inline uint32_t sd_get(unsigned off){return *(volatile uint32_t *)(sd+off);}
+static inline void sd_set(unsigned off,uint32_t v){*(volatile uint32_t *)(sd+off)=v;}
 enum { R1=26,R1B=27,R2=9,R3=2,DATA=32 };
 static int command(unsigned cmd,unsigned arg,unsigned response){
-    if(read32(hw.sd+0x24)&1)return 0;
+    if(sd_get(0x24)&1)return 0;
     sd_events=0;
-    write32(hw.sd+8,arg);
-    write32(hw.sd+12,(cmd<<24)|(response<<16)|(cmd==17?16:0));
+    sd_set(8,arg);
+    sd_set(12,(cmd<<24)|(response<<16)|(cmd==17?16:0));
     if(!sd_wait(1))return 0;
     return response!=R1B||sd_wait(2);
 }
 static int sd_clock(unsigned div){
     unsigned clk=(14u<<16)|((div&255)<<8)|((div&768)>>2)|1;
-    write32(hw.sd+0x2c,clk);
-    delay_us(2000);
-    if(!(read32(hw.sd+0x2c)&2))return 0;
-    write32(hw.sd+0x2c,clk|4);
-    delay_us(1000);
+    sd_set(0x2c,clk);
+    io_delay(ticks_ms(2));
+    if(!(sd_get(0x2c)&2))return 0;
+    sd_set(0x2c,clk|4);
+    io_delay(ticks_ms(1));
     return 1;
 }
 static unsigned block_shift;
 static int sd_start(void){
-    uintptr_t p=hw.sd;
-    if(!p||!hw.sd_irq||!hw.cpu||!hw.gic||!(read32(p+0x24)&(1<<16)))return 0;
-    write32(p+0x2c,1<<24);
-    delay_us(5000);
-    if(read32(p+0x2c)&(1<<24))return 0;
-    write32(p+0x28,0xf00);
-    unsigned mhz=(read32(p+0x40)>>8)&255;
+    sd=pi_sd_port();
+    if(!sd||!(sd_get(0x24)&(1<<16)))return 0;
+    sd_set(0x2c,1<<24);
+    io_delay(ticks_ms(5));
+    if(sd_get(0x2c)&(1<<24))return 0;
+    sd_set(0x28,0xf00);
+    unsigned mhz=(sd_get(0x40)>>8)&255;
     if(!mhz)mhz=200;
     if(!sd_clock((mhz*5+3)/4))return 0;
-    *(volatile uint8_t *)(hw.gic+0x800+hw.sd_irq)=1;
-    enable(hw.sd_irq);
-    write32(p+0x30,~0u);
-    write32(p+0x34,0x03ff0033);
-    write32(p+0x38,0x03ff0033);
-    if(!command(0,0,0)||!command(8,0x1aa,R1)||(read32(p+16)&4095)!=0x1aa)return 0;
-    uint64_t end=counter()+hz;
+    sd_set(0x30,~0u);
+    sd_set(0x34,0x03ff0033);
+    sd_set(0x38,0x03ff0033);
+    if(!command(0,0,0)||!command(8,0x1aa,R1)||(sd_get(16)&4095)!=0x1aa)return 0;
+    uint64_t end=ticks()+hz;
     do{
         if(!command(55,0,R1)||!command(41,0x40ff8000,R3))return 0;
-        if(read32(p+16)&0x80000000)break;
-        if(counter()>=end)return 0;
-        delay_us(10000);
+        if(sd_get(16)&0x80000000)break;
+        if(ticks()>=end)return 0;
+        io_delay(ticks_ms(10));
     }while(1);
-    block_shift=read32(p+16)&0x40000000?0:9;
+    block_shift=sd_get(16)&0x40000000?0:9;
     if(!command(2,0,R2)||!command(3,0,R1))return 0;
-    uint32_t rca=read32(p+16)&0xffff0000;
+    uint32_t rca=sd_get(16)&0xffff0000;
     return rca&&command(7,rca,R1B)&&(!block_shift||command(16,512,R1))&&sd_clock((mhz+49)/50);
 }
 static int sector(int wr,uint32_t lba,uint8_t *buf){
-    if(read32(hw.sd+0x24)&3)return 0;
-    write32(hw.sd+4,512|(1u<<16));
+    if(sd_get(0x24)&3)return 0;
+    sd_set(4,512|(1u<<16));
     if(!command(wr?24:17,lba<<block_shift,R1|DATA)||!sd_wait(wr?16:32))return 0;
     for(int i=0;i<512;i+=4){
         uint32_t data;
-        if(wr){memcpy(&data,buf+i,4);write32(hw.sd+32,data);}
-        else{data=read32(hw.sd+32);memcpy(buf+i,&data,4);}
+        if(wr){memcpy(&data,buf+i,4);sd_set(32,data);}
+        else{data=sd_get(32);memcpy(buf+i,&data,4);}
     }
     return sd_wait(2);
 }
-int pi_sd_start(void){return hw.workspace==1&&sd_start();}
-int pi_blocks(int wr,uint32_t first,unsigned count,uint8_t *p){
+static int pi_blocks(int wr,uint32_t first,unsigned count,uint8_t *p){
     for(unsigned i=0;i<count;i++)if(!sector(wr,first+i,p+512*i))return 0;
     return 1;
 }

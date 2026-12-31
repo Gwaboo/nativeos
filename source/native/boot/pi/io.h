@@ -54,9 +54,12 @@ void pi_xirq(void){
     if(iman&&(*iman&1)){*iman=3;usb_irqs++;wake=1;}
 }
 #define usb_log pi_log
-#define NATIVE_NO_USB_AUDIO
+#define USB_AUDIO_ONLY
+#include "drivers/audio/session.h"
 #include "drivers/usb/xhci.h"
 #include "drivers/usb/bind.h"
+static void save_sound(void){} // Session preferences, like i686.
+#include "drivers/audio/router.h"
 
 static void pi_io_start(void){
     if(!pages_add(IO_BASE,IO_PAGES)||!task_prepare(&desktop_job,32))stop("No desktop stack");
