@@ -44,7 +44,7 @@ static int local_key(int k,int mods){
         if(k==HID_DOWN)return browser.sel+1<browser.count||!browser.more;
         return k==HID_HOME||k==HID_END||k==HID_ESC;
     }
-    return id==APP_MONITOR;
+    return id==APP_MONITOR&&!enter&&k!=HID_DELETE&&k!=HID_KP_DOT;
 }
 static int local_mouse(UiInput e){
     int edge=e.buttons&~desk.buttons,x=e.x,y=e.y;
@@ -69,7 +69,7 @@ static int local_mouse(UiInput e){
         if(y<b.y+TITLE_H)return id!=APP_SETTINGS||x<b.x+b.w-44;
         if(edge&2)return 1;
         if(y<b.y+APP_TOP&&!app_modal(id))return 1;
-        return id==APP_MONITOR||id==APP_CONSOLE||(id==APP_NOTEPAD&&!pad.prompt);
+        return id==APP_CONSOLE||(id==APP_NOTEPAD&&!pad.prompt);
     }
     if(edge&2)return 1;
     int i=icon_at(primary,x,y);

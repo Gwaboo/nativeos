@@ -31,6 +31,8 @@ static void stop(const char *why){
 }
 static void fence(void){__asm__ volatile("mfence":::"memory");}
 #include "core/memory/pages.h"
+#define LIFE_NOW() ticks()
+#include "core/lifecycle.h"
 #include "core/task.h"
 static void save_frequency(unsigned target);
 #include "core/cpu/telemetry.h"
@@ -155,6 +157,12 @@ static void run(void){
     vm_check();
 #endif
     live_frames=1;
-    network_loop();
+    WiredService net={0};
+    wired_start(&net);
+    for(;;){
+        engine_dispatch();
+        UINT64 deadline=wired_step(&net);
+        engine_wait(deadline,nic_key&&!net.starting);
+    }
 }
 #include "boot/entry.h"

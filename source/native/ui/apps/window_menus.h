@@ -30,14 +30,14 @@ static const MenuEntry system_view[]={
     {"System","F6",GO_SETTINGS+SEC_SYSTEM},{"Display","",GO_SETTINGS+SEC_DISPLAY},
     {"Network","",GO_SETTINGS+SEC_NETWORK},{"Storage","",GO_SETTINGS+SEC_STORAGE},
     {"Processor","",GO_SETTINGS+SEC_CPU},{"USB","",GO_SETTINGS+SEC_USB},{"Mouse","",GO_SETTINGS+SEC_MOUSE},
-    {"Device Manager","",GO_SETTINGS+SEC_DEVICES},{"Monitor","F4",APP_MONITOR}
+    {"Device Manager","",GO_SETTINGS+SEC_DEVICES},{"Task Manager","F4",APP_MONITOR}
 };
 static const MenuEntry console_edit[]={
     {"Copy","Ctrl+C",ACT_CTRL+HID_C},{"Paste","Ctrl+V",ACT_CTRL+HID_V},
     {"Select All","Ctrl+A",ACT_CTRL+HID_A},{"Clear","Ctrl+L",ACT_CTRL+HID_L}
 };
 static const MenuEntry app_view[]={
-    {"Home","F2",GO_HOME},{"Computer","F8",GO_COMPUTER},{"Monitor","F4",APP_MONITOR},
+    {"Home","F2",GO_HOME},{"Computer","F8",GO_COMPUTER},{"Task Manager","F4",APP_MONITOR},
     {"Settings","F5",APP_SETTINGS},{"Notepad","F7",APP_NOTEPAD}
 };
 #define FILE_GROUP(a) MENU_GROUP("File",HID_F,49,a)

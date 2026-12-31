@@ -6,6 +6,7 @@ static void desktop_tick(void);
 static void ui_metrics(void);
 static void desktop_start(void);
 static int desktop_charts(void);
+static void task_sample(uint64_t now);
 static void refresh_devices(void);
 static uint64_t chart_time,wait_ticks,busy_prev[CPU_LIMIT];
 static unsigned refresh_status;
@@ -32,7 +33,10 @@ static void sample_load(NativeTimer *timer,uint64_t late){
     panel.ram[HISTORY-1]=ram_in_use();panel.ram_free=available;
     if(panel.points<HISTORY)panel.points++;
     wait_ticks=0;
-    if(desktop_charts())paint_charts=1;
+    if(desktop_charts()){
+        task_sample(now);
+        paint_charts=1;
+    }
 }
 static void ui_update(void){
     cpu_monitor_sample(&panel.mhz,&panel.temperature);

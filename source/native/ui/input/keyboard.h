@@ -22,6 +22,9 @@ static int key_event(int key,int mods){
         if(!key)return 0;
     }
     if((mods&KEY_REPEAT)&&desk.menu&&key!=HID_DOWN&&key!=HID_UP)return 0;
+    if(key==HID_ESC&&(mods&MOD_CTRL)&&(mods&MOD_SHIFT)){
+        task_view.page=TM_PROCESSES;nav_open(APP_MONITOR);return 1;
+    }
     if(key==HID_LEFT_GUI||key==HID_RIGHT_GUI||key==HID_MENU||((mods&MOD_CTRL)&&key==HID_ESC)){
         if(desk.menu==MENU_START)desk.menu=0;
         else popup(MENU_START,7,task_y,0);

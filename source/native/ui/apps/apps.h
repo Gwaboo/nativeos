@@ -13,8 +13,8 @@ static const WindowView apps[APPS]={
         .scroll=console_scroll,.close=terminal_close
     },
     [APP_MONITOR]={
-        .name="Monitor",.color=0x43ddba,.initial={838,386,772,496},
-        .menus=&system_menus,.body=draw_monitor,.scroll=monitor_scroll,.key=monitor_key
+        .name="Task Manager",.color=0x43ddba,.initial={-1,-1,996,552},
+        .menus=&system_menus,.body=draw_monitor,.scroll=monitor_scroll,.key=monitor_key,.click=monitor_click
     },
     [APP_SETTINGS]={
         .name="Settings",.color=0xb8a0ff,.initial={150,75,884,526},

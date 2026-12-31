@@ -22,6 +22,7 @@ static void scroll_checks(void){
     s=app_scroll(APP_FILES);assert(!s.limit&&!browser.offset);
     assert(!scroll_press(s,APP_FILES,s.track.x,s.track.y));
     browser.mode=FILE_REMOVE;assert(!app_scroll(APP_FILES).position);
+    task_view.page=TM_PERFORMANCE;
     assert(!app_scroll(APP_MONITOR).limit);
     desk.windows[APP_MONITOR].b=apps[APP_MONITOR].initial;
     fixture_cpus.count=32;

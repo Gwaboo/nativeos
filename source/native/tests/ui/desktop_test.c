@@ -242,6 +242,12 @@ int main(int argc,char **argv){
     for(int i=0;i<FILE_LINES;i++)memset(browser.preview[i],'i',72),browser.preview[i][72]=0;
     browser.lines=FILE_LINES;browser.mode=FILE_VIEW;desktop_draw();assert(panel_valid);
     select_section(SEC_ABOUT);desktop_draw();
+    for(int i=0;i<TM_PAGES;i++){
+        task_view.page=i;desktop_draw();
+        printf("Task page %d, %u commands\n",i,recording->used);
+        assert(panel_valid);
+    }
+    task_view.page=TM_PERFORMANCE;desktop_draw();
     printf("About stress %u commands, %u rows, %u visible\n",recording->used,about.count,app_scroll(APP_SETTINGS).rows);
     assert(panel_valid);
     for(int at=0;at<=app_scroll(APP_SETTINGS).limit;at++){

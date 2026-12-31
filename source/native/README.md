@@ -235,7 +235,18 @@ The [HID parser](drivers/usb/hid.h) reads at most 2,048 descriptor bytes at conn
 
 Files reads 16 entries per page, releases handles after each operation and refuses changes during an SFTP transfer. Text preview reads up to 3,456 bytes or 48 lines. Navigation keeps eight history entries. The local console has 96 lines of scrollback. Use SSH for administration and SFTP for uploads.
 
-The [renderer](../display/README.md) records layers shared by every desktop view. System shares the Settings layout. Monitor draws memory and CPU history using one chart routine. The desktop can suppress chart painting while no chart is visible. Network, hardware and clock updates keep running independently of which window has focus.
+The [renderer](../display/README.md) records layers shared by every desktop view. System shares the Settings layout. Task Manager uses the existing CPU and RAM history. Network, hardware and clock updates keep running independently of which window has focus.
+
+#### Task Manager
+
+Each open application window has a [lifecycle record](core/lifecycle.h). Minimising preserves its PID. Closing and relaunching assigns a new PID. Applications cooperate in a shared address space. End task asks an application to close and cannot interrupt a stuck callback.
+
+* **Processes** measures input, window body and app callbacks on core 0. Nested calls charge the innermost owner. Time parked on the I/O stack is excluded. CPU is the fraction of one core spent in those callbacks during the latest sample. Interrupts can contribute to elapsed time. Properties shows the call count and cumulative TSC ticks. Data counts selected static structures, which remain allocated after close. Shared buffers and untracked allocations are excluded.
+* **Performance** shows each core and memory history. The sidebar CPU figure averages the logical CPUs. Memory shows system-wide use.
+* **Services** shows Ethernet, SSH/SFTP, wireless, audio and driver management. On a provisioned machine you can stop and start the SSH listener between clients while the web service is idle. The choice lasts until reboot. The transport restarts on the existing lease.
+* **Drivers** reads PCI and USB bindings from the Device Manager inventory. **Events** shows cumulative input, network, timer, display and interrupt counters.
+
+Use Left and Right to change views. In Processes, Up and Down select a row, Space toggles Properties, Enter focuses the app and Delete requests close.
 
 [Pointer transfers](drivers/usb/pointer.h) reuse one existing DMA page. At intervals of 1 ms or faster the controller can keep up to eight buffers posted within 1,024 bytes. A second HID interface needs one additional 4 KiB transfer ring. The keyboard, LED and pointer buffers do not overlap. Device Manager and `usb` report the scheduled interval and average accepted reports per second. The latter can fall to zero at rest. The [ring fixture](tests/usb/mouse_ring_test.c) simulates completions and time, so use a moving physical mouse to measure sustained throughput.
 
@@ -245,7 +256,7 @@ The [renderer](../display/README.md) records layers shared by every desktop view
 | --- | --- |
 | App IDs, launch order, shortcuts and action IDs | [App catalog](ui/apps/catalog.h) |
 | App names, colors, initial bounds and event handlers | [Window registrations](ui/apps/apps.h) |
-| Application views | [Files](ui/apps/files), [Notepad](ui/apps/notepad), [Console](ui/apps/console), [Monitor](ui/apps/monitor), [Settings](ui/apps/settings) |
+| Application views | [Files](ui/apps/files), [Notepad](ui/apps/notepad), [Console](ui/apps/console), [Task Manager](ui/apps/monitor), [Settings](ui/apps/settings) |
 | Activation, stacking, minimize, maximize and close | [Windows](ui/windows) |
 | Reusable bounds, painting and text fields | [Controls](ui/controls) |
 | Desktop, taskbar, menus and frame submission | [Shell](ui/desktop) |

@@ -1,5 +1,5 @@
-// Allocate on the first usable lease, after firmware handoff. A machine
-// has one fixed provisioning mode for the whole boot. Keep the private
+// Allocate on the first usable lease, after firmware handoff. A keyed session
+// may reuse its larger stack for web-only service. Keep the private
 // stack across reconnects, outside the allocator's reusable page pool.
 #pragma once
 #include "../core/host.h"
@@ -14,7 +14,7 @@ static void network_session(uint32_t ip,const uint8_t *keys,const void *seed){
         pages=required;
         base=native_pages(pages);
         if(!base)return;
-    }else if(required!=pages)lab_fault();
+    }else if(required>pages)lab_fault();
     *base=IO_GUARD;
     on_stack(ip,keys,seed,base+pages*(4096/sizeof *base));
     if(*base!=IO_GUARD)lab_fault();

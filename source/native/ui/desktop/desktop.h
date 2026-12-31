@@ -16,6 +16,28 @@ extern int portable_live(void);
 #endif
 #include "../adapters/displays.h"
 #include "state.h"
+#ifndef LIFE_NOW
+#define LIFE_NOW() ui_ms()
+#include "core/lifecycle.h"
+#endif
+static Activity tasks[APPS+1]; // Last slot owns the desktop compositor and input.
+// Reuse the foreground load sample. No additional deadlines or IRQ work.
+#ifdef NATIVE_OUTPUT
+static void task_sample(uint64_t now){
+    static uint64_t previous;
+    uint64_t span=now-previous;
+    if(!span)return;
+    for(int i=0;i<=APPS;i++)if(tasks[i].pid){
+        if(previous&&span<=hz)life_sample(tasks+i,span);
+        else{tasks[i].previous=tasks[i].ticks;tasks[i].percent100=0;}
+    }
+    previous=now;
+}
+#endif
+static void app_closed(int id){
+    desk.windows[id].visible=0;
+    tasks[id].pid=0;
+}
 #include "../../apps/sandbox.h"
 #ifdef NATIVE_ELAPSED_PINS_H
 #include "../../apps/elapsed.h"
@@ -48,10 +70,10 @@ static int body_pause(int next){
 #include "../apps/notepad/menus.h"
 #include "../apps/console/console.h"
 #include "../adapters/inventory.h"
-#include "../apps/monitor/monitor.h"
 #include "../apps/settings/about.h"
 #include "../apps/settings/displays.h"
 #include "../apps/settings/devices.h"
+#include "../apps/monitor/monitor.h"
 #include "../apps/settings/actions.h"
 #include "../apps/settings/view.h"
 #include "../apps/window_menus.h"

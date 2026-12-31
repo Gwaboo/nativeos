@@ -1,46 +1,51 @@
 #include "lease.h"
-// Start the PHY and let it settle while USB, charts and counters run.
-// Preserve the controller's reset sequence even when no cable is present.
-static void rtl_start(void){
-    UINT16 cmd=nic_prepare();
-    UINT64 settled=ticks()+ticks_ms(750),limit=settled+5*hz;
-    while(ticks()<limit){
-        engine_dispatch();
-        UINT64 t=ticks();
-        if(t>=settled){
-            if(link_mbps())break;
-            ui_network(NET_LINK,0);
-        }
-        engine_wait(t<settled?settled:limit,0);
+// The PHY can settle while the engine services the desktop. Neither
+// the disconnected case nor a late DHCP reply owns a private idle loop.
+typedef struct { UINT64 settled; UINT16 command; int starting; } WiredService;
+static void wired_start(WiredService *s){
+    if(!nic_key){ui_network(NET_ABSENT,0);return;}
+    if(!virt.common){
+        s->command=nic_prepare();
+        s->settled=ticks()+ticks_ms(750);
+        s->starting=1;
     }
-    nic_enable(cmd);
-    ether_events();
-}
-static void network_loop(void) __attribute__((noreturn));
-static void network_loop(void){
-    if(!nic_key){
-        ui_network(NET_ABSENT,0);
-        for(;;){engine_dispatch();engine_wait(0,0);}
-    }
-    if(!virt.common)rtl_start();
     forget_lease();
-    for(;;){
-        engine_dispatch();
-        int changed=link_changed();
-        unsigned speed=link_mbps();
-        if(!speed||changed)forget_lease();
-        UINT8 *packet;
-        UINTN n=receive(&packet);
-        if(speed)dhcp_step(ticks(),packet,n);
-        if(n)release_rx();
-        if(wired.phase==NET_ONLINE){
-            acks++;
-            online_loop();
-            forget_lease();
-            ui_network(NET_LINK,0);
-            continue;
+}
+static UINT64 wired_step(WiredService *s){
+    if(!nic_key)return 0;
+    if(s->starting){
+        UINT64 now=ticks(),limit=s->settled+5*hz;
+        if(tick_before(now,s->settled))return s->settled;
+        if(tick_before(now,limit)&&!link_mbps()){
+            ui_network(NET_LINK,0);return limit;
         }
-        ui_network(wired.phase,speed);
-        if(!n)engine_wait(wired.deadline,1);
+        nic_enable(s->command);
+        ether_events();
+        s->starting=0;
     }
+    if(wired.phase==NET_ONLINE){
+        // Before boot finishes, or without TCP, still answer ARP and ping.
+        if(!boot_loading&&!power_active&&!transport_tried)online_transport();
+        else lab_read(NULL);
+        if(session_ended){
+            online_end();
+            if(session_ended){forget_lease();ui_network(NET_LINK,0);}
+            return ticks();
+        }
+        return lease_due;
+    }
+    int changed=link_changed();
+    unsigned speed=link_mbps();
+    if(!speed||changed)forget_lease();
+    UINT8 *packet;
+    UINTN n=receive(&packet);
+    if(speed)dhcp_step(ticks(),packet,n);
+    if(n)release_rx();
+    if(wired.phase==NET_ONLINE){
+        acks++;
+        online_start();
+        return ticks();
+    }
+    ui_network(wired.phase,speed);
+    return n?ticks():wired.deadline;
 }

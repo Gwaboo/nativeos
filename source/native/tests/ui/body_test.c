@@ -41,6 +41,12 @@ int main(void){
     panel.points=HISTORY;panel.ram[0]=1000;
     check_body(APP_ELAPSED,1);check_body(APP_ELAPSED2,1);check_body(APP_STORE,3);
     check_body(APP_SANDBOX,4);
+    nav_open(APP_MONITOR);
+    for(int i=0;i<TM_PAGES;i++){
+        task_view.page=i;
+        check_body(APP_MONITOR,4);
+    }
+    task_view.page=TM_PERFORMANCE;
     check_body(APP_MONITOR,5);
     for(int i=0;i<100;i++)terminal_line("Console history");
     check_body(APP_CONSOLE,10);

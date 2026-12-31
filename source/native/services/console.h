@@ -53,7 +53,6 @@ void lab_transport(TransportStep fn,void *arg){
     transport_step=fn;transport_arg=arg;transport_due=0;
 }
 int lab_read(const UINT8 **dst){
-    if(!dst)engine_dispatch();
     if(session_ended)return -1;
     UINT64 now=ticks();
     if(quiet_until&&ether_quiet(now))return 0;
@@ -90,29 +89,49 @@ void lab_send(UINTN n){
     if(tcp_output(ring->out[wr],n)||(web_state==WEB_ACTIVE&&web_output(ring->out[wr],n)))send(n+14);
 }
 #include "session_stack.h"
-static void online_loop(void){
-    UINT64 seed[4]={0};
+// Change the listener only between clients. The transport unwinds on its
+// own stack before the next turn starts it with the same lease and routes.
+enum { SESSION_RECONFIGURE=2 };
+static int ssh_paused,transport_tried;
+static int ssh_available(void){
+    // A keyed boot reserves its full stack before web-only reuse is allowed.
+    return (ssh_paused||(web_online&&panel.ssh==1))&&provisioned&&
+           !boot_loading&&!power_active&&!remote_job.run&&
+           !established[0].port&&!established[1].port&&panel.ssh!=2&&
+           web_state==WEB_IDLE&&!session_ended&&panel.phase==NET_ONLINE;
+}
+static void ssh_toggle(void){
+    if(!ssh_available())return;
+    ssh_paused=!ssh_paused;
+    if(web_online)session_ended=SESSION_RECONFIGURE;
+    else transport_tried=0;
+}
+static void online_start(void){
     lease_due=renewal_tick(ticks(),wired.lease);
-    session_ended=0;
+    session_ended=transport_tried=0;
     ui_network(NET_ONLINE,link_mbps());
-    // A fast DHCP server can reply before disk validation and worker
-    // startup finish. Continue servicing packets until commands are safe.
-    while(boot_loading&&lab_read(NULL)>=0)lab_wait(200000);
-    if(!session_ended&&!power_active&&new_seed(seed)){
+}
+static void online_transport(void){
+    UINT64 seed[4]={0};
+    transport_tried=1;
+    if(new_seed(seed)){
         web_online=1;
-        network_session(wired.addr,provisioned?console_keys:NULL,seed);
+        network_session(wired.addr,provisioned&&!ssh_paused?console_keys:NULL,seed);
         web_online=0;
         if(web_state==WEB_PENDING||web_state==WEB_ACTIVE)lab_web_finish(3);
         for(int i=0;i<4;i++)((volatile UINT64 *)seed)[i]=0;
     }
     if(tx_blocked)tx_resume();
-    if(!session_ended){
-        panel.ssh=-1;desktop_draw();
-        while(lab_read(NULL)>=0)lab_wait(200000);
-    }
-    quiet_until=phy_due=lease_due=0;
+    if(!session_ended){panel.ssh=-1;paint_charts=1;}
+}
+static void online_end(void){
     timer_cancel(&command_wake);
-    lab_listen(); // Forget the return hop, including on a lost link.
+    lab_listen();
     extern void ws_remote_end(void);
     ws_remote_end();
+    quiet_until=phy_due=0;
+    panel.ssh=panel.identify=0;
+    paint_charts=1;
+    if(session_ended==SESSION_RECONFIGURE)session_ended=transport_tried=0;
+    else lease_due=0;
 }

@@ -10,7 +10,9 @@ NativeOS is a bare-metal desktop for x86-64 PCs. UEFI loads NativeOS, which draw
 
 ## Desktop
 
-Press the Windows key to open Start. Browse drives in **Computer**, manage files in **Files**, edit text in **Notepad** or watch CPU and memory activity in **Monitor**. Open **Console** and type `help` for commands.
+Press the Windows key to open Start. Browse drives in **Computer**, manage files in **Files**, edit text in **Notepad** or open **Console** and type `help` for commands.
+
+Press **Ctrl+Shift+Esc** to open Task Manager on Processes. **F4** and the Monitor icon reopen the last view. Use the arrow keys to switch views or select an app. **Enter** brings it forward. **Delete** requests a normal close, including any prompt to save your work.
 
 The [event engine](source/native/core/ENGINE.md) runs the desktop and device events on core 0. You choose which worker cores run additional jobs. One-shot timers use TSC deadlines in ticks; relative delays can be specified in ticks, nanoseconds, microseconds, milliseconds or seconds.
 

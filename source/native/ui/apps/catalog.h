@@ -19,7 +19,7 @@ typedef struct {char text[20],hint[14];uint16_t command;} MenuEntry;
 typedef struct {MenuEntry row;uint8_t key;} Launcher;
 static const Launcher launchers[]={
     {{"Files","",GO_HOME},HID_F2},{{"Console","",APP_CONSOLE},HID_F3},
-    {{"Monitor","",APP_MONITOR},HID_F4},{{"Settings","",APP_SETTINGS},HID_F5},
+    {{"Task Manager","",APP_MONITOR},HID_F4},{{"Settings","",APP_SETTINGS},HID_F5},
     {{"Notepad","",APP_NOTEPAD},HID_F7},{{"Computer","",GO_COMPUTER},HID_F8},
     {{"Elapsed","",GO_ELAPSED},0},{{"Store","",APP_STORE},0},{{"Show desktop","",GO_DESKTOP},HID_F12}
 };

@@ -60,6 +60,7 @@ int main(void){
     desktop_key(HID_ESC,0);desktop_key(HID_F4,0);
     assert(!desktop_progress()&&foreground()==APP_MONITOR);
     writes=0;
+    task_view.page=TM_PERFORMANCE;
     panel.points=HISTORY;panel.trace[0][HISTORY-1]=100;
     paint_charts=1;
     assert(!desktop_progress()&&writes&&!paint_charts);

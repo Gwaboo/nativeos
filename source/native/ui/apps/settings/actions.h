@@ -3,14 +3,14 @@ enum { OPEN_MONITOR, WALL_ALPINE, WALL_SOLID, TOGGLE_CLOCK, SCREEN_SAVER, OPEN_F
 // Keyboard shortcuts, pointer targets and labels share a single action list.
 typedef struct {uint8_t section,key;Button bounds;char label[20];} SettingAction;
 static const SettingAction settings_actions[]={
-    [OPEN_MONITOR]={SEC_SYSTEM,HID_ENTER,{0,230,146},"Open Monitor"},
+    [OPEN_MONITOR]={SEC_SYSTEM,HID_ENTER,{0,230,146},"Performance"},
     [OPEN_DEVICES]={SEC_SYSTEM,0,{156,230,175},"Device Manager"},
     [WALL_ALPINE] ={SEC_DISPLAY,HID_A,{0,0,80},"Alpine"},
     [WALL_SOLID]  ={SEC_DISPLAY,HID_S,{89,0,73},"Solid"},
     [TOGGLE_CLOCK]={SEC_DISPLAY,HID_C,{171,0,114},"Hide clock"},
     [SCREEN_SAVER]={SEC_DISPLAY,HID_B,{294,0,218},"Screen saver (B)   "},
     [OPEN_FILES]  ={SEC_STORAGE,HID_ENTER,{0,180,128},"Computer"},
-    [CPU_MONITOR] ={SEC_CPU,HID_ENTER,{355,150,120},"Monitor"},
+    [CPU_MONITOR] ={SEC_CPU,HID_ENTER,{355,150,120},"Performance"},
     [CPU_DOWN]    ={SEC_CPU,HID_LEFT,{0,150,116},"-" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
     [CPU_UP]      ={SEC_CPU,HID_RIGHT,{125,150,116},"+" PROFILE_TEXT(PLATFORM_FREQ_STEP) " MHz"},
     [CPU_MAX]     ={SEC_CPU,HID_M,{250,150,96},"Max"},
@@ -50,7 +50,7 @@ static void change_wall(int solid){
 static void settings_action(int action){
     switch(action){
     case OPEN_DEVICES:nav_open(GO_SETTINGS+SEC_DEVICES);break;
-    case OPEN_MONITOR:case CPU_MONITOR:nav_open(APP_MONITOR);break;
+    case OPEN_MONITOR:case CPU_MONITOR:task_view.page=TM_PERFORMANCE;nav_open(APP_MONITOR);break;
     case WALL_ALPINE:if(desk.wall)change_wall(0);break;
     case WALL_SOLID:change_wall(1);break;
     case TOGGLE_CLOCK:desk.clock_off=!desk.clock_off;break;

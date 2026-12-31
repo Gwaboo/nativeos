@@ -132,7 +132,7 @@ Missing MP Services leaves CPU 0 available.
 
 Run `cores` over SSH for the logical IDs. Use `core 12 start fir`,
 `core 12 status` and `core 12 stop` to target a particular worker.
-The engine never moves jobs between CPUs. Monitor scrolls through four CPU
+The engine never moves jobs between CPUs. Task Manager scrolls through four CPU
 charts at a time. Device Manager shows socket, core, thread and APIC IDs.
 
 Core 0 discovers devices, configures queues and owns filesystem ordering,

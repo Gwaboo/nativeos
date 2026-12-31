@@ -24,7 +24,9 @@ static void task_entry(void){
 static void task_yield(IoRequest *r){
     IoTask *t=executing;
     t->wait=r;
+    LifeScope saved=life_switch((LifeScope){0});
     io_switch(&t->sp);
+    life_leave(&saved);
     if(t==&desktop_job)desktop_reclaim();
 }
 static int task_step(void *ctx,Engine *e){

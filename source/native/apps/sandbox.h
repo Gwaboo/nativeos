@@ -75,11 +75,12 @@ static void sandbox_stop(void){
         if(desk.menu==MENU_BAR||desk.menu==MENU_WINDOW)desk.menu=MENU_NONE;
         desk.drag=DRAG_NONE;
     }
-    desk.windows[APP_SANDBOX].visible=0;
+    app_closed(APP_SANDBOX);
     desk.dirty=1;
 }
 static void sandbox_begin(void){
     sandbox_close();
+    if(desk.windows[APP_SANDBOX].visible)life_start(tasks+APP_SANDBOX);
     sandbox.alarm.fire=sandbox_alarm;
     sandbox.active=sandbox.changed=1;
 }
@@ -110,6 +111,7 @@ static void sandbox_dispatch(void){
         event=sandbox.keys[sandbox.head];
         sandbox.head=(sandbox.head+1)%SANDBOX_KEYS;sandbox.count--;
     }else return;
+    LIFE_SCOPE(tasks+APP_SANDBOX);
     NappResult result;
     uint32_t age=(uint32_t)((now-sandbox.started)/hz);
     int stop;

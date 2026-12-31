@@ -26,6 +26,7 @@ static const char *app_title(int id,char *title){
     return apps[id].title?apps[id].title(title):apps[id].name;
 }
 static void app_key(int id,int key,int mods){
+    LIFE_SCOPE(tasks+id);
     if(apps[id].key)apps[id].key(key,mods);
     else if(key==HID_ESC)win_action(id,WIN_CLOSE);
 }
@@ -34,12 +35,14 @@ static Scroll app_scroll(int id){
     return apps[id].scroll(desk.windows[id].b);
 }
 static void app_wheel(int id,int wheel,int x){
+    LIFE_SCOPE(tasks+id);
     if(app_modal(id))return;
     if(apps[id].wheel&&apps[id].wheel(desk.windows[id].b,wheel,x))return;
     Scroll s=app_scroll(id);
     scroll_to(s,s.top-3*clamp_value(wheel,-32,32));
 }
 static void app_click(int id,Bounds b,int x,int y,int right){
+    LIFE_SCOPE(tasks+id);
     const WindowView *v=apps+id;
     if(app_modal(id)){
         if(!right&&v->click)v->click(b,x,y);

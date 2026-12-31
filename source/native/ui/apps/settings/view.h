@@ -126,16 +126,16 @@ static int draw_settings(Bounds b){
         }
         paint_button(body,a->bounds,text,active);
     }
-    static const char *const foot[]={"Enter  Open Monitor",NULL,
+    static const char *const foot[]={"Enter  Performance",NULL,
         "Link and address update automatically","Enter  Open Files",
-        "Enter  Open Monitor",
+        "Enter  Performance",
         "F11  Toggle keyboard test",
         [SEC_MOUSE]="Left / Right  Adjust pointer speed",
         [SEC_SOUND]="O Output   I Input   Left/Right Level   M Mute   Enter Source   Space Preview"};
 #ifdef NATIVE_OUTPUT
     if(settings_warning){statusbar(b,settings_warning);return 1;}
 #endif
-    if(desk.section==SEC_CPU&&panel.freq_limit)statusbar(b,"Left / Right  Adjust target     M  Max     Enter  Monitor");
+    if(desk.section==SEC_CPU&&panel.freq_limit)statusbar(b,"Left / Right  Adjust target     M  Max     Enter  Performance");
     else statusbar(b,desk.section==SEC_DISPLAY?display_help():foot[desk.section]);
     return 1;
 }

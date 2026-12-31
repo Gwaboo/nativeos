@@ -33,7 +33,7 @@ static void win_action(int id,int action){
 #ifdef NATIVE_ELAPSED_HOST_H
         if(timer_window(id))elapsed_close(id-APP_ELAPSED);
 #endif
-        w->visible=0;
+        app_closed(id);
     }
     desk.drag=desk.menu=0;
 }

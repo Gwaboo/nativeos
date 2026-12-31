@@ -24,6 +24,7 @@ static void nav_open(int to){
     if(!w->visible&&timer_window(id))elapsed_open(id-APP_ELAPSED);
 #endif
     if(!w->visible&&id==APP_FILES&&!path)path=HOME_PATH;
+    if(!w->visible)life_start(tasks+id);
     w->visible=1;w->minimized=0;
     focus_app(id);
     if(path){

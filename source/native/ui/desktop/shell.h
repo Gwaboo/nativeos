@@ -14,6 +14,7 @@ static void desktop_present(int result){
 // Record the next scene in small pieces. A pending frame holds the input
 // queue until presentation, and later invalidations stay in desk.dirty.
 static void desktop_resume(void){
+    LIFE_SCOPE(tasks+APPS);
     frame_work.cursor.wake=DISPLAY_WAKE();
     if(painting==FRAME_PIXELS){
         desktop_present(present_continue(&frame_work,raster_span,live_frames));
@@ -56,7 +57,10 @@ static void desktop_resume(void){
             break;
         case FRAME_BODY:{
             int app=desk.order[frame_item];
-            if(!apps[app].body(desk.windows[app].b))return;
+            LifeScope parent=life_enter(tasks+app);
+            int complete=apps[app].body(desk.windows[app].b);
+            life_leave(&parent);
+            if(!complete)return;
             frame_item++;
             painting=FRAME_WINDOWS;
             break;
@@ -119,10 +123,13 @@ static inline void desktop_quiesce(void){
 }
 
 static void desktop_start(void){
+    life_start(tasks+APPS);
     display_reflow();
     Bounds area=desktop_area();
     for(int i=0;i<APPS;i++){
         Bounds b=apps[i].initial;
+        if(b.x<0)b.x=(area.w-b.w)/2;
+        if(b.y<0)b.y=(area.h-b.h)/2;
         b.x=area.x+clamp_value(b.x,1,area.w-b.w-1);
         b.y=area.y+clamp_value(b.y,1,area.h-b.h-1);
         desk.order[i]=i;desk.windows[i].b=b;
@@ -147,6 +154,7 @@ static inline void desktop_reclaim(void){
     }
 }
 static void dispatch_input(void){
+    LIFE_SCOPE(tasks+APPS);
     UiInput e=desk.queue[desk.head];desk.head=(desk.head+1)%INPUT_QUEUE;
     int repaint=1;
     if(e.key)repaint=key_event(e.key,e.mods);

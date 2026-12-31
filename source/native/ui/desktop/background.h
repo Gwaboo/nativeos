@@ -91,7 +91,7 @@ static void desktop_icon(int k){
     int x=ib.x+41,y=ib.y+24;
     if(desk.icon==k&&foreground()<0)box(ib.x,ib.y,ib.w,ib.h,DESK_SEL);
     char short_name[15];
-    const char *title=k==APP_FILES?"Computer":k<DESKTOP_ICONS?apps[k].name:short_name;
+    const char *title=k==APP_FILES?"Computer":k==APP_MONITOR?"Monitor":k<DESKTOP_ICONS?apps[k].name:short_name;
     if(k>=DESKTOP_ICONS){
         Item *f=folder.items+k-DESKTOP_ICONS;
         int link=!f->dir&&is_shortcut(f->name);

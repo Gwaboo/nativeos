@@ -154,6 +154,10 @@ static void elapsed_dispatch(void){
         s->opened=1;
     }
     uint64_t duration=ordered_time()-start;
+    if(event!=N_CLOSE){
+        tasks[APP_ELAPSED+i].ticks+=duration;
+        tasks[APP_ELAPSED+i].calls++;
+    }
     if(duration>elapsed.worst_step)elapsed.worst_step=duration;
     if(event==N_CLOSE||rc!=N_OK){
         elapsed_release(i);
@@ -161,14 +165,14 @@ static void elapsed_dispatch(void){
             // Close and reopen may have arrived in one input batch.
             if(desk.windows[APP_ELAPSED+i].visible)elapsed_open(i);
         }else{
-            desk.windows[APP_ELAPSED+i].visible=0;
+            app_closed(APP_ELAPSED+i);
             desk.dirty=1;
         }
     }
 }
 static void elapsed_quiesce(void){
     for(unsigned i=0;i<ELAPSED_SLOTS;i++){
-        desk.windows[APP_ELAPSED+i].visible=0;
+        app_closed(APP_ELAPSED+i);
         elapsed_close(i);
     }
     while(elapsed.ready)elapsed_dispatch();
