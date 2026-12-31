@@ -20,8 +20,8 @@ int view_open(void){
        v.bits_per_pixel==32&&v.red.length==8&&v.green.length==8&&v.blue.length==8&&
        !v.red.msb_right&&!v.green.msb_right&&!v.blue.msb_right&&v.green.offset==8&&
        ((!v.red.offset&&v.blue.offset==16)||(v.red.offset==16&&!v.blue.offset))&&
-       !v.xoffset&&!v.yoffset&&v.xres>=640&&v.yres>=360&&v.xres<=16384&&v.yres<=16384&&
-       !(f.line_length%4)&&f.line_length>=4*v.xres&&(uint64_t)f.line_length*v.yres<=f.smem_len){
+       !v.xoffset&&!v.yoffset&&!(f.line_length%4)&&
+       display_geometry(v.xres,v.yres,f.line_length/4,f.smem_len)){
         length=f.line_length*v.yres;
         pixels=mmap(NULL,length,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0);
     }

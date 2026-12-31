@@ -20,17 +20,13 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     InitializeLib(image,sys);
     self=image;out=ST->ConOut;
     setup_init();
-    unsigned delay=2;
-    for(;;){
-        CHAR16 c=setup_choice(MENU_LAB,1,delay);
-        delay=0;
-        if(c==27)return EFI_SUCCESS;
-        if(c=='W'||c=='2')break;
-        if(!c||c=='N'||c=='1'){
-            EFI_STATUS s=native();
-            Print(L"\r\n  NativeOS unavailable (%r). Starting Windows.\r\n",s);
-            break;
-        }
+    SetupAction rows[3];
+    SetupMenu menu=installed_menu(rows,1,0);
+    CHAR16 c=setup_choice(&menu,2);
+    if(c==27)return EFI_SUCCESS;
+    if(c=='N'){
+        EFI_STATUS s=native();
+        Print(L"\r\n  NativeOS unavailable (%r). Starting Windows.\r\n",s);
     }
     windows();
     return EFI_SUCCESS;

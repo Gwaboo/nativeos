@@ -43,7 +43,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     // Live must not provision SSH or take ownership of an installed disk.
     if(portable_live())installed=NULL;
 #endif
-    if(!screen_open(640,360))return EFI_UNSUPPORTED;
+    if(!screen_open())return EFI_UNSUPPORTED;
     gpu_firmware();
     EFI_PHYSICAL_ADDRESS frames=0;
     if(EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,

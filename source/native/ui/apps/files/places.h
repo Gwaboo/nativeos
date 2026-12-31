@@ -82,15 +82,15 @@ static void display_path(char *out,const char *path){
     else copy_text(out,PATH_CAP,path);
 }
 enum { ICON_LEFT=7,ICON_TOP=15,ICON_DX=94,ICON_DY=82,ICON_W=82,ICON_H=65 };
-static int desktop_rows(Bounds area){return clamp_value((area.h*3/4-4)/ICON_DY,1,32);}
+static int desktop_rows(Bounds area){return clamp_value((area.h-4)/ICON_DY,1,32);}
 static int desktop_entries(void){return DESKTOP_ICONS+folder.count;}
 static Bounds icon_bounds(int id){
     int rows=desktop_rows(desktop_area());
     return (Bounds){ICON_LEFT+ICON_DX*(id/rows),ICON_TOP+ICON_DY*(id%rows),ICON_W,ICON_H};
 }
 static int icon_at(Bounds area,int x,int y){
-    x=(x-area.x)*3/4-ICON_LEFT;
-    y=(y-area.y)*3/4-ICON_TOP;
+    x-=area.x+ICON_LEFT;
+    y-=area.y+ICON_TOP;
     if(x<0||y<0||x%ICON_DX>=ICON_W||y%ICON_DY>=ICON_H)return -1;
     int rows=desktop_rows(area),row=y/ICON_DY,id=x/ICON_DX*rows+row;
     return row<rows&&id<desktop_entries()?id:-1;

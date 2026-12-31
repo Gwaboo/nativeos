@@ -55,7 +55,7 @@ static void desktop_bar(void){
         box(x-9,880,18,11,TRAY_BG);box(x-5,885,10,2,apps[APP_SANDBOX].color);
     }
 #ifdef NATIVE_PORTABLE
-    if(portable_live())str(526,889,15,DESK_ACCENT,HOSTED_DESKTOP?"Debug  /  RAM":"Live  /  RAM");
+    if(area.w>=1120&&portable_live())str(526,889,15,DESK_ACCENT,HOSTED_DESKTOP?"Debug  /  RAM":"Live  /  RAM");
 #endif
     for(int k=0;k<APPS;k++)if(desk.windows[k].visible)
         box(125+k*44,897,27,3,foreground()==k?DESK_ACCENT:0x706885);
@@ -65,11 +65,12 @@ static void desktop_tray(void){
     Damage primary=desktop_primary();
     viewport.x=primary.x+primary.w-viewport.w;
     char value[50];
-    if(desk.locks&2)str(890,889,15,DESK_ACCENT,"CAPS");
-    if(!(desk.locks&1))str(853,889,15,DESK_DIM,"NAV");
-    if(desk.locks&4)str(945,889,15,DESK_ACCENT,"SCROLL");
-    if(panel.identify)str(710,889,15,DESK_ACCENT,"Identified");
-    if(panel.mbps)str(1034,889,15,DESK_DIM,panel.mbps==1000?"1 Gbps":"Ethernet");
+    int width=desktop_area().w;
+    if(width>=1300&&(desk.locks&2))str(890,889,15,DESK_ACCENT,"CAPS");
+    if(width>=1300&&!(desk.locks&1))str(853,889,15,DESK_DIM,"NAV");
+    if(width>=1300&&(desk.locks&4))str(945,889,15,DESK_ACCENT,"SCROLL");
+    if(width>=1380&&panel.identify)str(710,889,15,DESK_ACCENT,"Identified");
+    if(width>=1120&&panel.mbps)str(1034,889,15,DESK_DIM,panel.mbps==1000?"1 Gbps":"Ethernet");
     network_icon(TRAY_BG);
     ui_ip(value);
     label(1171,889,1334,15,TRAY_INK,value);
@@ -82,7 +83,7 @@ static void desktop_tray(void){
 }
 static void desktop_icon(int k){
     Damage p=desktop_primary();
-    viewport=(Damage){p.x,p.y,desktop_view.w*4/3,desktop_view.h*4/3};
+    viewport=desktop_view;viewport.x=p.x;viewport.y=p.y;
     // Keep adjacent icons together and leave room for all nine windows,
     // including two independent timer readouts and a modal overlay.
     if(!(k&1))begin_layer();

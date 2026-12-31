@@ -2,12 +2,17 @@
 #ifndef LAB_FRAME_H
 #define LAB_FRAME_H
 #include <stdint.h>
+enum {DISPLAY_MAX=8,DISPLAY_LIMIT=16384};
 typedef struct {
     uint32_t *pixels;
     uint32_t width,height,pitch;
     int red_first;
 } Display;
 static Display screen;
+// The compositor consumes complete, 32-bit scanlines in either channel order.
+static inline int display_geometry(unsigned w,unsigned h,unsigned pitch,uint64_t bytes){
+    return w>=640&&h>=360&&w<=DISPLAY_LIMIT&&h<=DISPLAY_LIMIT&&pitch>=w&&(uint64_t)pitch*h*4<=bytes;
+}
 static inline uint32_t display_color(uint32_t rgb){
     return screen.red_first?((rgb>>16)|((rgb&255)<<16)|(rgb&0xff00)):rgb;
 }

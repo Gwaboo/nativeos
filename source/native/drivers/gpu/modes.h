@@ -25,7 +25,7 @@ static unsigned ui_mode_trial(void){
 static int mode_output(unsigned id){
     for(unsigned i=0;i<connected.count;i++){
         const UiMonitor *m=connected.monitors+i;
-        if(id!=m->id||!m->selectable||!independent(m)||connected.index[i]>=gpu_count)continue;
+        if(id!=m->id||!m->selectable||!display_independent(m)||connected.index[i]>=gpu_count)continue;
         for(unsigned j=0;j<connected.count;j++)
             if(i!=j&&connected.index[i]==connected.index[j])return -1;
         return (int)i;
@@ -53,7 +53,7 @@ static int mode_supported(unsigned idx,const GpuTiming *t,SklModeset *tx){
     // This backend preserves the firmware stride and the original GGTT
     // extent, even when the GOP aperture includes more address space.
     if(gpu.kind!=GPU_INTEL||gpu.generation||gpu.pipe<0||idx||!gpu.device||
-       !skylake_programmable(gpu.device->id)||gpu.failures||d.height>outputs.wall_h)return 0;
+       !skylake_programmable(gpu.device->id)||gpu.failures||d.height>gpu.boot_height)return 0;
     uint64_t bytes=(uint64_t)d.pitch*d.height*4;
     if(bytes>gpu_fb[idx].bytes||(gpu.distance&&bytes>gpu.distance)||
        (gpu.capacity&&bytes>gpu.capacity))return 0;

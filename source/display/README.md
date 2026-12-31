@@ -16,13 +16,19 @@ NativeOS desktop ────────────────┘
 
 ## Drawing a live view
 
-At 1920 × 1080 the desktop uses a 2560 × 1440 grid. One unit maps to 0.75 physical pixels. Files opens at 558 × 378 pixels with a 21-pixel title bar. The taskbar anchors each end to the corresponding edge. Pointer hit testing uses the inverse of the same transform. Charts use nested viewports. The font includes hinted glyphs at 11, 12, 13 and 14 pixels so text stays sharp at compact sizes.
+NativeOS reads the active framebuffer dimensions, pitch and pixel order from UEFI. The boot menu fits its content to that surface without switching video modes. The desktop [enumerates outputs](../native/drivers/gpu/firmware.h) and reads EDID where available. A monitor's preferred timing can differ from the active mode.
+
+At **100%** one desktop unit is one pixel. A 1920 x 1080 output has a 1920 x 1080 desktop. Choose **75%** in Settings > Display for the previous compact layout at 1080p. On small screens the controls scale down to fit a 1024 x 600 layout. This changes control sizes without changing the monitor signal.
+
+Up to eight outputs share one coordinate system and UI scale. Each independent output keeps its own active resolution and aspect ratio. The taskbar and icons follow the primary display. Pointer input uses the inverse drawing transform. When a mode or layout changes, NativeOS reflows windows and remaps pending mouse events.
+
+Installed systems [save display profiles](../native/ui/adapters/display_store.h) for matching monitor configurations. A confirmed resolution and refresh rate can be restored on a supported single active output after the driver validates them again. With multiple active outputs, NativeOS restores compatible layouts and scale using the modes already running.
 
 The boot processor owns the renderer. Take a snapshot of changing values before drawing. Keep hardware I/O and time reads outside the rasterizer. Drawing a strip twice with the same state must produce the same pixels.
 
 1. For UEFI, bind the firmware framebuffer with `screen_open` and reserve `canvas_bytes()` for `canvas_init`. Only desktop canvas memory must survive the exit from boot services.
-2. Optionally bind a read-only wallpaper using `canvas_background`. Pass one tightly packed pixel per visible coordinate in display byte order. The caller owns and validates the image. Call again when replacing the image, even at the same address. A null base gives a black background.
-3. Call `begin_frame()` and describe the entire visible scene. It starts with an empty layer. Record shapes and labels in logical 1600 × 900 coordinates. The cursor uses physical pixels.
+2. Optionally bind a read-only wallpaper using `canvas_background`. Use tightly packed pixels in display byte order. NativeOS keeps one optional 1920 x 1080 image and centre-crops it to each output without stretching. The caller owns and validates the image. Call again when replacing the image, even at the same address. A null base gives a black background.
+3. Call `begin_frame()` and describe the entire visible scene. It starts with an empty layer. The drawing primitives use a 1600 x 900 reference rectangle. The viewport maps it onto the target at the chosen scale. The cursor uses physical pixels.
 4. Use `begin_layer()` for each independently changing group. Preserve group order and keep empty groups when hiding a control. Record the cursor last. Unchanged groups are compared as commands and do not cause pixel work.
 5. Call `present_frame(0, raster_span)` and check the result. Use a nonzero first argument for a forced full repaint after external changes to the framebuffer. An overflow returns zero and preserves the last successful scene.
 

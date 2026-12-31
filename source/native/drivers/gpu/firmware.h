@@ -2,9 +2,9 @@
 // pointers or GOP callbacks after the boot services handoff.
 #include "edid.h"
 typedef struct {Display mode;uint64_t bytes;char name[32];unsigned hz;} GpuSurface;
-static GpuSurface gpu_fb[8];
-static GpuTimings gpu_timings[8];
-static uint64_t gpu_sink_id[8];
+static GpuSurface gpu_fb[DISPLAY_MAX];
+static GpuTimings gpu_timings[DISPLAY_MAX];
+static uint64_t gpu_sink_id[DISPLAY_MAX];
 static unsigned gpu_count;
 
 // A layout lookup key, independent of addresses, connector order and
@@ -64,7 +64,7 @@ static void gpu_forget_sink(unsigned index){
 
 static __attribute__((cold)) void gpu_firmware(void){
     gpu_count=0;
-    for(unsigned j=0;j<8;j++)gpu_forget_sink(j);
+    for(unsigned j=0;j<DISPLAY_MAX;j++)gpu_forget_sink(j);
     if(!screen_aperture_size)return;
     gpu_fb[gpu_count++]=(GpuSurface){.mode=screen,.bytes=screen_aperture_size};
     EFI_GUID edid=EFI_EDID_ACTIVE_PROTOCOL_GUID;
@@ -75,7 +75,7 @@ static __attribute__((cold)) void gpu_firmware(void){
         EFI_GRAPHICS_OUTPUT_PROTOCOL *g=NULL;
         GpuSurface candidate={0};
         if(EFI_ERROR(BS->HandleProtocol(all[i],&GraphicsOutputProtocol,(VOID **)&g))||
-           !gop_surface(g,640,360,&candidate.mode))continue;
+           !gop_surface(g,&candidate.mode))continue;
         uint64_t a=(uintptr_t)candidate.mode.pixels;
         candidate.bytes=g->Mode->FrameBufferSize;
         unsigned index=0;
@@ -84,7 +84,7 @@ static __attribute__((cold)) void gpu_firmware(void){
             if(a<b+gpu_fb[index].bytes&&b<a+candidate.bytes)break;
         }
         if(index==gpu_count){
-            if(gpu_count==sizeof gpu_fb/sizeof gpu_fb[0])continue;
+            if(gpu_count==DISPLAY_MAX)continue;
             gpu_fb[gpu_count++]=candidate;
         }
         EFI_EDID_ACTIVE_PROTOCOL *active=NULL;

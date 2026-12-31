@@ -5,9 +5,11 @@ enum { SETUP_LEFT=148,SETUP_WIDTH=1304,SETUP_TEXT=177,SETUP_END=1442,
 static void setup_header(const char *title,unsigned reveal){
     begin_frame();
     emit_op(0,0,screen.width,screen.height,FILL,0,display_color(0x0b1526));
-    // Keep the same content width on ultrawide displays.
+    // Fit the menu without stretching the artwork or switching display modes.
     int w=screen.width,h=screen.height;
-    if(w>2*h){int view=h*16/9;viewport=(Damage){(w-view)/2,0,view,h};}
+    if(w*9>h*16)w=h*16/9;
+    else h=w*9/16;
+    viewport=(Damage){((int)screen.width-w)/2,((int)screen.height-h)/2,w,h};
     begin_layer();
     int height=40-(int)((20-reveal)*(20-reveal)*36/400);
     box(SETUP_LEFT,114-height,7,height,0xff9754);

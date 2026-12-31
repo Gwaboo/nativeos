@@ -46,33 +46,33 @@ static EFI_STATUS setup_host(EFI_LOADED_IMAGE *src,CHAR16 key){
     return setup_start(src->DeviceHandle,L"\\EFI\\NativeOS\\Host.efi");
 }
 static EFI_STATUS setup_menu(EFI_LOADED_IMAGE *src,EFI_HANDLE win){
+    SetupAction rows[3];
+    SetupMenu installed=installed_menu(rows,win!=NULL,1);
     unsigned delay=live_mode?8:2;
     for(;;){
-        CHAR16 key=setup_choice(live_mode?MENU_LIVE:MENU_INSTALLED,win!=NULL,delay);
+        CHAR16 key=setup_choice(live_mode?&media_menu:&installed,delay);
         delay=0;
-        if(!key)return EFI_SUCCESS;
-        if(key=='U'){net_collect();return EFI_SUCCESS;}
-        if(key==27)return EFI_ABORTED;
-        if(!live_mode){
-            if(key=='N'||key=='1')return EFI_SUCCESS;
-            if(win&&(key=='W'||key=='2')){
-                EFI_STATUS r=setup_start(win,WINDOWS_FILE);
-                setup_title(L"Windows Boot Manager");
-                Print(L"   Returned to NativeOS (%r). Press any key.\r\n",r);
-                setup_key(0);
-            }
+        switch(key){
+        case 'U':net_collect();return EFI_SUCCESS;
+        case 'N':case 'L':return EFI_SUCCESS;
+        case 'X':case 27:return EFI_ABORTED;
+        case 'W':{
+            EFI_STATUS r=setup_start(win,WINDOWS_FILE);
+            setup_title(L"Windows Boot Manager");
+            Print(L"   Returned to NativeOS (%r). Press any key.\r\n",r);
+            setup_ack();
             continue;
         }
-        if(key=='L')return EFI_SUCCESS;
-        if(key=='X')return EFI_ABORTED;
-        if(key=='D')key='G';
-        else if(key=='I'){
-            key=setup_choice(MENU_INSTALL,0,0);
-            if(key!='D'&&key!='I'&&key!='P'&&key!='E'&&key!='A'&&key!='R')continue;
-        }else continue;
+        case 'D':key='G';break;
+        case 'I':
+            key=setup_choice(&install_menu,0);
+            if(key=='B'||key==27)continue;
+            break;
+        default:continue;
+        }
         EFI_STATUS status=setup_host(src,key);
         Print(L"   Media host returned (%r). Press any key.\r\n",status);
-        setup_key(0);
+        setup_ack();
     }
 }
 static EFI_STATUS portable_select(EFI_HANDLE image,EFI_LOADED_IMAGE *src){

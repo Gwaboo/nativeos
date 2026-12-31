@@ -12,7 +12,7 @@ The [plane checks](skylake.h) verify a running pipe, the live surface address, l
 
 ## Resolution and refresh
 
-[Mode selection](modes.h) is local to Settings. The UI receives paired resolutions and rates for one connector and topology revision. It cannot submit a raw clock. A pending frame, stale revision, missing link or unsuitable surface prevents the change. The renderer keeps the original wallpaper dimensions, clips the new desktop and invalidates both page histories. The user has 15 seconds to keep a verified mode. Revert, closing Settings or expiry requests the previous mode. The timer belongs to the driver even while the window is hidden. A failed link or disconnected sink can prevent restoration.
+[Mode selection](modes.h) is local to Settings. The UI receives paired resolutions and rates for one connector and topology revision. It cannot submit a raw clock. A pending frame, stale revision, missing link or unsuitable surface prevents the change. The renderer fits one wallpaper source to each output, recalculates the desktop bounds and invalidates both page histories. The user has 15 seconds to keep a verified mode. Revert, closing Settings or expiry requests the previous mode. The timer belongs to the driver even while the window is hidden. A failed link or disconnected sink can prevent restoration.
 
 - [QEMU Standard VGA](https://www.qemu.org/docs/master/specs/standard-vga.html) exposes both framebuffer memory and DISPI registers through PCI. The [resize path](bochs.h) checks that two pages fit the mapped VRAM. It follows the [emulated VBE register behavior](https://github.com/qemu/qemu/blob/master/hw/display/vga.c), verifies dimensions, pitch, offsets and format, then resumes panning. No refresh value is invented.
 - The experimental [Skylake timing driver](intel_modes.h) supports one PCI 8086:1912 GPU with one active DisplayPort SST output on DDI B, C or D. It requires 8-bit RGB, a known firmware watermark and buffer configuration, a linear unscaled boot surface, a compatible active link and validated timing data. Target height cannot exceed boot height. Width must fit the existing stride. Pixel clocks are capped at 297 MHz and checked against CDCLK and link capacity. Active refresh comes from the live stream clock and timing totals.
@@ -29,6 +29,12 @@ Hardware references include the [Skylake display sequences](https://cdrdv2-publi
 - Page flipping allocates one more retained command list from the page pool. Each page has independent damage history. A CPU framebuffer-sized copy is unnecessary. The direct path keeps the existing two scene lists.
 
 ## Multiple monitors
+
+In **Settings → Display**, drag the numbered tiles to arrange independent screens. Choose **Make primary** or press **M** to move the taskbar and desktop icons. Mirrored and inactive connectors appear in the inventory but have no separate desktop area.
+
+![Display settings rendered with two independent screens, a mirror and an inactive connector in the simulated monitor test](../../../../docs/assets/display-arrangement.png)
+
+NativeOS first tries the saved layout for the detected outputs. For a new combination it keeps the previous primary if available, then prefers the boot display. It places other screens to the right and wraps at 16,384 pixels. Wrapped screens touch the lowest edge above them so the pointer can cross between rows even when heights differ.
 
 [Layout validation](layout.h) requires one primary and an edge-connected set of non-overlapping rectangles. [Output routing](output.h) clips strips to the correct pitch on each output, skips gaps and follows each relative mouse report across shared edges. Horizontal crossings preserve desktop Y, vertical crossings preserve X. A blocked component stops at the wall while the other can still slide. The traversal is bounded by the number of screens, independent of mouse speed. The first report starts at the primary centre. Rearranging tiles keeps the pointer on its original physical screen. Surfaces must have matching color order. Mirrored endpoints are shown once per connector and share one draw target. The virtual desktop is bounded to 16384 pixels per dimension.
 

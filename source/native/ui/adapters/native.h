@@ -109,27 +109,21 @@ static void ui_metrics(void){
     desk.rx=frames;desk.tx=sent;desk.acks=acks;
     if(panel.freq_limit&&shown(APP_SETTINGS)&&desk.section==SEC_CPU)ui_frequency(0);
 }
-// Load the prepared image before handoff. At 1080p the file goes straight
-// to its final allocation. Other modes resample once and free the source.
+// Keep one immutable source across resolution and topology changes.
 static unsigned desktop_wallpaper(EFI_LOADED_IMAGE *loaded){
     EFI_TIME t={0};
     if(RT&&RT->GetTime&&!EFI_ERROR(RT->GetTime(&t,NULL)))wall_seed(t,ticks());
-    enum { PIXELS=1920*1080, BYTES=PIXELS*4 };
+    enum { W=1920,H=1080,BYTES=W*H*4,PAGES=(BYTES+4095)/4096 };
     UINTN size=0;
     EFI_PHYSICAL_ADDRESS mem=0;
-    UINTN count=((UINTN)screen.width*screen.height*4+4095)/4096;
-    if(EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,count,&mem)))return 0;
-    UINT32 *dst=(void *)(UINTN)mem,*src=dst;
-    if(screen.width!=1920||screen.height!=1080)src=AllocatePool(BYTES);
-    int ok=src&&read_local(loaded,PLATFORM_WALLPAPER,(UINT8*)src,BYTES,&size)&&size==BYTES;
-    if(ok){
-        if(src!=dst||screen.red_first){
-            for(unsigned y=0;y<screen.height;y++)for(unsigned x=0;x<screen.width;x++)
-                dst[y*screen.width+x]=display_color(src[(y*1080/screen.height)*1920+x*1920/screen.width]&0xffffff);
-        }
-        canvas_background(dst);
+    if(EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,PAGES,&mem)))return 0;
+    UINT32 *pixels=(void *)(UINTN)mem;
+    if(!read_local(loaded,PLATFORM_WALLPAPER,(UINT8*)pixels,BYTES,&size)||size!=BYTES){
+        BS->FreePages(mem,PAGES);
+        return 0;
     }
-    if(src&&src!=dst)FreePool(src);
-    if(!ok){BS->FreePages(mem,count);return 0;}
-    return (unsigned)count;
+    if(screen.red_first)for(unsigned i=0;i<W*H;i++)pixels[i]=display_color(pixels[i]&0xffffff);
+    outputs.wall_w=W;outputs.wall_h=H;
+    canvas_background(pixels);
+    return PAGES;
 }

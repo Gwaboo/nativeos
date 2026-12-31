@@ -86,11 +86,14 @@ int main(void){
     assert(!desktop_progress()&&str_count(pad.text)==9&&desk.head==desk.tail);
     held(HID_S,MOD_CTRL);held(HID_O,MOD_CTRL);
     assert(!pad.prompt);
+    // In a compact work area Notepad can start against the right edge.
     Bounds b=desk.windows[APP_NOTEPAD].b;
+    assert(b.x>=20&&b.y>=20);
     queue_input((UiInput){.x=b.x+30,.y=b.y+8,.buttons=1});
-    queue_input((UiInput){.x=b.x+50,.y=b.y+28,.buttons=1});
-    queue_input((UiInput){.x=b.x+50,.y=b.y+28});
-    assert(!desktop_progress()&&!desk.drag&&desk.windows[APP_NOTEPAD].b.x==b.x+20);
+    queue_input((UiInput){.x=b.x+10,.y=b.y-12,.buttons=1});
+    queue_input((UiInput){.x=b.x+10,.y=b.y-12});
+    assert(!desktop_progress()&&!desk.drag&&desk.windows[APP_NOTEPAD].b.x==b.x-20&&
+           desk.windows[APP_NOTEPAD].b.y==b.y-20);
     desk.dispatching=1;
     desktop_key(HID_RIGHT_GUI,0);
     assert(!desktop_progress()&&desk.menu==MENU_START);

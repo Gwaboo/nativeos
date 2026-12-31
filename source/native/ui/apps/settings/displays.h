@@ -17,7 +17,7 @@ static void display_select(unsigned index){
     timing.count=timing.current=timing.choice=0;
     if(index>=displays.count)return;
     const UiMonitor *m=displays.list+index;
-    if(!m->active||m->mirrored)return;
+    if(!display_independent(m))return;
     unsigned n=ui_modes(m->id,timing.entries,&timing.current);
     if(n>UI_MODE_MAX||timing.current>=n)return;
     timing.count=n;timing.choice=timing.current;
@@ -42,9 +42,6 @@ static int display_sync(void){
     desk.dirty=1;
     return 1;
 }
-static int display_independent(const UiMonitor *m){
-    return m->active&&!m->mirrored&&m->width&&m->height;
-}
 #include "modes.h"
 static const char *display_role(const UiMonitor *m){
     if(!m->active)return "Connected, inactive";
@@ -66,20 +63,17 @@ static void display_mode(char *s,const UiMonitor *m){
     }
     if(m->hz)append_text(number(append_text(p,"   EDID "),m->hz)," Hz");
 }
-// Match the compact boot density at 100%. A wider virtual desktop must
-// never increase the size of controls on the original display.
-static Damage display_density(unsigned percent){
-    Damage a=desktop_primary();
-    int unit=clamp_value(a.w/2560,1,4);
-    int w=clamp_value(a.w,1,1200*unit);
-    if(w*9>a.h*16)w=a.h*16/9;
-    w=w*(int)percent/100;
-    return (Damage){0,0,w,(w*9+8)/16};
+// A single scale spans the entire desktop. Fit small primary displays
+// without letting the combined width of several outputs affect density.
+static int display_limit(void){
+    Damage p=desktop_primary();
+    int x=p.w*100/1024,y=p.h*100/600;
+    return x<y?x:y;
 }
 static int display_scale_ok(int percent){
-    if(percent<75||percent>200)return 0;
-    Damage next=display_density(percent),a=desktop_primary();
-    return next.w<=a.w&&next.h<=a.h&&next.w>=640&&next.h>=360;
+    int limit=display_limit();
+    if(percent==100&&limit<100)return limit>75&&displays.scale==75;
+    return percent>=75&&percent<=200&&percent<=limit;
 }
 static void display_fit(unsigned id,Bounds *b,Bounds area){
     if(!b->w||!b->h)return;
@@ -90,9 +84,10 @@ static void display_fit(unsigned id,Bounds *b,Bounds area){
 }
 static void display_reflow(void){
     static Bounds previous;
-    if(!display_scale_ok(displays.scale))displays.scale=100;
+    int limit=display_limit(),scale=displays.scale;
+    if(scale>limit)scale=limit<100?limit:100;
     Damage old=desktop_view;
-    desktop_view=display_density(displays.scale);
+    desktop_view=(Damage){0,0,16*scale,9*scale};
     desktop_width=grid_x(screen.width-1)+1;
     desktop_height=grid_y(screen.height-1)+1;
     task_y=desktop_height-BAR_H;
@@ -116,8 +111,12 @@ static void display_reflow(void){
     desk.menu=desk.drag=0;desk.last_win=-1;
     panel_valid=0;desk.dirty=1;
 }
+static int display_step(int delta){
+    int scale=desktop_view.w/16;
+    return delta>0?(scale/25+1)*25:((scale-1)/25)*25;
+}
 static void display_scale(int delta){
-    int next=(int)displays.scale+delta;
+    int next=display_step(delta);
     if(!display_scale_ok(next))return;
     displays.scale=next;display_reflow();
 #ifdef NATIVE_OUTPUT
@@ -336,10 +335,10 @@ static void draw_displays(Bounds body){
     if(timing.remaining)return;
     display_button(bar,DISP_MAKE,m&&m->primary?"Main display":"Make primary",m&&!m->primary&&m->selectable);
     label(x+166,y+63,x+220,16,DESK_DIM,"Scale");
-    display_button(bar,DISP_SMALLER,"-",display_scale_ok((int)displays.scale-25));
-    append_text(number(text,displays.scale),"%");
+    display_button(bar,DISP_SMALLER,"-",display_scale_ok(display_step(-25)));
+    append_text(number(text,desktop_view.w/16),"%");
     label(x+261,y+63,x+310,16,FG,text);
-    display_button(bar,DISP_BIGGER,"+",display_scale_ok((int)displays.scale+25));
+    display_button(bar,DISP_BIGGER,"+",display_scale_ok(display_step(25)));
     number(append_text(number(append_text(text,"Desktop   "),screen.width)," x "),screen.height);
     label(x+356,y+63,end,15,DESK_DIM,text);
 }

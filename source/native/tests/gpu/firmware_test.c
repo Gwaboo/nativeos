@@ -136,7 +136,7 @@ int main(void){
     for(unsigned i=0;i<12;i++)init_monitor(i,0x80000000ULL+(i<<23));
     Monitor *p=monitor+1;
     p->active=(EFI_EDID_ACTIVE_PROTOCOL){128,e};
-    assert(screen_open(640,360));
+    assert(screen_open());
     gpu_firmware();
     assert(gpu_count==1&&gpu_fb[0].bytes==8<<20&&gpu_fb[0].mode.pixels==screen.pixels&&!freed);
     count=6;
@@ -208,12 +208,12 @@ int main(void){
     puts("PASS EDID length, checksum, text sanitization, sync and timing ambiguity");
 
     p->mode.SizeOfInfo--;
-    assert(!screen_open(640,360));
+    assert(!screen_open());
     p->mode.SizeOfInfo++;p->mode.Mode=1;
-    assert(!screen_open(640,360));
+    assert(!screen_open());
     p->mode.Mode=0;p->info.PixelsPerScanLine=1919;
-    assert(!screen_open(640,360));
+    assert(!screen_open());
     p->info.PixelsPerScanLine=1920;p->mode.FrameBufferSize=1920*1080*4-1;
-    assert(!screen_open(640,360));
+    assert(!screen_open());
     puts("PASS inactive, truncated and malformed graphics modes rejected");
 }

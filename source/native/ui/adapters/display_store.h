@@ -57,7 +57,7 @@ static void capture_display(unsigned kept,unsigned millihz){
         *e=(SavedMonitor){.id=m->id,.x=m->x,.y=m->y,.w=m->width,.h=m->height,
                           .sink=monitor_sink(&connected,i)};
         if(m->primary)p.main=m->id;
-        if(!independent(m))continue;
+        if(!display_independent(m))continue;
         if(kept==m->id){
             // 1 encodes an explicit size with device-controlled refresh.
             if(e->sink||gpu.kind==GPU_BOCHS)e->rate=millihz+1;

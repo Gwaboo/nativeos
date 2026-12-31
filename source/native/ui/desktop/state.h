@@ -3,7 +3,7 @@ enum { INPUT_QUEUE=48, WIN_MIN_W=732, WIN_MIN_H=472, TITLE_H=28, MENU_BAR_H=30, 
        CONTENT_Y=APP_TOP+NAV_H, LIST_Y=CONTENT_Y+39, BAR_H=33 };
 enum { DESK_BG=0x121728, DESK_BAR=0x1b2237, DESK_EDGE=0x37445d, DESK_SEL=0x303958,
        DESK_ACCENT=0xffbe88, DESK_DIM=0xa7b5ce };
-// Use one compact density for windows, the controls and pointer targeting.
+// The viewport expresses one scale for drawing and pointer targeting.
 static Damage desktop_view;
 static int desktop_width,desktop_height,task_y;
 static int grid_x(int x){return (int)(((uint64_t)(x+1)*1600-1)/desktop_view.w);}
@@ -17,7 +17,7 @@ static Damage desktop_primary(void){
 static Bounds desktop_area(void){
     if(!desktop_view.w||!desktop_view.h)return (Bounds){0,0,desktop_width,task_y};
     Damage p=desktop_primary();
-    int x=(int)((uint64_t)p.x*1600/desktop_view.w),y=(int)((uint64_t)p.y*900/desktop_view.h);
+    int x=p.x?grid_x(p.x-1)+1:0,y=p.y?grid_y(p.y-1)+1:0;
     return (Bounds){x,y,grid_x(p.x+p.w-1)+1-x,grid_y(p.y+p.h-1)+1-y-BAR_H};
 }
 static int on_bar(int x,int y,Bounds a){

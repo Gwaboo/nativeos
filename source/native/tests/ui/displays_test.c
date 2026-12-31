@@ -162,22 +162,56 @@ static void test_hotplug(void){
 static void test_scale(void){
     mock_outputs[0]=(UiMonitor){.id=1,.width=1080,.height=1920,.primary=1,.active=1};
     mock_heads=1;
-    Damage portrait=display_density(100);
-    assert(portrait.w==1080&&abs(9*portrait.w-16*portrait.h)<=8);
+    display_reflow();
+    assert(desktop_area().w==1080&&desktop_area().h==1920-BAR_H);
+    // A second screen to the left changes the origin, never the pixel scale.
+    mock_outputs[1]=(UiMonitor){.id=2,.x=-1920,.width=1920,.height=1080,.active=1};
+    mock_heads=2;
+    screen.width=3000;screen.height=1920;display_reflow();
+    Bounds shifted=desktop_area();
+    assert(shifted.x==1920&&shifted.w==1080&&desktop_width==3000);
+    assert(icon_at(shifted,grid_x(1920+ICON_LEFT),grid_y(ICON_TOP))==0);
     mock_heads=0;
-    screen.width=1920;display_reflow();
+    static const int modes[][2]={{640,360},{800,600},{1024,768},{1366,768},{1920,1080},
+                                  {1080,1920},{3440,1440},{3840,2160},{5120,1440}};
+    for(unsigned i=0;i<sizeof modes/sizeof *modes;i++){
+        screen.width=modes[i][0];screen.height=modes[i][1];
+        display_reflow();
+        assert(desktop_width>=1024&&desktop_height>=600);
+        assert(desktop_view.w*9==desktop_view.h*16);
+        if(screen.width>=1024&&screen.height>=600){
+            assert(desktop_width==modes[i][0]&&desktop_height==modes[i][1]);
+            assert(grid_x(101)==101&&grid_y(101)==101);
+        }
+        Bounds b=icon_bounds(1);
+        assert(icon_at(desktop_area(),b.x,b.y)==1);
+        assert(icon_at(desktop_area(),b.x+b.w,b.y)==-1);
+    }
+    screen.width=1920;screen.height=1080;display_reflow();
     Bounds area=desktop_area();
-    assert(displays.scale==100&&area.w==2560);
+    assert(displays.scale==100&&area.w==1920&&area.h==1080-BAR_H);
+    // A mode trial can temporarily need a smaller scale. Keep the saved request.
+    displays.scale=150;
+    screen.width=800;screen.height=600;display_reflow();
+    assert(displays.scale==150&&desktop_width>=1024&&desktop_height>=600);
+    screen.width=1920;screen.height=1080;display_reflow();
+    assert(desktop_width==1280&&desktop_height==720);
+    displays.scale=100;display_reflow();
+    display_scale(-25);
+    assert(displays.scale==75&&desktop_width==2560&&desktop_height==1440);
+    display_scale(25);
     Window *w=desk.windows+APP_SETTINGS;
     w->b.x=area.w-w->b.w;w->b.y=area.h-w->b.h;
     desktop_mouse(900,300,0,0);
     key_event(HID_EQUAL,0);
-    assert(displays.scale==125&&desktop_width==2048);
+    assert(displays.scale==125&&desktop_width==1536&&desktop_height==864);
     assert(desk.queue[desk.head].x>=grid_x(900)-1&&desk.queue[desk.head].x<=grid_x(900)+1);
     assert(w->b.x+w->b.w<=desktop_width&&w->b.y+w->b.h<=task_y);
     key_event(HID_F10,0);key_event(HID_KP_PLUS,0);
     assert(w->full&&w->b.w==desktop_area().w&&displays.scale==150);
-    key_event(HID_KP_PLUS,0);assert(displays.scale==150);
+    key_event(HID_KP_PLUS,0);assert(displays.scale==175);
+    key_event(HID_KP_PLUS,0);assert(displays.scale==175);
+    key_event(HID_KP_MINUS,0);assert(displays.scale==150);
     key_event(HID_F10,0);assert(!w->full&&w->b.x+w->b.w<=desktop_area().w);
     key_event(HID_KP_MINUS,0);key_event(HID_MINUS,0);assert(displays.scale==100);
     w->b=(Bounds){40,20,WIN_MIN_W,WIN_MIN_H};

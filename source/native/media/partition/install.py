@@ -100,8 +100,7 @@ def number(prompt, maximum=None, default=None):
 
 def choose(items, prompt):
     require(items, "No eligible target.")
-    for i, (title, _) in enumerate(items, 1):
-        say(f"  {i}   {title}")
+    say("\n".join(f"  {i}   {title}" for i, (title, _) in enumerate(items, 1)))
     n = number(prompt + " by number   [r] Refresh   [esc] Cancel", len(items))
     require(1 <= n <= len(items), "Invalid choice.")
     return items[n-1][1]
@@ -512,11 +511,10 @@ def run(action):
     target = choose(list(disks()), "Attached drives")
     info = target[0]
     heading("Partitions" if action == "P" else "Install   /   Choose space")
-    say(drive_label(info))
     identity = f"   WWN {info['wwn']!r}" if info["wwn"] else ""
-    say(f"{info['sector']} bytes per sector{identity}\n")
-    for i, (start, count, node) in target[1].items():
-        say(f"{node}   {count*info['sector']//MIB} MiB   LBA {start} to {start+count-1}")
+    parts = (f"{node}   {count*info['sector']//MIB} MiB   LBA {start} to {start+count-1}"
+             for start, count, node in target[1].values())
+    say(f"{drive_label(info)}\n{info['sector']} bytes per sector{identity}\n\n" + "\n".join(parts))
     if action == "P":
         with r.locked_disk(target[0]["path"], writing=True) as f:
             recheck(target)

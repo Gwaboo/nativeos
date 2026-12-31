@@ -14,7 +14,7 @@ static struct {
     uint64_t aperture,capacity,distance;
     EngineChannel flip;
     uint32_t pending; // Submission ticket for the single latch timer.
-    unsigned front,retired,failures,relist;
+    unsigned front,retired,failures,relist,boot_height;
     NativeTimer confirm,latch;
 } gpu;
 static const char *gpu_name(const Device *d){
@@ -89,13 +89,8 @@ static unsigned surface_for(int pipe){
     }
     return DISPLAY_MAX;
 }
-// Preserve a chosen primary across cable changes if it is still present.
-// A changed set of scanouts starts with a contiguous left-to-right layout.
 static void gpu_inventory(void){
     MonitorList list={0};
-    unsigned preferred=0,main=DISPLAY_MAX;
-    for(unsigned i=0;i<connected.count;i++)if(connected.monitors[i].primary)
-        preferred=connected.monitors[i].id;
     gpu.pipe=-1;
     if(gpu.regs){
         for(unsigned i=0;i<5;i++)if(gpu.mask!=UINT32_MAX&&(gpu.mask&(1u<<i))){
@@ -112,19 +107,7 @@ static void gpu_inventory(void){
             add_output(&list,1+i,i,name);
         }
     }
-    for(unsigned i=0;i<list.count;i++){
-        UiMonitor *m=list.monitors+i;
-        if(!m->selectable)continue;
-        if(main==DISPLAY_MAX||m->id==preferred||(!preferred&&list.index[i]==0))main=i;
-    }
-    if(main!=DISPLAY_MAX){
-        list.monitors[main].primary=1;
-        int x=(int)list.monitors[main].width;
-        for(unsigned i=0;i<list.count;i++)if(i!=main&&independent(list.monitors+i)){
-            list.monitors[i].x=x;x+=(int)list.monitors[i].width;
-        }
-    }
-    if(main==DISPLAY_MAX||(!recall_display(&list)&&!apply_layout(&list,list.monitors,list.count))){
+    if(!recall_display(&list)&&!default_layout(&list)){
         // No verified independent destination. Keep the boot framebuffer
         // writable for recovery without inventing a connected monitor.
         for(unsigned i=0;i<list.count;i++){
@@ -227,7 +210,7 @@ static void gpu_latched(NativeTimer *t,uint64_t late){
     else flip_check_later(ticks());
 }
 static void gpu_start(void){
-    outputs.wall_w=screen.width;outputs.wall_h=screen.height;
+    gpu.boot_height=screen.height;
     gpu.confirm.fire=gpu_recheck;gpu.latch.fire=gpu_latched;
     gpu.pipe=-1;
     uint64_t distance=0;
