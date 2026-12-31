@@ -4,32 +4,32 @@ One Limine menu supports BIOS, IA32 UEFI and x64 UEFI. Use the arrow keys
 and Enter. **NativeOS Live** starts after five seconds. A 64-bit CPU runs
 the x86-64 desktop even with 32-bit firmware. Secure Boot must be off.
 
-| Firmware | CPU | Live | Install | Debug |
-| --- | --- | --- | --- | --- |
-| BIOS | i686 or x86-64 | Yes | Blank disk | No |
-| IA32 UEFI | i686 or x86-64 | Yes | Blank disk | No |
-| x64 UEFI | x86-64 | Yes | [Install and maintenance](../../media/partition/README.md) | Yes |
+## Installed layout
 
-## Installing on BIOS or IA32 UEFI
+Limine starts the same Multiboot2 desktop from the ISO and the installed
+partition. Choose **Install and maintenance** to run the shared
+[installer](../../media/README.md#install-to-a-drive). Press **d** for free
+space or to shrink an eligible partition, **p** for partition changes,
+**a** for a signed update or **r** for rollback. Linux stays on the ISO.
 
-**Back up first. Use a dedicated, fully zeroed disk.** The installer runs
-in RAM and checks the entire target before committing a new GPT. A disk
-with no visible partitions can still contain data and be refused.
+| Firmware | Bootstrap | Additional options |
+| --- | --- | --- |
+| BIOS | Limine MBR and BIOS boot partition | Requires unused boot code and alignment space |
+| IA32 UEFI | `EFI/BOOT/BOOTIA32.EFI` | Prepared partition, firmware registration |
+| x64 UEFI | `EFI/BOOT/BOOTX64.EFI` | Same UEFI options plus Debug on the ISO |
 
-1. Choose **Install NativeOS**. Select a fixed, firmware-bootable SATA
-   AHCI or NVMe disk. BIOS requires 512-byte logical sectors.
-2. Select the available space and choose the size in MiB. The FAT32 volume
-   holds both the system and the persistent workspace. Unused space stays free.
-3. Check the device, size and sector range before typing **INSTALL**.
-   BIOS installs Limine in the MBR and a small GPT BIOS boot partition.
-   IA32 UEFI uses `EFI/BOOT/BOOTIA32.EFI` and offers to append a boot entry.
-4. Remove the ISO and restart from the installed disk. Linux runs only
-   during installation. Native uses its own drivers after handoff.
+Existing standard GPT disks can be shared. On an unpartitioned disk the
+installer checks for data before initializing GPT. BIOS needs two free GPT
+entries and an empty boot gap before the first MiB. It preserves existing
+boot code by refusing to replace it. MBR-only partition maps are unsupported.
+Sector sizes come from the drive. The firmware also has to boot that geometry.
 
-Keep the disk on its original port. Native binds the controller and port or
-namespace and checks both GPT copies, partition GUID, range and FAT serial
-before mounting. A changed controller or disk can prevent startup.
-There is no partition resizing, in-place update or rollback on these two paths.
+The FAT32 partition contains both ELFs under `/boot`, a Limine menu,
+the controller and partition binding, and `/workspace`. Keep the drive on
+its original controller and port. NativeOS checks the binding, both GPTs,
+partition range and FAT serial before mounting the workspace. UEFI USB
+installations use a temporary RAM workspace. [Update and recovery](../../media/updates.md)
+use the same two desktop slots on all three boot paths.
 
 ## Hardware and input
 

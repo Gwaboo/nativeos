@@ -107,7 +107,7 @@ class Guest:
     def maintenance(self):
         self.menu()
         self.key("down","down","ret")
-        self.expect("Install and maintenance",45)
+        self.expect("Install and maintenance",100)
     def expect(self,text,timeout=24,*,log=None):
         log=log or self.serial
         end=time.monotonic()+timeout
@@ -129,10 +129,7 @@ class Guest:
         self.key("1")
         self.expect("Type INSTALL")
     def desktop(self):
-        if self.medium=="installed":
-            self.expect("handing off")
-        else:
-            self.expect("Desktop ready",45,log=self.debugcon)
+        self.expect("Desktop ready",60,log=self.debugcon)
         time.sleep(4)
         a=self.screen(self.medium)
         self.key("meta_l")

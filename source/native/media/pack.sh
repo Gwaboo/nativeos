@@ -1,5 +1,5 @@
 #!/bin/bash
-# Repack a complete build, preserving the exact EFI used for offline updates.
+# Repack a complete build, preserving both desktop payloads used for offline updates.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $# != 1 || $1 != --pack-only ]]; then
@@ -17,11 +17,9 @@ if [[ ! -s "$NATIVE_DEBUG_ROOT/packages.txt" || ! -x "$NATIVE_DEBUG_ROOT/usr/sbi
     echo "Prepare a fresh Install and Debug root with media/debug/deps.sh. Set NATIVE_DEBUG_ROOT to that directory." >&2
     exit 1
 fi
-test -f "$out/native.efi"
 test -s packages/seed/native.cat
 python3 -B packages/catalog.py verify packages/seed/native.cat
 cmp packages/seed/native.cat ../../docs/catalog/native.cat
-grep -aq NATIVE01 "$out/native.efi" || { echo 'Expected the x64 installer EFI'; exit 1; }
 for cpu in ia-32 x86-64; do
     test -s "$out/native-$cpu.elf" || { echo "Missing $cpu desktop. Run bash build.sh first." >&2; exit 1; }
 done

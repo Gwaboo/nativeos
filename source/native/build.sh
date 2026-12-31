@@ -4,9 +4,9 @@ cd "$(dirname "$0")"
 # The release always includes both desktops. EFI-only builds are for development.
 profile=()
 case "$#:${1:-}" in
-  0:|1:--efi-only) D=${BUILD_DIR:-build}; profile=(-DNATIVE_PORTABLE=1) ;;
+  0:) D=${BUILD_DIR:-build}; profile=(-DNATIVE_PORTABLE=1) ;;
   1:--dell-debug) D=${BUILD_DIR:-build/dell-debug} ;;
-  *) echo "Usage: bash build.sh [--efi-only | --dell-debug]" >&2; exit 2 ;;
+  *) echo "Usage: bash build.sh [--dell-debug]" >&2; exit 2 ;;
 esac
 if (($#==0)); then
     : "${LIMINE_DIR:?Set LIMINE_DIR to the Limine binary distribution. See GUIDE.md}"
@@ -39,18 +39,19 @@ done
 name=native
 platform=("${profile[@]}" -I. -I"$D" -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -fshort-wchar
           -fno-stack-check -maccumulate-outgoing-args -fdata-sections)
+libs=("${driver_objects[@]}" "$D/runtime.o" "$D/stack.o" "$D/speed.o" "$D/worker.o" "$D/simd.o" "$D/irq.o" "$CARGO_TARGET_DIR/release/liblabconsole.a" "$D/https.o" "$D/libbearssl.a" -L"$L" -lefi -lgnuefi)
+if (($#==0)); then
+    source boot/multiboot/build.sh
+    BUILD_DIR="$D" bash media/pack.sh --pack-only
+    exit 0
+fi
 gcc "${native_flags[@]}" "${platform[@]}" -g -c "$name.c" -o "$D/$name.o"
 # The ELF is a link intermediate. Nothing imports from the EFI image.
 # Keep local names in the debug file and drop the unused export table.
 echo '{ local: *; };' > "$D/private.map"
-libs=("${driver_objects[@]}" "$D/runtime.o" "$D/stack.o" "$D/speed.o" "$D/worker.o" "$D/simd.o" "$D/irq.o" "$CARGO_TARGET_DIR/release/liblabconsole.a" "$D/https.o" "$D/libbearssl.a" -L"$L" -lefi -lgnuefi)
 ld --version-script="$D/private.map" -nostdlib -znocombreloc -T "$L/elf_x86_64_efi.lds" -shared -Bsymbolic \
   --gc-sections --no-undefined --wrap=memcpy "$L/crt0-efi-x86_64.o" "$D/$name.o" "${libs[@]}" -o "$D/$name.so"
 # Keep the full symbols in native.so for debugging, outside the boot image.
 objcopy --strip-all -j .text -j .sdata -j .data -j .dynamic -j .dynsym -j .rel -j .rela -j .reloc \
   -j .rodata -j .dynstr --output-target=efi-app-x86_64 "$D/$name.so" "$D/$name.efi"
 file "$D/$name.efi"
-if (($#==0)); then
-    source boot/multiboot/build.sh
-    BUILD_DIR="$D" bash media/pack.sh --pack-only
-fi

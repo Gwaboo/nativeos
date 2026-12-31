@@ -14,10 +14,9 @@ NativeOS is a bare-metal desktop for **32-bit and 64-bit x86 PCs**. It boots thr
 
 **NativeOS Live** starts after five seconds. Use the arrow keys and Enter to choose another mode. UEFI needs Secure Boot off. [Try it in QEMU](GUIDE.md#try-the-desktop-in-qemu) without changing your firmware settings.
 
-**Live** keeps the workspace in 32 MiB of RAM. Files disappear at shutdown. Install to NVMe or direct SATA AHCI to keep them across boots. Linux runs the installer and the optional **Debug** virtual machine on x64 UEFI. It stays on the ISO.
+**Live** keeps the workspace in 32 MiB of RAM. Files disappear at shutdown. Install to NVMe or direct SATA AHCI to keep them across boots. Linux runs the installer on all three paths. On x64 UEFI it also hosts the optional **Debug** virtual machine. It stays on the ISO.
 
-- **[BIOS or 32-bit UEFI](https://terrafirma2026.github.io/nativeos/install.html#universal)** requires a dedicated, fully zeroed drive. BIOS also requires 512-byte logical sectors.
-- **[64-bit UEFI](https://terrafirma2026.github.io/nativeos/install.html#x64)** supports shared disks, partition resizing, updates and rollback. A USB installation uses a temporary workspace.
+[One installer](https://terrafirma2026.github.io/nativeos/install.html) supports shared GPT disks, resizing, updates and rollback. BIOS requires unused MBR boot code and space for a BIOS boot partition. UEFI can add NativeOS to the firmware boot menu. A UEFI USB installation uses a temporary workspace.
 
 Back up your files and recovery keys before changing partitions.
 

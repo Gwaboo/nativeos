@@ -1,7 +1,7 @@
-# NativeOS on x64 UEFI
+# Install NativeOS
 
-Use the same NativeOS.iso on every supported PC. For BIOS and IA32 UEFI,
-see the [dedicated disk instructions](../boot/multiboot/README.md#installing-on-bios-or-ia32-uefi).
+BIOS, IA32 UEFI and x64 UEFI use one [Limine boot layout](../boot/multiboot/README.md)
+and the same partition planner. Only x64 UEFI offers Debug.
 
 Use the arrow keys and Enter. NativeOS Live starts after five seconds.
 
@@ -32,8 +32,8 @@ NativeOS sees a virtual display, xHCI keyboard and mouse, Intel HDA,
 a temporary NVMe disk and a VirtIO Ethernet adapter. User-mode NAT uses
 the Linux connection. A guest lease alone does not confirm internet access.
 No incoming ports are forwarded. Debug attaches no host disks or physical
-PCI devices. It starts the same NativeOS EFI from a read-only guest image,
-skipping the outer menu. Host packages and the VM stay off installed drives.
+PCI devices. Limine starts the same x64 desktop from a read-only guest
+image, skipping the outer menu. Host packages and the VM stay off installed drives.
 
 Use NativeOS Live to check physical drivers and measure hardware latency.
 Debug can test the desktop and virtual drivers even if NativeOS lacks a
@@ -47,9 +47,8 @@ can cause data loss. Keep your [BitLocker recovery key](https://learn.microsoft.
 available before changing how Windows starts. Firmware or boot changes
 can trigger recovery.
 
-Install and Debug share a temporary Alpine Linux image. The firmware menu
-selects the operation before the host starts. Install uses the local console
-without launching a VM or configuring networking. The host stays on the ISO.
+Choosing Install in Limine starts a temporary Linux host. It uses the local
+console without launching a VM or configuring networking. The host stays on the ISO.
 
 1. Choose **Install and maintenance**, then press **d**, and choose the drive by number. Check the
    device path, capacity, partition layout and serial when shown.
@@ -61,7 +60,9 @@ without launching a VM or configuring networking. The host stays on the ISO.
    space when available. On a blank drive the installer checks every sector
    for zeros before creating a [GPT](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html).
    An existing drive needs matching primary and backup GPTs with 128
-   entries of 128 bytes and an unused entry. A supported FAT32 data
+   entries of 128 bytes and an unused entry. BIOS needs a second free
+   entry, an unused alignment gap before the first MiB, and no existing
+   MBR boot code. The installer refuses to overwrite another bootloader. A supported FAT32 data
    partition can also be shortened from the end if its last clusters
    are free. Its start and files stay in place. For NTFS and ext4,
    follow the separate shrink confirmation below.
@@ -94,7 +95,7 @@ GPT entry, press **d** and check the partition GUID. Typing **DELETE**
 makes its files inaccessible and may prevent an installed system from
 booting. Esc cancels before the change. Restart after a confirmed edit.
 
-Choose **Install and maintenance**, then press **e** to register an existing NativeOS installation.
+On UEFI, choose **Install and maintenance**, then press **e** to register an existing NativeOS installation.
 Select its partition, check the GUID and type **BOOT**. The installer
 verifies the files and appends a missing entry without changing the
 default or duplicating an existing matching entry.
@@ -110,7 +111,7 @@ Windows starts. For encrypted volumes use the original system's tools.
 
 ### If you already prepared an empty partition
 
-Choose **Install and maintenance**, then press **i** for an existing dedicated, empty FAT32 EFI System Partition
+On UEFI, choose **Install and maintenance**, then press **i** for an existing dedicated, empty FAT32 EFI System Partition
 labelled `NATIVEOS` with two FATs and the minimum size shown above. Check the drive,
 partition number and GUID, then type **INSTALL**. This path copies files
 without repartitioning or formatting. Never relabel the Windows EFI
@@ -118,20 +119,19 @@ partition. Inspect any incomplete copy before retrying.
 
 ## Start the installed system
 
-After verification, press **b** and type **BOOT** to register NativeOS
+BIOS writes Limine to the MBR and its own GPT boot partition. Remove
+the ISO and restart. On UEFI, after verification, press **b** and type **BOOT** to register NativeOS
 in the [UEFI boot manager](https://uefi.org/specs/UEFI/2.10/03_Boot_Manager.html),
 or press Esc to skip. A new entry goes **last**. Existing entries keep
 their order. Remove the media and restart. After partition changes,
 press **r** at the restart prompt to refresh firmware's view of the disk.
 Choose NativeOS from the firmware boot menu. If necessary, select
-`\EFI\BOOT\BOOTX64.EFI` on the new partition. To start NativeOS by
+`\EFI\BOOT\BOOTX64.EFI` or `\EFI\BOOT\BOOTIA32.EFI` on the new partition. To start NativeOS by
 default, make it first in firmware setup.
 
-Once firmware launches NativeOS, the installed menu waits **two seconds**.
-Enter starts NativeOS. **w** appears only when exactly one eligible fixed
-EFI partition has `\EFI\Microsoft\Boot\bootmgfw.efi`. It asks firmware
-to launch that Windows Boot Manager. If the choice is missing, select
-Windows directly from firmware. Windows files stay in place.
+When installation finds one Windows Boot Manager on an eligible internal
+EFI partition, Limine offers Windows for two seconds. Use the arrow keys
+and Enter. Otherwise use the firmware boot menu. Windows files stay in place.
 
 On NVMe and direct SATA AHCI, files persist in `/workspace` on the dedicated partition.
 The installation records the partition GUID, geometry, FAT serial and
@@ -192,7 +192,7 @@ trusted channel before booting it. The preview requires Secure Boot off on UEFI.
 settings or enrolls keys. NativeOS checks a separate Ed25519 signature
 on each system update.
 
-For installations created with 21.2 or later, boot a newer signed release
+For installations using the shared Limine layout, boot a newer signed release
 and choose **Install and maintenance**, then press **a**. Pick the installation by number. Confirm the partition GUID
 and the old and new generations. Type UPDATE to apply it. Development
 images have generation zero. Updates require the detached release signature.
@@ -205,8 +205,7 @@ Choose the installation and type ROLLBACK. This withdraws the latest update
 and selects the preceding valid release or the original installation.
 Boot errors after firmware handoff require this manual recovery step.
 Keep a backup. A damaged FAT filesystem may need separate repair.
-The original Dell dual-boot layout and 21.0 or 21.1 installations lack
-this recovery loader and are ineligible. Never copy marker files by hand.
+EFI-only installations and the Dell lab layout use different loaders and are ineligible. Never copy marker files by hand.
 For release signing and verification see [Preparing a system release](updates.md).
 
 This is an experimental development image. Use a disposable
@@ -215,7 +214,7 @@ menu. Supported hardware is limited to the drivers included in the image.
 No physical installation is performed by the build or test scripts.
 Keep a separate backup before trying the installer on physical hardware.
 The ISO contains no console credentials. Installed SSH is disabled until
-a unique EFI/NativeOS/Console.key is provisioned separately.
+a unique 64-byte key is provisioned in `/boot/Console.key` on a fixed x64 installation. The default slot is empty.
 
 The optical filesystem includes TinyCC-source.tar.gz and licenses for
 TinyCC and BearSSL. For the complete source and rebuild instructions see

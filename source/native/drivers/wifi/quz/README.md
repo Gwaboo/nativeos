@@ -6,13 +6,14 @@ Use the standard Live/Install ISO. Selection is by PCI function and radio, indep
 
 Provide your own `iwlwifi-QuZ-a0-jf-b0-77.ucode` from linux-firmware. This driver checks the exact API 77 revision, 1,322,980 bytes, SHA-256 `9bcef13f878c4d3310281fb155c409a8c0ae236a689fa7c7810bce225c88650d`. A different file with the same name is rejected. No firmware is bundled in the repository. The [matching upstream image](https://kernel.googlesource.com/pub/scm/linux/kernel/git/firmware/linux-firmware.git/+/69e83a8d32f887e8c492b27ed273629ced841aab/iwlwifi-QuZ-a0-jf-b0-77.ucode) has version 77.b405f9d4.
 
-From the repository root, build a Live ISO with the firmware on its EFI partition.
+From the repository root, build a Live ISO with the firmware as a boot module.
 
 ```sh
 NATIVE_QUZ_FIRMWARE=/path/to/iwlwifi-QuZ-a0-jf-b0-77.ucode bash source/native/build.sh
 ```
 
-Without this option the ISO contains the driver only. For installed systems place the file in `/workspace/firmware/` or in `/EFI/NativeOS/` on the installed EFI partition. The EFI file takes priority. The installer verifies and copies optional firmware to the target EFI volume before publishing the boot file. Reboot after changing the EFI file.
+Limine passes the optional `/boot/quz.ucode` module to both desktops.
+If it is omitted, put the file with its original name in `/workspace/firmware/` on an installed system.
 
 The C driver owns PCI, DMA, task scheduling and the station. The standard GCC build includes the freestanding C transport. No paired loader, Windows client or saved profile is required.
 

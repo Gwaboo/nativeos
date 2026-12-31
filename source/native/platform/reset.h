@@ -1,5 +1,12 @@
-// Only enable the exact byte-wide I/O reset mechanism verified on this OptiPlex.
+// The Dell lab build retains its own firmware reset path.
 extern void ws_disable(void);
+#ifdef NATIVE_MULTIBOOT
+#include "power.h"
+static void reset_prepare(void){acpi_power_prepare();}
+int lab_can_reboot(void){return restart_port!=0;}
+static int can_shutdown(void){return pm_control[0]!=0;}
+#else
+static int can_shutdown(void){return RT&&RT->ResetSystem;}
 static UINT8 reset_value;
 static void reset_prepare(void){
     const UINT8 *f=boot_fadt;
@@ -9,6 +16,7 @@ static void reset_prepare(void){
        u64le(f+120)==0xb2&&f[128]==0x73)reset_value=f[128];
 }
 int lab_can_reboot(void){return reset_value!=0;}
+#endif
 // The first accepted request owns the transition. Once the desktop closes,
 // every subsequent phase keeps new requests fenced, including on failure.
 enum { POWER_CLOSING=1,POWER_POSTED,POWER_WAITING,POWER_EXPIRED,POWER_FAILED };
@@ -16,7 +24,7 @@ static unsigned power_pending,power_active;
 static UINT64 power_deadline;
 static int power_request(unsigned request){
     if(power_pending||!request||request>2)return 0;
-    if(request==1?!lab_can_reboot():(!RT||!RT->ResetSystem))return 0;
+    if(request==1?!lab_can_reboot():!can_shutdown())return 0;
     power_deadline=ticks()+10*hz;
     power_pending=request;
     return 1;
@@ -65,11 +73,15 @@ static void power_handoff(void){
     ring_cancel();
     if(power_pending==2){
         note("Powering off");
+#ifdef NATIVE_MULTIBOOT
+        acpi_power_off();
+#else
         if(RT&&RT->ResetSystem){
             int irq=firmware_enter();
             RT->ResetSystem(EfiResetShutdown,EFI_SUCCESS,0,NULL);
             firmware_leave(irq);
         }
+#endif
         power_failed("Shutdown failed. Power cycle.");
         return;
     }
@@ -78,7 +90,11 @@ static void power_handoff(void){
         return;
     }
     note("Restarting   /   ACPI reset");
+#ifdef NATIVE_MULTIBOOT
+    acpi_restart();
+#else
     __asm__ volatile("outb %0,%w1"::"a"(reset_value),"d"(0xb2):"memory");
+#endif
 #endif
     if(!timer_after_ms(500,&power_response))power_failed("Reset failed. Power cycle.");
 }

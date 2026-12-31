@@ -8,4 +8,4 @@ cd "$dest"
 curl -fLSs https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/x86/alpine-minirootfs-3.23.8-x86.tar.gz -o base.tgz
 tar xf base.tgz
 cp /etc/resolv.conf etc/
-chroot . /sbin/apk add --no-scripts --no-progress python3 dosfstools lsblk blkid sfdisk sgdisk kmod eudev linux-lts gcc musl-dev linux-headers
+chroot . /sbin/apk add --no-scripts --no-progress python3 ntfs-3g-progs e2fsprogs-extra openssl dosfstools lsblk blkid sfdisk sgdisk kmod eudev linux-lts gcc musl-dev linux-headers

@@ -33,15 +33,36 @@ const char *select_gap(unsigned i,uint64_t sectors,const uint8_t *ids,uint64_t *
     if(!err){row[0]=p.first;row[1]=p.count;row[2]=p.part;}
     return err;
 }
-// Reserve the alignment gap for Limine without touching an existing MBR.
-const char *boot_gap(const uint8_t *guid){
-    if(p.phase!=DP_SELECTED||!p.blank||p.part!=1)return "Requires an empty disk.";
-    if(!guid)return NULL;
-    if(p.bytes!=512||p.first<2048)return "BIOS boot needs a 512-byte logical sector and a 1 MiB gap.";
-    DiskPart *e=p.after.part+1;
-    *e=(DiskPart){.first=dp_table(p.bytes)+2,.last=p.first-1,.name=u"BIOS boot"};
-    __builtin_memcpy(e->type,"Hah!IdontNeedEFI",16);
-    __builtin_memcpy(e->guid,guid,16);
+// BIOS stage two must fit wholly in an unused alignment gap. Never take
+// another loader's partition, MBR bootstrap, or unpartitioned boot data.
+const char *boot_gap(const uint8_t *guid,uint64_t *slot){
+    int preview=guid==NULL;
+    if(p.phase!=(preview?DP_SCANNED:DP_SELECTED))return "Select a partition first.";
+    DiskMap *m=preview?&p.before:&p.after;
+    if(!dp_zero(p.before.mbr,440))return "Existing BIOS boot code. Use UEFI or another disk.";
+    uint64_t first=p.blank?dp_table(p.bytes)+2:u64le(m->primary+40),end=disk_mib(p.bytes);
+    if(first>=end||end-first<65536/p.bytes)return "No BIOS boot gap.";
+    DiskPart *free=NULL;
+    for(unsigned i=0;i<DP_ENTRIES;i++){
+        DiskPart *e=m->part+i;
+        if(preview&&i+1==p.part)continue;
+        if(dp_zero(e->type,16)){if(!free)free=e;continue;}
+        if(e->first<end||same_bytes(e->type,(const uint8_t*)"Hah!IdontNeedEFI",16))
+            return "Existing BIOS partition or occupied alignment gap.";
+    }
+    if(!free)return "No GPT slot for BIOS boot.";
+    for(uint64_t at=first;at<end;){
+        unsigned n=DP_SCRATCH/p.bytes;
+        if(end-at<n)n=end-at;
+        if(!dp_read(&io,at,n,p.scratch)||!dp_zero(p.scratch,n*p.bytes))
+            return "BIOS gap contains data.";
+        at+=n;
+    }
+    if(preview)return NULL;
+    *free=(DiskPart){.first=first,.last=end-1,.name=u"BIOS boot"};
+    __builtin_memcpy(free->type,"Hah!IdontNeedEFI",16);
+    __builtin_memcpy(free->guid,guid,16);
+    *slot=free-p.after.part+1;
     return dp_finish(&p);
 }
 const char *edit(unsigned part,uint64_t sectors){return disk_edit(&p,&io,part-1,sectors);}

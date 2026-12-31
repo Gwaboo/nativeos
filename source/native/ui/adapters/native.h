@@ -5,7 +5,7 @@ static unsigned hw_load(unsigned index){return loads[index];}
 
 static const char *ui_power(int off){
     if(!off&&!lab_can_reboot())return "Restart is unavailable on this platform.";
-    if(off&&(!RT||!RT->ResetSystem))return "Shutdown is unavailable on this platform.";
+    if(off&&!can_shutdown())return "Shutdown is unavailable on this platform.";
     if(!power_request(off?2:1))return "Power action already in progress.";
     return NULL;
 }

@@ -12,29 +12,21 @@ if [ -d /sys/firmware/efi ]; then
     modprobe efivarfs
     mount -t efivarfs efivarfs /sys/firmware/efi/efivars
 fi
-if [ -d /system ]; then
-    modprobe simpledrm
-    request=--multiboot
-    mode=D
-else
-    request=/sys/firmware/efi/efivars/NativeHost-a724b9f6-2eaf-43bd-a186-b86076559372
-    mode=$(dd if="$request" bs=1 skip=4 count=1 2>/dev/null)
-fi
-case "$mode" in
-    G) echo 'NativeOS Debug starting' ;;
-    D|I|P|E|A|R) echo 'NativeOS Install starting' ;;
+modprobe simpledrm 2>/dev/null || :
+case " $(cat /proc/cmdline) " in
+    *" native_mode=debug "*) mode=debug; echo 'NativeOS Debug starting' ;;
+    *" native_mode=install "*) mode=install; echo 'NativeOS Install starting' ;;
     *) echo 'Missing boot selection. No disk changes.'; sleep 10; poweroff -f ;;
 esac
 udevd --daemon
 udevadm trigger --action=add
 udevadm settle --timeout=8
-if [ "$mode" != G ]; then
+if [ "$mode" = install ]; then
     # Install is local only. No X, VM, network configuration or guest disk access.
-    [ ! -f /guest.img ] || modprobe loop
     modprobe vfat
     modprobe nls_cp437
     modprobe nls_utf8
-    python3 -Bu /install/install.py "$request" </dev/tty1 >/dev/tty1 2>&1
+    python3 -Bu /install/install.py </dev/tty1 >/dev/tty1 2>&1
     sync
     reboot -f
     exit 1
@@ -75,7 +67,7 @@ if read -r -t 25 number </run/display; then
     audio=none
     if grep -q "^ *[0-9]" /proc/asound/cards 2>/dev/null; then audio=alsa; fi
     qemu-system-x86_64 "$@" -machine q35 -m 512 -smp 4 -nodefaults \
-        -display sdl,gl=off -full-screen -device "$vga" -serial "$serial" -monitor none \
+        -display sdl,gl=off -full-screen -device "$vga" -debugcon "$serial" -monitor none \
         -bios /usr/share/OVMF/OVMF.fd -device qemu-xhci,id=x \
         -device usb-kbd,bus=x.0 -device usb-mouse,bus=x.0 \
         -drive file=/guest.img,if=none,format=raw,readonly=on,id=live \

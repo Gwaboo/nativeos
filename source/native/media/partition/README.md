@@ -1,6 +1,6 @@
 # Install alongside NTFS or ext4
 
-Boot the NativeOS ISO in x86-64 UEFI mode. Choose **Install and maintenance**, then press **d**.
+Boot the NativeOS ISO on BIOS or UEFI. Choose **Install and maintenance**, then press **d**.
 The ISO starts its temporary Linux host in RAM and opens the local installer.
 No network, second live image or intermediate reboot is needed.
 
@@ -19,7 +19,7 @@ with a hibernation file, even if Windows appears shut down.
 4. After verification, check the new partition and type **INSTALL**.
    Esc at this point leaves the verified shrink in place and the gap unused.
    Keep power connected until installation and readback finish.
-5. Optionally press **b** and type **BOOT** to append NativeOS to the
+5. On UEFI, optionally press **b** and type **BOOT** to append NativeOS to the
    firmware menu. Remove the ISO and press **r** to restart.
 
 For NTFS, [ntfsresize](https://manpages.ubuntu.com/manpages/tenacious/man8/ntfsresize.8.html)

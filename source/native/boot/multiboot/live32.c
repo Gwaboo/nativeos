@@ -39,6 +39,7 @@ void device_turn(void);
 #include "ui/desktop/desktop.h"
 #include "pc32.h"
 #include "io32.h"
+#include "platform/power.h"
 #include "ui/adapters/usb.h"
 void *native_pages(unsigned n){return (void*)(UINTN)pages_get(n,0);}
 void native_release(void *p){pages_put((UINTN)p);}
@@ -99,11 +100,13 @@ static int ui_diagnostic(unsigned code,unsigned char *out,unsigned cap){
     return copy_text(start,cap,live_mode?"i686 Live   /   RAM workspace":"i686   /   Installed workspace")-start;
 }
 static const char *ui_power(int off){
-    if(off)return "ACPI shutdown unavailable on i686.";
+    if(off&&!pm_control[0])return "ACPI shutdown unavailable.";
     if(!usb_flush_all())return "USB storage is busy.";
     if(!ether_irq_stop())return "Ethernet shutdown unconfirmed.";
     power_pending=1;
     drivers_quiesce();
+    if(off){acpi_power_off();return "Shutdown failed.";}
+    if(restart_port)acpi_restart();
     if(ps_write(0x64,0xfe))for(;;)__asm__ volatile("cli; hlt");
     return "Reset unavailable.";
 }
@@ -153,6 +156,7 @@ void multiboot_main(uint8_t *mb){
     mb_log("NativeOS i686\n");
     mb_parse(mb);
     acpi_root(info.root);
+    acpi_power_prepare();
     mb_memory(admit_ram,1ULL<<32);
     boot_pages=((uintptr_t)image_end-0x200000+4095)/4096;
     if(info.wall)boot_pages+=1920*1080*4/4096;

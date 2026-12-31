@@ -10,29 +10,12 @@ static int quz_read(EFI_LOADED_IMAGE *src,UINT8 **image){
     return status;
 }
 #include "clock_calibration.h"
-#ifdef NATIVE_PORTABLE
-// Prefer compact code for the one-time installer and release menus.
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC push_options
-#pragma GCC optimize ("Os")
-#endif
-#include "install.h"
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC pop_options
-#endif
-#endif
+// Standalone firmware entry for the Dell development build only.
 EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     InitializeLib(image,sys);
     platform_prepare(sys);
     EFI_LOADED_IMAGE *loaded=NULL;
     if(EFI_ERROR(BS->HandleProtocol(image,&LoadedImageProtocol,(VOID**)&loaded)))loaded=NULL;
-    EFI_LOADED_IMAGE *installed=loaded;
-#ifdef NATIVE_PORTABLE
-    EFI_STATUS choice=portable_select(image,loaded);
-    if(choice!=EFI_SUCCESS)return choice;
-    // Live must not provision SSH or take ownership of an installed disk.
-    if(portable_live())installed=NULL;
-#endif
     if(!screen_open())return EFI_UNSUPPORTED;
     gpu_firmware();
     EFI_PHYSICAL_ADDRESS frames=0;
@@ -43,8 +26,8 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     canvas_init((UINT32 *)(UINTN)frames);
     unsigned wall_pages=desktop_wallpaper(loaded);
     boot_clock_mark(&calibration,0);
-    provisioned=read_keys(installed);
-    drivers_prepare(installed);
+    provisioned=read_keys(loaded);
+    drivers_prepare(loaded);
     unsigned firmware_pages=0;
     if(quz_present()&&quz_read(loaded,&quz_firmware)==1)
         firmware_pages=(QUZ_BYTES+4095)/4096;

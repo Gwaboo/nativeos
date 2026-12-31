@@ -3,7 +3,6 @@ import ctypes as c
 import fcntl
 import os
 from contextlib import contextmanager
-from hashlib import sha256
 from pathlib import Path
 import struct
 import sys
@@ -15,18 +14,19 @@ import uuid
 import zlib
 
 import resize as r
+import release
 from resize import MIB, Refused, require, tool
 
-MULTIBOOT = sys.argv[1:] == ["--multiboot"]
-BIOS = MULTIBOOT and "native_fw=BIOS" in Path("/proc/cmdline").read_text().split()
+CMD = Path("/proc/cmdline").read_text().split()
+BIOS = "native_fw=BIOS" in CMD
 ROOT = Path("/mnt")
-EFI = ROOT / "EFI"
-OS = EFI / "NativeOS"
-BOOT = EFI / "BOOT/BOOTX64.EFI"
+BOOT = ROOT / "boot"
+CONFIG = BOOT / "limine/limine.conf"
 WORK = ROOT / "workspace"
 ESP = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
-PAYLOAD = Path("/run/payload/EFI/NativeOS")
-RADIO = "iwlwifi-QuZ-a0-jf-b0-77.ucode"
+SYSTEM = Path("/system")
+PAYLOAD = SYSTEM / "boot"
+EFI_FILE = "BOOTIA32.EFI" if struct.calcsize("P") == 4 else "BOOTX64.EFI"
 lib = c.CDLL("/install/plan.so")
 for fn in (lib.scan, lib.select_gap, lib.boot_gap, lib.edit, lib.commit_plan):
     fn.restype = c.c_char_p
@@ -164,18 +164,16 @@ def disks():
         path = "/dev/" + dev.name
         try:
             info, parts = r.hardware(path)
-            if MULTIBOOT and (parts or info["transport"] == "usb" or (BIOS and info["sector"] != 512)):
+            if BIOS and info["transport"] == "usb":
                 continue
             rows = layout(info, parts)
-            if any(v[16:32] == source for v in rows.values()):
-                continue
             # Skip hybrid ISO and multiboot USB media, including virtual CD sources.
             if b"CD001" in r.read(path, 32768, 8) or any(
                     v[56:].decode("utf-16le", "ignore").rstrip("\0").upper() == "VTOYEFI"
                     for v in rows.values()):
                 continue
             ns = int((dev / "nsid").read_text()) if info["transport"] == "nvme" else 0
-            if MULTIBOOT:
+            if info["transport"] != "usb":
                 controller(info, ns)
             label = drive_label(info)
             if info["transport"] == "usb":
@@ -203,6 +201,8 @@ def spaces(target, f):
     info, parts, rows, _ = target
     scan(f, info)
     unit = MIB // info["sector"]
+    if BIOS:
+        checked(lib.boot_gap(None, None))
     choices = []
     while lib.gap(len(choices), row):
         start, count, shrink = row
@@ -280,8 +280,9 @@ def install(target, temp):
                 index += 1
             require(lib.gap(index, row) and row[1] >= size*unit, "Released gap not found.")
         checked(lib.select_gap(index, c.c_uint64(size*unit), guid.bytes_le+uuid.uuid4().bytes_le, row))
-        if MULTIBOOT:
-            checked(lib.boot_gap(uuid.uuid4().bytes_le if BIOS else None))
+        if BIOS:
+            slot = c.c_uint64()
+            checked(lib.boot_gap(uuid.uuid4().bytes_le, c.byref(slot)))
         first, count, part = row
         heading("Review   /   Install NativeOS")
         if BIOS:
@@ -320,9 +321,8 @@ def install(target, temp):
                 refresh(f)
             raise
         if BIOS:
-            # Only a newly created, dedicated disk reaches this point.
             recheck(fresh)
-            tool("limine", "bios-install", path, 2)
+            tool("limine", "bios-install", path, slot.value)
             os.sync()
     complete(fresh, part)
 
@@ -361,37 +361,81 @@ def save(path, data):
         os.fsync(out.fileno())
 
 
+def binding(target, i):
+    info, _, _, ns = target
+    data = profile(target, i) + (bytes(12) if info["transport"] == "usb" else controller(info, ns))
+    return data + struct.pack("<I", zlib.crc32(data))
+
+
+def windows_entry():
+    if BIOS:
+        return ""
+    matches = []
+    for _, other in disks():
+        if other[0]["transport"] == "usb":
+            continue
+        for index, entry in other[2].items():
+            if entry[:16] != uuid.UUID(ESP).bytes_le:
+                continue
+            try:
+                with volume(other, index):
+                    if (ROOT/"EFI/Microsoft/Boot/bootmgfw.efi").is_file():
+                        matches.append(uuid.UUID(bytes_le=entry[16:32]))
+            except (Refused, OSError):
+                if os.path.ismount(ROOT):
+                    raise
+    if len(matches) != 1:
+        return ""
+    return ("/Windows Boot Manager\n    protocol: efi\n"
+            f"    path: guid({matches[0]}):/EFI/Microsoft/Boot/bootmgfw.efi\n")
+
+
+def menu(record, windows, slots, active):
+    # A permanently separate base entry survives a failed update or rollback.
+    choices = [active] if active == "base" else [active, "base"]
+    text = f"# NativeOS {active}\ntimeout: {2 if windows or len(choices)>1 else 0}\ninterface_branding: NativeOS\n"
+    for name in choices:
+        title = "NativeOS" if name == active else "Original NativeOS (recovery)"
+        prefix = "" if name == "base" else name+"/"
+        hashes = slots[name][1]
+        for arch, suffix in zip(release.ARCHES, hashes):
+            text += (f"/{title}\n    if_arch: {arch}\n    protocol: multiboot2\n"
+                     f"    path: boot():/boot/{prefix}native-{arch}.elf{suffix}\n")
+            for filename, tag in (("native.cat","cat"), ("Alpine.bgrx","wall"), ("quz.ucode","quz"),
+                                  ("volume.bin","disk"), ("Console.key","keys")):
+                if tag in ("wall","quz") and not (BOOT/filename).exists():
+                    continue
+                if tag == "keys" and arch != "x86-64":
+                    continue
+                if tag in ("disk","keys") and record[41]:  # USB installations have a RAM workspace.
+                    continue
+                text += f"    module_path: boot():/boot/{filename}\n    module_string: {tag}\n"
+    return (text+windows).encode()
+
+
 def publish(target, i, backup=None):
     node = target[1][i][2]
-    record = profile(target, i)
-    if MULTIBOOT:
-        system = Path("/system")
-        files = {ROOT/p.relative_to(system): p.read_bytes() for p in system.rglob("*") if p.is_file()}
-        data = record + controller(target[0], target[3])
-        files[ROOT/"boot/volume.bin"] = data + struct.pack("<I", zlib.crc32(data))
-        files[WORK/"native.cat"] = files[ROOT/"boot/native.cat"]
-    else:
-        files = {OS/"Volume.bin": record, OS/"Base.bin": base,
-                 WORK/"native.cat": (PAYLOAD/"Native.cat").read_bytes()}
-        files[BOOT] = app
-        for name in ("Alpine.bgrx", RADIO):
-            if (PAYLOAD/name).is_file():
-                files[OS/name] = (PAYLOAD/name).read_bytes()
+    record = binding(target, i)
+    files = {ROOT/p.relative_to(SYSTEM): p.read_bytes() for p in SYSTEM.rglob("*") if p.is_file()}
+    files[BOOT/"volume.bin"] = record
+    files[BOOT/"generation"] = struct.pack("<I", incoming[0])
+    files[BOOT/"Console.key"] = bytes(64)  # Unprovisioned. Updates never touch this file.
+    files[WORK/"native.cat"] = files[BOOT/"native.cat"]
     if backup:
         for entry in backup.iterdir():
             files[WORK/"resize"/entry.name] = entry.read_bytes()
+    windows = windows_entry()
     tool("fsck.fat", "-n", node)
     with volume(target, i, True):
         require(not any(ROOT.iterdir()), "Expected empty NATIVEOS partition.")
         for path, data in files.items():
             path.parent.mkdir(parents=True, exist_ok=True)
             save(path, data)
+        config = menu(record, windows, {"base": incoming}, "base")
+        save(BOOT/"limine.conf", config)
     with volume(target, i):
-        if MULTIBOOT:
-            require((ROOT/"boot/volume.bin").read_bytes() == files[ROOT/"boot/volume.bin"],
-                    "Volume binding readback failed.")
-        else:
-            require(all(path.read_bytes() == data for path, data in files.items()), "Copy verification failed.")
+        require((BOOT/"volume.bin").read_bytes() == record and (BOOT/"limine.conf").read_bytes() == config,
+                "Volume binding or menu readback failed.")
     tool("fsck.fat", "-n", node)
 
 
@@ -402,7 +446,7 @@ def register(target, i):
     say(f"{target[1][i][2]}   {uuid.UUID(bytes_le=guid)}\n\nAppend NativeOS last in UEFI boot order.")
     confirm("BOOT")
     recheck(target)
-    path = ("\\EFI\\BOOT\\" + ("BOOTIA32.EFI" if MULTIBOOT else BOOT.name) + "\0").encode("utf-16le")
+    path = ("\\EFI\\BOOT\\" + EFI_FILE + "\0").encode("utf-16le")
     hd = struct.pack("<BBHIQQ16sBB", 4, 1, 42, i, start, count, guid, 2, 2)
     path = hd + struct.pack("<BBH", 4, 4, len(path)+4) + path + b"\x7f\xff\x04\0"
     option = struct.pack("<IIH", 7, 1, len(path)) + "NativeOS\0".encode("utf-16le") + path
@@ -451,49 +495,72 @@ def complete(target, i):
         register(target, i)
 
 
-def digest(data, generation):
-    return struct.pack("<II32s", generation, len(data), sha256(data).digest())
-
-
-def signed(image, sig):
-    if len(sig) != 336 or sig[:8] != b"NUPD01\r\n" or not 512 <= len(image) <= 8*MIB:
-        return 0
-    gen = int.from_bytes(sig[8:12], "little")
-    if not gen or sig[8:272] != digest(image, gen)+bytes(224) or image[:2] != b"MZ":
-        return 0
+def version(folder, optional=False):
+    sig = folder/"Update.sig"
+    if optional and not sig.exists():
+        return 0, ("", "")
+    require(sig.stat().st_size == 336, "Invalid release record.")
+    data = sig.read_bytes()
+    generation, hashes = release.unpack(folder, data)
     with tempfile.TemporaryDirectory() as tmp:
         msg, signature = Path(tmp)/"msg", Path(tmp)/"sig"
-        msg.write_bytes(sig[:272])
-        signature.write_bytes(sig[272:])
-        try:
-            tool("openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
-                 "-inkey", "/install/root.der", "-in", msg, "-sigfile", signature)
-        except Refused:
-            return 0
-    return gen
+        msg.write_bytes(data[:272])
+        signature.write_bytes(data[272:])
+        tool("openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
+             "-inkey", "/install/root.der", "-in", msg, "-sigfile", signature)
+    return generation, tuple("#"+h for h in hashes)
 
 
 def state(record):
-    for directory, required, allowed in (
-            (ROOT, {"EFI", "workspace"}, set()), (EFI, {"BOOT", "NativeOS"}, set()),
-            (BOOT.parent, {"BOOTX64.EFI"}, set()),
-            (OS, {"Volume.bin", "Base.bin"}, {"Console.key", "Alpine.bgrx", RADIO,
-                                               "BankA.efi", "BankA.sig", "BankB.efi", "BankB.sig"})):
-        names = {p.name for p in directory.iterdir()}
-        require(required <= names <= required | allowed, "Foreign files in system directories.")
-    require(WORK.is_dir() and (OS/"Volume.bin").read_bytes() == record, "Wrong disk profile.")
-    original = (OS/"Base.bin").read_bytes()
-    gen = int.from_bytes(original[8:12], "little")
-    require(512 <= BOOT.stat().st_size <= 8*MIB and original == b"NSYS01\r\n"+digest(BOOT.read_bytes(), gen),
-            "Original system changed.")
-    banks = []
-    for bank in "AB":
-        img, sig = OS/f"Bank{bank}.efi", OS/f"Bank{bank}.sig"
-        version = 0
-        if img.exists() and sig.exists() and img.stat().st_size <= 8*MIB and sig.stat().st_size == 336:
-            version = signed(img.read_bytes(), sig.read_bytes())
-        banks.append(version if version > gen else 0)
-    return gen, *banks
+    require({p.name for p in ROOT.iterdir()} == {"EFI", "boot", "workspace"}
+            and {p.name for p in (ROOT/"EFI").iterdir()} == {"BOOT"}
+            and {p.name for p in (ROOT/"EFI/BOOT").iterdir()} == {"BOOTIA32.EFI","BOOTX64.EFI"}
+            and (BOOT/"volume.bin").read_bytes() == record and WORK.is_dir(), "Foreign installation.")
+    slots = {"base": version(BOOT, optional=True)}
+    require((BOOT/"generation").read_bytes() == struct.pack("<I", slots["base"][0]),
+            "Original release record changed.")
+    for bank in ("A","B"):
+        try:
+            slots[bank] = version(BOOT/bank)
+        except (OSError, ValueError, Refused):
+            pass  # Unpublished or interrupted slot.
+    active = "base"
+    if CONFIG.exists():
+        with CONFIG.open("rb") as f:
+            marker = f.readline(32)
+        active = next((n for n in ("base","A","B") if marker == f"# NativeOS {n}\n".encode()), None)
+        require(active, "Unknown boot menu.")
+    return active, slots
+
+
+def activate(record, old, update, windows):
+    active, slots = old
+    if update:
+        name = "A" if active != "A" else "B"
+        folder = BOOT/name
+        folder.mkdir(exist_ok=True)
+        # Invalidate the inactive slot before replacing either architecture.
+        sig = folder/"Update.sig"
+        sig.unlink(missing_ok=True)
+        os.sync()
+        for arch in release.ARCHES:
+            path = folder/f"native-{arch}.elf"
+            path.unlink(missing_ok=True)
+            save(path, (PAYLOAD/path.name).read_bytes())
+        save(sig, (PAYLOAD/sig.name).read_bytes())
+        require(version(folder) == incoming, "Update readback failed.")
+        slots[name] = incoming
+    else:
+        ceiling = slots[active][0] if active in slots else 1 << 32
+        name = max((k for k in slots if k != active and slots[k][0] < ceiling),
+                   key=lambda k: slots[k][0], default="base")
+    # Replace only the preferred menu. The original /boot/limine.conf stays intact.
+    temp = CONFIG.with_suffix(".new")
+    temp.unlink(missing_ok=True)
+    save(temp, menu(record, windows, slots, name))
+    temp.replace(CONFIG)
+    os.sync()
+    return name
 
 
 def existing(action):
@@ -501,19 +568,19 @@ def existing(action):
     for label, target in disks():
         for i, (_, _, node) in target[1].items():
             try:
-                record = profile(target, i)
+                record = binding(target, i)
                 with volume(target, i):
                     if action == "I":
                         require(not any(ROOT.iterdir()), "Nonempty.")
                         old = None
                     else:
                         old = state(record)
-                        if action == "A" and generation <= max(old):
+                        if action == "A" and incoming[0] <= max(v[0] for v in old[1].values()):
                             continue
-                        if action == "R" and not max(old[1:]):
+                        if action == "R" and old[0] == "base":
                             continue
                 choices.append((f"{label}   {node}", (target, i, record, old)))
-            except (Refused, OSError):
+            except (Refused, OSError, ValueError):
                 continue
     require(choices, "No eligible target." if action == "I" else "No eligible installed volume.")
     target, i, record, old = choose(choices, "Select an empty partition" if action == "I" else "Select an installation")
@@ -528,27 +595,20 @@ def existing(action):
             publish(target, i)
         return complete(target, i)
     update = action == "A"
-    active = int(old[2] > old[1] or not any(old[1:]))
-    bank = "AB"[1-active if update else active]
     word = "UPDATE" if update else "ROLLBACK"
-    say(f"Generation {max(old)} -> {generation if update else max(old[0], old[2-active])}")
+    current = old[1].get(old[0])
+    say("Active generation " + (str(current[0]) if current else "unavailable"))
+    say(f"Install generation {incoming[0]}" if update else "Restore the previous available release.")
     confirm(word)
+    windows = windows_entry()
     with r.locked_disk(target[0]["path"]):
+        require(binding(target, i) == record, "Partition changed.")
         with volume(target, i, True):
             require(state(record) == old, "Installation changed.")
-            sig = OS/f"Bank{bank}.sig"
-            sig.unlink(missing_ok=update)
-            os.sync()
-            if update:
-                img = OS/f"Bank{bank}.efi"
-                img.unlink(missing_ok=True)
-                save(img, app)
-                require(img.read_bytes() == app, "Update copy failed.")
-                save(sig, release)
+            selected = activate(record, old, update, windows)
         with volume(target, i):
-            expected = list(old)
-            expected[1+"AB".index(bank)] = generation if update else 0
-            require(state(record) == tuple(expected), "Bank readback failed.")
+            active, slots = state(record)
+            require(active == selected and selected in slots, "Boot selection readback failed.")
     say(word.capitalize()+" verified")
 
 
@@ -571,34 +631,27 @@ def run(action):
 
 
 def main():
-    global source, app, base, release, generation
-    if MULTIBOOT:
-        require(BIOS or "native_fw=UEFI" in Path("/proc/cmdline").read_text().split(), "Unknown firmware.")
-        require(graphics or Path("/sys/class/graphics/fb0").exists(), "No visible installer display.")
-        if "lm" not in Path("/proc/cpuinfo").read_text().split():
-            tables = Path("/sys/firmware/acpi/tables")
-            require((tables/"APIC").exists() and not any((tables/t).exists() for t in ("DMAR", "IVRS")),
-                    "i686 disk access requires a local APIC and direct DMA. Use Live on this machine.")
-        source = bytes(16)
-        action = "D"
-        heading("Install NativeOS   /   " + ("BIOS" if BIOS else "IA32 UEFI"))
-        say("Requires a fully blank SATA AHCI or NVMe drive. Back up your files first.")
-    else:
-        req = Path(sys.argv[1]).read_bytes()[4:]
-        require(len(req) in (49, 385), "Invalid media selection.")
-        action = chr(req[0])
-        source, release = req[1:17], req[49:]
-        heading("Install and maintenance")
-        say("Back up your files before making changes.\n")
-        if action in "DIA":
-            Path("/run/payload").mkdir()
-            tool("mount", "-t", "vfat", "-o", "loop,ro,nodev,nosuid,noexec,shortname=winnt",
-                 "/guest.img", "/run/payload")
-            app = (PAYLOAD.parent/"BOOT/BOOTX64.EFI").read_bytes()
-            require(sha256(app).digest() == req[17:49], "EFI differs from the checked boot image.")
-            generation = signed(app, release)
-            require(generation or (not release and action != "A"), "No valid signed system release.")
-            base = b"NSYS01\r\n" + digest(app, generation)
+    global incoming
+    require(BIOS or "native_fw=UEFI" in CMD, "Unknown firmware.")
+    require(graphics or Path("/sys/class/graphics/fb0").exists(), "No visible installer display.")
+    if "lm" not in Path("/proc/cpuinfo").read_text().split():
+        tables = Path("/sys/firmware/acpi/tables")
+        require((tables/"APIC").exists() and not any((tables/t).exists() for t in ("DMAR", "IVRS")),
+                "i686 disk access requires a local APIC and direct DMA. Use Live on this machine.")
+    incoming = version(PAYLOAD, optional=True)
+    heading("Install and maintenance")
+    say("Install and maintenance   /   " + ("BIOS" if BIOS else "UEFI"))
+    say("[d] Install to drive     [p] Manage partitions")
+    if not BIOS:
+        say("[i] Install to prepared partition     [e] Register UEFI entry")
+    say("[a] Update NativeOS      [r] Roll back     [esc] Cancel")
+    say("Back up your files before making changes.")
+    try:
+        action = key().upper()
+    except Cancel:
+        return
+    require(action in ("DPAR" if BIOS else "DPIEAR"), "Unknown selection.")
+    require(action != "A" or incoming[0], "No valid signed system release.")
     while True:
         try:
             run(action)

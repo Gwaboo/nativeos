@@ -12,7 +12,7 @@ One image covers BIOS, IA32 UEFI and x64 UEFI. Prepare an x86-64 Linux environme
 
 Install GNU-EFI, GCC with multilib and 32-bit development headers, make, binutils, file, Rust, Cargo, Python 3.10+, Python cryptography and CA certificates. TinyCC needs Clang with a RISC-V target, LLD and llvm-objcopy. On Ubuntu also install `curl xorriso dosfstools mtools gdisk fdisk rsync cpio zstd kmod ntfs-3g e2fsprogs`.
 
-Run this setup once from the repository root. The two Linux roots must start empty. The i586 Rust target keeps SSE2 optional on the i686 desktop.
+Run this setup once from the repository root. If reusing an older build environment, recreate the x86 installer root to include NTFS, ext4 and OpenSSL tools. The two Linux roots must start empty. The i586 Rust target keeps SSE2 optional on the i686 desktop.
 
 ```sh
 cd source/native
@@ -32,7 +32,7 @@ For subsequent builds, run one command from `source/native` with `LIMINE_DIR` se
 bash build.sh
 ```
 
-Boot **`build/NativeOS.iso`** from USB or optical media. The bootloader selects the CPU architecture. The other EFI and ELF outputs are build components. The optional wallpaper comes from `build/Alpine.bgrx` or `NATIVE_WALLPAPER`. A clean checkout uses a solid background.
+Boot **`build/NativeOS.iso`** from USB or optical media. The bootloader selects the CPU architecture. The ELF outputs are build components. The optional wallpaper comes from `build/Alpine.bgrx` or `NATIVE_WALLPAPER`. A clean checkout uses a solid background.
 
 Use the arrow keys and Enter. **NativeOS Live** starts after five seconds and keeps files in RAM. UEFI requires Secure Boot off. See [boot modes and hardware requirements](source/native/boot/multiboot/README.md) and the [illustrated installation guide](https://terrafirma2026.github.io/nativeos/install.html).
 
@@ -43,16 +43,15 @@ See [Store signing](source/native/packages/README.md) before making a release. V
 ### Linux-hosted Debug
 
 On x64 UEFI choose **Debug** from the boot menu. The [Debug guide](source/native/media/README.md#debug) describes
-the virtual devices, Wi-Fi setup and RAM workspace. Use `NATIVE_DEBUG_ROOT` and `NATIVE_INSTALL32_ROOT` to override the default build roots. Reuse both directories for subsequent builds. To refresh either one, prepare a new empty directory. The standalone
-`--efi-only` target does not need Linux host packages.
+the virtual devices, Wi-Fi setup and RAM workspace. Use `NATIVE_DEBUG_ROOT` and `NATIVE_INSTALL32_ROOT` to override the default build roots. Reuse both directories for subsequent builds. To refresh either one, prepare a new empty directory. The default build produces both ELF desktops. Only the Dell lab profile builds a standalone Native EFI application.
 
 ### Install to a drive
 
-On BIOS or 32-bit UEFI, select **Install NativeOS** and follow the [dedicated disk instructions](source/native/boot/multiboot/README.md#installing-on-bios-or-ia32-uefi). This path needs a fully zeroed drive.
+Boot the same ISO on BIOS or UEFI. BIOS needs two free GPT entries, an unused MBR bootstrap and a free alignment gap before the first MiB. [Check the layout](source/native/boot/multiboot/README.md#installed-layout) before installing.
 
-On x64 UEFI, select **Install and maintenance**, then press **d**. Check the drive path, serial when available, capacity and partition map. **R** refreshes the list. Select an unallocated gap, a blank drive or an eligible FAT32, NTFS or ext4 partition. The confirmation screen shows the exact sectors. Read the [installation guide](source/native/media/README.md) before saving. NativeOS uses a separate EFI partition and can coexist with NTFS and Linux partitions on the same physical disk. The existing firmware order is preserved when you opt to append the NativeOS entry.
+On all three paths, select **Install and maintenance**, then press **d**. Check the drive path, serial when available, capacity and partition map. **R** refreshes the list. Select an unallocated gap, a blank drive or an eligible FAT32, NTFS or ext4 partition. The confirmation screen shows the exact sectors. Read the [installation guide](source/native/media/README.md) before saving. NativeOS uses a separate EFI partition and can coexist with NTFS and Linux partitions on the same physical disk. The existing firmware order is preserved when you opt to append the NativeOS entry.
 
-For plain NTFS or ext4, [shrink and install](source/native/media/partition/README.md) in the same ISO session. Back up important files and keep recovery keys available. For encrypted disks, use the owning operating system's disk tools. The installer checks both copies of a standard 128-entry GPT and detects 512, 1024, 2048 or 4096-byte logical sectors. NVMe and direct SATA AHCI support a persistent workspace. USB installations use a temporary workspace. Choose **p** in Install for partition changes or **e** to register an existing installation with UEFI.
+For plain NTFS or ext4, [shrink and install](source/native/media/partition/README.md) in the same ISO session. Back up important files and keep recovery keys available. For encrypted disks, use the owning operating system's disk tools. The installer checks both copies of a standard 128-entry GPT and detects 512, 1024, 2048 or 4096-byte logical sectors. NVMe and direct SATA AHCI support a persistent workspace. USB installations use a temporary workspace. Choose **p** in Install for partition changes or, on UEFI, **e** to register an existing installation with UEFI.
 
 ### Secure Boot
 
@@ -90,9 +89,11 @@ python3 media/check-universal.py build/NativeOS.iso
 python3 media/check.py build/NativeOS.iso --screens build/proof
 python3 media/check-debug.py build/NativeOS.iso --screens build/proof
 python3 media/check-install.py build/NativeOS.iso --screens build/installer
+bash media/check-boot.sh
+python3 -B -m unittest discover -s media/partition -p test_slots.py
 ```
 
-The first VM suite covers both CPU widths, input, storage, Ethernet and installed persistence. The other three exercise x64 UEFI power controls, Debug and disk management.
+The first VM suite covers both CPU widths, input, storage, Ethernet and installed persistence. The remaining tests exercise power controls, Debug, disk management and Windows menu selection with a test EFI application.
 
 ## Desktop shortcuts
 

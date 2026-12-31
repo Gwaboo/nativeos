@@ -162,15 +162,14 @@ def exercise(root, mode):
     assert first == {"sata": 1, "nvme": 9, "resize": 97}[mode]*2048
     registration(vars_path, before, guid, part, first, count)
     vol = f"{disk}@@{first*512}"
-    binding = run("mtype", "-i", vol, "::EFI/NativeOS/Volume.bin")
+    binding = run("mtype", "-i", vol, "::boot/volume.bin")
     with disk.open("rb") as f:
         f.seek(first*512+67)
         serial = f.read(4)
     expected = struct.pack("<8s16sQQI4sI", b"NATIVE01", guid, first, count, part, serial, 0 if sata else 1)
-    assert binding == expected+struct.pack("<I", zlib.crc32(expected))
+    assert len(binding) == 72 and binding[:56] == expected+struct.pack("<I", zlib.crc32(expected))
     shutil.copyfile(vars_path, root/"installed.fd")
     with Guest(root, disk, "installed", sata=sata, reuse_vars=True) as guest:
-        guest.expect("NativeOS starts in")
         guest.desktop()
         guest.shutdown()
     assert b"DESKTOP" in run("mdir", "-i", vol, "::workspace").upper()
@@ -218,7 +217,6 @@ def wide_sector(root, sector):
     assert gpt(disk, disk.stat().st_size, 1, sector)[0] == {1: (first, last-first+1)}
     shutil.copyfile(var, root/"installed.fd")
     with Guest(root, disk, "installed", reuse_vars=True, sector=sector) as g:
-        g.expect("NativeOS starts in")
         g.desktop()
         g.shutdown()
     assert b"DESKTOP" in run("mdir", "-i", f"{disk}@@{MiB}", "::workspace").upper()
@@ -297,7 +295,6 @@ def firmware_disk(root):
         assert variable((root/"repair.fd").read_bytes(),"BootOrder")==order
         g.quit()
     with Guest(root,disk,"installed",usb_target=True) as g:
-        g.expect("NativeOS starts in")
         g.desktop()
         g.shutdown()
     print("PASS USB target, UEFI registration twice without duplicates, boot and shutdown",flush=True)
@@ -346,7 +343,6 @@ def alongside(root, kind):
     vol = check_fat(root, disk, 97*2048, 64*2048)
     assert run("mtype", "-i", vol, "::workspace/resize/gpt.bin")
     with Guest(root, disk, "installed") as g:
-        g.expect("NativeOS starts in")
         g.desktop()
         g.shutdown()
     print("PASS", kind, "same-session shrink, install, data, neighbor and bare-metal boot", flush=True)

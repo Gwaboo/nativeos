@@ -20,9 +20,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     InitializeLib(image,sys);
     self=image;out=ST->ConOut;
     setup_init();
-    SetupAction rows[3];
-    SetupMenu menu=installed_menu(rows,1,0);
-    CHAR16 c=setup_choice(&menu,2);
+    CHAR16 c=setup_choice(&lab_menu,2);
     if(c==27)return EFI_SUCCESS;
     if(c=='N'){
         EFI_STATUS s=native();

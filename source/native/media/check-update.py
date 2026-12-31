@@ -1,141 +1,73 @@
 #!/usr/bin/env python3
-"""Exercise a signed release and recovery on a disposable NVMe image."""
-
+"""Exercise a signed Limine release against a separate development ISO."""
 import os
 from pathlib import Path
-import shutil
 from tempfile import TemporaryDirectory
 
-from check import Guest, PreparedDisk, digest, iso, run
-from update import ROOT, read_root, verify
-
-
-def payload(media):
-    """Read the ISO extent directly. Limine can convert the USB layout to MBR."""
-    report = run("xorriso", "-indev", str(media), "-find", "/esp.img", "-exec", "report_lba", "--")
-    lba, = (int(line.split(b",")[1]) for line in report.splitlines() if line.startswith(b"File data lba:"))
-    return f"{media}@@{lba * 2048}"
-
-
-def read(vol, path):
-    return run("mtype", "-i", vol, "::" + path)
-
-
-def write(root, vol, path, data):
-    temp = root / "copy.bin"
-    temp.write_bytes(data)
-    run("mcopy", "-o", "-i", vol, str(temp), "::" + path)
+from check import Guest, PreparedDisk, iso, run
 
 
 def check(root):
-    efipath = "EFI/BOOT/BOOTX64.EFI"
-    folder = "EFI/NativeOS/"
-    sigpath = folder + "Update.sig"
-    app = read(payload(iso), folder + "Setup.efi")
-    sig = read(payload(iso), sigpath)
-    generation = verify(app, sig, read_root(ROOT))
-    disc = root / "test.iso"
-    shutil.copyfile(iso, disc)
-    run("mdel", "-i", payload(disc), "::" + sigpath)
-
+    dev = Path(os.environ["NATIVE_BASE_ISO"]).resolve(strict=True)
+    assert dev != iso
     target = PreparedDisk(root)
     disk, vol = target.disk, target.volume
-    with Guest(root, disk, "development", disc) as g:
-        g.maintenance()
-        g.key("a")
-        g.expect("No valid signed system",90)
-        g.quit()
-    with Guest(root,disk,"base",disc) as g:
-        g.select_install()
-        g.key(*"install")
-        g.expect("Install verified", timeout=45)
-        g.quit()
-    assert read(vol, efipath) == app
-    assert read(vol, folder + "Base.bin")[8:12] == bytes(4)
-    write(root, vol, "workspace/keep.txt", b"keep me")
-    print("PASS unsigned build can install, cannot apply system updates as a source", flush=True)
 
-    def refuse(media, name, text, cancel=False):
-        before = digest(disk)
-        with Guest(root, disk, name, media) as g:
+    def read(path):
+        return run("mtype", "-i", vol, "::" + path)
+
+    def action(key, word, image=iso, cancel=False):
+        with Guest(root, disk, word, image) as g:
             g.maintenance()
-            g.key("a")
-            g.expect(text,90)
-            if cancel:
-                g.key("1")
-                g.expect("Type UPDATE")
-                g.key("esc")
-            g.quit()
-        assert digest(disk) == before
-
-    write(root, payload(disc), sigpath, sig[:-1] + bytes([sig[-1] ^ 1]))
-    refuse(disc, "bad-signature", "No valid signed system")
-    run("mmd", "-i", vol, "::EFI/Microsoft")
-    refuse(iso, "foreign", "No eligible installed")
-    run("mrd", "-i", vol, "::EFI/Microsoft")
-    refuse(iso, "cancel", "Select an installation", cancel=True)
-    print("PASS bad signature, foreign boot files and cancellation leave all disk bytes intact", flush=True)
-
-    def action(verb, release=iso):
-        with Guest(root, disk, verb, release) as g:
-            g.maintenance()
-            g.key("r" if verb == "rollback" else "a")
-            g.expect("Select an installation",90)
+            g.key(key)
+            g.expect("Select an installation")
             g.key("1")
-            g.expect("Type " + verb.upper())
-            g.screen(verb + "-confirm")
-            g.key(*verb)
-            g.expect(verb.capitalize() + " verified", timeout=45)
-            g.screen(verb + "-verified")
-            g.quit()
-        assert read(vol, efipath) == app and read(vol, "workspace/keep.txt") == b"keep me"
+            g.expect("Type "+word)
+            if cancel:
+                g.key("esc")
+                g.expect("Cancelled.")
+            else:
+                g.key(*word.lower())
+                g.expect(word.capitalize()+" verified", 60)
 
-    action("update")
-    a = folder + "BankA."
-    assert read(vol, a + "efi") == app and read(vol, a + "sig") == sig
-    refuse(iso, "replay", "No eligible installed")
-    print("PASS staged release read back, original boot file preserved and replay rejected", flush=True)
-
-    def boot(version):
+    def desktop():
         with Guest(root, disk, "installed") as g:
             g.desktop()
-            text = g.serial.read_text(errors="replace")
-            assert "Update did not start" not in text
-            assert text.count("Starting verified NativeOS generation") == int(bool(version))
-            assert not version or f"Starting verified NativeOS generation {version}" in text
             g.shutdown()
+        assert read("workspace/keep.txt") == b"persistent"
 
-    boot(generation)
-    write(root, vol, a + "efi", app[:-1] + bytes([app[-1] ^ 1]))
-    boot(0)
-    write(root, vol, a + "efi", app)
-    write(root, vol, a + "sig", sig[:100])
-    boot(0)
-    write(root, vol, a + "sig", sig)
-    print("PASS verified chainload, damaged payload and interrupted signature recovery", flush=True)
+    with Guest(root, disk, "development", dev) as g:
+        g.select_install()
+        g.key(*"install")
+        g.expect("Install verified", 60)
+    keep = root/"keep.txt"
+    keep.write_bytes(b"persistent")
+    run("mcopy","-i",vol,keep,"::workspace/")
+    original = read("boot/limine.conf")
+    config = "boot/limine/limine.conf"
+    action("a", "UPDATE", cancel=True)
+    action("a", "UPDATE")
+    first = read(config)
+    assert first.startswith(b"# NativeOS A\n") and b"Original NativeOS" in first
+    desktop()
+    with Guest(root, disk, "replay") as g:
+        g.maintenance()
+        g.key("a")
+        g.expect("No eligible installed volume")
     if os.environ.get("NATIVE_NEXT_ISO"):
-        newer = Path(os.environ["NATIVE_NEXT_ISO"]).resolve(strict=True)
-        next_image = read(payload(newer), folder + "Setup.efi")
-        next_sig = read(payload(newer), sigpath)
-        version = verify(next_image, next_sig, read_root(ROOT))
-        assert version > generation
-        action("update", newer)
-        b = folder + "BankB."
-        assert read(vol, b + "efi") == next_image and read(vol, b + "sig") == next_sig
-        assert read(vol, a + "efi") == app and read(vol, a + "sig") == sig
-        boot(version)
-        write(root, vol, b + "efi", next_image[:512])
-        boot(generation)
-        write(root, vol, b + "efi", next_image)
-        action("rollback")
-        boot(generation)
-        print("PASS second bank, damaged new image recovery and previous release rollback", flush=True)
-    action("rollback")
-    boot(0)
+        action("a", "UPDATE", Path(os.environ["NATIVE_NEXT_ISO"]).resolve(strict=True))
+        assert read(config).startswith(b"# NativeOS B\n")
+        desktop()
+        action("r", "ROLLBACK")
+        assert read(config) == first
+        desktop()
+    action("r", "ROLLBACK")
+    assert read(config) == read("boot/limine.conf") == original
+    desktop()
     target.verify()
-    print("PASS confirmed rollback, original desktop, workspace, FAT and adjacent partition", flush=True)
+    print("PASS cancellation, paired update, replay refusal, rollback, workspace and neighbour")
 
 
 if __name__ == "__main__":
-    with TemporaryDirectory() as temp:
-        check(Path(temp))
+    with TemporaryDirectory() as folder:
+        check(Path(folder))

@@ -152,13 +152,12 @@ def check(root):
         g.expect("Install verified",timeout=45)
         g.screen("installed-ok")
         g.quit()
-    if firmware := os.environ.get("NATIVE_QUZ_FIRMWARE"):
-        assert run("mtype","-i",vol,"::EFI/NativeOS/iwlwifi-QuZ-a0-jf-b0-77.ucode")==pathlib.Path(firmware).read_bytes()
-    assert run("mtype","-i",vol,"::EFI/BOOT/BOOTX64.EFI")==iso.with_name("native.efi").read_bytes()
+    config = run("mtype","-i",vol,"::boot/limine.conf")
+    assert b"protocol: multiboot2" in config and b"volume.bin" in config
     assert b"host.efi" not in run("mdir","-b","-s","-i",vol,"::EFI").lower()
     assert run("mtype","-i",vol,"::workspace/native.cat")==pathlib.Path("packages/seed/native.cat").read_bytes()
-    assert len(run("mtype","-i",vol,"::EFI/NativeOS/Volume.bin"))==56
-    print("PASS installed EFI, catalogue and partition profile read back",flush=True)
+    assert len(run("mtype","-i",vol,"::boot/volume.bin"))==72
+    print("PASS Limine configuration, catalogue and partition profile read back",flush=True)
     before=digest(disk)
     with Guest(root,disk,"occupied") as g:
         g.maintenance()

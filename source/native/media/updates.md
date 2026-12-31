@@ -1,98 +1,55 @@
-# Preparing a system release
+# NativeOS desktop updates
 
-The x64 UEFI installer keeps the initial `EFI/BOOT/BOOTX64.EFI` as a recovery
-desktop and loader. For normal use follow [Offline system updates](README.md#offline-system-updates).
-These steps are for the release owner.
+BIOS and both UEFI modes use the same release. A release updates the two
+desktop ELFs together. It leaves Limine, the catalogue, console key,
+workspace and other partitions in place. Use the Store for app updates.
 
-## Create release media
+## Build a release
 
-Build the complete ISO once. Keep the exact bytes until packaging is
-complete. A build without a detached release signature can run Live and
-Install if firmware accepts it. It cannot offer an OS update.
-
-Prepare the [ISO build environment](../../../GUIDE.md#build-nativeosiso).
-This update targets installed x64 UEFI systems. The ISO requires Secure Boot off.
-Keep both Live desktops and the installer EFI in the same output directory.
+Follow the [build guide](../../../GUIDE.md#build-nativeosiso). From
+`source/native`, build without `NATIVE_UPDATE_MANIFEST`. Keep both
+`build/native-ia-32.elf` and `build/native-x86-64.elf` unchanged.
+Pick a generation greater than every previous release.
 
 ```sh
-cd source/native
-out=build
-unset NATIVE_UPDATE_MANIFEST
 bash build.sh
+python3 -B media/update.py prepare build build/message.bin --generation 21030001
 ```
 
-Now prepare the Ed25519 release record from the **final EFI bytes**.
-Signing the EFI file again after this step would change those bytes.
+Have the release owner sign the exact 272-byte message offline with the
+Ed25519 key corresponding to `packages/release.h`. Return only the 64-byte
+detached signature. Keep the signing key outside the repository and media.
 
 ```sh
-python3 -B media/update.py prepare "$out/native.efi" "$out/message.bin" --generation 21020001
+python3 -B media/update.py attach build build/message.bin build/signature.bin build/Update.sig
+NATIVE_UPDATE_MANIFEST=build/Update.sig bash media/pack.sh --pack-only
 ```
 
-Choose a strictly increasing unsigned 32-bit generation for every distinct
-release. Zero is reserved for an unsigned development install. Keep an owner
-ledger of generation, version and SHA-256. Sign the exact 272 bytes of
-`message.bin` with the Ed25519 key matching `packages/release.h` on an offline
-signer. Return the 64-byte detached signature as `signature.bin`.
+Alternatively the Windows release owner can use `media/update.py sign build
+build/Update.sig --generation 21030001 --vault <external-vault>` before
+repacking. Publish only the final ISO. To test on disposable VM disks,
+set `NATIVE_BASE_ISO` to an unsigned development ISO of the new layout and
+run `python3 media/check-update.py build/NativeOS.iso`. Set `NATIVE_NEXT_ISO`
+to a later signed ISO to exercise both slots.
 
-```sh
-python3 -B media/update.py attach "$out/native.efi" "$out/message.bin" "$out/signature.bin" "$out/Update.sig"
-```
+## Activation and recovery
 
-For the Windows DPAPI owner account, a single command can replace both
-`prepare` and `attach`. Keep the vault outside the checkout and all build
-and release directories. The following command expects a private path
-in the `NATIVE_OWNER_VAULT` environment variable.
+The NUPD02 manifest contains one generation and the lengths and BLAKE2b
+digests of both desktop files, in IA32 then x86-64 order. The temporary
+Linux installer checks the detached signature before accepting an update.
+It stages both files in the inactive A or B directory and publishes the
+manifest last. Only after readback does it replace the preferred menu at
+`/boot/limine/limine.conf`. Limine checks the selected signed payload
+against the digest in that menu. The original `/boot/limine.conf` and
+desktop files remain in place.
 
-```powershell
-python -B media/update.py sign build/native.efi build/Update.sig --generation 21020001 --vault $env:NATIVE_OWNER_VAULT
-```
+Choose **Original NativeOS (recovery)** at startup to boot the initial
+desktop once. For a persistent change, use **Install and maintenance**
+on the ISO and press **r**. Rollback selects the preceding available
+generation or the original desktop. A broken update can require manual
+recovery. Keep backups. FAT has no journal and the local menu is writable.
+This is not Secure Boot or hardware-backed rollback protection.
 
-Return to the original build environment in `source/native`. Use
-`--pack-only` to package the same EFI file and its detached release
-signature. Publish only this final ISO.
-
-```sh
-out=build
-python3 -B media/update.py verify "$out/native.efi" "$out/Update.sig"
-NATIVE_UPDATE_MANIFEST="$out/Update.sig" BUILD_DIR="$out" bash media/pack.sh --pack-only
-python3 -B media/check.py "$out/NativeOS.iso"
-python3 -B media/check-update.py "$out/NativeOS.iso"
-```
-
-The second test makes a development install on a synthetic NVMe volume and
-updates it using the signed ISO. It checks signature rejection, unrelated
-EFI files, cancellation, replay, boot, corrupted payload recovery, partial
-write recovery, rollback, workspace retention and a neighboring partition.
-Set `NATIVE_NEXT_ISO` to a second, higher-generation signed ISO to test both
-banks and rollback to an intermediate release as well. No keys are needed
-on the test machine.
-
-## What the loader checks
-
-The release record uses the existing Ed25519 verifier with a distinct
-`NUPD01\r\n` tag. This is followed by the little-endian generation and
-image byte count, both 32 bits, a SHA-256 digest, 224 reserved zero bytes
-and the detached 64-byte signature. The signed image is limited to 8 MiB.
-The catalogue has a separate format, signature and update policy.
-
-Installation records the recovery image digest, byte count and generation
-in `EFI/NativeOS/Base.bin`. The updater rechecks the partition binding,
-FAT and GPT layout, directory allowlist, recovery image and selected
-generation after confirmation. It invalidates the **inactive** bank,
-writes and reads back the new image, then writes the detached signature
-last and verifies the result. A bank can only start with a matching
-signature, digest and length. The loader tries the newest valid release
-above the recovery generation, then the older bank, then the original
-system. Rollback removes the newest valid bank's commitment. A later
-update may reuse that storage.
-
-The signature authenticates the selected payload inside the running
-installer and the original loader. Firmware Secure Boot signing is separate.
-Trust the original installation media and protect the physical disk. The
-generation check prevents accidental replay relative to the current
-installation. It is local state and has no hardware-backed monotonic counter.
-FAT has no journal. The design preserves a working image during ordinary
-interrupted writes but cannot recover from a failed device or arbitrary
-filesystem damage. Changes to the loader, trusted key or partition format
-require a new installation. No key is embedded in the media except the
-public verification key.
+The previous EFI-only layout uses a different loader and update format.
+Keep that installation intact until you have backed up its data and tested
+a new installation on separate space. The new updater does not convert it.

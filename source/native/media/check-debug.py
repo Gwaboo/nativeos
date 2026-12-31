@@ -26,7 +26,7 @@ def check(root, iso, screens):
             height=int.from_bytes(png.read(4),"big")
         g.expect(f"xres={width},yres={height},",5)
         g.expect("lease of ",60)
-        g.expect("handing off",200)
+        g.expect("Desktop ready",200)
         # Nested software emulation can take several seconds per redraw.
         time.sleep(25)
         g.screen("debug-desktop")

@@ -19,7 +19,9 @@ CASES = [f"{fw}-{bits}-{medium}" for fw, bits in (
 ]
 
 
-INSTALL = ["bios-32-sata", "bios-32-nvme", "efi32-32-sata", "efi32-64-nvme", "bios-64-sata"]
+INSTALL = ["bios-32-sata", "bios-32-nvme", "efi32-32-sata", "efi32-64-nvme", "bios-64-sata", "efi64-64-nvme", "efi64-64-sata",
+           "bios-64-shared", "efi32-64-shared", "efi64-64-shared",
+           "bios-64-wide", "efi32-64-wide", "efi64-64-wide"]
 
 
 def boot(name, disk=None, stage="live", stick=None):
@@ -64,7 +66,9 @@ def boot(name, disk=None, stage="live", stick=None):
                 "-drive", f"if=pflash,format=raw,unit=1,file={var}"]
     if disk:
         serial = disk.parent / "serial"
-        device = "nvme,serial=sample" if medium == "nvme" else "ide-hd,bus=ide.0"
+        device = "nvme,serial=sample" if medium in ("nvme","wide") else "ide-hd,bus=ide.0"
+        if medium == "wide":
+            device += ",logical_block_size=4096,physical_block_size=4096"
         cmd += ["-drive", f"if=none,id=t,format=raw,file={disk}",
                 "-device", device + ",drive=t,bootindex=2", "-serial", f"file:{serial}"]
         if stage == "install":
@@ -126,7 +130,10 @@ def boot(name, disk=None, stage="live", stick=None):
                 if firmware != "bios":
                     expect("starting Boot")
                 time.sleep(2)
-                keys("down", "ret")
+                keys("down", *(["down"] if firmware == "efi64" else []), "ret")
+                expect("Install and maintenance")
+                frame("maintenance")
+                keys("d")
                 for prompt, answer in (("Attached drives", "1"), ("Choose space", "1"), ("Size in MiB", "ret")):
                     expect(prompt)
                     keys(answer)
@@ -230,13 +237,26 @@ def check(name):
     with tempfile.TemporaryDirectory() as tmp:
         disk = Path(tmp)/"test.raw"
         with disk.open("xb") as f:
-            f.truncate(100 * 1024 * 1024)
+            f.truncate((272 if name.endswith("-wide") else 100) * 1024 * 1024)
+        shared = name.endswith("-shared")
+        offset = 1024 * 1024
+        if shared:
+            subprocess.run(["sgdisk", "-o", "-n", "1:2048:+8M", "-t", "1:0700", str(disk)],
+                           stdout=subprocess.DEVNULL, check=True)
+            with disk.open("r+b") as f:
+                f.seek(offset)
+                f.write(b"preserve me")
+            offset *= 9
         boot(name, disk, "install")
         for stage, text in (("save", b"native"), ("reopen", b"nativex")):
             boot(name, disk, stage)
-            data = subprocess.check_output(["mtype", "-i", f"{disk}@@1048576", "::workspace/Documents/Untitled.txt"])
+            data = subprocess.check_output(["mtype", "-i", f"{disk}@@{offset}", "::workspace/Documents/Untitled.txt"])
             if data != text:
                 raise RuntimeError(f"{stage} produced {data!r}")
+        if shared:
+            with disk.open("rb") as f:
+                f.seek(1024 * 1024)
+                assert f.read(11) == b"preserve me"
     print(name, "PASS", flush=True)
 
 

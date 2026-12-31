@@ -95,9 +95,6 @@ void native_release(void *p){pages_put((UINTN)p);}
 #include "dev/cc.h"
 #include "packages/store.h"
 #include "network/web.h"
-#ifdef NATIVE_PORTABLE
-#include "boot/catalogue.h"
-#endif
 #include "ui/desktop/saver.h"
 #include "drivers/usb/xhci.h"
 #include "drivers/audio/router.h"
@@ -121,10 +118,6 @@ static void boot_desktop(void);
 #include "tests/vm/boot.h"
 #endif
 static __attribute__((cold)) void boot_desktop(void){
-#ifdef NATIVE_PORTABLE
-    if(online_requested&&web_complete(&web_response))web_commit();
-    else if(online_requested)store_status="Firmware HTTPS unavailable. Using local catalogue.";
-#endif
     settings_load();
 #ifdef NATIVE_PORTABLE
     if(!lab_enabled){

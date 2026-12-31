@@ -1,6 +1,6 @@
 # Shared display pipeline
 
-The ISO menu, installed menu, Dell lab launcher, Linux installer and NativeOS desktop compile the same C drawing code. Each environment owns its canvas. The UEFI, Linux and native adapters supply a framebuffer and input events.
+Limine draws the ISO and installed boot menus. The Dell lab launcher, Linux installer and NativeOS desktop share the C rendering pipeline. Each environment owns its canvas. The UEFI, Linux and native adapters supply a framebuffer and input events.
 
 ```text
 UEFI chooser ───┐
@@ -10,13 +10,13 @@ Linux installer ┘                │
 NativeOS desktop ────────────────┘
 ```
 
-[chooser.h](chooser.h) handles UEFI keys, selection, countdown and animation. Limine starts NativeOS Live from the ISO after five seconds. Installed and lab menus default to NativeOS after two. Space pauses the countdown. The animation uses firmware timer events and redraws changed layers. The menu no longer loads an animation file or spins between frames.
+[chooser.h](chooser.h) handles the Dell lab launcher's keys and countdown. Limine starts Live from the ISO after five seconds and offers two seconds to choose Windows on eligible installations.
 
 [panel.h](panel.h) provides the common header, rows and selection highlight. The [installer adapter](../native/media/partition/display.c) binds the Linux framebuffer and restores the text console if graphics are unavailable. The installed desktop takes over the firmware framebuffer directly after the UEFI handoff. Linux remains on the installation media.
 
 ## Drawing a live view
 
-NativeOS reads the active framebuffer dimensions, pitch and pixel order from UEFI. The boot menu fits its content to that surface without switching video modes. The desktop [enumerates outputs](../native/drivers/gpu/firmware.h) and reads EDID where available. A monitor's preferred timing can differ from the active mode.
+NativeOS reads framebuffer dimensions, pitch and pixel order from the Multiboot2 handoff. The boot menu fits its content to that surface without switching video modes. The desktop [enumerates outputs](../native/drivers/gpu/firmware.h) and reads EDID where available. A monitor's preferred timing can differ from the active mode.
 
 At **100%** one desktop unit is one pixel. A 1920 x 1080 output has a 1920 x 1080 desktop. Choose **75%** in Settings > Display for the previous compact layout at 1080p. On small screens the controls scale down to fit a 1024 x 600 layout. This changes control sizes without changing the monitor signal.
 

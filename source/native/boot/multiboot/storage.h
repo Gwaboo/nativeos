@@ -2,7 +2,16 @@
 // then let storage_start recheck both GPTs, FAT and the volume serial.
 static void mb_storage(void){
     const uint8_t *p=info.disk;
-    if(!p){live_mode=LIVE_DIRECT;return;}
+    quz_firmware=info.radio;
+#ifdef __x86_64__
+    if(p&&info.keys){
+        UINT8 empty[32]={0};
+        __builtin_memcpy(console_keys,info.keys,sizeof console_keys);
+        zero(info.keys,sizeof console_keys);
+        provisioned=!eq(console_keys,empty,32)&&!eq(console_keys+32,empty,32);
+    }
+#endif
+    if(!p){live_mode=info.hosted?LIVE_HOSTED:LIVE_DIRECT;return;}
     __builtin_memcpy(&binding,p,sizeof binding);
     if(!profile_valid(&binding)||binding.ram||mb32(p+68)!=~crc_feed(~0u,p,68))
         mb_fail("Invalid installed volume");

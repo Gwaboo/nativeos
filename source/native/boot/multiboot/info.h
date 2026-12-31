@@ -18,11 +18,12 @@ typedef struct {
     uint32_t length,stride;
     uint32_t *wall;
     const uint8_t *disk;
+    uint8_t *radio,*keys;
     const uint8_t *catalog;
     uint32_t catalog_size;
     uintptr_t start,end;
-    struct {uint64_t first,end;} reserved[8];
-    unsigned count;
+    struct {uint64_t first,end;} reserved[10];
+    unsigned count,hosted;
 } BootInfo;
 static BootInfo info;
 static void mb_reserve(uint64_t start,uint64_t end){
@@ -65,6 +66,8 @@ static void mb_parse(const uint8_t *mb){
         if(n<8||n>total-off)mb_fail("Bad boot tag");
         off+=(n+7)&~7u;
         if(!type){done=n==8&&off==total;break;}
+        if(type==1&&n==15&&mb32(p+8)==0x74736f68&&p[12]=='e'&&p[13]=='d'&&!p[14])
+            info.hosted=1;
         if(type==3&&n>=17){
             unsigned a=mb32(p+8),b=mb32(p+12);
             if(!a||b<=a)mb_fail("Bad module");
@@ -75,6 +78,10 @@ static void mb_parse(const uint8_t *mb){
                 if(info.disk||b-a!=72)mb_fail("Invalid disk binding");
                 info.disk=(const void *)(uintptr_t)a;
             }
+            if(n==20&&mb32(p+16)==0x007a7571&&b-a==1322980)
+                info.radio=(void *)(uintptr_t)a;
+            if(n==21&&mb32(p+16)==0x7379656b&&!p[20]&&b-a==64)
+                info.keys=(void *)(uintptr_t)a;
             if(n==20&&mb32(p+16)==0x00746163){
                 info.catalog=(void*)(uintptr_t)a;info.catalog_size=b-a;
             }

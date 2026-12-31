@@ -24,7 +24,7 @@ These checks track NativeOS.iso. The Dell profile is a separate hardware test ta
 - [x] **4 · Offline packages** — [Store tests](../packages/check.sh) cover partial writes, interrupted activation, dependency repair, downgrade refusal and removal with user files intact.
 - [x] **5 · Distribution** — Manual pushes to both repositories were verified against the same `main` commit. The [catalogue checks](../packages/check.sh) verify the signed seed, Pages copy and simulated release downloads, including interrupted transfers.
 - [x] **6 · Online Store** — The [HTTPS checks](../network/https/README.md) fetched the signed generation 4 Pages catalogue. [Live media](../media/check.py) also passed offline fallback and dependency installation.
-- [x] **7 · Live and installed systems** — [Live](../media/check.py), [installation](../media/check-install.py) and [update](../media/check-update.py) checks cover unchanged disks on cancellation, SATA, NVMe, signed startup, recovery and rollback.
+- [x] **7 · Live and installed systems** — [Live](../media/check.py), [installation](../media/check-install.py) and [update](../media/check-update.py) checks cover unchanged disks on cancellation, SATA, NVMe, release activation, recovery and rollback.
 - [x] **8 · Native development** — [Compiler tests](../dev/check.sh) and [VM execution](../tests/vm/nxcompile.h) cover local compilation, save, reload, offline removal and repair. The bundled recovery copy is intentional.
 
 ## Public C interface
