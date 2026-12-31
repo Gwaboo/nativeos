@@ -1,0 +1,65 @@
+#!/bin/sh
+# Only the RAM filesystem and kernel interfaces are mounted.
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin HOME=/root XDG_RUNTIME_DIR=/run
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mkdir -p /dev/shm /dev/pts /var/log /var/lib/xkb /run/udev
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /dev/shm
+exec </dev/console >/dev/console 2>&1
+echo 'NativeOS Debug starting'
+udevd --daemon
+udevadm trigger --action=add
+udevadm settle --timeout=8
+modprobe af_packet
+ip link set lo up
+for dev in /sys/class/net/*; do
+    [ -e "$dev/device" ] || continue
+    if [ -e "$dev/phy80211" ]; then
+        if [ -z "$wireless" ]; then
+            wireless=${dev##*/}
+            openvt -c 2 /bin/debug-wifi "$wireless"
+        fi
+        continue
+    fi
+    ip link set "${dev##*/}" up
+    udhcpc -b -i "${dev##*/}" &
+done
+# Xorg writes the chosen display number once it can accept connections.
+mkfifo /run/display
+/usr/libexec/Xorg -displayfd 3 vt1 -nolisten tcp -noreset -nocursor -extension GLX \
+    -config /etc/X11/xorg.conf 3>/run/display 2>/run/xorg.log &
+display=$!
+if read -r -t 25 number </run/display; then
+    export DISPLAY=:$number SDL_VIDEODRIVER=x11 SDL_RENDER_DRIVER=software
+    set -- -accel tcg,thread=multi -cpu max
+    if [ -c /dev/kvm ] && (exec 3<>/dev/kvm) 2>/dev/null; then set -- -accel kvm -cpu host; fi
+    echo "NativeOS Debug guest $*"
+    serial=file:/run/guest.log
+    if grep -q '^ttyS0' /proc/consoles; then serial=stdio; fi
+    truncate -s 128M /run/scratch.img
+    audio=none
+    if grep -q "^ *[0-9]" /proc/asound/cards 2>/dev/null; then audio=alsa; fi
+    qemu-system-x86_64 "$@" -machine q35 -m 512 -smp 4 -nodefaults \
+        -display sdl,gl=off -full-screen -vga std -serial "$serial" -monitor none \
+        -bios /usr/share/OVMF/OVMF.fd -device qemu-xhci,id=x \
+        -device usb-kbd,bus=x.0 -device usb-mouse,bus=x.0 \
+        -drive file=/guest.img,if=none,format=raw,readonly=on,id=live \
+        -device usb-storage,bus=x.0,drive=live,bootindex=1 \
+        -drive file=/run/scratch.img,format=raw,if=none,id=scratch \
+        -device nvme,drive=scratch,serial=NativeDebug \
+        -netdev user,id=lan -device virtio-net-pci,netdev=lan,disable-legacy=on,romfile=,speed=1000 \
+        -audiodev "$audio,id=audio" -device intel-hda -device hda-duplex,audiodev=audio
+    status=$?
+    kill "$display"
+    wait "$display"
+fi
+if [ "${status:-1}" != 0 ]; then
+    echo 'NativeOS Debug failed. Restarting in 15 seconds.'
+    tail -30 /var/log/Xorg.0.log
+    sleep 15
+    reboot -f
+fi
+echo 'NativeOS Debug stopped'
+poweroff -f

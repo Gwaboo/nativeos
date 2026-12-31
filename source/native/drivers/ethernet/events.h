@@ -1,10 +1,22 @@
-// RTL8168H on a discovered PCI function. DMA ownership and protocol
+// A single wired adapter owns both DMA queues. Packet and protocol
 // processing stay on the boot CPU. The ISR records work even during rendering.
 #ifndef LAB_EVENTS_H
 #define LAB_EVENTS_H
 static unsigned msi_live,tx_blocked;
 static UINT64 quiet_until,quiet_irq,phy_due;
+#include "virtio.h"
+static void ether_bind(void){
+    Device *d=pci_network();
+    if(d&&dma_access(d->key,ring,sizeof *ring)){
+        nic_key=d->key;
+        bar=(UINT32)pci_base(d,2);
+        return;
+    }
+    for(unsigned i=0;i<device_count&&!nic_key;i++)
+        if(devices[i].id==0x10411af4)vnet_open(devices+i);
+}
 static int ether_irq_stop(void){
+    if(virt.common)return vnet_stop();
     if(!msi_live)return 1;
     if(pci_read(nic_key,0)!=RTL_ID)return 0;
     R16(0x3c)=0;
@@ -25,10 +37,15 @@ static void ether_events(void){
 // smoltcp must be able to pair RX with a TX token. Enable TxOK / TxErr
 // only when it cannot claim that token. Do not consume or recycle the RX.
 static void tx_resume(void){
-    if(msi_live){R16(0x3c)=RTL_RX_LINK;RTL_INTR_ACK(RTL_TX);}
+    if(msi_live&&!virt.common){R16(0x3c)=RTL_RX_LINK;RTL_INTR_ACK(RTL_TX);}
     tx_blocked=0;
 }
 static inline int tx_credit(void){
+    if(virt.common){
+        vnet_reclaim();
+        tx_blocked=!!(ring->t[wr].flags&OWN);
+        return !tx_blocked;
+    }
     if(ring->t[wr].flags&OWN){
         quiet_until=0;
         if(msi_live){
@@ -47,6 +64,7 @@ static inline int tx_credit(void){
 // would force a second PCIe round trip. Validate the level periodically
 // even on a busy link, and at every check when MSI is unavailable.
 static inline int ether_online(UINT64 now){
+    if(virt.common)return link_mbps()!=0;
     if(msi_live&&phy_due&&tick_before(now,phy_due)){
         // The last ready descriptor proves RX work. Acknowledge RX only,
         // then flush that posted write with the required link status read.
@@ -76,9 +94,17 @@ static inline int ether_quiet(UINT64 now){
     quiet_until=0;
     return 0;
 }
+static inline int ether_ready(void){
+    if(tx_blocked)return !(ring->t[wr].flags&OWN);
+    return virt.common?!virt.failed&&vq_ready(&virt.rx):!(ring->r[rd].flags&OWN);
+}
 // A queued descriptor is runnable only when its reply slot is free.
 // Bound missed TX interrupts by the same recovery interval as polling RX.
 static UINT64 ether_delay(UINT64 start,UINT64 delay){
+    if(virt.common){
+        if(vq_ready(&virt.tx))vnet_reclaim();
+        return ether_ready()?0:delay;
+    }
     if(tx_blocked){
         if(!(ring->t[wr].flags&OWN))return 0;
         return delay>ticks_us(100)?ticks_us(100):delay;

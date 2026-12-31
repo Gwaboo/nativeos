@@ -8,13 +8,17 @@ Run the [desktop build](README.md#build-and-test) first. Use x86-64 Linux or WSL
 
 ### Build the portable ISO
 
-Use x86-64 Linux or WSL with Python 3.10 or later, Python cryptography, xorriso, dosfstools, mtools, gdisk, GNU-EFI, GCC, binutils, file, Rust and Cargo. The automated boot test also uses QEMU and OVMF. Under Ubuntu the extra packages include `clang lld llvm make ca-certificates python3-cryptography xorriso dosfstools mtools gdisk qemu-system-x86 ovmf`.
+Use x86-64 Linux or WSL with Python 3.10 or later, Python cryptography, xorriso, dosfstools, mtools, gdisk, GNU-EFI, GCC, binutils, file, Rust and Cargo. The automated boot test also uses QEMU and OVMF. Under Ubuntu the extra packages include `clang lld llvm make ca-certificates python3-cryptography xorriso dosfstools mtools gdisk qemu-system-x86 ovmf rsync cpio zstd kmod curl`.
 
 ```sh
 cd source/native
+export NATIVE_DEBUG_ROOT="$HOME/.cache/nativeos/alpine"
+# Once, on a Linux filesystem with space for the Alpine build root.
+sudo bash media/debug/deps.sh "$NATIVE_DEBUG_ROOT"
 bash build.sh
 bash packages/check.sh
 python3 media/check.py build/portable/NativeOS.iso --screens build/proof
+python3 media/check-debug.py build/portable/NativeOS.iso --screens build/proof
 python3 media/check-install.py build/portable/NativeOS.iso --screens build/installer
 ```
 
@@ -26,9 +30,27 @@ Push the tested `main` commit to both [terrafirma2021/nativeos](https://github.c
 
 See [Store signing](source/native/packages/README.md) before making a release. Version 21.1 pins the owner’s public key. Keep the signing file outside the repository and retain a protected backup of the signing account. Verify live downloads with the optional [network test](source/native/network/https/README.md). The manual [release workflow](.github/workflows/native-preview.yml) on the 2026 repository builds and tests `main`. It stages an ISO, catalogue and checksums for review in a draft release.
 
+### Secure Boot repacks
+
+For a signed ISO, the first packaging pass signs both the NativeOS EFI and
+the Linux Debug image. Pass the same signing certificate and key again when
+running `media/pack.sh --pack-only`. The repack verifies the existing NativeOS
+signature and signs the newly generated Debug image. Without these variables
+Debug will be unsigned, even when the supplied NativeOS EFI is signed.
+
+### Linux-hosted Debug
+
+Press **D** on the ISO. The [Debug guide](source/native/media/README.md#debug) describes
+the virtual devices, Wi-Fi setup and RAM workspace. The shell above exports
+`NATIVE_DEBUG_ROOT` for all ISO builds including repacks. Keep that build root
+separate from your host filesystem. The preparation script checks the bootstrap
+archive and uses Alpine package verification. Reuse the directory for subsequent
+builds. To refresh it, prepare a new empty directory. The standalone
+`--efi-only` target does not need Linux host packages.
+
 ### Install to a drive
 
-Press **D** on the ISO. Check the drive model, serial when available, capacity and partition map. **R** refreshes the list. Select an unallocated gap, a blank drive or an eligible FAT32 partition with unused space at the end. The confirmation screen shows the exact sectors. Read the [installation guide](source/native/media/README.md) before saving. NativeOS uses a separate EFI partition and can coexist with NTFS and Linux partitions on the same physical disk. The existing firmware order is preserved when you opt to append the NativeOS entry.
+Press **I**, then **D**, on the ISO. Check the drive model, serial when available, capacity and partition map. **R** refreshes the list. Select an unallocated gap, a blank drive or an eligible FAT32 partition with unused space at the end. The confirmation screen shows the exact sectors. Read the [installation guide](source/native/media/README.md) before saving. NativeOS uses a separate EFI partition and can coexist with NTFS and Linux partitions on the same physical disk. The existing firmware order is preserved when you opt to append the NativeOS entry.
 
 For plain NTFS or ext4, the [Ubuntu Live helper](source/native/media/partition/README.md) on the ISO can create a gap offline. Back up important files and keep recovery keys available. For encrypted disks, use the owning operating system's disk tools. The installer supports standard 128-entry GPT and 512-byte logical sectors on NVMe or direct SATA AHCI. RAID, VMD and 4Kn are outside this preview.
 
@@ -54,7 +76,7 @@ qemu-system-x86_64 -machine q35 -accel tcg -cpu max -smp 4 -m 512 -nic none \
   -drive media=cdrom,format=raw,readonly=on,file="$iso"
 ```
 
-Press Enter for **Try NativeOS**. The VM has a read-only CD and no writable drive. Its firmware settings are temporary. Choose **Start → Shut down** to exit. Changes to the live workspace disappear at shutdown.
+Press Enter for **Run Live**. The VM has a read-only CD and no writable drive. Its firmware settings are temporary. Choose **Start → Shut down** to exit. Changes to the live workspace disappear at shutdown.
 
 ### Automated VM tests
 

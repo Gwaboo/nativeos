@@ -115,6 +115,13 @@ def check(root):
     target = PreparedDisk(root)
     disk, vol = target.disk, target.volume
     before = digest(disk)
+    with Guest(root,disk,"exit") as g:
+        g.expect("Live starts in")
+        g.key("x")
+        g.expect("Aborted")
+        assert "handing off" not in g.serial.read_text(errors="replace")
+    assert digest(disk)==before
+    print("PASS Exit returned to firmware without touching the disk",flush=True)
     with Guest(root,disk,"live") as g:
         g.expect("Live starts in")
         g.screen("chooser")
@@ -154,13 +161,14 @@ def check(root):
     if firmware := os.environ.get("NATIVE_QUZ_FIRMWARE"):
         assert run("mtype","-i",vol,"::EFI/NativeOS/iwlwifi-QuZ-a0-jf-b0-77.ucode")==pathlib.Path(firmware).read_bytes()
     assert run("mtype","-i",vol,"::EFI/BOOT/BOOTX64.EFI")==iso.with_name("native.efi").read_bytes()
+    assert b"debug.efi" not in run("mdir","-b","-s","-i",vol,"::EFI").lower()
     assert run("mtype","-i",vol,"::workspace/native.cat")==pathlib.Path("packages/seed/native.cat").read_bytes()
     assert len(run("mtype","-i",vol,"::EFI/NativeOS/Volume.bin"))==56
     print("PASS installed EFI, catalogue and partition profile read back",flush=True)
     before=digest(disk)
     with Guest(root,disk,"occupied") as g:
         g.expect("Live starts in")
-        g.key("i")
+        g.key("i","i")
         g.expect("No eligible target")
         g.quit()
     assert digest(disk)==before

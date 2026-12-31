@@ -34,7 +34,7 @@ static void device_properties(Bounds b,uint64_t key){
         number(append_text(p," / "),manager.usb);
         device_prop(b,3,"PCI functions / USB devices",v,hardware.pci_incomplete?WARM:FG);
         device_prop(b,4,"DMA mapping",hardware.mapping?hardware.mapping:"Unknown",FG);
-        device_prop(b,5,"Native",NATIVE_VERSION "   /   Bare metal",GREEN);
+        device_prop(b,5,"Native",NATIVE_MODE(""),GREEN);
     }else if(key==HW_MONITORS){
         number(v,displays.count);device_prop(b,0,"Connected displays",v,FG);
         device_prop(b,1,"Layout","Settings / Display",DESK_DIM);

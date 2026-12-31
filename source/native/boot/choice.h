@@ -144,9 +144,9 @@ static EFI_HANDLE setup_windows(void){
     FreePool(list);
     return found;
 }
-static EFI_STATUS setup_start_windows(EFI_HANDLE volume){
+static EFI_STATUS setup_start(EFI_HANDLE volume,CHAR16 *path){
     EFI_HANDLE child=NULL;
-    EFI_STATUS s=setup_load(volume,WINDOWS_FILE,NULL,0,&child);
+    EFI_STATUS s=setup_load(volume,path,NULL,0,&child);
     if(!EFI_ERROR(s)&&child)return BS->StartImage(child,NULL,NULL);
     if(child)BS->UnloadImage(child);
     return s;

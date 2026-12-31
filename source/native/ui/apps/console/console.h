@@ -133,7 +133,7 @@ static void terminal_run(void){
         ws_close(h);
     }else if(same_text(s,"net")||same_text(s,"status")){
         if(s[0]=='s'){
-            terminal_line("Native " NATIVE_VERSION "   /   Bare metal   /   Boot services exited");
+            terminal_line(NATIVE_MODE("   /   Boot services exited"));
             append_text(number(append_text(v,"Uptime "),desk.up)," s");terminal_line(v);
         }
         p=number(append_text(ui_ip(v),"   "),panel.mbps);

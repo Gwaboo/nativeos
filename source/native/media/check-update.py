@@ -47,7 +47,7 @@ def check(root):
     disk, vol = target.disk, target.volume
     with Guest(root, disk, "development", disc) as g:
         g.expect("Live starts in")
-        g.key("a")
+        g.key("i","a")
         g.expect("No valid signed system")
         g.key("ret")
         g.select_install()
@@ -63,7 +63,7 @@ def check(root):
         before = digest(disk)
         with Guest(root, disk, name, media) as g:
             g.expect("Live starts in")
-            g.key("a")
+            g.key("i","a")
             g.expect(text)
             if cancel:
                 g.key("1")
@@ -83,7 +83,7 @@ def check(root):
     def action(verb, release=iso):
         with Guest(root, disk, verb, release) as g:
             g.expect("Live starts in")
-            g.key("r" if verb == "rollback" else "a")
+            g.key("i","r" if verb == "rollback" else "a")
             g.expect("Select an installation")
             g.key("1")
             g.expect("Type " + verb.upper())

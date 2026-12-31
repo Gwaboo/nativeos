@@ -55,7 +55,7 @@ static void desktop_bar(void){
         box(x-9,880,18,11,TRAY_BG);box(x-5,885,10,2,apps[APP_SANDBOX].color);
     }
 #ifdef NATIVE_PORTABLE
-    if(portable_live())str(526,889,15,DESK_ACCENT,"Live  /  RAM");
+    if(portable_live())str(526,889,15,DESK_ACCENT,HOSTED_DESKTOP?"Debug  /  RAM":"Live  /  RAM");
 #endif
     for(int k=0;k<APPS;k++)if(desk.windows[k].visible)
         box(125+k*44,897,27,3,foreground()==k?DESK_ACCENT:0x706885);

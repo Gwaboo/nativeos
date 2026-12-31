@@ -6,6 +6,7 @@ import shutil
 import tempfile
 import time
 from check import Guest, MiB, digest, iso, run
+from guest import Guest as DebugGuest
 
 
 def exercise(root):
@@ -32,6 +33,12 @@ def exercise(root):
         assert "Live starts in" not in g.serial.read_text(errors="replace")
         g.quit()
     print("PASS firmware declined unsigned ISO")
+    with DebugGuest(root,disk,"signed-debug",iso,debug=True) as g:
+        g.expect("Secure Boot   On")
+        g.key("d")
+        g.expect("NativeOS Debug starting",90)
+    assert digest(disk, MiB, 96*MiB)==before
+    print("PASS firmware started signed Debug on disposable media",flush=True)
     with Guest(root, disk, "trusted", iso) as g:
         g.expect("Live starts in")
         g.expect("Secure Boot   On")
@@ -39,7 +46,7 @@ def exercise(root):
         initial = g.screen("secure-opening")
         time.sleep(.6)
         assert initial != g.screen("secure-installer"), "boot animation failed to advance"
-        g.key("down", "ret")
+        g.key("down", "down", "ret", "ret")
         g.expect("Fixed drives")
         g.key("1")
         g.expect("Choose space")

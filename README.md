@@ -18,7 +18,7 @@ NativeOS discovers devices at boot. The desktop works offline. Current [drivers]
 
 ## Try the 21.7 preview
 
-The [preview ISO](source/native/media/README.md) is unsigned and requires [Secure Boot off](GUIDE.md#secure-boot). Try it in a UEFI virtual machine to keep your PC’s firmware settings unchanged. Press Enter or wait eight seconds for **Try NativeOS**. The desktop works offline in a 32 MiB RAM workspace. Live changes disappear at shutdown. Press **D** to install to a drive. See the [illustrated installation guide](https://terrafirma2026.github.io/nativeos/install.html).
+The [preview ISO](source/native/media/README.md) is unsigned and requires [Secure Boot off](GUIDE.md#secure-boot). Try it in a UEFI virtual machine to keep your PC’s firmware settings unchanged. Press Enter or wait eight seconds for **Run Live**. The desktop works offline in a 32 MiB RAM workspace. Live changes disappear at shutdown. Press **D** for a [Linux-hosted Debug session](source/native/media/README.md#debug) or **I** then **D** to install to a drive. See the [illustrated installation guide](https://terrafirma2026.github.io/nativeos/install.html).
 
 ### Install alongside an existing system
 
@@ -46,7 +46,10 @@ On x86-64 Linux or WSL, install GNU-EFI, GCC, binutils, Clang with RV64 support,
 
 ```sh
 bash source/native/check.sh
+export NATIVE_DEBUG_ROOT="$HOME/.cache/nativeos/alpine"
+# First build only. Use an empty directory on a Linux filesystem.
+sudo bash source/native/media/debug/deps.sh "$NATIVE_DEBUG_ROOT"
 bash source/native/build.sh
 ```
 
-The portable build produces `source/native/build/portable/NativeOS.iso` without changing boot settings. Boot this ISO to run Live or install to NVMe or SATA. See the [setup guide](GUIDE.md) for virtual machine tests, updates and recovery.
+The portable build produces `source/native/build/portable/NativeOS.iso` without changing boot settings. The ISO can run Live, launch the Linux-hosted Debug VM or install NativeOS to NVMe or SATA. See the [setup guide](GUIDE.md) for virtual machine tests, updates and recovery.

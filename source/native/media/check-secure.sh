@@ -34,5 +34,5 @@ objcopy --strip-all -j .text -j .sdata -j .data -j .dynamic -j .dynsym -j .rel -
 sbsign --key "$t/key" --cert "$t/cert" --output "$TEST_LOADER" "$t/fixture.raw"
 mkdir -p "$t/signed"
 sbsign --key "$t/key" --cert "$t/cert" --output "$t/signed/native.efi" "$out/native.efi"
-BUILD_DIR="$t/signed" bash media/pack.sh --pack-only
+NATIVE_SB_KEY="$t/key" NATIVE_SB_CERT="$t/cert" BUILD_DIR="$t/signed" bash media/pack.sh --pack-only
 python3 -Bu media/check-boot.py "$t/signed/NativeOS.iso" "$@"

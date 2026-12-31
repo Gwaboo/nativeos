@@ -14,8 +14,8 @@ static void channel_report(Report *r,const char *storage){
     ChannelCount n[COUNT]={0};
     count_channel(n+NV,&nv_io.lease);
     count_channel(n+NV,&nv_peer.lease);
-    count_channel(n+ETH,&rtl_rx);
-    count_channel(n+ETH,&rtl_tx);
+    count_channel(n+ETH,&eth_rx);
+    count_channel(n+ETH,&eth_tx);
     for(unsigned i=0;i<xhost_count;i++){
         const XHost *h=xhosts+i;
         count_channel(n+HOST,&h->command.channel);

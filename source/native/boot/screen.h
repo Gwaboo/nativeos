@@ -1,34 +1,42 @@
 // Use the desktop's font, scene composer and display writer, with the
 // firmware text console as a fallback for serial output and non-GOP PCs.
 enum { BOOT_FPS=50 };
+enum { MENU_INSTALLED,MENU_LIVE,MENU_INSTALL };
 typedef struct {char key;const char *title,*detail;} SetupAction;
 static const SetupAction media_actions[]={
-    {'L',"Try NativeOS","Live desktop in RAM"},
+    {'L',"Run Live","Direct hardware    /    [U] Refresh catalogue"},
+    {'D',"Debug","Linux-hosted virtual machine"},
+    {'I',"Install","Install, update or roll back NativeOS"},
+    {'X',"Exit","Return to firmware"}
+};
+static const SetupAction install_actions[]={
     {'D',"Install to a drive","Choose a drive and partition space"},
     {'I',"Prepared partition","Use an empty NATIVEOS volume"},
     {'A',"Update NativeOS","Apply a signed system release"},
     {'R',"Roll back","Return to the previous release"},
-    {'U',"Live online","Refresh the app catalogue"}
+    {'B',"Back","Return to the start menu"}
 };
 static const SetupAction installed_actions[]={
     {'N',"NativeOS","Start the installed desktop"},
     {'W',"Windows","Windows Boot Manager"},
     {'U',"NativeOS online","Refresh the app catalogue"}
 };
-static const SetupAction *setup_action(int live,int windows,unsigned index){
-    return live?media_actions+index:installed_actions+index+(!windows&&index);
+static const SetupAction *setup_action(int menu,int windows,unsigned index){
+    if(menu==MENU_INSTALL)return install_actions+index;
+    if(menu==MENU_LIVE)return media_actions+index;
+    return installed_actions+index+(!windows&&index);
 }
-static void setup_paint(int live,int windows,unsigned frame,unsigned total,unsigned choice,unsigned count){
+static void setup_paint(int menu,int windows,unsigned frame,unsigned total,unsigned choice,unsigned count){
     unsigned remaining=frame<total*BOOT_FPS?total*BOOT_FPS-frame:0;
     unsigned seconds=(remaining+BOOT_FPS-1)/BOOT_FPS;
-    setup_header(live?"Start   /   Installation media":"Start   /   Installed system",
+    setup_header(menu==MENU_INSTALL?"Install   /   Maintenance":menu?"Start   /   Installation media":"Start   /   Installed system",
                  !total||frame>=20?20:frame);
     setup_line(SETUP_FIRST,"Version " NATIVE_VERSION "     /     x86-64 UEFI",0xc7d5ea);
     label(1120,SETUP_FIRST,SETUP_END,SETUP_EM,0xc7d5ea,
           setup_secure==1?"Secure Boot   On":setup_secure==0?"Secure Boot   Off":"Secure Boot   Unknown");
     int y=SETUP_FIRST+58;
     for(unsigned i=0;i<count;i++,y+=SETUP_STEP){
-        const SetupAction *entry=setup_action(live,windows,i);
+        const SetupAction *entry=setup_action(menu,windows,i);
         char key[]="[ ]";key[1]=entry->key;
         begin_layer();
         if(i==choice)setup_highlight(y);
@@ -38,7 +46,7 @@ static void setup_paint(int live,int windows,unsigned frame,unsigned total,unsig
         label(600,y,SETUP_END,SETUP_EM,ink,entry->detail);
     }
     begin_layer();
-    setup_line(y+18,"Up / Down    Select           Enter    Start           Esc    Firmware",0xc7d5ea);
+    setup_line(y+18,menu==MENU_INSTALL?"Up / Down    Select           Enter    Open            Esc    Back":"Up / Down    Select           Enter    Start           Esc    Firmware",0xc7d5ea);
     if(total){
         begin_layer();
         char text[]="Starting in 0 s";
@@ -51,18 +59,18 @@ static void setup_paint(int live,int windows,unsigned frame,unsigned total,unsig
     viewport=(Damage){0};
     present_frame(!surface->valid,raster_span);
 }
-static CHAR16 setup_choice(int windows,unsigned total){
-    int live=live_mode;
-    unsigned count=live?sizeof media_actions/sizeof *media_actions:
+static CHAR16 setup_choice(int menu,int windows,unsigned total){
+    unsigned count=menu==MENU_INSTALL?sizeof install_actions/sizeof *install_actions:
+                   menu?sizeof media_actions/sizeof *media_actions:
                         sizeof installed_actions/sizeof *installed_actions-!windows;
-    setup_title(live?L"UEFI x86-64":L"Start");
+    setup_title(menu==MENU_INSTALL?L"Install and maintenance":menu?L"UEFI x86-64":L"Start");
     setup->form.title[0]=0;
     for(unsigned i=0;i<count;i++){
-        const SetupAction *action=setup_action(live,windows,i);
+        const SetupAction *action=setup_action(menu,windows,i);
         Print(L"   [%c]  %a   %a\r\n",action->key,action->title,action->detail);
     }
-    Print(L"   [Enter] Start selected    [Esc] Firmware\r\n\r\n");
-    if(total)Print(live?L"   Live starts in %d seconds. Internal disks stay untouched.\r\n":
+    Print(menu==MENU_INSTALL?L"   [Esc] Back\r\n":L"   [Enter] Start selected    [Esc] Firmware\r\n\r\n");
+    if(total)Print(menu?L"   Live starts in %d seconds. Internal disks stay untouched.\r\n":
                         L"   NativeOS starts in %d seconds.\r\n",total);
     void *mem=screen_open(640,360)?AllocatePool(canvas_bytes()):NULL;
     if(mem){
@@ -80,7 +88,7 @@ static CHAR16 setup_choice(int windows,unsigned total){
     unsigned frame=0,choice=0;
     CHAR16 key=0;
     for(;;){
-        if(mem)setup_paint(live,windows,animated?frame:20,total,choice,count);
+        if(mem)setup_paint(menu,windows,animated?frame:20,total,choice,count);
         if(animated&&total){
             UINTN ready;
             if(EFI_ERROR(BS->WaitForEvent(3,events,&ready))){key=27;break;}
@@ -97,7 +105,7 @@ static CHAR16 setup_choice(int windows,unsigned total){
             choice=(choice+(key==0x100+SCAN_UP?count-1:1))%count;
             continue;
         }
-        if(key=='\r')key=setup_action(live,windows,choice)->key;
+        if(key=='\r')key=setup_action(menu,windows,choice)->key;
         break;
     }
     for(unsigned i=1;i<3;i++)if(events[i])BS->CloseEvent(events[i]);

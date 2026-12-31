@@ -2,6 +2,7 @@
 // The CPU driver independently validates the hardware and each request.
 #ifndef LAB_PROFILE_H
 #define LAB_PROFILE_H
+enum { LIVE_DIRECT=1, LIVE_HOSTED=2 };
 #ifdef NATIVE_PORTABLE
 #define PLATFORM_MODEL "NativeOS"
 #define PLATFORM_WALLPAPER L"\\EFI\\NativeOS\\Alpine.bgrx"

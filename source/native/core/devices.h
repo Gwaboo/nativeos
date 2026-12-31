@@ -20,7 +20,7 @@ static inline UINT64 tcp_retry(UINT64 us){
 // The suspended caller retains the filesystem, any open host transfer
 // and its live stack. Background control must own independent resources.
 static int transport_ready(void){
-    return transport_step&&!rx_held&&!session_ended&&bar;
+    return transport_step&&!rx_held&&!session_ended&&nic_key;
 }
 static unsigned io_dispatching;
 // A pending command can borrow TCP processing, never the SSH future.
@@ -28,7 +28,7 @@ static unsigned io_dispatching;
 static void transport_progress(Engine *e){
     UINT64 irq=ether_irqs;
     if(!transport_due||!tick_before(e->now,transport_due)||irq!=transport_irq||
-       (tx_blocked?!(ring->t[wr].flags&OWN):!(ring->r[rd].flags&OWN))){
+       ether_ready()){
         transport_irq=irq;
         UINT64 us=tcp_retry(transport_step(transport_arg));
         if(!msi_live&&us>100)us=100;

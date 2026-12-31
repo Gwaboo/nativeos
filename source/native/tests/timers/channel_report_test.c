@@ -11,7 +11,7 @@ typedef struct { EngineChannel channel; } Endpoint;
 typedef struct { unsigned cls;Endpoint ep0,rx,tx; } XSlot;
 typedef struct { Endpoint command;unsigned used;XSlot *slots_used[2]; } XHost;
 static struct { EngineChannel lease; } nv_io,nv_peer;
-static EngineChannel rtl_rx,rtl_tx,iwl_rx,iwl_tx,iwl_request,iwl_pages;
+static EngineChannel eth_rx,eth_tx,iwl_rx,iwl_tx,iwl_request,iwl_pages;
 static struct { EngineChannel channel[2]; } hd;
 static struct { EngineChannel flip; } gpu;
 static XHost xhosts[1];
@@ -36,7 +36,7 @@ int main(void){
     assert(!strstr(buffer,"Loadable")&&!strstr(buffer,"VT-d")&&!strstr(buffer,"Drivers"));
     dma_guard.mode="VT-d / identity checks";
     dma_guard.denied=2;dma_guard.last=0x80012300;
-    assert(channel_begin(&rtl_rx,0));
+    assert(channel_begin(&eth_rx,0));
     XSlot audio={.cls=USB_AUDIO};
     xhost_count=1;xhosts[0].used=2;xhosts[0].slots_used[1]=&audio;
     assert(channel_begin(&audio.tx.channel,0));

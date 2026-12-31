@@ -506,7 +506,7 @@ int main(void){
         hosts[i].intr=(UINT8*)regs[i];
         rings[i][0][3]=(32u<<10)|1;
     }
-    xhosts=hosts;xhost_count=2;bar=1;usb_polling=1;
+    xhosts=hosts;xhost_count=2;nic_key=1;usb_polling=1;
     static Area sim;
     ring=&sim;ring->r[rd].flags=OWN;
     Engine turn={500,9000};msi_live=1;

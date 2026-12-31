@@ -3,6 +3,11 @@
 # FAT partition. The allowlist deliberately excludes private provisioning.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export NATIVE_DEBUG_ROOT="${NATIVE_DEBUG_ROOT:-$HOME/.cache/nativeos/alpine}"
+if [[ ! -s "$NATIVE_DEBUG_ROOT/packages.txt" ]]; then
+    echo "Prepare the Debug host first with sudo bash media/debug/deps.sh '$NATIVE_DEBUG_ROOT'" >&2
+    exit 1
+fi
 out=${BUILD_DIR:-build/portable}
 case "$#:${1:-}" in
     0:) BUILD_DIR="$out" bash build.sh --efi-only ;;
@@ -22,17 +27,17 @@ if [[ -n ${NATIVE_SB_KEY:-} || -n ${NATIVE_SB_CERT:-} ]]; then
     : "${NATIVE_SB_KEY:?Set both NATIVE_SB_KEY and NATIVE_SB_CERT}"
     : "${NATIVE_SB_CERT:?Set both NATIVE_SB_KEY and NATIVE_SB_CERT}"
     if [[ ${1:-} == --pack-only ]]; then
-        echo "Pack-only keeps the signed EFI unchanged. Unset NATIVE_SB_KEY and NATIVE_SB_CERT." >&2
-        exit 1
+        sbverify --cert "$NATIVE_SB_CERT" "$out/native.efi"
+    else
+        sbsign --key "$NATIVE_SB_KEY" --cert "$NATIVE_SB_CERT" --output "$tmp/boot.efi" "$out/native.efi"
+        cp "$tmp/boot.efi" "$out/native.efi"
     fi
-    sbsign --key "$NATIVE_SB_KEY" --cert "$NATIVE_SB_CERT" --output "$tmp/boot.efi" "$out/native.efi"
-    cp "$tmp/boot.efi" "$out/native.efi"
 fi
 img="$tmp/esp.img"
 mkdir "$tmp/iso"
 # Size the shared USB/optical partition from the actual release. With 1 KiB
 # clusters, 5 MiB keeps even a wallpaper-free image above the FAT16 minimum.
-# Allow 256 KiB for both FATs, directories, the catalogue and update record.
+# Allow 512 KiB for FATs, directories, the catalogue and update record.
 wall=${NATIVE_WALLPAPER:-build/Alpine.bgrx}
 payload=$(stat -c %s "$out/native.efi")
 if [[ -n ${NATIVE_QUZ_FIRMWARE:-} ]]; then
@@ -43,11 +48,27 @@ if [[ -f "$wall" ]]; then
     [[ $(stat -c %s "$wall") == 8294400 ]]
     payload=$((payload+8294400))
 fi
-# mkfs.fat takes KiB. Round the payload up to a 64 KiB boundary.
-kib=$(((payload+65535)/65536*64+256))
-mkfs.fat -C --invariant -F16 -s 2 -n NATIVELIVE "$img" "$((kib<5120?5120:kib))" >/dev/null
-mmd -i "$img" ::EFI ::EFI/BOOT ::EFI/NativeOS
-mcopy -i "$img" "$out/native.efi" ::EFI/BOOT/BOOTX64.EFI
+# Both media use the same EFI, catalogue and optional wallpaper.
+volume(){
+    local image=$1 flag=$2 bytes=$3 sectors=2
+    local kib=$(((bytes+65535)/65536*64+512))
+    while ((kib>=sectors*32000)); do sectors=$((sectors*2)); done
+    mkfs.fat -C --invariant -F16 -s "$sectors" -n NATIVELIVE "$image" "$((kib<5120?5120:kib))" >/dev/null
+    mmd -i "$image" ::EFI ::EFI/BOOT ::EFI/NativeOS
+    mcopy -i "$image" "$out/native.efi" ::EFI/BOOT/BOOTX64.EFI
+    mcopy -i "$image" packages/seed/native.cat ::EFI/NativeOS/Native.cat
+    printf %s "$flag" > "$tmp/Live.txt"
+    mcopy -i "$image" "$tmp/Live.txt" ::EFI/NativeOS/
+    if [[ -f "$wall" ]]; then mcopy -i "$image" "$wall" ::EFI/NativeOS/Alpine.bgrx; fi
+}
+volume "$tmp/guest.img" NATIVEVM "$payload"
+bash media/debug/build.sh "$tmp/guest.img" "$tmp/Debug.efi"
+if [[ -n ${NATIVE_SB_KEY:-} ]]; then
+    sbsign --key "$NATIVE_SB_KEY" --cert "$NATIVE_SB_CERT" --output "$tmp/signed.efi" "$tmp/Debug.efi"
+    mv "$tmp/signed.efi" "$tmp/Debug.efi"
+fi
+volume "$img" NATIVE21 "$((payload+$(stat -c %s "$tmp/Debug.efi")))"
+mcopy -i "$img" "$tmp/Debug.efi" ::EFI/NativeOS/
 if [[ -n ${NATIVE_UPDATE_MANIFEST:-} ]]; then
     python3 -B media/update.py verify "$out/native.efi" "$NATIVE_UPDATE_MANIFEST"
     mcopy -i "$img" "$NATIVE_UPDATE_MANIFEST" ::EFI/NativeOS/Update.sig
@@ -55,27 +76,24 @@ fi
 if [[ -n ${NATIVE_QUZ_FIRMWARE:-} ]]; then
     mcopy -i "$img" "$NATIVE_QUZ_FIRMWARE" ::EFI/NativeOS/iwlwifi-QuZ-a0-jf-b0-77.ucode
 fi
-mcopy -i "$img" packages/seed/native.cat ::EFI/NativeOS/Native.cat
-printf NATIVE21 > "$tmp/Live.txt"
-mcopy -i "$img" "$tmp/Live.txt" ::EFI/NativeOS/
-if [[ -f "$wall" ]]; then mcopy -i "$img" "$wall" ::EFI/NativeOS/Alpine.bgrx; fi
 fsck.fat -n "$img"
 cp media/README.md "$tmp/iso/README.TXT"
 cp media/updates.md "$tmp/iso/updates.md"
 mkdir "$tmp/iso/partition"
 cp media/partition/{README.md,resize.py} "$tmp/iso/partition/"
 mkdir "$tmp/iso/licenses"
-if [[ -n "${NATIVE_QUZ_FIRMWARE:-}" ]]; then
-    cp drivers/wifi/quz/LICENCE.iwlwifi_firmware "$tmp/iso/licenses/"
-fi
+cp "$NATIVE_DEBUG_ROOT/packages.txt" "$tmp/iso/licenses/alpine-packages.txt"
+cp media/debug/{build.sh,deps.sh,init,wifi,xorg.conf} "$tmp/iso/licenses/"
+cp drivers/wifi/quz/LICENCE.iwlwifi_firmware "$tmp/iso/licenses/"
 cp network/https/BearSSL-LICENSE.txt "$tmp/iso/licenses/BearSSL.txt"
 cp dev/tiny/vendor/COPYING "$tmp/iso/licenses/TinyCC.txt"
 # Ship the compiler sources and guest linker scripts with the image.
 tar --sort=name --mtime=@0 --owner=0 --group=0 -czf "$tmp/iso/TinyCC-source.tar.gz" \
     dev/examples/{window,edu,pch,sata,pci}.c dev/tiny/vendor \
     dev/tiny/{include/native.h,include/driver.h,config.h,guest.c,guest.ld,nxlink.h,runtime.h,build.sh,pack.py,unpack.h,README.md}
+mv "$img" "$tmp/iso/esp.img"
 xorriso -as mkisofs -quiet -R -J -V NATIVEOS -o "$tmp/NativeOS.iso" \
-  -append_partition 2 0xef "$img" -appended_part_as_gpt \
-  -e --interval:appended_partition_2:all:: -no-emul-boot "$tmp/iso"
+  -efi-boot-part --efi-boot-image \
+  -e esp.img -no-emul-boot "$tmp/iso"
 cp "$tmp/NativeOS.iso" "$out/NativeOS.iso"
 (cd "$out" && sha256sum NativeOS.iso native.efi >SHA256SUMS && cat SHA256SUMS)

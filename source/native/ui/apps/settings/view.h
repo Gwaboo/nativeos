@@ -27,7 +27,7 @@ static int draw_settings(Bounds b){
         return 1;
     case SEC_SYSTEM:
         prop(x,y,end,"Computer",PLATFORM_MODEL);
-        prop(x,y+40,end,"Version","Native " NATIVE_VERSION "   /   Bare metal");
+        prop(x,y+40,end,"Version",NATIVE_MODE(""));
         processor_name(v);prop(x,y+80,end,"Processor",v);
         append_text(decimal(v,(unsigned)((panel.ram[HISTORY-1]*100+128)/256))," MiB");
         prop(x,y+120,end,"Native RAM",v);

@@ -25,7 +25,7 @@ def digest(path, pos=0, limit=None):
 
 class Guest:
     def __init__(self, root, disk, medium, boot_media, *, sata=False, reuse_vars=False,
-                 screens=None, accel="tcg", wifi=None, capture="png", log=None):
+                 screens=None, accel="tcg", wifi=None, capture="png", log=None, debug=False):
         self.medium = medium
         self.serial = root / (medium + ".log")
         var = root / (medium + ".fd")
@@ -35,8 +35,11 @@ class Guest:
             assert var.is_file()
         self.screens = screens or root
         self.capture = capture
+        # TCG can expose emulated SVM. Avoid launching nested KVM on it.
+        cpu="host" if accel=="kvm" else ("max,svm=off" if debug else "max")
         cmd = ["qemu-system-x86_64","-L",qdata,"-machine","q35","-accel",accel,
-               "-cpu","host" if accel=="kvm" else "max","-smp","4","-rtc","base=2027-01-01T00:00:00","-m","512","-nic","none","-display","none",
+               "-cpu",cpu,"-smp","4","-rtc","base=2027-01-01T00:00:00","-m","2048" if debug else "512",
+               "-nic","user,model=e1000" if debug else "none","-display","none",
                "-no-reboot","-serial","file:"+str(self.serial),"-qmp","stdio",
                "-drive",f"if=pflash,unit=0,format=raw,readonly=on,file={ovmf}",
                "-drive",f"if=pflash,unit=1,format=raw,file={var}",
@@ -44,10 +47,10 @@ class Guest:
                "-device","usb-mouse,bus=x.0,port=2",
                "-drive",f"if=none,format=raw,id=int,file={disk}",
                "-device","nvme,drive=int,serial=NativeTest,addr=7,bootindex=2"]
-        if wifi:
-            cmd += ["-device",f"vfio-pci,host={wifi},id=test-radio,rombar=0"]
         if sata:
             cmd[-1] = "ide-hd,bus=ide.0,drive=int,bootindex=2"
+        if wifi:
+            cmd += ["-device",f"vfio-pci,host={wifi},id=test-radio,rombar=0"]
         if os.environ.get("NATIVE_TEST_SECURE") == "1":
             cmd[cmd.index("q35")] = "q35,smm=on"
             cmd += ["-global","driver=cfi.pflash01,property=secure,value=on",
@@ -98,13 +101,15 @@ class Guest:
             if text in self.serial.read_text(errors="replace"):
                 return
             time.sleep(.08)
-        raise AssertionError(text)
+        # A poweroff may finish between samples. Read the final serial bytes.
+        if text not in self.serial.read_text(errors="replace"):
+            raise AssertionError(text)
     def screen(self,name):
         path=self.screens/(name+"."+self.capture)
         self.call("screendump",filename=str(path),format=self.capture)
         return digest(path)
     def select_install(self):
-        self.key("i")
+        self.key("i","i")
         self.expect("Select an empty")
         self.key("1")
         self.expect("Type INSTALL")

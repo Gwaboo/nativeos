@@ -187,12 +187,12 @@ static void vm_suspend_check(void){
     if(io_probe(vm_probe,&cookie,NULL,0,1)!=IO_DONE||suspended_io!=calls)
         stop("VM inline IO");
     vm_gate=0;
-    UINTN saved=bar;
-    bar=1;ring->r[rd].flags=OWN;
+    UINT32 saved=nic_key;
+    nic_key=1;ring->r[rd].flags=OWN;
     lab_transport(vm_pump,&cookie);
     timer_after_ms(5,&release);
     int rc=io_probe(vm_probe,&cookie,&nv,ticks()+hz,hz);
-    lab_transport(NULL,NULL);bar=saved;
+    lab_transport(NULL,NULL);nic_key=saved;
     if(rc!=IO_DONE||!vm_transport_steps||vm_gate!=1||pending_io||suspended_io!=calls+1||
        cookie!=0xfedcba9876543210ULL||timer_cancel(&release))stop("VM IO continuation");
     vm_gate=0;

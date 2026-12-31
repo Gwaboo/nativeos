@@ -42,7 +42,7 @@
 </div><figure><img src="assets/boot/installer.png" width="1280" height="800" alt="NativeOS live boot menu with installation and update choices"><figcaption>All six screens follow one installation of the unsigned preview in a virtual machine.</figcaption></figure></section>
 <section class="page"><div>
 <p class="eyebrow">02 &nbsp; / &nbsp; Storage</p><h2>Choose a drive.</h2>
-<p>Press <kbd>D</kbd> on the ISO menu. Check the model, serial number when available, capacity and partition layout. Press <kbd>R</kbd> to refresh.</p>
+<p>Press <kbd>I</kbd>, then <kbd>D</kbd> on the ISO menu. Check the model, serial number when available, capacity and partition layout. Press <kbd>R</kbd> to refresh.</p>
 <p>Choose a blank drive or an unallocated gap. The preview supports fixed NVMe and direct SATA AHCI drives with 512-byte logical sectors. An existing disk needs a standard 128-entry GPT.</p>
 <p>For NTFS or ext4, use the <a href="https://github.com/terrafirma2026/nativeos/blob/main/source/native/media/partition/README.md">offline helper from Ubuntu Live</a> if you need more space. For encrypted disks use the original operating system's tools.</p>
 </div><figure><img src="assets/boot/space.png" width="1280" height="800" alt="A 66 MiB gap after the existing EFI and NTFS partitions"><figcaption>This drive has 66 MiB of unallocated space after partitions 1 and 2. Select option 1 to use that space.</figcaption></figure></section>

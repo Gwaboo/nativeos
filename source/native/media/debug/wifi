@@ -1,0 +1,27 @@
+#!/bin/sh
+# Local terminal only. Keep association state in RAM for this boot.
+dev=$1
+umask 077
+conf=/run/wifi.conf
+echo "NativeOS Debug   /   Wi-Fi   /   $dev"
+echo "Press Alt+F1 to return to NativeOS."
+while :; do
+    printf 'WPA2 network name (Enter for status): '
+    IFS= read -r ssid || exit 1
+    if [ -z "$ssid" ]; then
+        wpa_cli -p /run/wpa -i "$dev" status
+        ip -4 addr show dev "$dev"
+        continue
+    fi
+    printf 'Passphrase: '
+    # Drop the cleartext comment before saving the derived key in RAM.
+    { echo ctrl_interface=/run/wpa; wpa_passphrase "$ssid"; } | sed '/#psk=/d' >"$conf.new"
+    echo
+    grep -q '^[[:space:]]*psk=' "$conf.new" || { rm -f "$conf.new"; continue; }
+    mv "$conf.new" "$conf"
+    if [ -S "/run/wpa/$dev" ]; then
+        wpa_cli -p /run/wpa -i "$dev" reconfigure
+    elif wpa_supplicant -B -i "$dev" -c "$conf"; then
+        udhcpc -b -i "$dev" >/run/wireless.log 2>&1 &
+    fi
+done

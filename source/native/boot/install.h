@@ -178,7 +178,7 @@ static int setup_install(EFI_LOADED_IMAGE *src){
 static EFI_STATUS setup_menu(EFI_LOADED_IMAGE *src,EFI_HANDLE win){
     unsigned delay=live_mode?8:2;
     for(;;){
-        CHAR16 key=setup_choice(win!=NULL,delay);
+        CHAR16 key=setup_choice(live_mode?MENU_LIVE:MENU_INSTALLED,win!=NULL,delay);
         delay=0;
         if(!key)return EFI_SUCCESS;
         if(key=='U'){net_collect();return EFI_SUCCESS;}
@@ -186,7 +186,7 @@ static EFI_STATUS setup_menu(EFI_LOADED_IMAGE *src,EFI_HANDLE win){
         if(!live_mode){
             if(key=='N'||key=='1')return EFI_SUCCESS;
             if(win&&(key=='W'||key=='2')){
-                EFI_STATUS r=setup_start_windows(win);
+                EFI_STATUS r=setup_start(win,WINDOWS_FILE);
                 setup_title(L"Windows Boot Manager");
                 Print(L"   Returned to NativeOS (%r). Press any key.\r\n",r);
                 setup_key(0);
@@ -194,6 +194,17 @@ static EFI_STATUS setup_menu(EFI_LOADED_IMAGE *src,EFI_HANDLE win){
             continue;
         }
         if(key=='L')return EFI_SUCCESS;
+        if(key=='X')return EFI_ABORTED;
+        if(key=='D'){
+            setup_title(L"Debug   /   Linux hosted");
+            Print(L"   Loading NativeOS Debug...\r\n");
+            EFI_STATUS r=setup_start(src->DeviceHandle,L"\\EFI\\NativeOS\\Debug.efi");
+            Print(L"   Debug returned (%r). Press any key to go back.\r\n",r);
+            setup_key(0);
+            continue;
+        }
+        if(key!='I')continue;
+        key=setup_choice(MENU_INSTALL,0,0);
         if(key=='A'||key=='R')setup_system(src,key=='R');
         if((key=='D'&&drive_install(src))||(key=='I'&&setup_install(src))){
             setup_note(L"\r\n   Remove the installation media before restarting.\r\n\r\n"
@@ -219,9 +230,12 @@ static EFI_STATUS portable_select(EFI_HANDLE image,EFI_LOADED_IMAGE *src){
            n!=sizeof binding||!profile_valid(&binding))return EFI_LOAD_ERROR;
         if(system_child(src))return EFI_SUCCESS;
     }else{
-        if(n!=sizeof flag||!eq(flag,(const UINT8*)"NATIVE21",8))return EFI_LOAD_ERROR;
+        if(n!=sizeof flag)return EFI_LOAD_ERROR;
+        int hosted=eq(flag,(const UINT8*)"NATIVEVM",8);
+        if(!hosted&&!eq(flag,(const UINT8*)"NATIVE21",8))return EFI_LOAD_ERROR;
         seed_size=read_local(src,MEDIA_CATALOG,seed_data,sizeof seed_data,&n)?(unsigned)n:0;
-        live_mode=1;
+        live_mode=hosted?LIVE_HOSTED:LIVE_DIRECT;
+        if(hosted)return EFI_SUCCESS;
     }
     setup=setup_pages(sizeof *setup);
     if(!setup)return EFI_OUT_OF_RESOURCES;

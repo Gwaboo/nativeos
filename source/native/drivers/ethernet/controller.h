@@ -72,6 +72,7 @@ static __attribute__((cold)) UINT16 nic_prepare(void){
     return cmd;
 }
 static unsigned link_mbps(void){
+    if(virt.common)return !virt.failed&&(virt.config[6]&1)?1000:0;
     UINT8 link=R8(0x6c);
     return link==255||!(link&2)?0:link&16?1000:link&8?100:10;
 }
@@ -92,7 +93,7 @@ static int link_status(UINT16 flags){
     }else if(flags&0x20)RTL_INTR_ACK(0x20);
     return !!(flags&0x20);
 }
-static int link_changed(void){return link_status(RTL_INTR_STATUS());}
+static int link_changed(void){return virt.common?0:link_status(RTL_INTR_STATUS());}
 // With bus mastering still off, require snooped PCIe traffic before using
 // the Intel WB fast path. Only change Device Control, never its W1C status.
 static int nic_snooped(void){

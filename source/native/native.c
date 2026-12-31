@@ -108,7 +108,7 @@ static int module_shutdown(void);
 // Only unowned functions may accept a local PCI driver. Ignore the
 // binding being considered here so replacement rechecks built-in ownership.
 static int module_reserved(const Device *d){
-    return !d||gpu_name(d)||(d->key==nic_key&&bar)||(d->key==nv.pci&&d->id==nv.id)||
+    return !d||gpu_name(d)||(d->key==nic_key)||(d->key==nv.pci&&d->id==nv.id)||
            xhost_for(d)||radio_owns(d)||(d->class_rev>>16)==0x0403;
 }
 #include "drivers/modules/runtime.h"
@@ -167,10 +167,7 @@ static void run(void){
 #if defined(NATIVE_VM_TEST) && defined(VM_IOMMU)
     vm_remap_handoff();
 #endif
-    Device *net=pci_network();
-    if(net&&dma_access(net->key,ring,sizeof(*ring))){
-        nic_key=net->key;bar=(UINT32)pci_base(net,2);
-    }
+    ether_bind();
     if(!task_start_pages(&desktop_job,&desktop_job,boot_devices,32))boot_devices();
 #ifdef NATIVE_VM_TEST
     while(boot_loading){

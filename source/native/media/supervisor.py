@@ -18,7 +18,13 @@ PCI = Path("/sys/bus/pci/devices")
 
 
 def kvm():
-    return os.uname().machine == "x86_64" and os.access("/dev/kvm", os.R_OK | os.W_OK)
+    if os.uname().machine != "x86_64":
+        return False
+    try:
+        with open("/dev/kvm","rb+",buffering=0):
+            return True
+    except OSError:
+        return False
 
 
 def radio(path, vfio=Path("/dev/vfio")):

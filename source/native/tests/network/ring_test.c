@@ -132,7 +132,7 @@ static UINT8 *deliver(const UINT8 *pkt,UINTN size,UINT32 flags){
     assert(n==((flags&SINGLE)==SINGLE && !(flags&0x00200000)?size:0));
     if(n){
         assert(rx_held&&p==ring->in[i]&&eq(p,pkt,n));
-        assert(channel_active(&rtl_rx,rx_held)&&channel_pending(&rtl_rx)==NR-1);
+        assert(channel_active(&eth_rx,rx_held)&&channel_pending(&eth_rx)==NR-1);
         UINT8 *other;
         assert(!receive(&other)&&!other&&rd==i&&!(ring->r[i].flags&OWN));
     }else assert(!p&&!rx_held);
@@ -142,7 +142,7 @@ static void release_check(void){
     unsigned i=rd;
     assert(rx_held);
     release_rx();release_rx();
-    assert(channel_pending(&rtl_rx)==NR);
+    assert(channel_pending(&eth_rx)==NR);
     assert(!rx_held&&rd==(i+1)%NR);
     assert(ring->r[i].flags==(OWN|RX_BYTES|(i==NR-1?END:0)));
     assert(ring->r[i].buf==(UINTN)ring->in[i]);
@@ -154,6 +154,33 @@ static void unique_slots(void){
         UINTN offset=(UINTN)p-(UINTN)ring->slots;
         assert(offset%2048==256&&offset/2048<NR+NT&&!seen[offset/2048]++);
     }
+}
+static void virtual_ring(void){
+    static VRing rx,tx;
+    static UINT16 bell[2];
+    VCommon regs={0};
+    virt.common=&regs;
+    virt.rx=(VQueue){.mem=&rx,.notify=bell};
+    virt.tx=(VQueue){.mem=&tx,.notify=bell+1};
+    tx_blocked=0;
+    ring_cancel();
+    ring_init();
+    assert(rx.avail==NR&&rx.desc[0].flags==2&&rx.desc[0].bytes==VNET_HEADER+RX_BYTES);
+    UINT8 *p=ring->in[7],*frame;
+    memset(p-VNET_HEADER,0,VNET_HEADER);
+    rx.done[0]=(VUsed){7,VNET_HEADER+64};rx.used=1;
+    assert(ether_ready()&&receive(&frame)==64&&frame==p);
+    assert(send_reply(64)&&tx.avail==1&&bell[1]==1);
+    assert(tx.desc[0].addr==(UINTN)(p-VNET_HEADER)&&tx.desc[0].bytes==64+VNET_HEADER);
+    release_rx();
+    assert(rx.avail==NR+1&&rx.ids[0]==7&&ring->in[7]!=p);
+    tx.done[0]=(VUsed){0,0};tx.used=1;
+    assert(ether_delay(0,10000)==10000&&!channel_busy(&eth_tx));
+    assert(!ether_ready()&&!virt.failed);
+    rx.done[1]=(VUsed){NR,64};rx.used=2;
+    assert(!receive(&frame)&&virt.failed);
+    virt.common=NULL;
+    puts("PASS VirtIO RX borrow, TX swap, interrupt rearm and invalid completion");
 }
 int main(int argc,char **argv){
     test_nic();
@@ -233,23 +260,23 @@ int main(int argc,char **argv){
     }
     assert(!flush_lines&&swaps==4*NR&&sent==swaps);
     puts("PASS coherent and explicit DMA, single borrow, busy TX, buffer swaps, padding and wrap");
-    assert(channel_pending(&rtl_tx)==NT&&!tx_buffer());
+    assert(channel_pending(&eth_tx)==NT&&!tx_buffer());
     ring->t[wr].flags&=~OWN;
-    assert(tx_buffer()&&tx_buffer()&&channel_pending(&rtl_tx)==NT-1);
-    unsigned old_rx=channel_ticket(&rtl_rx),old_tx=channel_ticket(&rtl_tx);
+    assert(tx_buffer()&&tx_buffer()&&channel_pending(&eth_tx)==NT-1);
+    unsigned old_rx=channel_ticket(&eth_rx),old_tx=channel_ticket(&eth_tx);
     unsigned held=rd;
     assert(deliver(rx,60,SINGLE));
     ring_cancel();
     release_rx();
-    assert(channel_draining(&rtl_rx)&&channel_draining(&rtl_tx));
+    assert(channel_draining(&eth_rx)&&channel_draining(&eth_tx));
     assert(!(ring->r[held].flags&OWN)&&!tx_buffer()&&!send(60));
     ring->r[rd].flags=SINGLE|64;
     assert(!receive(&p)&&!p);
     // Simulate the controller reset before reusing descriptor storage.
     ring_init();
-    assert(!channel_retire(&rtl_rx,old_rx)&&channel_pending(&rtl_rx)==NR);
-    assert(tx_buffer()&&send(60)&&!channel_retire(&rtl_tx,old_tx));
-    assert(channel_pending(&rtl_tx)==1);
+    assert(!channel_retire(&eth_rx,old_rx)&&channel_pending(&eth_rx)==NR);
+    assert(tx_buffer()&&send(60)&&!channel_retire(&eth_tx,old_tx));
+    assert(channel_pending(&eth_tx)==1);
     unique_slots();
     puts("PASS RTL grouped admission, TX reclaim, late RX fencing and reset generations");
     assert(tx_buffer()&&send(60)&&tx_buffer()&&send(60));
@@ -257,13 +284,14 @@ int main(int argc,char **argv){
     // and leave a later completion behind its older owned descriptor.
     R8(0x38)=0;
     ring->t[2].flags&=~OWN;
-    assert(!link_status(RTL_TX)&&!R8(0x38)&&channel_pending(&rtl_tx)==3);
+    assert(!link_status(RTL_TX)&&!R8(0x38)&&channel_pending(&eth_tx)==3);
     ring->t[0].flags&=~OWN;
-    assert(!link_status(RTL_TX)&&R8(0x38)==0x40&&channel_pending(&rtl_tx)==2);
+    assert(!link_status(RTL_TX)&&R8(0x38)==0x40&&channel_pending(&eth_tx)==2);
     R8(0x38)=0;
-    assert(!link_status(RTL_TX)&&!R8(0x38)&&channel_pending(&rtl_tx)==2);
+    assert(!link_status(RTL_TX)&&!R8(0x38)&&channel_pending(&eth_tx)==2);
     ring->t[1].flags&=~OWN;
-    assert(!link_status(RTL_TX)&&!R8(0x38)&&!channel_busy(&rtl_tx));
+    assert(!link_status(RTL_TX)&&!R8(0x38)&&!channel_busy(&eth_tx));
     puts("PASS RTL in-order completion and lost TxPoll recovery after a partial burst");
+    virtual_ring();
     return 0;
 }

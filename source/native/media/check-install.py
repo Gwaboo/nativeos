@@ -99,7 +99,7 @@ def check_fat(root, disk, first, count):
 
 def choose(guest, refresh=False):
     guest.expect("Live starts in")
-    guest.key("d")
+    guest.key("i","d")
     guest.expect("Fixed drives")
     guest.key("1")
     guest.expect("Choose space")

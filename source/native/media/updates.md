@@ -67,9 +67,12 @@ signature. Publish only this final ISO.
 
 ```sh
 out=build/portable
-unset NATIVE_SB_KEY NATIVE_SB_CERT
+# For Secure Boot, supply the original certificate and key again.
+# The existing NativeOS EFI is verified unchanged. Only Debug is signed here.
+# export NATIVE_SB_KEY=/secure/owner.key NATIVE_SB_CERT=/secure/owner.crt
 python3 -B media/update.py verify "$out/native.efi" "$out/Update.sig"
 NATIVE_UPDATE_MANIFEST="$out/Update.sig" BUILD_DIR="$out" bash media/pack.sh --pack-only
+unset NATIVE_SB_KEY NATIVE_SB_CERT
 python3 -B media/check.py "$out/NativeOS.iso"
 python3 -B media/check-update.py "$out/NativeOS.iso"
 ```

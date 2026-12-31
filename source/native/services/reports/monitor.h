@@ -22,7 +22,7 @@ static void report_irq(Report *r){
     SAY(v[0]==2?"TSC deadline":v[0]==1?"APIC countdown":"unavailable");ENDL();
     SAY("Timer IRQs");
     for(unsigned i=0;i<lab_cpu_count();i++){SAY(" | core ");DEC(i);SAY(" ");DEC(v[15+i]);}
-    ENDL();SAY("RTL8168H ");SAY(v[4]?"MSI":"polling");SAY(" | network IRQs ");DEC(v[2]);
+    ENDL();SAY(virt.common?"VirtIO net MSI-X":v[4]?"RTL8168H MSI":"RTL8168H polling");SAY(" | network IRQs ");DEC(v[2]);
     SAY(" | other ");DEC(v[3]);ENDL();
     SAY("xHCI USB IRQs ");DEC(v[8]);SAY(" | worker reply IRQs ");DEC(v[14]);ENDL();
     if(v[1]){
@@ -35,7 +35,7 @@ static void report_irq(Report *r){
     SAY(" ms | fallback waits ");DEC(v[7]);ENDL();
 }
 static void report_status(Report *r,int net){
-    if(net){SAY("RTL8168H | ");DEC(link_mbps());SAY(" Mbps | DHCP ");}
+    if(net){SAY(virt.common?"VirtIO net | ":"RTL8168H | ");DEC(link_mbps());SAY(" Mbps | DHCP ");}
     else{
         SAY("NativeOS " NATIVE_VERSION " | UEFI boot services exited\r\n");
         SAY("Console on boot processor | initial APIC ID ");DEC(cpu_leaf(1,0).b>>24);

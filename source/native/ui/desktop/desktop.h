@@ -2,7 +2,11 @@
 #include "platform/profile.h"
 #ifdef NATIVE_PORTABLE
 extern int portable_live(void);
+#define HOSTED_DESKTOP (portable_live()==LIVE_HOSTED)
+#else
+#define HOSTED_DESKTOP 0
 #endif
+#define NATIVE_MODE(suffix) (HOSTED_DESKTOP?NATIVE_VERSION "   /   Linux hosted" suffix:NATIVE_VERSION "   /   Bare metal" suffix)
 #include "core/cpu/target.h"
 // Favor size when composing the UI. Pixel processing and hardware drivers
 // are outside this scope and retain the build's speed optimizations.

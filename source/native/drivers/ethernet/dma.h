@@ -16,7 +16,7 @@ _Static_assert(256+RX_BYTES<=2048 && 2048%CACHE_LINE==0,"DMA payload bounds");
 static Area *ring;
 // One generation per hardware queue. OWN and the ordered cursors identify
 // the slot, so no second descriptor table or per-packet allocation is needed.
-static EngineChannel rtl_rx,rtl_tx;
+static EngineChannel eth_rx,eth_tx;
 static UINT32 bar;
 static unsigned rd,wr,frames,dropped,overflows,sent;
 static unsigned rx_held,dma_coherent,swaps,flush_lines,tx_busy;
@@ -26,6 +26,7 @@ static unsigned rx_held,dma_coherent,swaps,flush_lines,tx_busy;
 #define OWN 0x80000000u
 #define END 0x40000000u
 #define SINGLE 0x30000000u
+#include "virtqueue.h"
 static int cache_supported(void){
     unsigned a=1,b,c,d;
     __asm__ volatile("cpuid":"+a"(a),"=b"(b),"=c"(c),"=d"(d));
@@ -42,22 +43,23 @@ static void sync_payload(UINT8 *p,unsigned bytes){
     flush_lines+=(bytes+CACHE_LINE-1)/CACHE_LINE;
 }
 static void recycle(unsigned i){
+    if(virt.common){vq_post(&virt.rx,i,ring->in[i],RX_BYTES,1);return;}
     Desc *d=&ring->r[i];
     sync_payload(ring->in[i],RX_BYTES);
     d->buf=(UINTN)ring->in[i];d->aux=0;
     dma_publish32(&d->flags,OWN|(i==NR-1?END:0)|RX_BYTES);
 }
 static void ring_cancel(void){
-    channel_cancel(&rtl_rx,channel_ticket(&rtl_rx));
-    channel_cancel(&rtl_tx,channel_ticket(&rtl_tx));
+    channel_cancel(&eth_rx,channel_ticket(&eth_rx));
+    channel_cancel(&eth_tx,channel_ticket(&eth_tx));
 }
 // Only after controller reset with bus mastering off. A PHY link change
 // leaves the same DMA rings, borrowed buffers and generation intact.
 static void ring_init(void){
-    channel_quiesce(&rtl_tx);
-    channel_quiesce(&rtl_rx);
-    UINT32 ticket=channel_begin(&rtl_rx,0);
-    channel_post_n(&rtl_rx,ticket,NR-1);
+    channel_quiesce(&eth_tx);
+    channel_quiesce(&eth_rx);
+    UINT32 ticket=channel_begin(&eth_rx,0);
+    channel_post_n(&eth_rx,ticket,NR-1);
     rd=wr=rx_held=0;
     for(unsigned i=0;i<NR;i++){
         ring->in[i]=ring->slots[i]+256;
@@ -73,31 +75,41 @@ static void ring_init(void){
 // TxPoll on the 8168. Like r8168/r8169, ring it again only if the queue
 // advanced and still has work. No waiting for a descriptor to change.
 static void tx_reclaim(void){
-    if(!channel_live(&rtl_tx))return;
-    unsigned pending=channel_pending(&rtl_tx),left=pending;
+    if(!channel_live(&eth_tx))return;
+    if(virt.common){vnet_reclaim();return;}
+    unsigned pending=channel_pending(&eth_tx),left=pending;
     while(left&&!(ring->t[(wr+NT-left)%NT].flags&OWN))left--;
-    if(left<pending&&channel_retire_n(&rtl_tx,channel_ticket(&rtl_tx),pending-left)&&left)
+    if(left<pending&&channel_retire_n(&eth_tx,channel_ticket(&eth_tx),pending-left)&&left)
         R8(0x38)=0x40;
 }
 static UINT8 *tx_buffer(void){
+    if(virt.common){if(virt.failed)return NULL;vnet_reclaim();}
     if(ring->t[wr].flags&OWN){tx_busy++;return NULL;}
-    if(!channel_live(&rtl_rx))return NULL;
+    if(!channel_live(&eth_rx))return NULL;
     fence();
     // The completion may be visible before the interrupt status.
-    if(channel_pending(&rtl_tx)==NT)tx_reclaim();
+    if(channel_pending(&eth_tx)==NT)tx_reclaim();
     return ring->out[wr];
 }
 // The queue owner publishes the same slot it obtained from tx_buffer().
 static int send(UINTN n){
     Desc *d=&ring->t[wr];
-    if(!n||n>1514||(d->flags&OWN)||!channel_live(&rtl_rx)||channel_pending(&rtl_tx)>=NT)return 0;
-    if(!channel_enqueue(&rtl_tx))return 0;
+    if(!n||n>1514||(d->flags&OWN)||!channel_live(&eth_rx)||channel_pending(&eth_tx)>=NT)return 0;
+    if(!channel_enqueue(&eth_tx))return 0;
     UINT8 *p=ring->out[wr];
     if(n<60){zero(p+n,60-n);n=60;}
-    sync_payload(p,n);
-    d->aux=0;d->buf=(UINTN)p;
-    dma_publish32(&d->flags,OWN|SINGLE|(wr==NT-1?END:0)|n);
-    dma_publish8(&R8(0x38),0x40);wr=(wr+1)%NT;sent++;return 1;
+    if(virt.common){
+        zero(p-VNET_HEADER,VNET_HEADER);
+        d->flags=OWN;
+        vq_post(&virt.tx,wr,p,n,0);
+        vq_notify(&virt.tx,1);
+    }else{
+        sync_payload(p,n);
+        d->aux=0;d->buf=(UINTN)p;
+        dma_publish32(&d->flags,OWN|SINGLE|(wr==NT-1?END:0)|n);
+        dma_publish8(&R8(0x38),0x40);
+    }
+    wr=(wr+1)%NT;sent++;return 1;
 }
 static int send_reply(UINTN n){
     if(!rx_held||!n||n>1514)return 0;
@@ -111,7 +123,8 @@ static int send_reply(UINTN n){
 }
 static void release_rx(void){
     if(!rx_held)return;
-    if(channel_post(&rtl_rx,rx_held))recycle(rd);
+    if(channel_post(&eth_rx,rx_held))recycle(rd);
+    if(virt.common)vq_notify(&virt.rx,0);
     rd=(rd+1)%NR;rx_held=0;
 }
 // A successful receive borrows one buffer until release_rx(). The IRQ
@@ -119,11 +132,12 @@ static void release_rx(void){
 static UINTN receive(UINT8 **packet){
     *packet=NULL;
     if(rx_held)return 0;
+    if(virt.common)return vnet_receive(packet);
     UINT32 status=ring->r[rd].flags;
-    if((status&OWN)||!channel_live(&rtl_rx))return 0;
+    if((status&OWN)||!channel_live(&eth_rx))return 0;
     dma_acquire();
-    UINT32 ticket=channel_ticket(&rtl_rx);
-    if(!channel_retire(&rtl_rx,ticket))return 0;
+    UINT32 ticket=channel_ticket(&eth_rx);
+    if(!channel_retire(&eth_rx,ticket))return 0;
     frames++;rx_held=ticket;
     UINTN size=status&0x3fff;
     if((status&(SINGLE|0x00200000))!=SINGLE||size<18||size>1518){

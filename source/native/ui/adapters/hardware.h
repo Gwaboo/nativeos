@@ -16,8 +16,8 @@ static PciInfo hw_pci(unsigned i){
     if(graphics){
         p.driver=graphics;
         p.status=outputs.count?DEVICE_RUNNING:DEVICE_NO_LINK;
-    }else if(d->key==nic_key&&bar){
-        p.driver="RTL8168H";p.irq=msi_live;
+    }else if(d->key==nic_key){
+        p.driver=virt.common?"VirtIO net":"RTL8168H";p.irq=msi_live;
         p.status=panel.mbps?DEVICE_LINK:DEVICE_NO_LINK;
     }else if(d->key==nv.pci&&d->id==nv.id){
         p.driver="Native NVMe";p.irq=nv_irq_mode;

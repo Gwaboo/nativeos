@@ -1,11 +1,42 @@
 # NativeOS for x86-64 UEFI
 
-Boot the ISO in UEFI mode. Press **D** to install to a drive, or press
-**Enter** to try NativeOS without installing. The live desktop starts
-after eight seconds if you leave the menu alone. In the graphical menu
-use Up and Down to pause the countdown and select an option. Esc returns
-to firmware. The animated NativeOS mark and countdown share the same
-startup timer window. Pressing Enter starts the selected choice immediately.
+Boot the ISO from USB or optical media in x86-64 UEFI mode.
+
+| Key | Action | Result |
+| --- | --- | --- |
+| Enter or L | Run Live | Exit UEFI boot services and run NativeOS directly in RAM. |
+| D | Debug | Boot a temporary Linux host and open NativeOS in a VM. |
+| I | Install | Open drive, prepared partition, update and rollback choices. |
+| Esc or X | Exit | Return to firmware. |
+
+Run Live starts automatically after eight seconds. Arrow keys stop the countdown.
+Press U at the first menu to refresh the catalogue through UEFI before going live.
+
+## Debug
+
+Use at least 2 GiB of RAM. The Linux host uses the firmware framebuffer,
+BusyBox, Xorg and QEMU. It selects KVM when available and software emulation
+otherwise. Software emulation is slower, especially inside another VM.
+The taskbar says **Debug / RAM**. Press the Windows key for Start.
+Shutting down the guest also powers off the temporary host.
+
+The host loads a selection of Linux drivers including Intel and Realtek
+Ethernet, USB HID and HDA. Wired links request DHCP automatically. For a
+supported Intel Wi-Fi adapter, press Ctrl+Alt+F2 and enter a WPA2 network
+name and passphrase on the local console. Alt+F1 returns to the desktop.
+The host keeps its Wi-Fi settings in RAM. Hotkeys can be intercepted by
+an outer VM. The packaged Intel firmware covers 8265 and QuZ JF/HR.
+
+NativeOS sees a virtual display, xHCI keyboard and mouse, Intel HDA,
+a temporary NVMe disk and a VirtIO Ethernet adapter. User-mode NAT uses
+the Linux connection. A guest lease alone does not confirm internet access.
+No incoming ports are forwarded. Debug attaches no host disks or physical
+PCI devices. It starts the same NativeOS EFI from a read-only guest image,
+skipping the outer menu. Host packages and the VM stay off installed drives.
+
+Use Run Live to check physical drivers and measure hardware latency.
+Debug can test the desktop and virtual drivers even if NativeOS lacks a
+driver for a particular physical adapter.
 
 ## Install to a drive
 
@@ -15,7 +46,7 @@ can cause data loss. Keep your [BitLocker recovery key](https://learn.microsoft.
 available before changing how Windows starts. Firmware or boot changes
 can trigger recovery.
 
-1. Press **D** and choose the drive by number. Check the capacity, PCI
+1. Press **I**, then **D**, and choose the drive by number. Check the capacity, PCI
    address and NVMe namespace or SATA port. Match the model and serial
    number when shown. The installer lists fixed NVMe
    and direct SATA AHCI drives with 512-byte logical sectors. It excludes
@@ -52,11 +83,11 @@ or follow the [offline helper instructions](partition/README.md) on
 this ISO to shorten a supported, unmounted, unencrypted partition.
 For encrypted volumes use the owning operating system's supported tools.
 Leave the space unallocated. Complete any Windows filesystem checks,
-shut down fully, then boot this ISO and press **D** to review the gap.
+shut down fully, then boot this ISO and press **I**, then **D**, to review the gap.
 
 ### If you already prepared an empty partition
 
-Press **I** for an existing dedicated, empty FAT32 EFI System Partition
+Press **I**, then **I**, for an existing dedicated, empty FAT32 EFI System Partition
 labelled `NATIVEOS` with two FATs and at least 64 MiB. Check the drive,
 partition number and GUID, then type **INSTALL**. This path copies files
 without repartitioning or formatting. Never relabel the Windows EFI
@@ -83,7 +114,7 @@ Installed files persist in `/workspace` on the dedicated partition.
 The installation records the partition GUID, geometry, FAT serial and
 storage binding.
 
-## Try NativeOS
+## Run Live
 
 The desktop, files, settings and optional apps use a 32 MiB RAM volume.
 Changes disappear at power off. Live mode has no SSH keys or writable
@@ -147,14 +178,14 @@ settings or enrolls keys. NativeOS checks a separate Ed25519 signature
 on each system update.
 
 For installations created with 21.2 or later, boot a newer signed release
-and press A. Pick the installation by number. Confirm the partition GUID
+and press I, then A. Pick the installation by number. Confirm the partition GUID
 and the old and new generations. Type UPDATE to apply it. Development
 images have generation zero. Updates require the detached release signature.
 Remove the media and boot the installed system after verification. The updater
 preserves the original EFI boot file, workspace, settings and app packages.
 Use the Store separately to update installed apps.
 
-If the new desktop will not start, boot trusted recovery media and press R.
+If the new desktop will not start, boot trusted recovery media and press I, then R.
 Choose the installation and type ROLLBACK. This withdraws the latest update
 and selects the preceding valid release or the original installation.
 Boot errors after firmware handoff require this manual recovery step.

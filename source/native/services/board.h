@@ -36,7 +36,7 @@ static void pci_report(Report *r,int bars){
         if((d->class_rev>>16)==0x0403){SAY(" | ");hda_pci_line(r,i);}
         if(d->msix)SAY(" MSI-X");
         if(d->msi)SAY(" MSI");
-        if(d->key==nic_key)SAY(" [rtl8168h]");
+        if(d->key==nic_key)SAY(virt.common?" [virtio-net]":" [rtl8168h]");
         if(d->key==nv.pci&&nv.stage==20)SAY(" [boot]");
         ENDL();
     }
@@ -232,7 +232,7 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
         SAY("Pool WB | excluded pages ");DEC(cache_excluded);
         SAY(" | framebuffer ");SAY(type_name(frame_type));
         SAY(" (");SAY(display_request);SAY(")");ENDL();
-        SAY("MMIO | Ethernet ");SAY(type_name(span_type(&policy,bar,256)));
+        SAY("MMIO | Ethernet ");SAY(type_name(span_type(&policy,virt.common?(UINTN)virt.common:bar,virt.common?56:256)));
         SAY(" | NVMe ");SAY(type_name(span_type(&policy,nv.mmio,8192)));
         for(unsigned i=0;i<xhost_count;i++){
             SAY(" | xHCI ");bdf(r,xhosts[i].dev);SAY(" ");
