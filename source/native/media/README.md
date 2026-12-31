@@ -174,3 +174,103 @@ a unique EFI/NativeOS/Console.key is provisioned separately.
 The optical filesystem includes TinyCC-source.tar.gz and licenses for
 TinyCC and BearSSL. For the complete source and rebuild instructions see
 https://github.com/terrafirma2026/nativeos and the matching source ZIP.
+
+## Supervise a Live boot on Linux
+
+Run from `source/native` with Python 3, qemu-system-x86_64 and matching
+OVMF code and variable templates. Override their locations with OVMF_CODE,
+OVMF_VARS and QEMU_DATA as for the existing media checks. No Python packages
+or network connection are required. Use an ordinary user account.
+
+```sh
+python3 media/supervisor.py detect
+python3 media/supervisor.py test build/portable/NativeOS.iso --sha256 "$EXPECTED_SHA256" --out run-01
+python3 media/supervisor.py status run-01
+python3 media/supervisor.py logs run-01
+python3 media/test_supervisor.py
+```
+
+Set EXPECTED_SHA256 from the trusted build manifest. Choose a fresh output
+directory for each test. The supervisor verifies a private ISO copy before
+starting QEMU and uses a scratch NVMe disk and temporary firmware variables.
+It checks the Live handoff, keyboard and mouse display changes, guest shutdown
+and unchanged scratch storage. The host stays up. Exit zero means the smoke
+test passed. The deadline defaults to 110 seconds. Use `--timeout 300` on
+slower hosts. The supervisor terminates a stalled guest and removes scratch
+files. Keep status.json, serial.log, qemu.log and PPM captures private.
+
+Auto selects KVM on x86-64 when /dev/kvm is accessible, otherwise TCG.
+Use `--accel tcg` to force emulation. The guest always targets x86-64 UEFI.
+A Linux live environment with these dependencies can also run the tool.
+
+### Optional physical radio
+
+The default test has no network adapter. For a dedicated test device only,
+append `--wifi 0000:05:00.0` with an address from detect. PCI class 028000
+is a candidate, not proof of Wi-Fi or guest driver support. The controller
+must already use vfio-pci, have its own IOMMU group and prefer function-level
+reset. The tool refuses unsuitable requests and never rebinds a driver.
+Do not assign your management adapter. The device remains on vfio-pci.
+
+This mode checks QEMU PCI enumeration, requests a scan through Settings
+and saves settings.ppm and scan.ppm. The captures may contain nearby network
+names. Review them separately. Success does not certify radio initialization,
+association or DHCP. The scan-only mode supplies no passwords or firmware.
+
+### Opt-in Wi-Fi connection cycle
+
+Use a trusted ISO with compatible firmware and an authorized WPA2 Personal
+test network. Keep the display font from the matching source tree. Pass
+`--wifi-reconnect` alongside `--wifi PCI`. Feed two LF-terminated lines on
+standard input using a private pipe from your local profile provider. The
+first is the exact printable ASCII SSID (1–32 bytes, no surrounding spaces)
+and the second is the printable ASCII passphrase (8–63 bytes). Do not put
+passwords in commands, environment variables, traces or the checkout.
+
+```sh
+"$PROFILE_PROVIDER" | python3 media/supervisor.py test build/portable/NativeOS.iso \
+    --sha256 "$EXPECTED_SHA256" --wifi "$PCI_ADDRESS" --wifi-reconnect \
+    --timeout 180 --out run-02
+```
+
+Set PROFILE_PROVIDER to the path of your own executable. It must write only
+the two lines. Use a trusted host and QEMU with no input tracing. The test
+enters the passphrase twice through the guest keyboard. Wi-Fi screen checks
+use temporary PPM files removed after each read. The profile is never added
+to the ISO. Use a private RAM-backed output directory for sensitive runs.
+
+The supervisor checks the 1280×800 English Settings interface. It waits
+for a completed scan, compares the rendered network name and password
+prompt before typing, then requires the WPA2 connected indication shown
+after DHCP. It requests disconnection, waits for Disconnected and repeats
+the join in the same VM. Check for state passed and the ordered wifi array
+`["connected","disconnected","reconnected"]` in status.json.
+
+This verifies a supervisor-driven rejoin. It does not establish Internet
+access, automatic recovery after RF loss or AP identity. A rendered name
+cannot distinguish duplicate SSIDs. Missing firmware, incompatible guest
+drivers, a different layout or no matching prompt can prevent the test.
+
+### Passive recovery observation
+
+Use `--wifi-observe 120 --timeout 210` instead of `--wifi-reconnect` with
+the same dedicated PCI device and profile pipe. The observation interval
+starts after the first DHCP indication. Allow additional time for boot,
+the initial join and shutdown. The supervisor never requests a disconnect,
+changes the AP or enters credentials again. It watches Settings until the
+window ends or recovery is observed, then requests normal guest shutdown.
+
+A pass requires at least 45 seconds of consecutive recognized offline
+indications (Disconnected, QuZ reconnecting or QuZ waiting for network)
+followed by WPA2 connected. Once the 45 seconds are confirmed, WPA2 association
+and DHCP discovery or request screens preserve the result without adding
+to the measured loss. Unknown screens and sampling gaps longer than two
+seconds break continuity. The supervisor observes guest UI state.
+It cannot measure RF strength or establish the cause of a disconnect.
+
+Exit 0 means observed recovery. Exit 2 with state inconclusive means
+no qualifying loss or no confirmed recovery within the window. Exit 1
+indicates a failed test or deadline. Check the JSON observation field,
+loss_seconds (longest continuous span, or the recovered span on success),
+connected_samples and window_seconds (configured limit). A stable network
+cannot prove recovery. The default and explicit reconnect tests are unchanged.
