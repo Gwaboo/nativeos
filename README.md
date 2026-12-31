@@ -5,7 +5,7 @@
 [Desktop tour](https://terrafirma2026.github.io/nativeos/#desktop) · [Build the ISO](GUIDE.md#build-the-portable-iso) · [Installation guide](https://terrafirma2026.github.io/nativeos/install.html) · [Source map](source/native/README.md) · [Roadmap](source/native/design/README.md#stage-checklist)
 
 <p align="center">
-  <a href="docs/assets/task-manager.webp"><img src="docs/assets/task-manager.webp" width="640" alt="NativeOS Live in QEMU with Task Manager showing open apps and CPU use"></a>
+  <a href="docs/assets/task-manager.webp"><img src="docs/assets/task-manager.webp" width="640" alt="NativeOS Live at 1920 x 1080 and 100% scale in QEMU with Task Manager showing open apps and CPU use"></a>
 </p>
 
 ## Boot the NativeOS ISO

@@ -18,9 +18,9 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="assets/home.webp?v=25" as="image">
-  <link rel="stylesheet" href="style.css?v=25">
-  <script src="app.js?v=25" defer></script>
+  <link rel="preload" href="assets/home.webp?v=26" as="image">
+  <link rel="stylesheet" href="style.css?v=26">
+  <script src="app.js?v=26" defer></script>
 </head>
 <body id="overview">
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -68,7 +68,7 @@
         <div class="product">
           <div class="foot" aria-hidden="true"></div><div class="neck" aria-hidden="true"></div>
           <button class="screen" aria-label="Enlarge the NativeOS desktop preview" data-preview="home">
-            <img src="assets/home.webp?v=25" width="1280" height="800" fetchpriority="high" alt="NativeOS desktop with the Start menu open over the Alpine wallpaper">
+            <img src="assets/home.webp?v=26" width="1920" height="1080" fetchpriority="high" alt="NativeOS desktop with the Start menu open over the Alpine wallpaper">
             <span class="chin" aria-hidden="true"><i></i></span>
           </button>
         </div>
@@ -88,13 +88,13 @@
         </div>
         <div class="demo">
           <button class="snapshot" data-preview="computer" aria-label="Expand app preview">
-            <img src="assets/computer.webp?v=25" width="1280" height="800" loading="lazy" alt="Computer showing the Live RAM workspace and a USB drive">
+            <img src="assets/computer.webp?v=26" width="1920" height="1080" loading="lazy" alt="Computer showing the Live RAM workspace and a USB drive">
             <span><svg><use href="#expand"/></svg></span>
           </button>
           <p id="app-description" aria-live="polite">Check free space and write access for each drive. In this Live session the workspace runs in RAM and a USB drive appears alongside it.</p>
         </div>
       </div>
-      <small>Captured from the NativeOS Live ISO in QEMU. <span>Use the function keys shown to launch each app.</span></small>
+      <small>NativeOS Live in QEMU at 1920 &times; 1080 and 100% scale. <span>Use the function keys shown to launch each app.</span></small>
     </section>
     <section id="why" class="wrap section why" aria-labelledby="why-title">
       <div>
@@ -162,13 +162,13 @@
       <h2 id="preview-title">NativeOS desktop</h2>
       <button id="zoom" hidden>Zoom in</button>
       <button id="replay" hidden>Replay</button>
-      <a id="open-boot" hidden href="assets/run-live.mp4?v=25">Open MP4</a>
+      <a id="open-boot" hidden href="assets/run-live.mp4?v=26">Open MP4</a>
       <button class="close" aria-label="Close preview" autofocus><svg><use href="#cross"/></svg></button>
     </div>
-    <div class="pan"><img alt="" width="1280" height="800"></div>
-    <video hidden muted loop controls playsinline preload="none" width="1280" height="800" poster="assets/run-live.webp?v=25" aria-label="NativeOS Live booting in QEMU, then opening Task Manager, Computer and Files. Silent.">
-      <source src="assets/run-live.mp4?v=25" type="video/mp4">
-      <source src="assets/run-live.webm?v=25" type="video/webm">
+    <div class="pan"><img alt="" width="1920" height="1080"></div>
+    <video hidden muted loop controls playsinline preload="none" width="1920" height="1080" poster="assets/run-live.webp?v=26" aria-label="NativeOS Live booting in QEMU, then opening Task Manager, Computer and Files. Silent.">
+      <source src="assets/run-live.mp4?v=26" type="video/mp4">
+      <source src="assets/run-live.webm?v=26" type="video/webm">
     </video>
   </dialog>
 </body>

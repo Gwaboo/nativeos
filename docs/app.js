@@ -72,7 +72,7 @@ const description = document.querySelector('#app-description');
 const appButtons = document.querySelectorAll('[data-app]');
 const camera = snapshot.querySelector('img');
 apps.computer = [camera.alt, description.textContent];
-const imagePath = name => 'assets/' + name + '.webp?v=25';
+const imagePath = name => 'assets/' + name + '.webp?v=26';
 
 for (const button of appButtons) {
   button.addEventListener('click', () => {
@@ -99,8 +99,10 @@ function setScale(actual) {
   pan.classList.toggle('zoomed', actual);
   zoom.textContent = actual ? 'Fit screen' : 'Zoom in';
   // Keep the left edge of the active app in view on a phone.
-  const left = { home: 0, computer: 152, files: 152, performance: 118, devices: 126, console: 330, notepad: 282 };
-  pan.scrollTo(actual ? left[frame.dataset.name] : 0, actual ? 60 : 0);
+  const left = { home: 0, computer: 152, files: 152, performance: 438, devices: 126, console: 330, notepad: 282 };
+  const name = frame.dataset.name;
+  const top = name === 'home' ? pan.scrollHeight : name === 'performance' ? 225 : 60;
+  pan.scrollTo(actual ? left[name] : 0, actual ? top : 0);
 }
 zoom.addEventListener('click', () => setScale(!pan.classList.contains('zoomed')));
 frame.addEventListener('click', () => setScale(false));
