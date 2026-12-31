@@ -12,7 +12,25 @@ Installed drivers run in ring 0 on the foreground CPU. Drivers run directly from
 4. Use `driver run 1` to run another check. Open **Devices** to inspect the driver name, generation and status. Substitute your own slot for 1.
 5. Edit the sample, build a second file and enter `driver replace 1 /workspace/new.nx64` when the slot is ready. Use `driver unload 1` to stop the driver. Shutdown also detaches it.
 
-For an AHCI controller, use `driver example sata`. For an Intel 8086:A2B1 or 8086:A131 thermal sensor, use `driver example pch`. Choose a different filename for each build. The Console is local and registration lasts for the current boot.
+For an AHCI controller, use `driver example sata`. For an Intel 8086:A2B1 or 8086:A131 thermal sensor, use `driver example pch`. Choose a different filename for each build. The Console is local. In Live mode use temporary loads.
+
+## Install for subsequent boots
+
+Only install trusted code. A driver runs at ring 0 on every matching boot and can halt startup. The checksum detects accidental corruption. It cannot authenticate the author or protect against someone with physical write access.
+
+| Local Console command | Effect |
+| --- | --- |
+| `driver load /workspace/name.nx64` | Attach for this session. Test a new build this way first. |
+| `driver install /workspace/name.nx64` | Attach to a free matching PCI device and save a verified copy on the installed volume. |
+| `driver list` | Show active slots, installation IDs and inactive installations. |
+| `driver unload 1` | Stop runtime slot 1. A saved installation remains available next boot. |
+| `driver uninstall 1` | Remove installation ID 1 and detach its active instance. |
+
+Use the installation ID for uninstall and the runtime slot for run, unload or temporary replacement. To change a saved build, uninstall it and install the new file. Editing the original leaves the saved copy unchanged.
+
+The [driver engine](../engine.h) restores [saved copies](installed.h) after mounting the data volume. Before running an image it checks the record digest, NX64 layout, PCI address, vendor, device, class, revision and existing ownership. A missing or changed device leaves the installation inactive. Each driver still goes through the usual match and attach checks. The current local driver ABI targets PCI. USB input uses the built-in HID drivers.
+
+The volume's `/Drivers` directory is outside the exported workspace. For offline recovery, boot separate media and move the affected numbered `.NXD` file out of that directory on the NativeOS volume. Leave the EFI files intact.
 
 ## Match another PCI function
 

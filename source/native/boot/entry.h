@@ -54,8 +54,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     unsigned wall_pages=desktop_wallpaper(loaded);
     boot_clock_mark(&calibration,0);
     provisioned=read_keys(installed);
-    if(installed)storage_prepare(installed);
-    visit_pci(pci_firmware);
+    drivers_prepare(installed);
     unsigned firmware_pages=0;
     if(quz_present()&&quz_read(loaded,&quz_firmware)==1)
         firmware_pages=(QUZ_BYTES+4095)/4096;
@@ -93,7 +92,6 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
         display_cache_start();
         ram_large_start();
         identity_root=identity_active();
-        gpu_start();
         run();
     }
     stop("ExitBootServices failed. Power cycle.");

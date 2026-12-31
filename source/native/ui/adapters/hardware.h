@@ -9,29 +9,22 @@ static int module_inventory(unsigned index,PciInfo *p);
 #endif
 static PciInfo hw_pci(unsigned i){
     const Device *d=devices+i;
-    XHost *hc=xhost_for(d);
+    DriverBinding binding=driver_builtin(d);
     PciInfo p={.id=d->id,.address=d->key,.cls=d->class_rev>>8,.revision=d->class_rev&255,
-               .msi=d->msi,.msix=d->msix};
-    const char *graphics=gpu_name(d);
-    if(graphics){
-        p.driver=graphics;
+               .msi=d->msi,.msix=d->msix,.driver=binding.name};
+    if(binding.kind==DRIVER_GPU){
         p.status=outputs.count?DEVICE_RUNNING:DEVICE_NO_LINK;
-    }else if(d->key==nic_key){
-        p.driver=virt.common?"VirtIO net":"RTL8168H";p.irq=msi_live;
-        p.status=panel.mbps?DEVICE_LINK:DEVICE_NO_LINK;
-    }else if(d->key==nv.pci&&d->id==nv.id){
-        p.driver="Native NVMe";p.irq=nv_irq_mode;
-#ifdef NATIVE_PORTABLE
-        if(ahci.selected)p.driver="Native AHCI";
-#endif
-        p.status=nv.stage==20?DEVICE_READY:DEVICE_FAILED;
-    }else if(hc){
-        p.driver="Native xHCI";p.irq=hc->mode;p.ports=hc->ports;
+    }else if(binding.kind==DRIVER_NET){
+        p.irq=msi_live;p.status=panel.mbps?DEVICE_LINK:DEVICE_NO_LINK;
+    }else if(binding.kind==DRIVER_DISK){
+        p.irq=nv_irq_mode;p.status=nv.stage==20?DEVICE_READY:DEVICE_FAILED;
+    }else if(binding.kind==DRIVER_USB){
+        XHost *hc=binding.usb;
+        p.irq=hc->mode;p.ports=hc->ports;
         p.status=hc->state==X_RUNNING?DEVICE_RUNNING:DEVICE_STOPPED;
-    }else if(radio_owns(d)){
-        p.driver=radio->name;p.irq=wifi.irq;
-        p.status=sta.phase==STA_UP?DEVICE_RUNNING:DEVICE_NO_LINK;
-    }else if((d->class_rev>>16)==0x0403){
+    }else if(binding.kind==DRIVER_WIFI){
+        p.irq=wifi.irq;p.status=sta.phase==STA_UP?DEVICE_RUNNING:DEVICE_NO_LINK;
+    }else if(binding.kind==DRIVER_HDA){
         unsigned match=nd_pci.candidate[i];
         if(!match||match==ND_AMBIGUOUS){
             p.status=DEVICE_UNBOUND;
@@ -83,6 +76,10 @@ static UsbInfo hw_usb(unsigned i){
     UsbInfo u={.controller=s->host->dev-devices,.port=s->port,.route=s->route,.vid=s->vid,.pid=s->pid,.cls=s->cls,
         .protocol=s->protocol,.ready=s->ready,.ejected=s->ejected,.capacity=s->capacity,
         .ports=s->ports,.speed=s->speed,.diag=s->diag};
+    if(s->cls==USB_HID){
+        if((s->protocol&HID_KEYS)&&!s->key_plan.bytes)u.boot|=HID_KEYS;
+        if(s->mouse&&!s->mouse->layout.count)u.boot|=HID_POINTER;
+    }
     if(s->mouse){u.interval_us=s->mouse->interval_us;u.report_rate=s->mouse->rate;}
     for(unsigned k=0;k<X_MOUNTS;k++)if(usb_disk[k]==s){
         u.mount=k+1;u.writable=usb_writable(k);u.format=usb_format(k);break;

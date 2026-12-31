@@ -57,7 +57,9 @@ The [window registry](../ui/apps/apps.h) includes fixed entries for Store and tw
 
 ## Private driver interface
 
-Built-in PCI adapters declare their device IDs and masked class and revision rules directly in the [registry](../drivers/registry.h). The [HD Audio adapter](../drivers/audio/inventory.h) recognises three Intel controllers without starting playback.
+The [driver engine](../drivers/engine.h) captures firmware resources before exit, detects display and audio hardware and Wi-Fi after PCI discovery, then starts wired networking, USB controllers and storage once DMA and interrupt routing are ready. USB startup is independent of DHCP. Each controller sends hot-plug events through the same [binding code](../drivers/bind.h) used at startup. The data volume supplies verified Store profiles and [explicitly installed PCI drivers](../drivers/modules/README.md#install-for-subsequent-boots). The loader and Device Manager share the same built-in ownership decision.
+
+The [PCI registry](../drivers/registry.h) supports device IDs and masked class and revision rules. The [HD Audio adapter](../drivers/audio/inventory.h) recognises three Intel controllers without starting playback.
 
 1. **Discover** once per topology change. Read cached device identity for matching. The present PCI inventory covers segment 0 and up to 128 entries. Report truncation before claiming a complete scan.
 2. **Match** by bus-specific metadata. The PCI proof checks exact vendor/device plus masked class and revision. Keep display order separate from selection. Preserve current HDA first-match behaviour. For overlapping future rules, prefer an exact supported revision and reject unresolved ties. USB matches require an interface, alternate setting and connection generation. Never assume one driver per USB device.

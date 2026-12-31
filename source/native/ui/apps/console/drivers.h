@@ -4,31 +4,36 @@
 static const char *module_load(unsigned slot,const uint8_t *code,unsigned length,unsigned entry);
 static const char *module_run(unsigned slot);
 static const char *module_unload(unsigned slot);
-static void module_list(void);
+static const char *driver_install(const uint8_t *,unsigned,unsigned);
+static const char *driver_uninstall(unsigned);
+static void driver_list(void);
 
 static void terminal_driver_help(void){
     terminal_line("Installed drivers run at ring 0 with kernel privilege. Use trusted files.");
     terminal_line("driver check    Exercise bundled read-only PCI drivers");
     terminal_line("driver list | run N | unload N    N is the slot shown by driver list");
-    terminal_line("driver load /workspace/name.nx64");
+    terminal_line("driver load /workspace/name.nx64    This session");
+    terminal_line("driver install /workspace/name.nx64    Now and at boot");
+    terminal_line("driver uninstall ID    Remove a saved installation");
     terminal_line("driver replace N /workspace/name.nx64");
 #ifdef NATIVE_TINYCC
     terminal_line("driver example pci | edu | pch | sata    Open C source in Notepad");
 #endif
 }
-static void terminal_driver_image(unsigned slot,const char *path){
+static void terminal_driver_image(unsigned slot,const char *path,int install){
     unsigned length,entry;
     uint8_t *file=terminal_image(path,&length,&entry);
     if(!file)return;
-    const char *message=module_load(slot,file+NX64_HEADER,length,entry);
+    const char *message=install?driver_install(file,length+NX64_HEADER,entry):module_load(slot,file+NX64_HEADER,length,entry);
     pages_put((uintptr_t)file);
     terminal_line(message);
 }
 static void terminal_driver(const char *cmd){
     if(desk.borrowed)return;
     if(same_text(cmd,"check")){terminal_report(68);return;}
-    if(same_text(cmd,"list")){module_list();return;}
-    if(begins(cmd,"load ")){terminal_driver_image(0,cmd+5);return;}
+    if(same_text(cmd,"list")){driver_list();return;}
+    if(begins(cmd,"load ")){terminal_driver_image(0,cmd+5,0);return;}
+    if(begins(cmd,"install ")){terminal_driver_image(0,cmd+8,1);return;}
 #ifdef NATIVE_TINYCC
     if(begins(cmd,"example ")){
         const char *name=cmd+8;
@@ -42,8 +47,9 @@ static void terminal_driver(const char *cmd){
     }
 #endif
     int replace=begins(cmd,"replace "),run=begins(cmd,"run ");
-    if(!replace&&!run&&!begins(cmd,"unload ")){terminal_driver_help();return;}
-    const char *s=cmd+(replace?8:run?4:7);
+    int remove=begins(cmd,"uninstall ");
+    if(!remove&&!replace&&!run&&!begins(cmd,"unload ")){terminal_driver_help();return;}
+    const char *s=cmd+(remove?10:replace?8:run?4:7);
     unsigned slot=0;
     // Reject zero, aliases with leading zeros and overflow before any I/O.
     if(*s!='0')while(*s>='0'&&*s<='9'&&slot<=HW_PCI_LIMIT)slot=slot*10+(*s++-'0');
@@ -51,6 +57,7 @@ static void terminal_driver(const char *cmd){
         terminal_line("Use a slot number from driver list. Type driver for help.");
         return;
     }
-    if(replace)terminal_driver_image(slot,s+1);
+    if(replace)terminal_driver_image(slot,s+1,0);
+    else if(remove)terminal_line(driver_uninstall(slot));
     else terminal_line(run?module_run(slot):module_unload(slot));
 }

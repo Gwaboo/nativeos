@@ -51,20 +51,8 @@ static void power_action(void){
         return;
     }
     desktop_quiesce();
-    radio_stop();
-    audio_quiesce();
-    usb_quiesce();
-    lab_enabled=esp_enabled=0;
-    ws_disable();
-    note("Closing storage");
-    if(!power_storage()||!storage_irq_stop()){
-        power_failed("Storage shutdown unconfirmed. Reset cancelled.");
-        return;
-    }
-    if(!ether_irq_stop()){
-        power_failed("Ethernet IRQ shutdown unconfirmed. Reset cancelled.");
-        return;
-    }
+    const char *error=drivers_stop();
+    if(error){power_failed(error);return;}
     power_active=POWER_POSTED;
 }
 static void power_service(void){

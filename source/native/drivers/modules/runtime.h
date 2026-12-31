@@ -30,7 +30,8 @@ static const char *module_describe(Module *m){
     char *p=number(append_text(module_message,"Slot "),m->index+1);
     p=append_text(append_text(p,"   "),m->image.name);
     p=number(append_text(p,"   #"),m->image.generation);
-    append_text(p,"   Ready");
+    if(m->install)number(append_text(p,"   Install "),m->install);
+    else append_text(p,"   Ready");
     return module_message;
 }
 static void module_list(void){
@@ -69,14 +70,15 @@ static Device *module_pick(const ModuleImage *image){
 }
 // Selection and attach run under the same lock. A missing device is a
 // skipped diagnostic. Only the interactive loader turns it into an error.
-static const char *module_attach(ModuleImage *candidate,unsigned slot,Module **bound){
+static const char *module_attach(ModuleImage *candidate,unsigned slot,Device *target,Module **bound){
     *bound=NULL;
     Module *m=module_get(slot);
     if(slot&&!m)return "Unknown driver slot.";
+    if(m&&m->install)return "Uninstall the saved driver before replacement.";
     if(m&&m->image.profile!=candidate->profile)return "Incompatible replacement.";
     if(modules.generation==UINT32_MAX)return "Driver generation exhausted.";
-    Device *d=m?m->device:module_pick(candidate);
-    if(!d||(m&&!module_matches(candidate,d)))return NULL;
+    Device *d=m?m->device:target?target:module_pick(candidate);
+    if(!d||((target||m)&&!module_matches(candidate,d))||(!m&&module_owner(d)))return NULL;
     int created=!m;
     candidate->generation=++modules.generation;
     if(created){
@@ -109,14 +111,29 @@ static const char *module_attach(ModuleImage *candidate,unsigned slot,Module **b
     *bound=m;
     return NULL;
 }
+// Console installs, replacements and temporary diagnostic drivers share
+// the same prepare, match, attach and release transaction under the lock.
+typedef struct {
+    const char *label,*source;
+    unsigned profile,cls,mask;
+} ModuleReader;
+static const char *module_install_locked(unsigned slot,const uint8_t *code,unsigned length,unsigned entry,
+                                         const ModuleReader *reader,Device *target,Module **bound){
+    ModuleImage image={0};
+    *bound=NULL;
+    const char *why=module_prepare(&image,code,length,entry);
+    if(!why&&reader&&(image.profile!=reader->profile||image.match||
+       image.filter.cls!=reader->cls||image.filter.mask!=reader->mask||
+       image.filter.first||image.filter.last!=255))why="Unexpected driver selection.";
+    if(!why)why=module_attach(&image,slot,target,bound);
+    nx_release(&image.space);
+    return why;
+}
 static const char *module_load(unsigned slot,const uint8_t *code,unsigned length,unsigned entry){
     if(power_pending||modules.locked)return "Driver service busy.";
     modules.locked=1;
-    ModuleImage candidate={0};
-    const char *why=module_prepare(&candidate,code,length,entry);
-    Module *bound=NULL;
-    if(!why)why=module_attach(&candidate,slot,&bound);
-    nx_release(&candidate.space);
+    Module *bound;
+    const char *why=module_install_locked(slot,code,length,entry,NULL,NULL,&bound);
     modules.locked=0;
     if(why)return why;
     return bound?module_describe(bound):"No free matching device.";

@@ -10,9 +10,9 @@ static void interfaces(void){
         9,4,1,0,1,3,0,0,0, 9,33,17,1,0,1,34,123,0, 7,5,130,3,64,0,1};
     UsbConfig c;
     assert(usb_config(&c,d,sizeof d,3,0));
-    assert(c.keyboard.in==3&&c.keyboard.interval==3);
-    assert(c.count==1&&c.pointer[0].in==5&&c.pointer[0].bytes==64);
-    assert(!c.pointer[0].interval&&c.pointer[0].descriptor==123);
+    assert(c.hid[0].in==3&&c.hid[0].interval==3);
+    assert(c.count==2&&c.hid[1].in==5&&c.hid[1].bytes==64);
+    assert(!c.hid[1].interval&&c.hid[1].descriptor==123);
     unsigned exp;
     for(unsigned i=1;i<=4;i++)assert(usb_interval(3,i,&exp)&&exp==i-1);
     assert(usb_interval(1,1,&exp)&&exp==3);
@@ -21,7 +21,7 @@ static void interfaces(void){
     d[58]=0;assert(!usb_config(&c,d,sizeof d,3,0));d[58]=1;
     d[52]=8;assert(!usb_config(&c,d,sizeof d,3,0));
     d[52]=7;d[17]=0;d[37]=1;
-    assert(usb_config(&c,d,sizeof d,3,0)&&c.keyboard.in&&!c.count);
+    assert(usb_config(&c,d,sizeof d,3,0)&&c.hid[0].in&&c.count==1);
 }
 static void standard(void){
     uint8_t d[]={0x05,1,0x09,2,0xa1,1,0x05,9,0x19,1,0x29,3,0x75,1,0x95,3,0x81,2,

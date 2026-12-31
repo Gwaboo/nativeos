@@ -227,7 +227,9 @@ The live [strip compositor](../display/strips.h) checks for timer and device int
 
 ### USB input
 
-[Interface discovery](drivers/usb/config.h) walks the first configuration and selects alternate setting zero. [HID binding](drivers/usb/bind_hid.h) accepts one boot keyboard and one relative pointer on distinct interfaces per slot. A non-boot pointer needs a supported report descriptor. Keyboards retain boot protocol.
+[Interface discovery](drivers/usb/config.h) walks the first configuration and selects alternate setting zero. [HID binding](drivers/usb/bind_hid.h) tries declared report interfaces, then generic HID reports, then Boot Protocol for any unfilled role on a boot-capable interface. A receiver can provide a keyboard and relative pointer on separate interfaces or share one interrupt endpoint. Only one driver owns each endpoint. A working sibling can remain available if a protocol request fails and the control pipe recovers.
+
+The keyboard parser recognises the standard modifier byte and six-key array, including numbered reports. It sends lock LEDs only for a supported output format or a negotiated boot keyboard. Unrecognised vendor and bitmap reports need a supported boot alternate or a separate decoder. Device Manager and `usb` show the negotiated input mode.
 
 The [HID parser](drivers/usb/hid.h) reads at most 2,048 descriptor bytes at connection. It tracks input offsets independently for up to eight report IDs, including padding. It handles signed relative X, Y and wheel fields from 2 to 16 bits and up to 16 one-bit buttons. Standard boot mice retain basic movement and three buttons when the layout is unsupported. Feature negotiation for wheel multipliers and vendor modes is outside this driver. See [USB HID 1.11](https://www.usb.org/sites/default/files/hid1_11.pdf).
 

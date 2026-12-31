@@ -132,6 +132,17 @@ int main(void){
     xinput_event(&xc,m->posted[0],1,m->endpoint,13,61);
     assert(panel.mx==1599&&!panel.my);
     puts("PASS pointer speed x1 through x4, signed motion and screen edges");
+    // Interleaved report IDs on one endpoint must not generate fake
+    // motion, a duplicate key, or an extra DMA submission.
+    s->in=m->endpoint;s->key_plan=(HidKeys){.bytes=9,.id=7};
+    m->layout=(HidLayout){.count=1,.report={{.id=3,.bits=16,.x={0,8},.y={8,8}}}};
+    unsigned before_keys=s->keys,before_mouse=m->reports,before_rejected=m->rejected;
+    zero(page,9);page[0]=7;page[3]=HID_B;
+    xinput_event(&xc,m->posted[0],1,m->endpoint,13,55);
+    assert(s->keys==before_keys+1&&m->reports==before_mouse&&m->rejected==before_rejected);
+    page[0]=3;page[1]=1;
+    xinput_event(&xc,m->posted[0],1,m->endpoint,13,61);
+    assert(s->keys==before_keys+1&&m->reports==before_mouse+1&&channel_pending(&s->rx.channel)==8);
     retire_branch(&xc,s->port,s->route);
     assert(channel_draining(&s->rx.channel)&&channel_draining(&s->tx.channel));
     assert(!xring(s->host,&s->rx));

@@ -1,4 +1,4 @@
-// USB HID boot reports carry the GUI keys only in the modifier byte.
+// Standard HID keyboard reports carry the GUI keys only in the modifier byte.
 // Keep tap tracking local to each keyboard. A shortcut cancels the tap
 // even when its regular key is released before the modifier.
 typedef struct {

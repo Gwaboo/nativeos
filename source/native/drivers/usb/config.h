@@ -12,7 +12,7 @@ typedef struct {
     uint8_t number,cls,protocol,in,out,interval;
 } UsbInterface;
 typedef struct {
-    UsbInterface function,keyboard,pointer[USB_HID_CANDIDATES];
+    UsbInterface function,hid[USB_HID_CANDIDATES];
     AudioFormat audio[2];
     unsigned count;
 } UsbConfig;
@@ -76,18 +76,16 @@ static int usb_config(UsbConfig *cfg,const uint8_t *a,unsigned n,unsigned speed,
         if(stream)ua_candidate(cfg->audio,alt,iface,speed);
         if(!active||!f.in)continue;
         if(!hid){
-            if(!cfg->keyboard.in&&!cfg->count&&(f.cls!=USB_STORAGE||f.out)){cfg->function=f;return 1;}
-        }else if(f.protocol==1){
-            if(f.bytes>=8&&!cfg->keyboard.in)cfg->keyboard=f;
-        }else if(f.bytes>=3&&(f.protocol==2||f.descriptor)&&cfg->count<USB_HID_CANDIDATES){
-            cfg->pointer[cfg->count++]=f;
+            if(!cfg->count&&(f.cls!=USB_STORAGE||f.out)){cfg->function=f;return 1;}
+        }else if(f.bytes>=(f.protocol==1?8:3)&&(f.protocol||f.descriptor)&&cfg->count<USB_HID_CANDIDATES){
+            cfg->hid[cfg->count++]=f;
         }
     }
     AudioFormat *f=cfg->audio;
     if(ac&&(f[0].alt||f[1].alt)&&!(f[0].alt&&f[1].alt&&f[0].iface==f[1].iface)){
         cfg->function.cls=USB_AUDIO;return 1;
     }
-    if(!cfg->keyboard.in&&!cfg->count)return 0;
+    if(!cfg->count)return 0;
     cfg->function.cls=USB_HID;
     return 1;
 }

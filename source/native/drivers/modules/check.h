@@ -1,10 +1,7 @@
 // Local and SSH diagnostics compile only the three built-in readers. No
 // path, source text, PCI address or DMA request comes from the caller.
 #ifdef NATIVE_TINYCC
-static const struct {
-    const char *label,*source;
-    unsigned profile,cls,mask;
-} module_readers[]={
+static const ModuleReader module_readers[]={
     {"PCI",tiny_driver_pci,ND_PCI,0x0c0500,0xffff00},
     {"PCH",tiny_driver_pch,ND_PCH,0,0},
     {"SATA",tiny_driver_sata,ND_SATA,0,0}
@@ -20,13 +17,8 @@ static int module_check_one(Report *r,unsigned i,unsigned char *scratch){
     // Keep the service available during compilation. Hold ownership only
     // for the probe, request and release of this temporary binding.
     modules.locked=1;
-    ModuleImage image={0};
-    error=module_prepare(&image,file.file+NX64_HEADER,file.length-NX64_HEADER,file.entry);
-    if(!error&&(image.profile!=module_readers[i].profile||image.match||
-       image.filter.cls!=module_readers[i].cls||image.filter.mask!=module_readers[i].mask||
-       image.filter.first||image.filter.last!=255))error="Unexpected driver selection.";
-    Module *m=NULL;
-    if(!error)error=module_attach(&image,0,&m);
+    Module *m;
+    error=module_install_locked(0,file.file+NX64_HEADER,file.length-NX64_HEADER,file.entry,module_readers+i,NULL,&m);
     Device *d=m?m->device:NULL;
     if(d){
         bdf(r,d);say(r,"  ");
@@ -41,7 +33,6 @@ static int module_check_one(Report *r,unsigned i,unsigned char *scratch){
         module_retire(m);
         if(module_owner(d))error="Driver release failed.";
     }
-    nx_release(&image.space);
     modules.locked=0;
     if(error){say(r,"FAIL ");say(r,error);return -1;}
     if(!d){say(r,"SKIP no free matching device");return 0;}

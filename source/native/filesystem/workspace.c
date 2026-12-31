@@ -182,6 +182,7 @@ int ws_usb_eject(unsigned i){
     usb_detach(i);
     return 1;
 }
+#include "driver_files.h"
 int ws_ready(void){return ready;}
 // Local callers check their own slots. Shutdown must check both.
 int ws_idle(void){return !desktop.fh&&!desktop.dh;}

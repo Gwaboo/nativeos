@@ -6,7 +6,7 @@
 typedef struct {
     ModuleImage image;
     Device *device;
-    unsigned index,command;
+    unsigned index,command,install;
 } Module;
 _Static_assert(sizeof(Module)<=4096,"driver control page");
 _Static_assert(MAX_DEVICES<=UINT8_MAX,"PCI owner index");

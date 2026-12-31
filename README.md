@@ -66,7 +66,7 @@ Open **Start → Store**. Install and open Elapsed, then launch a second timer f
 
 Press **F3**, enter `app c` and choose **Run → Run x86-64** in Notepad. Space pauses the **Ten ticks** demo and Enter restarts it. Press Esc to return to your code. Choose **Run → Build .nx64...** to save the program and launch it from Files. Local x86-64 programs run at CPL0 as trusted kernel code, so use trusted code only. See the [C window API](source/native/dev/README.md#a-window-in-c) and [application runtime](source/native/apps/x64/README.md).
 
-Press **F3** and enter `driver check` to compile and test the bundled read-only PCI drivers. Open `driver example pci` in Console to edit a [local C driver](source/native/drivers/modules/README.md) in Notepad. Installed drivers run in ring 0 with kernel privilege, so use trusted code. Use `dma` to see the active core DMA channels. The EDU example takes over its QEMU EDU BAR directly.
+Press **F3** and enter `driver check` to compile and test the bundled read-only PCI drivers. Open `driver example pci` in Console to edit a [local C driver](source/native/drivers/modules/README.md) in Notepad. Use `driver load /workspace/name.nx64` for a session or `driver install /workspace/name.nx64` to [remember a matching PCI driver](source/native/drivers/modules/README.md#install-for-subsequent-boots) on an installed system. Drivers run in ring 0 with full hardware access, so use trusted code. Use `dma` to see the active core DMA channels. The EDU example takes over its QEMU EDU BAR directly.
 
 [TinyCC](source/native/dev/tiny/README.md) comes preinstalled. In **Store**, select TinyCC and press **Delete** to remove it or **I** to reinstall offline. F5 still runs the C subset without TinyCC.
 

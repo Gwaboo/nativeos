@@ -23,6 +23,6 @@ int main(void){
     assert(!usb_config(&c,d,sizeof d,1,path));
     assert(!usb_config(&c,d,sizeof d,2,0));
     d[14]=3;d[15]=1;d[16]=1;d[22]=8;
-    assert(usb_config(&c,d,sizeof d,1,path)&&c.function.cls==USB_HID&&c.keyboard.in==3);
+    assert(usb_config(&c,d,sizeof d,1,path)&&c.function.cls==USB_HID&&c.hid[0].in==3);
     puts("PASS hub depth, route boundaries, siblings, inherited transaction translator and terminal HID");
 }

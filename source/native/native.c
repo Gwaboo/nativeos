@@ -95,6 +95,7 @@ void native_release(void *p){pages_put((UINTN)p);}
 #include "ui/desktop/saver.h"
 #include "drivers/usb/xhci.h"
 #include "drivers/audio/router.h"
+#include "drivers/bind.h"
 #include "ui/adapters/native.h"
 #include "ui/adapters/usb.h"
 #include "boot/display_cache.h"
@@ -103,38 +104,16 @@ void native_release(void *p){pages_put((UINTN)p);}
 #include "ui/adapters/settings.h"
 #include "services/board.h"
 static int module_shutdown(void);
+static const char *drivers_stop(void);
 #include "core/dispatch.h"
 #include "apps/x64/runtime.h"
-// Only unowned functions may accept a local PCI driver. Ignore the
-// binding being considered here so replacement rechecks built-in ownership.
-static int module_reserved(const Device *d){
-    return !d||gpu_name(d)||(d->key==nic_key)||(d->key==nv.pci&&d->id==nv.id)||
-           xhost_for(d)||radio_owns(d)||(d->class_rev>>16)==0x0403;
-}
-#include "drivers/modules/runtime.h"
-#include "drivers/modules/check.h"
+static void boot_desktop(void);
+#include "drivers/engine.h"
 #include "network/dhcp.h"
 #ifdef NATIVE_VM_TEST
 #include "tests/vm/boot.h"
 #endif
-// Startup uses the same resumable stack as later local file actions.
-// USB ownership and the Ethernet PHY can progress during NVMe validation.
-static __attribute__((cold)) void boot_devices(void){
-    storage_start();
-    turbo_state=start_turbo(platform_power_allowed(nv.stage,nv.id));
-    cpu_monitor_start();
-#ifdef NATIVE_VM_TEST
-    UINT64 before_ap=idle_waits;
-    if(!clock_ready||!before_ap||!nv_irqs)stop("VM storage before alarm or MSI");
-    speed_init(1);
-    if(idle_waits==before_ap)stop("VM AP timer wake");
-#else
-    speed_init(0);
-#endif
-    performance_init();
-    panel.freq_limit=frequency_limit();
-    nv_bind_workers();
-    store_init();
+static __attribute__((cold)) void boot_desktop(void){
 #ifdef NATIVE_PORTABLE
     if(online_requested&&web_complete(&web_response))web_commit();
     else if(online_requested)store_status="Firmware HTTPS unavailable. Using local catalogue.";
@@ -157,8 +136,7 @@ static void run(void){
     copy_select(boot_simd.verified);
     network_epoch=ticks();
     clock_begin();
-    wifi_probe();
-    audio_probe();
+    drivers_detect();
     ui_first_frame();
     io_start();
     clock_prepare();
@@ -167,9 +145,9 @@ static void run(void){
 #if defined(NATIVE_VM_TEST) && defined(VM_IOMMU)
     vm_remap_handoff();
 #endif
-    ether_bind();
-    if(!task_start_pages(&desktop_job,&desktop_job,boot_devices,32))boot_devices();
+    drivers_online();
 #ifdef NATIVE_VM_TEST
+    vm_usb_start();
     while(boot_loading){
         engine_dispatch();
         if(boot_loading)engine_wait(0,0);

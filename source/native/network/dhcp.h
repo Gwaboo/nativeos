@@ -4,7 +4,6 @@
 static void rtl_start(void){
     UINT16 cmd=nic_prepare();
     UINT64 settled=ticks()+ticks_ms(750),limit=settled+5*hz;
-    usb_online();
     while(ticks()<limit){
         engine_dispatch();
         UINT64 t=ticks();
@@ -21,11 +20,9 @@ static void network_loop(void) __attribute__((noreturn));
 static void network_loop(void){
     if(!nic_key){
         ui_network(NET_ABSENT,0);
-        usb_online();
         for(;;){engine_dispatch();engine_wait(0,0);}
     }
-    if(virt.common)usb_online();
-    else rtl_start();
+    if(!virt.common)rtl_start();
     forget_lease();
     for(;;){
         engine_dispatch();

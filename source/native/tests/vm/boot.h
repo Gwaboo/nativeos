@@ -639,6 +639,35 @@ static void vm_elapsed_remove(void){
 #include "nxcompile.h"
 #include "modules.h"
 #include "owner.h"
+// Observe startup when the engine actually submits the host tasks.
+static void vm_usb_start(void){
+    UINT8 us[1024]={0};
+    if(xhost_count!=10||usb_starting!=10||usb_disk[0]||usb_disk[1])stop("VM USB startup blocked");
+    UINT64 root_end=ticks()+3*hz;
+    unsigned passes=0;
+    for(;;){
+        engine_dispatch();passes++;
+        if(usb_starting){
+            if(ticks()>=root_end)stop("VM controller startup deadline");
+            engine_wait(root_end,0);
+            continue;
+        }
+        unsigned pending=0;
+        for(unsigned h=0;h<xhost_count;h++){
+            XHost *c=xhosts+h;
+            if(c->state!=X_RUNNING)stop("VM controller start");
+            for(unsigned j=1;j<=c->ports;j++)pending+=c->root[j].due!=0;
+            for(unsigned j=0;j<c->used;j++){
+                XSlot *s=c->slots_used[j];
+                if(s&&!s->route&&s->probe_due)pending++;
+            }
+        }
+        if(!pending&&usb_idle()&&usb_disk[0]&&usb_disk[1])break;
+        if(ticks()>=root_end){zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);}
+        engine_wait(root_end,0);
+    }
+    if(passes<3)stop("VM USB missed deadlines");
+}
 static void vm_check(void){
 #ifdef VM_IOMMU
     if(!boot_iommu||!eq(boot_iommu,(const UINT8 *)VM_IOMMU,4)||
@@ -685,7 +714,14 @@ static void vm_check(void){
     pci_write16(hd.dev->key,4,pci_read(hd.dev->key,4)&~2u);
     if(mapped(hd.dev,0,4096)||pci_read(hd.dev->key,4)&2)stop("VM passive PCI mapping");
     if(!ha_init())stop(sound.status);
-    if(!sound.channels[0].count||!sound.channels[1].count)stop("VM analog routes missing");
+    // USB may already be present. Explicitly exercise HDA first.
+    for(unsigned in=0;in<2;in++){
+        SoundChannel *c=sound.channels+in;
+        unsigned j=0;
+        while(j<c->count&&c->ports[j].usb)j++;
+        if(j==c->count)stop("VM analog routes missing");
+        c->selected=j;
+    }
     if(!sound.channels[1].muted||sound.listening)stop("VM mic default");
     vm_elapsed_install();vm_elapsed_pump();
     unsigned app_bytes=elapsed_memory();
@@ -818,32 +854,7 @@ static void vm_check(void){
     if(panel.points<points+2||panel.ip||panel.ssh||panel.phase!=NET_LINK)stop("Offline desktop");
     if(!pci_device(nv.pci)||nv.pci!=0x80003800)stop("PCI location");
     UINT8 us[1024]={0};
-    lab_board(11,us,1023);
-    if(xhost_count!=10||usb_starting!=10||usb_disk[0]||usb_disk[1])stop("VM USB startup blocked");
-    UINT64 root_end=ticks()+3*hz;
-    unsigned passes=0;
-    for(;;){
-        engine_dispatch();passes++;
-        if(usb_starting){
-            if(ticks()>=root_end)stop("VM controller startup deadline");
-            engine_wait(root_end,0);
-            continue;
-        }
-        unsigned pending=0;
-        for(unsigned h=0;h<xhost_count;h++){
-            XHost *c=xhosts+h;
-            if(c->state!=X_RUNNING)stop("VM controller start");
-            for(unsigned j=1;j<=c->ports;j++)pending+=c->root[j].due!=0;
-            for(unsigned j=0;j<c->used;j++){
-                XSlot *s=c->slots_used[j];
-                if(s&&!s->route&&s->probe_due)pending++;
-            }
-        }
-        if(!pending&&usb_idle()&&usb_disk[0]&&usb_disk[1])break;
-        if(ticks()>=root_end){zero(us,sizeof us);lab_board(10,us,1023);stop((const char*)us);}
-        engine_wait(root_end,0);
-    }
-    if(passes<3)stop("VM USB missed deadlines");
+    lab_board(10,us,1023);
     XHost *primary=usb_disk[0]->host,*peer=xhost_for(pci_device(0x80008000));
     if(!peer||peer==primary||usb_disk[1]->host==primary||
        usb_disk[0]->port!=usb_disk[1]->port)stop("VM shared USB port IDs");

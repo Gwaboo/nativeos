@@ -109,6 +109,11 @@ static void device_properties(Bounds b,uint64_t key){
         if(!u.port){device_prop(b,0,"Status","Disconnected",DESK_DIM);return;}
         device_prop(b,0,"Status",device_usb_status(u),u.ready&&!u.ejected?GREEN:WARM);
         const char *driver=u.cls==1?"USB Audio Class 1":u.cls==3?"USB HID":u.cls==8?"Mass storage":u.cls==9?"USB hub":"USB";
+        if(u.cls==3){
+            if(!u.boot)driver="USB HID report";
+            else if(u.boot==u.protocol)driver="USB HID boot";
+            else driver=u.boot==1?"HID boot keys / report mouse":"HID report keys / boot mouse";
+        }
         device_prop(b,1,"Driver",u.ready?driver:"No Native driver",FG);
         hw_pair(v,u.vid,u.pid);device_prop(b,2,"Vendor / Product",u.vid?v:"Unknown",FG);
         static const char speed[][16]={"Unknown","Full speed","Low speed","High speed","SuperSpeed","SuperSpeedPlus"};

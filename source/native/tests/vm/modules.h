@@ -26,7 +26,23 @@ static void vm_modules(void){
     terminal_driver("run 1");
     if(module_get(1)!=a||!begins(a->image.status,"SMBus "))stop("VM PCI query");
     terminal_driver("unload 1");
-    if(modules.count||ws_change(13,VM_MODULE,NULL))stop("VM PCI cleanup");
+    if(modules.count)stop("VM PCI unload");
+    terminal_driver("install " VM_MODULE);
+    a=module_get(1);
+    if(!a||a->install!=1||ws_change(13,VM_MODULE,NULL))stop("VM persistent driver install");
+    Device *original=a->device;
+    terminal_driver("unload 1");
+    unsigned revision=original->class_rev;
+    original->class_rev^=1;
+    driver_restore();
+    if(modules.count)stop("VM stale driver identity");
+    original->class_rev=revision;
+    driver_restore();
+    a=module_get(1);
+    if(!a||a->device!=original||a->install!=1)stop("VM saved driver restore");
+    terminal_driver("uninstall 1");
+    driver_restore();
+    if(modules.count||installed_drivers.present[0])stop("VM PCI cleanup");
     int before_check=term.written;
     terminal_driver("check");
     if(modules.count||!same_text(term.lines[(term.written+95)%96],

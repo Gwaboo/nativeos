@@ -3,18 +3,24 @@
 #define NATIVE_HID_H
 #include <stdint.h>
 enum { HID_IDS=8,HID_BUTTONS=16,HID_MAX_DESCRIPTOR=2048,HID_PACKET=1024 };
+enum { HID_KEYS=1,HID_POINTER=2 };
+typedef struct {
+    uint16_t bytes;
+    uint8_t id,led,led_id;
+} HidKeys;
 typedef struct { uint16_t bit;uint8_t width; } HidAxis;
 typedef struct {
     uint16_t bits,buttons,button_bit[HID_BUTTONS];
-    uint8_t id;
+    uint8_t id,keys;
     HidAxis x,y,wheel;
 } HidReport;
 typedef struct {
     HidReport report[HID_IDS];
     unsigned count,bytes;
+    HidKeys key;
 } HidLayout;
 typedef struct { int x,y,wheel;unsigned buttons; } HidMotion;
-typedef struct { unsigned page,size,count,id; } HidGlobals;
+typedef struct { unsigned page,size,count,id,minimum; } HidGlobals;
 typedef struct { unsigned usage[32],used,first,last; } HidLocal;
 
 static unsigned hid_usage(const HidLocal *l,unsigned i){
@@ -30,7 +36,7 @@ static HidReport *hid_id(HidLayout *layout,unsigned id){
 }
 // Account for all Input bits, including constants and unrelated collections.
 // Output and Feature reports have their own independent offsets.
-static int hid_input(HidLayout *layout,HidGlobals g,const HidLocal *l,unsigned flags,int mouse){
+static int hid_input(HidLayout *layout,HidGlobals g,const HidLocal *l,unsigned flags,unsigned app){
     if(!g.size||!g.count||g.size>HID_PACKET*8||g.count>HID_PACKET*8/g.size)return 0;
     HidReport *r=hid_id(layout,g.id);
     if(!r)return 0;
@@ -39,7 +45,15 @@ static int hid_input(HidLayout *layout,HidGlobals g,const HidLocal *l,unsigned f
     r->bits=end;
     unsigned bytes=(end+7)/8+!!g.id;
     if(bytes>layout->bytes)layout->bytes=bytes;
-    if(!mouse||(flags&3)!=2)return 1;
+    // Recognise the standard modifier byte and six-key array, including
+    // numbered reports. Only the descriptor can establish these offsets.
+    if(app==HID_KEYS&&g.page==7&&!g.minimum){
+        if(!bit&&g.size==1&&g.count==8&&(flags&7)==2&&
+           l->first==0x700e0&&l->last==0x700e7)r->keys=1;
+        if(bit==16&&r->keys==1&&g.size==8&&g.count==6&&!(flags&7)&&
+           l->first==0x70000&&l->last>=0x70004&&l->last<=0x700ff)r->keys=2;
+    }
+    if(app!=HID_POINTER||(flags&3)!=2)return 1;
     for(unsigned i=0;i<g.count&&i<64;i++,bit+=g.size){
         unsigned u=hid_usage(l,i);
         if(u>0x90000&&u<=0x90000+HID_BUTTONS&&g.size==1){
@@ -57,7 +71,7 @@ static int hid_parse(HidLayout *layout,const uint8_t *d,unsigned len,unsigned pa
     if(!len||len>HID_MAX_DESCRIPTOR||!packet||packet>HID_PACKET)return 0;
     HidGlobals g={0},stack[4];
     HidLocal local={0};
-    unsigned depth=0,sp=0,mouse=0,numbered=0,plain=0;
+    unsigned depth=0,sp=0,app=0,app_depth=0,numbered=0,plain=0,output=0;
     for(unsigned pos=0;pos<len;){
         unsigned tag=d[pos++],n=tag&3,v=0;
         if(n==3)n=4;
@@ -66,6 +80,7 @@ static int hid_parse(HidLayout *layout,const uint8_t *d,unsigned len,unsigned pa
         unsigned usage=n==4?v:(g.page<<16)|v;
         switch(tag&252){
         case 0x04:if(v>65535)return 0;g.page=v;break;
+        case 0x14:g.minimum=v;break;
         case 0x74:g.size=v;break;
         case 0x94:g.count=v;break;
         case 0x84:if(!v||v>255)return 0;g.id=v;break;
@@ -76,27 +91,51 @@ static int hid_parse(HidLayout *layout,const uint8_t *d,unsigned len,unsigned pa
         case 0x28:local.last=usage;break;
         case 0xa0:
             if(++depth>32)return 0;
-            if(!mouse&&v==1&&hid_usage(&local,0)==0x10002)mouse=depth;
+            if(!app&&v==1){
+                unsigned u=hid_usage(&local,0);
+                app=u==0x10002?HID_POINTER:u==0x10006?HID_KEYS:0;
+                app_depth=depth;
+            }
             break;
         case 0xc0:
             if(!depth)return 0;
-            if(mouse==depth)mouse=0;
+            if(depth==app_depth)app=0;
             depth--;break;
         case 0x80:
             if(g.id)numbered=1;else plain=1;
-            if(!hid_input(layout,g,&local,v,mouse!=0))return 0;
+            if(!hid_input(layout,g,&local,v,app))return 0;
             break;
-        case 0x90:case 0xb0:break;
+        case 0x90:
+            // Only drive a verified one-byte lock LED report.
+            if(!output&&app==HID_KEYS&&(v&7)==2&&g.size==1&&g.count>=3&&g.count<=8&&
+               local.first==0x80001&&local.last==0x80000+g.count){
+                layout->key.led=1;layout->key.led_id=g.id;
+            }
+            if(g.size>8||g.count>8||g.id!=layout->key.led_id||output+g.size*g.count>8||
+               (output&&!(v&1)))layout->key.led=0;
+            output=g.size>8||g.count>8?9:output+g.size*g.count;
+            break;
+        case 0xb0:break;
         default:if(!(tag&12))return 0;
         }
         if(!(tag&12))local=(HidLocal){0};
     }
     if(sp||depth||(numbered&&plain)||layout->bytes>packet)return 0;
+    unsigned roles=0;
     for(unsigned i=0;i<layout->count;i++){
         HidReport *r=layout->report+i;
-        if(r->x.width&&r->y.width)return 1;
+        if(r->x.width&&r->y.width)roles|=HID_POINTER;
+        if(r->keys==2&&!(roles&HID_KEYS)){
+            layout->key.bytes=(r->bits+7)/8+!!r->id;
+            layout->key.id=r->id;roles|=HID_KEYS;
+        }
     }
-    return 0;
+    return roles;
+}
+static const uint8_t *hid_keyboard(const HidKeys *k,const uint8_t *p,unsigned n){
+    if(!k->bytes)return n==8?p:0; // negotiated boot alternate
+    if(n<k->bytes||(k->id&&p[0]!=k->id))return 0;
+    return p+!!k->id;
 }
 static int hid_delta(const uint8_t *p,HidAxis field){
     if(!field.width)return 0;

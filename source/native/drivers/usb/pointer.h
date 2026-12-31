@@ -1,6 +1,6 @@
 // Reuse the HID slot's existing page once control transfers finish.
-// 0..1023 mouse DMA, 1024..1031 keyboard DMA, 2048..3071 CPU state,
-// 3072 keyboard LED. Never post the same buffer twice concurrently.
+// 0..1023 mouse DMA, 1024..2047 keyboard DMA, 2048..3071 CPU state,
+// 3072..3073 keyboard LED. Never post the same buffer twice concurrently.
 enum { MOUSE_QUEUE=8, KEY_DATA=1024, MOUSE_STATE=2048 };
 struct MouseInput {
     HidLayout layout;
@@ -54,9 +54,11 @@ static void mouse_input(XSlot *s,UINT64 ptr,unsigned result,unsigned left){
         else if(got>=3){
             motion=(HidMotion){(int8_t)p[1],(int8_t)p[2],0,p[0]&7};ok=1;
         }
-        // Give the buffer back before the desktop processes any input.
+        // A combined receiver owns a single ring. Decode before reposting
+        // its buffer, even when the current ID carries only a key report.
+        int key=s->in==m->endpoint&&xkey(s,p,got);
         mouse_post(s,i);xkick(s,m->endpoint);
-        if(!ok){m->rejected++;return;}
+        if(!ok){if(!key)m->rejected++;return;}
         m->reports++;
         if(!motion.x&&!motion.y&&!motion.wheel&&motion.buttons==m->buttons)return;
         m->buttons=motion.buttons;

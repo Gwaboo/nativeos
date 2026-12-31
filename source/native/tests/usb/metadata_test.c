@@ -95,7 +95,23 @@ static void pages(void){
     remote.fh=2;remote.access_mode=2;assert(!ws_page(1,1,0));remote.fh=0;
     changes[0]++;assert(!ws_page(1,1,0)&&!f_closedir(d));
 }
+static void driver_entries(void){
+    reset_volume(FS_FAT16,10000);
+    fs.n_rootdir=32;fs.dirbase=5;fs.database=7;
+    memset(image,0,sizeof image);
+    BYTE *root=image+512*5,*dir=image+512*7;
+    memcpy(root,"DRIVERS    ",11);
+    root[DIR_Attr]=AM_DIR;root[DIR_FstClusLO]=2;
+    memcpy(dir,"001     NXD",11);
+    dir[DIR_NTres]=16; // External FAT tools can preserve a lowercase extension.
+    memcpy(dir+32,"PENDING TMP",11);
+    memcpy(dir+64,"003     NXD",11);
+    uint8_t found[3]={0};
+    ready=1;
+    assert(ws_driver_scan(found,3)&&found[0]&&!found[1]&&found[2]);
+    ready=0;
+}
 int main(void){
-    count_free();remove_extent();pages();
+    count_free();remove_extent();pages();driver_entries();
     puts("PASS metadata checkpoints, partial bitmap tails, exFAT truncation, page restore and invalidation");
 }

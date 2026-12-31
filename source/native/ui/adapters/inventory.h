@@ -23,6 +23,7 @@ typedef struct {
     uint64_t capacity;
     unsigned interval_us,report_rate;
     const char *format;
+    unsigned boot;
 } UsbInfo;
 static unsigned hw_pci_count(void);
 static const CpuTopology *hw_topology(void);

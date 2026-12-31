@@ -79,7 +79,11 @@ static const char *module_load(unsigned slot,const uint8_t *code,unsigned length
 }
 static const char *module_run(unsigned slot){driver_slot=slot;driver_calls++;return "Requested";}
 static const char *module_unload(unsigned slot){driver_slot=slot;driver_calls++;return "Stopped";}
-static void module_list(void){driver_calls++;terminal_line("Slot list");}
+static const char *driver_install(const uint8_t *data,unsigned n,unsigned entry){
+    assert(data==loaded&&n==size&&entry==8);return "Installed";
+}
+static const char *driver_uninstall(unsigned id){assert(id==3);return "Uninstalled";}
+static void driver_list(void){driver_calls++;terminal_line("Slot list");}
 static void nx_local_close(void){abort();}
 static int nx_local_event(unsigned event,unsigned age,NappResult *result){
     (void)event;(void)age;(void)result;abort();
@@ -115,6 +119,8 @@ static void check_drivers(void){
     command("driver unload 1");assert(driver_slot==1&&!strcmp(last_line(),"Stopped"));
     command("driver list");assert(!strcmp(last_line(),"Slot list"));
     assert(driver_calls==5&&calls==apps);
+    command("driver install /workspace/Local app.nx64");assert(!strcmp(last_line(),"Installed"));
+    command("driver uninstall 3");assert(!strcmp(last_line(),"Uninstalled"));
     strcpy(term.input,"dri");terminal_key(HID_TAB,0);assert(!strcmp(term.input,"driver"));
 #ifdef NATIVE_TINYCC
     note_reset();

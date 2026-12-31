@@ -33,7 +33,7 @@ static void usb_host_report(Report *r,Device *d){
             }
             SAY(" ");HEX(s->vid,4);SAY(":");HEX(s->pid,4);
             if(s->cls==USB_HID){
-                if(s->protocol&1){SAY(" keyboard | local actions ");DEC(s->keys);}
+                if(s->protocol&1){SAY(s->key_plan.bytes?" keyboard HID":" keyboard boot");SAY(" | local actions ");DEC(s->keys);}
                 if(s->mouse){
                     MouseInput *m=s->mouse;
                     SAY(m->layout.count?" mouse HID":" mouse boot");

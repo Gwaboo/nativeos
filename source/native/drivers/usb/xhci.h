@@ -26,6 +26,7 @@ typedef struct XSlot {
     unsigned probe_tries,storage_probe;
     unsigned retiring,packet,route,tt,ports,changes,waiting;
     BootKeyboard keyboard;
+    HidKeys key_plan;
     unsigned iface,led_sent;
     MouseInput *mouse;
     UINT64 led_pending;
@@ -181,6 +182,13 @@ static void xchange(XHost *hc,unsigned port){
     *p=(RootPort){.due=(st&1)?ticks()+ticks_ms(100):0};
     hc->due=1;
 }
+static int xkey(XSlot *s,const UINT8 *data,unsigned n){
+    const UINT8 *report=hid_keyboard(&s->key_plan,data,n);
+    if(!report)return 0;
+    s->keys+=keyboard_report(&s->keyboard,report,ticks(),hz);
+    repeat_hint(s->keyboard.due);
+    return 1;
+}
 #include "pointer.h"
 static void xinput_post(XSlot *s){
     XRing *ring=s->mouse?&s->tx:&s->rx;
@@ -194,8 +202,12 @@ static unsigned lock_leds=1;
 static void xled(XSlot *s){
     if(s->led_pending||s->led_sent==lock_leds||s->retiring||s->cls!=USB_HID||!(s->protocol&1)||
        channel_busy(&s->ep0.channel))return;
-    s->data[3072]=lock_leds;s->led_sent=lock_leds;
-    s->led_pending=xcontrol_post(s,0x921,0x200,s->iface,s->data+3072,1);
+    if(s->key_plan.bytes&&!s->key_plan.led)return;
+    unsigned id=s->key_plan.led_id;
+    UINT8 *out=s->data+3072;
+    if(id)out[0]=id;
+    out[!!id]=lock_leds;s->led_sent=lock_leds;
+    s->led_pending=xcontrol_post(s,0x921,0x200|id,s->iface,out,1+!!id);
     UINT64 due=s->ep0.channel.end;
     if(s->led_pending&&(!s->host->due||tick_before(due,s->host->due)))s->host->due=due;
 }
@@ -239,14 +251,12 @@ static void xinput_event(XHost *hc,UINT64 ptr,unsigned slot,unsigned ep,unsigned
         hc->due=1;
         return; // Re-arm after class requests acknowledge all changes.
     }
-    if(got==8){
-        s->keys+=keyboard_report(&s->keyboard,s->data+KEY_DATA,ticks(),hz);
-        repeat_hint(s->keyboard.due);
-    }
+    xkey(s,s->data+KEY_DATA,got);
     xinput_post(s);
 }
 #include "bind_hid.h"
 #include "mass_storage.h"
+static int driver_bind_usb(XSlot *,const UsbConfig *,unsigned);
 // Enumeration runs only on attachment. Keep it out of the hot event path.
 static __attribute__((cold)) void xbind(XHost *,unsigned,unsigned,unsigned,unsigned,unsigned);
 #include "hub.h"
@@ -257,15 +267,7 @@ static __attribute__((cold)) int xconfigure(XSlot *s){
     if(n<18||n>4096||!cfg||!xctrl(s,0x680,0x200,0,n))return 0;
     UsbConfig config;
     if(!usb_config(&config,a,n,s->speed,s->route))return 0;
-    UsbInterface f=config.function;
-    s->cls=f.cls;s->in=f.in;s->out=f.out;s->protocol=f.protocol;
-    switch(s->cls){
-    case USB_HID:return xhid(s,&config,cfg);
-    case USB_AUDIO:return ua_bind(s,config.audio,cfg);
-    case USB_STORAGE:return xstorage_bind(s,f,cfg);
-    case USB_HUB:return xhub_bind(s,f,cfg);
-    default:return 0;
-    }
+    return driver_bind_usb(s,&config,cfg);
 }
 // Use hardware slot IDs as the event index. Enable Slot may choose any
 // free ID, so move a failed probe with no ID back to our provisional cell.
@@ -555,29 +557,6 @@ static __attribute__((cold)) void xonline(XHost *hc){
 }
 static void xonline_run(void){
     xonline(executing->work.owner);
-}
-static __attribute__((cold)) void usb_online(void){
-    if(xhosts||usb_closing)return;
-    unsigned n=0;
-    for(unsigned i=0;i<device_count;i++)if((devices[i].class_rev>>8)==0x0c0330)n++;
-    if(!n)return;
-    xhosts=xpage(NULL,(n*sizeof(*xhosts)+4095)/4096);
-    if(!xhosts)return;
-    for(unsigned i=0;i<device_count;i++){
-        Device *d=devices+i;
-        if((d->class_rev>>8)!=0x0c0330)continue;
-        XHost *hc=xhosts+xhost_count++;
-        hc->dev=d;hc->state=1;
-    }
-    usb_starting=n;
-    // io_submit prepends tasks. Queue in reverse PCI order for cold boot.
-    while(n){
-        XHost *hc=xhosts+--n;
-        if(!io_park)xonline(hc);
-        else if(!task_start(&hc->task,hc,xonline_run)){
-            hc->state=0;usb_starting--;
-        }
-    }
 }
 // Flush while the controller can still complete transfers. A failed eject
 // must reach the power caller before it tears down the desktop or drivers.

@@ -121,17 +121,7 @@ static int store_ready(unsigned i){
     }
     return 1;
 }
-static void store_audio_sync(void){
-    unsigned length;
-    const uint8_t *p=store_payload(STORE_AUDIO,&length);
-    ha_profile_set(p,length);
-    HaFilter next={0};
-    if(store_ready(STORE_FILTER)){
-        p=store_payload(STORE_FILTER,&length);
-        ha_filter_decode(&next,p,length);
-    }
-    ha_filter=next;
-}
+#include "drivers/packages.h"
 static int store_signed(const StoreManifest *m){
     int old=m->count==3;
     if(!eq(m->magic,(const uint8_t *)(old?"NCATv2\r\n":"NCATv3\r\n"),8)||m->generation<3||
@@ -362,13 +352,12 @@ static void store_load_catalog(StoreBundle *b,const char *path,int slot){
 static void store_init(void){
     zero((uint8_t *)store_active,sizeof store_active);
     zero((uint8_t *)&store_catalog,sizeof store_catalog);
-    ha_profile_set(NULL,0);
-    ha_filter=(HaFilter){0};
+    driver_packages_sync();
     store_cache_slot=-1;
     if(!ws_idle()){store_status="Workspace busy.";return;}
     StoreBundle candidate;
     for(unsigned i=0;i<STORE_COUNT;i++)store_restore(i,candidate.bytes);
-    store_audio_sync();
+    driver_packages_sync();
     store_load_catalog(&candidate,"/workspace/native.cat",-1);
     for(int i=0;i<2;i++)store_load_catalog(&candidate,store_caches[i],i);
     if(!store_catalog.generation)store_status="No valid catalogue. Import native.cat.";
@@ -471,7 +460,7 @@ static int store_commit(unsigned i,int remove){
     s->installed=remove?NULL:store_cache(i,&item,check,0);
     s->receipt=next;s->slot=slot;
     zero((uint8_t *)&s->damaged,sizeof s->damaged);
-    if(i>=STORE_AUDIO)store_audio_sync();
+    if(i>=STORE_AUDIO)driver_packages_sync();
     if(remove){
         // Only remove the exact installed file, after the tombstone is durable.
         // Documents, edited copies, and other files in the folder are untouched.
