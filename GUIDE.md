@@ -4,16 +4,19 @@
 
 ## Build and test
 
-Run the [desktop build](README.md#build-and-test) first. Use x86-64 Linux or WSL with GNU-EFI, GCC, make, binutils, file, Rust, Cargo, Python 3.10+, cryptography and ca-certificates. The default TinyCC guest build also needs Clang with a RISC-V target, LLD and llvm-objcopy. The host tests use AddressSanitizer and UBSan. The first build downloads locked Rust dependencies. Set `EFI_PREFIX` if GNU-EFI is installed outside `/usr`.
+Use x86-64 Linux or WSL. Run the commands below from the repository root. The first build downloads locked Rust dependencies. Set `EFI_PREFIX` if GNU-EFI is installed outside `/usr`.
 
 ### Build the portable ISO
 
-Use x86-64 Linux or WSL with Python 3.10 or later, Python cryptography, xorriso, dosfstools, mtools, gdisk, GNU-EFI, GCC, binutils, file, Rust and Cargo. The automated boot test also uses QEMU and OVMF. Under Ubuntu the extra packages include `clang lld llvm make ca-certificates python3-cryptography xorriso dosfstools mtools gdisk qemu-system-x86 ovmf rsync cpio zstd kmod curl ntfs-3g e2fsprogs`.
+Install GNU-EFI, GCC, make, binutils, file, Rust, Cargo, Python 3.10+, Python cryptography and CA certificates. TinyCC needs Clang with a RISC-V target, LLD and llvm-objcopy. The host tests use AddressSanitizer and UBSan. The VM tests use QEMU and OVMF.
+
+The ISO also needs `curl xorriso dosfstools mtools gdisk fdisk rsync cpio zstd kmod ntfs-3g e2fsprogs` on Ubuntu.
 
 ```sh
 cd source/native
+bash check.sh
 export NATIVE_DEBUG_ROOT="$HOME/.cache/nativeos/alpine"
-# Use a fresh Alpine root for the shared Debug and Install packages.
+# First build only. Use an empty directory on a Linux filesystem.
 sudo bash media/debug/deps.sh "$NATIVE_DEBUG_ROOT"
 bash build.sh
 bash packages/check.sh
@@ -88,6 +91,18 @@ python3 media/check.py build/portable/NativeOS.iso --power-only
 ```
 
 This uses the same Live ISO test as the full suite. It opens Start, cancels one power request and confirms shutdown with the other Windows key.
+
+## Desktop shortcuts
+
+Press the **Windows key** for Start. **F2** opens Files, **F3** opens Console, **F7** opens Notepad and **F8** shows mounted drives. Type `help` in Console for the command list.
+
+**Ctrl+Shift+Esc** opens [Task Manager](source/native/README.md#task-manager) on Processes. **F4** reopens the last view. Use the arrow keys to select an app, **Enter** to bring it forward and **Delete** to request a normal close.
+
+- In **Store**, install Counter, choose **Edit** and press **F5** in Notepad. The example sums 1 through 10 and returns 55. Changing 10 to 20 gives 210. The [Store guide](source/native/packages/README.md) covers catalogue updates and offline TinyCC installation.
+- To build a **C window**, enter `app c` in Console and choose **Run → Run x86-64** in Notepad. Space pauses the [timer](source/native/dev/README.md#a-window-in-c) and Enter restarts it. Choose **Run → Build .nx64...** to save it for later.
+- To test the bundled **PCI drivers**, enter `driver check` in Console. See [loading and installing drivers](source/native/drivers/modules/README.md) for temporary and persistent bindings.
+
+Local x86-64 applications and drivers run in ring 0 with full hardware access. Only run code you trust.
 
 ## Pointer speed
 
