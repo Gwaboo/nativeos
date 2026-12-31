@@ -93,6 +93,7 @@ static void board_report(Report *r){
 #include "reports/latency.h"
 #ifndef NATIVE_PORTABLE
 #include "reports/desktop_bench.h"
+static void cycle_report(Report *r);
 #endif
 #include "reports/io_test.h"
 #include "reports/copy_bench.h"
@@ -116,6 +117,7 @@ __attribute__((cold)) int lab_board(unsigned code,unsigned char *dst,unsigned ca
     case 69:case 70:storage_report(r,code==70);break;
 #ifndef NATIVE_PORTABLE
     case 71:desktop_bench(r);break;
+    case 72:cycle_report(r);break;
 #endif
     case 30:case 31:case 32:case 33:case 34:case 35:desktop_report(r,code-30);break;
     case 36:if(!latency_report(r))return -(int)r->n;break;

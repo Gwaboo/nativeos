@@ -18,10 +18,14 @@ int main(void){
     hz=1000000000;
     // A quiet link has no periodic wake. IRQs and earlier deadlines win.
     UINT64 now=UINT64_MAX-hz;
+    assert(radio_window(now,hz)==hz);
     wifi.scanning=1;sta.phase=STA_UP;sta.expiry=now;sta.ip.lease=60;
     wifi.next=station_wake(now,&iwl_tx);
-    assert(wifi_delay(now,90*hz)==60*hz);
-    wifi_irqs++;assert(!wifi_delay(now,hz));wifi.seen=wifi_irqs;
+    assert(radio_window(now,90*hz)==60*hz);
+    wifi_irqs++;assert(!radio_window(now,hz));
+    radio_task.run=queued_scan;
+    assert(radio_window(now,hz)==hz);
+    radio_task.run=NULL;wifi.seen=wifi_irqs;
     assert(channel_begin(&iwl_tx,now+500));
     assert(station_wake(now,&iwl_tx)==now+500);
     channel_quiesce(&iwl_tx);

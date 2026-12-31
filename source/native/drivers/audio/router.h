@@ -96,11 +96,19 @@ static UINT64 stream_delay(UINT64 now,UINT64 delay){
     }
     return turn.delay;
 }
+// A completed HDA stream can still need teardown after RUN is cleared.
+static inline int audio_ready(void){
+    unsigned work=sound.playing|sound.listening;
+#ifndef USB_AUDIO_ONLY
+    work|=hd.stopping;
+#endif
+    return work&&!audio_busy();
+}
 static inline UINT64 audio_delay(UINT64 now,UINT64 delay){
-    return !delay||audio_busy()?delay:stream_delay(now,delay);
+    return delay&&audio_ready()?stream_delay(now,delay):delay;
 }
 static void audio_service(void){
-    if(!(sound.playing||sound.listening)||audio_busy())return;
+    if(!audio_ready())return;
     UINT64 now=ticks();
 #ifndef USB_AUDIO_ONLY
     if(ha_active())ha_progress(now);

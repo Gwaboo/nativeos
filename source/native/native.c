@@ -124,6 +124,9 @@ static int module_shutdown(void);
 static const char *drivers_stop(void);
 #include "drivers/input/route.h"
 #include "core/dispatch.h"
+#ifndef NATIVE_PORTABLE
+#include "services/reports/cycles.h"
+#endif
 #include "apps/x64/runtime.h"
 static void boot_desktop(void);
 #include "drivers/engine.h"

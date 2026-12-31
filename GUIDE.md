@@ -150,6 +150,10 @@ On the reference workstation, the launchers use `lab_ed25519` and `known_hosts` 
 
 On the Dell development build, run `desktop bench` over SSH while the desktop is idle. Core 0 rotates between the inline readiness check, the same check inside a function call and an empty call. Each row reports elapsed TSC ticks for batches of 2,048 iterations and the median time per iteration across 101 batches. Interrupts remain enabled and the engine runs between rounds. These figures measure idle throughput. They exclude input handling, drawing and display latency.
 
+Run `cycles` for a breakdown of the idle decision. The header identifies the counter. The supported Dell uses APERF active cycles. A VM reports TSC ticks. Each row gives raw minimum, median and maximum totals from 51 batches. To estimate the cost per step, subtract the median counter pair from the row median and divide by 512. Leave the loop row as a reference. The work and loop can overlap.
+
+The command samples live state between yields. It includes the SSH job in the device and idle checks. The device checks overlap with the full idle decision, so adding the rows would count some work twice. The TSC read is timed separately. These measurements exclude the actual wait, interrupt delivery and rendering. Use `irq latency` and `jitter` to measure wakeups.
+
 Use `help` to see available commands. Try `status`, `board`, `net` and `irq` to inspect the running machine. The `boot verify` command reads the current firmware boot entries.
 
 SFTP exposes the workspace at `/workspace`, the EFI system partition at `/efi` and supported removable volumes at `/usb`, `/usb2` and so on. **Writes under `/efi` can affect Windows, NativeOS and the private host key.** Keep a recovery copy and verify any replacement before restarting. An interrupted overwrite can leave the machine unbootable. There is no automatic rollback.

@@ -173,6 +173,7 @@ int console_step(Command *c,const uint8_t *line,unsigned len,uint8_t *out){
 #ifndef NATIVE_PORTABLE
         SAY("boot     UEFI boot settings, read/write/verify\r\n");
         SAY("desktop bench  Core 0 idle desktop checks and empty call reference\r\n");
+        SAY("cycles   Core 0 idle path costs and counter overhead\r\n");
 #endif
         SAY("store    list | refresh | install/update/remove NAME   See store list for names\r\n"
             "gpu      Connected monitors and hardware scanout\r\n"

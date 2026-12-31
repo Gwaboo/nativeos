@@ -47,6 +47,7 @@ unsigned lab_board_command(const char *s,size_t n,int local){
         {70,0,"fs"},
 #if defined(NATIVE_X64_HOST) && !defined(NATIVE_PORTABLE)
         {71,0,"desktop bench"},
+        {72,0,"cycles"},
 #endif
     };
     static const char dma[][13]={"dma reads ","dma desktop ","dma remote "};

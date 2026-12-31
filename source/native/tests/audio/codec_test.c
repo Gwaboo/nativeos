@@ -23,6 +23,7 @@ static void stream_test(void){
     sound.playing=sound.listening=1;
     hd.next=115;hd.regs[out]=hd.regs[in]=2;
     assert(ha_delay(97,50)==3&&ha_delay(97,1)==1);
+    assert(audio_ready()&&audio_delay(97,50)==3);
     // BCIS reports a filled FIFO, with one millisecond still to play.
     hd.regs[out+3]=4;regs[(out+4)/4]=HA_PCM-192;audio_irqs++;
     ha_progress(98);
@@ -96,6 +97,7 @@ int main(void){
     io_unlock(&audio_control);
     assert(!audio_busy()&&!audio_delay(0,123));
     hd.stopping=0;
+    assert(!audio_ready()&&audio_delay(0,123)==123);
     sliced[4095]=INT16_MIN;
     assert(ha_peak(sliced)==100);
     stream_test();

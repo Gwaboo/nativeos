@@ -25,6 +25,9 @@ static void host_deadlines(void){
     usb_more=0;b->due=0;
     b->seen=0;b->mode=0;a->due=0;
     assert(usb_window(100,hz,0)==hz/1000);
+    b->due=103;assert(usb_window(100,hz,0)==3);
+    usb_closing=1;assert(usb_window(100,hz,0)==hz/1000);
+    usb_closing=0;
     xhosts=NULL;xhost_count=0;
     puts("PASS xHCI deadlines across full PCI inventory, failed hosts, shared IRQ and polling");
 }

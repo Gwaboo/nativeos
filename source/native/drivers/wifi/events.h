@@ -7,5 +7,5 @@ static void radio_turn(UINT64 now,int foreground){
         wifi_drain(now,foreground);
 }
 static inline UINT64 radio_window(UINT64 now,UINT64 delay){
-    return radio_busy()?delay:wifi_delay(now,delay);
+    return wifi.scanning&&!radio_busy()?wifi_delay(now,delay):delay;
 }

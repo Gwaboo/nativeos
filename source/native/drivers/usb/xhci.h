@@ -486,11 +486,8 @@ static __attribute__((cold)) void xtopology(XHost *hc){
 static void xtopology_run(void){
     xtopology(executing->work.owner);
 }
-static UINT64 xdelay(XHost *hc,UINT64 now,UINT64 delay,int reserve){
-    if(hc->state!=X_RUNNING)return delay;
-    // An IRQ is sticky in the per-host sequence until usb_events drains it.
-    // An imminent timer can go first. Keep all actual deadlines below.
-    if(!reserve&&hc->seen!=usb_irqs)return 0;
+// Keep the polling conversion and topology task off the idle IRQ path.
+static __attribute__((noinline)) UINT64 xdelay(XHost *hc,UINT64 now,UINT64 delay){
     if(!hc->mode&&delay>ticks_ms(1))delay=ticks_ms(1);
     return hc->task.run||usb_closing?delay:remaining(now,delay,hc->due);
 }
@@ -508,7 +505,13 @@ static int usb_events(XHost *hc,unsigned backlog){
 static inline UINT64 usb_window(UINT64 now,UINT64 delay,int reserve){
     if(usb_more)return 0;
     delay=remaining(now,delay,repeat_due);
-    for(unsigned i=0;i<xhost_count&&delay;i++)delay=xdelay(xhosts+i,now,delay,reserve);
+    for(unsigned i=0;i<xhost_count&&delay;i++){
+        XHost *hc=xhosts+i;
+        if(hc->state!=X_RUNNING)continue;
+        // Only an imminent timer may precede an undrained IRQ.
+        if(!reserve&&hc->seen!=usb_irqs)return 0;
+        if(hc->due||!hc->mode)delay=xdelay(hc,now,delay);
+    }
     return delay;
 }
 // Preserve exclusive foreground claims. Parked USB requests register
