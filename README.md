@@ -8,6 +8,16 @@ NativeOS is a bare-metal desktop for **32-bit and 64-bit x86 PCs** with experime
   <a href="docs/assets/task-manager.webp"><img src="docs/assets/task-manager.webp" width="560" alt="NativeOS desktop with Task Manager showing open apps and CPU use"></a>
 </p>
 
+## How NativeOS runs the desktop
+
+NativeOS uses **[one cooperative event loop per active core](source/native/core/ENGINE.md#one-foreground-turn)** to run its drivers and desktop. On core 0, the same loop can start a disk read, [handle mouse movement](source/native/ui/input/progress.h) while the drive works, then resume the file operation without switching threads. Each step must return quickly or it delays the next one.
+
+Each hardware queue belongs to one core. On x86-64, [a worker can finish an NVMe read](source/native/core/ENGINE.md#choosing-a-workspace-reader) while core 0 redraws a window.
+
+- **[Linux](https://man7.org/linux/man-pages/man7/sched.7.html)** runs app event loops on threads. The kernel chooses which thread runs next based on scheduling policy and priority.
+- **[Windows](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities)** schedules threads by priority. A higher-priority thread can interrupt the thread running an app's event loop.
+- **[MIT Exokernel](https://pdos.csail.mit.edu/6.828/2019/readings/engler95exokernel.pdf)** protects hardware resources and lets application libraries manage them through their own file systems or network stacks.
+
 ## Boot NativeOS
 
 [Build NativeOS.iso](GUIDE.md#build-nativeosiso) once for PCs and Pi 4 Model B.
