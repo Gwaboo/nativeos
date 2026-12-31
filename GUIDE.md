@@ -12,11 +12,10 @@ One image covers BIOS, IA32 UEFI, x64 UEFI and the experimental Pi 4 ARM64 menu.
 
 Install GNU-EFI, GCC with multilib and 32-bit development headers, make, binutils, file, Rust, Cargo, Python 3.10+, Python cryptography and CA certificates. TinyCC needs Clang with a RISC-V target, LLD and llvm-objcopy. On Ubuntu also install `bison flex swig libssl-dev python3-dev python3-setuptools libc6-dev-arm64-cross libfdt-dev device-tree-compiler curl xorriso dosfstools mtools gdisk fdisk rsync cpio zstd kmod ntfs-3g e2fsprogs`.
 
-Run this setup once from the repository root. If reusing an older build environment, prepare a fresh x86 root with the Debug packages. The two Linux roots must start empty. The i586 Rust target keeps SSE2 optional on the i686 desktop.
+Run this setup once from the repository root. If reusing an older build environment, prepare a fresh x86 root with the Debug packages. The two Linux roots must start empty. The i686 and Pi 4 desktop builds use C and assembly. The x86-64 console still needs Cargo.
 
 ```sh
 cd source/native
-rustup target add i586-unknown-linux-gnu
 export LIMINE_DIR="$HOME/.cache/nativeos/limine"
 mkdir -p "$LIMINE_DIR"
 curl -fLSs https://github.com/Limine-Bootloader/Limine/releases/download/v12.12.0/limine-binary.tar.xz \

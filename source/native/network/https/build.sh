@@ -9,6 +9,19 @@ trap 'rm -rf -- "$tmp"' EXIT
 tar xf "$archive" -C "$tmp" --strip-components=1
 flags="-Os -U_FORTIFY_SOURCE -fpic -ffreestanding -fno-stack-protector -mno-red-zone -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -DBR_USE_URANDOM=0 -DBR_RDRAND=0 -DBR_USE_UNIX_TIME=0 -DBR_USE_WIN32_RAND=0 -DBR_USE_WIN32_TIME=0 -DBR_USE_GETENTROPY=0"
 make -s -C "$tmp" -j6 lib CFLAGS="$flags"
+cp "$tmp/build/libbearssl.a" "$out/"
+gcc $flags -std=c11 -Wall -Wextra -Werror -I"$tmp/inc" -c ../digest.c -o "$out/digest.o"
+if [[ ${2:-} == --store ]]; then exit; fi
+if [[ ${2:-} == --test ]]; then
+    gcc -O2 -Wall -Wextra -Werror -fsanitize=undefined,address -no-pie -I../.. -I"$tmp/inc" \
+        ../../tests/wifi/crypto.c "$tmp/build/libbearssl.a" -o "$out/crypto_test"
+    "$out/crypto_test"
+    exit
+fi
 python3 roots.py >"$tmp/roots.h"
 gcc $flags -std=c11 -Wall -Wextra -Werror -I"$tmp" -I"$tmp/inc" -c client.c -o "$out/https.o"
-cp "$tmp/build/libbearssl.a" "$out/"
+gcc $flags -std=c11 -Wall -Wextra -Werror -I"$tmp/inc" -c ../../drivers/wifi/crypto.c -o "$out/radio64.o"
+if [[ ${2:-} == --i686 ]]; then
+    bash ../../drivers/wifi/build.sh "$out" "$tmp" -m32 -march=i686 -mno-sse -mno-sse2 \
+        -Os -U_FORTIFY_SOURCE -ffreestanding -fno-pie -fno-stack-protector -ffunction-sections -fdata-sections
+fi

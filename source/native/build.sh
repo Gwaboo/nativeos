@@ -3,9 +3,9 @@ set -eu
 cd "$(dirname "$0")"
 # The release includes i686, x86-64 and Pi 4. EFI-only builds are for development.
 profile=()
-console=()
+crypto=()
 case "$#:${1:-}" in
-  0:) D=${BUILD_DIR:-build}; profile=(-DNATIVE_PORTABLE=1); console=(--no-default-features) ;;
+  0:) D=${BUILD_DIR:-build}; profile=(-DNATIVE_PORTABLE=1); crypto=(--i686) ;;
   1:--dell-debug) D=${BUILD_DIR:-build/dell-debug} ;;
   *) echo "Usage: bash build.sh [--dell-debug]" >&2; exit 2 ;;
 esac
@@ -22,15 +22,18 @@ if [[ ${NATIVE_TINYCC:-1} == 1 ]]; then
     bash dev/tiny/build.sh "$D"
     profile+=(-DNATIVE_TINYCC=1)
 fi
-bash network/https/build.sh "$D"
+bash network/https/build.sh "$D" "${crypto[@]}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/build/cargo}"
 export RUSTFLAGS="-Cno-redzone=y -Crelocation-model=pic -Cforce-frame-pointers=y"
-cargo build --manifest-path services/console/Cargo.toml --locked --release "${console[@]}"
+cargo build --manifest-path services/console/Cargo.toml --locked --release
 freestanding=(-mno-red-zone -fpic -ffreestanding)
 source drivers/build.sh
 build_drivers x86_64 "$D/drivers64" "${profile[@]}" "${freestanding[@]}" -O2
 gcc "${freestanding[@]}" "${profile[@]}" -O2 -c core/runtime.c -o "$D/runtime.o"
 native_flags=("${freestanding[@]}" -fno-stack-protector -O3 -Wall -Wextra -Werror)
+for unit in files commands; do
+    gcc "${native_flags[@]}" "${profile[@]}" -Os -c "services/console/$unit.c" -o "$D/$unit.o"
+done
 for unit in worker simd; do
   gcc "${native_flags[@]}" -c "core/cpu/$unit.c" -o "$D/$unit.o"
 done
@@ -40,7 +43,7 @@ done
 name=native
 platform=("${profile[@]}" -I. -I"$D" -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -fshort-wchar
           -fno-stack-check -maccumulate-outgoing-args -fdata-sections)
-libs=("${driver_objects[@]}" "$D/runtime.o" "$D/stack.o" "$D/speed.o" "$D/worker.o" "$D/simd.o" "$D/irq.o" "$CARGO_TARGET_DIR/release/liblabconsole.a" "$D/https.o" "$D/libbearssl.a")
+libs=("${driver_objects[@]}" "$D/runtime.o" "$D/stack.o" "$D/speed.o" "$D/worker.o" "$D/simd.o" "$D/irq.o" "$CARGO_TARGET_DIR/release/liblabconsole.a" "$D/commands.o" "$D/files.o" "$D/radio64.o" "$D/digest.o" "$D/https.o" "$D/libbearssl.a")
 if (($#==0)); then
     BUILD_DIR="$D" bash boot/pi/build.sh
     source boot/multiboot/build.sh

@@ -11,9 +11,6 @@ ld -m elf_x86_64 -T "$mb/link.ld" -o "$D/native-x86-64.elf" --gc-sections --wrap
 ia32=("${common[@]}" -m32 -march=i686 -mno-sse -mno-sse2 -DNATIVE_MSI_REQUIRED -DNATIVE_PORTABLE
       -U_FORTIFY_SOURCE -Os -I. -I"$D" -fshort-wchar -Werror=implicit-function-declaration)
 build_drivers i686 "$D/drivers32" "${ia32[@]}"
-# The i586 Rust ABI avoids making SSE2 a requirement for the i686 desktop.
-cargo rustc --locked --release --manifest-path services/console/Cargo.toml -p native-radio \
-    --target i586-unknown-linux-gnu --crate-type staticlib
 objects=()
 for unit in "$mb"/{entry.S,irq32.S,live32.c} core/runtime.c; do
     obj="$D/i686-${unit##*/}.o"
@@ -21,5 +18,5 @@ for unit in "$mb"/{entry.S,irq32.S,live32.c} core/runtime.c; do
     objects+=("$obj")
 done
 ld -m elf_i386 -T "$mb/link.ld" -o "$D/native-ia-32.elf" --gc-sections \
-    "${objects[@]}" "${driver_objects[@]}" "$CARGO_TARGET_DIR/i586-unknown-linux-gnu/release/libnative_radio.a" \
+    "${objects[@]}" "${driver_objects[@]}" "$D/radio32.o" \
     "${LIBGCC32:-$(gcc -m32 -print-libgcc-file-name)}"

@@ -2,33 +2,21 @@
 macro_rules! native_version {
     () => { concat!(env!("CARGO_PKG_VERSION_MINOR"), ".", env!("CARGO_PKG_VERSION_PATCH")) };
 }
-#[cfg(feature = "uefi")]
-mod boot;
 mod files;
 mod offload;
 mod store;
 mod web;
 use offload::offload;
-mod telemetry;
-use telemetry::Reading;
-use native_radio as wifi;
-
-/// Hash before the timer engine and device dispatcher start.
-///
-/// # Safety
-/// Caller provides an immutable EFI image and a separate 32-byte output buffer.
-#[no_mangle]
-pub unsafe extern "C" fn boot_image_sha256(data: *const u8, size: usize, out: *mut [u8; 32]) {
-    use sha2::{Digest, Sha256};
-    let image = unsafe { core::slice::from_raw_parts(data, size) };
-    unsafe { *out = Sha256::digest(image).into() };
+#[cfg(not(test))]
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    unsafe { lab_fault() }
 }
 
 // The C poller retains ownership of Ethernet,
 // link changes, DHCP, ARP and ICMP. SSH authenticates the client key.
 use core::{
     cell::RefCell,
-    fmt::{self, Write as _},
     future::{poll_fn, Future},
     task::{Context, Poll, Waker},
 };
@@ -51,11 +39,8 @@ unsafe extern "C" {
     fn lab_time() -> u64;
     // -1 means the lease or link ended. Each poll consumes at most one packet.
     fn lab_wait(tcp_us: u64);
-    fn lab_wifi_select(name:*const u8,size:usize)->i32;
-    fn lab_freq_parse(s: *const u8, n: usize) -> u32;
-    fn lab_board_command(s: *const u8, n: usize, local: i32) -> u32;
-    fn lab_board_cancel(code: u32);
-    fn lab_board(code: u32, dst: *mut u8, cap: u32) -> i32;
+    fn lab_fault() -> !;
+    fn lab_wifi_join(name:*const u8,size:usize,pmk:*const u8)->i32;
     fn lab_listen();
     fn lab_service(resume: i32) -> i32;
     fn lab_transport(step: Option<unsafe extern "C" fn(*mut ()) -> u64>, arg: *mut ());
@@ -66,7 +51,6 @@ unsafe extern "C" {
     fn lab_display(event: u32);
     fn lab_poweroff();
     fn lab_reboot();
-    fn lab_can_reboot() -> i32;
 }
 fn now() -> Instant {
     Instant::from_millis(unsafe { lab_time() } as i64)
@@ -173,76 +157,6 @@ impl Write for Stream<'_, '_> {
 #[derive(Clone, Copy, PartialEq)]
 enum Power { Off, Reboot }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Command<'a> {
-    WifiJoin,
-    SelectWifi(&'a [u8]),
-    Board(u32),
-    Store(u8, u8),
-    Read(Reading),
-    Freq(u32),
-    Cores,
-    Core(u8, u8),
-    Identify,
-    Clear,
-    Help,
-    Exit,
-    NoReset,
-    Power(Power),
-    #[cfg(feature = "uefi")]
-    Boot(&'a str),
-    Files(&'a str),
-    Unknown,
-}
-fn parse(s: &str) -> Command<'_> {
-    match s.trim() {
-        t if t == "store" || t.starts_with("store ") => store::parse(&t[5..]),
-        "reboot" if unsafe { lab_can_reboot() } == 0 => Command::NoReset,
-        "poweroff" => Command::Power(Power::Off),
-        "reboot" => Command::Power(Power::Reboot),
-        #[cfg(feature = "uefi")]
-        t if t == "boot" || t.starts_with("boot ") => Command::Boot(t),
-        t if matches!(t.split(' ').next(), Some("ls" | "cat" | "write" | "save")) =>
-            Command::Files(t),
-        "cores" => Command::Cores,
-        t if t == "core" || t.starts_with("core ") => telemetry::parse_core(t),
-        "freq" => Command::Freq(0),
-        t if t.starts_with("freq ") => {
-            let raw = t[5..].trim();
-            Command::Freq(unsafe { lab_freq_parse(raw.as_ptr(), raw.len()) })
-        }
-        "cpu" => Command::Read(Reading::Cpu),
-        "limits" => Command::Read(Reading::Limits),
-        "temp" => Command::Read(Reading::Temp),
-        t if t.starts_with("wifi select ") && (13..=44).contains(&t.len()) => {
-            Command::SelectWifi(&t.as_bytes()[12..])
-        }
-        "wifi join" => Command::WifiJoin,
-        t if t.starts_with("eject ") || t.starts_with("check ") => {
-            let (op, mount) = t.split_once(' ').unwrap();
-            let index = match mount.as_bytes() {
-                b"/usb" => 0,
-                [b'/', b'u', b's', b'b', n @ b'2'..=b'8'] => u32::from(*n - b'1'),
-                _ => return Command::Unknown,
-            };
-            let base = if op == "eject" { 12 } else { 20 };
-            Command::Board(base + index)
-        }
-        "irq" | "clocks" => Command::Read(Reading::Irq),
-        "jitter" => Command::Read(Reading::Jitter),
-        "irq latency" => Command::Read(Reading::IrqLatency),
-        "status" => Command::Read(Reading::Status),
-        "net" => Command::Read(Reading::Net),
-        "identify" => Command::Identify,
-        "clear" => Command::Clear,
-        "help" => Command::Help,
-        "exit" | "quit" => Command::Exit,
-        t => match unsafe { lab_board_command(t.as_ptr(), t.len(), 0) } {
-            0 => Command::Unknown,
-            code => Command::Board(code),
-        },
-    }
-}
 struct Session<'a, 'b> {
     stream: Stream<'a, 'b>,
     rng: ChaCha20Rng,
@@ -287,28 +201,6 @@ impl<'a, 'b> Behavior for Session<'a, 'b> {
     }
 }
 
-struct Reply {
-    bytes: [u8; 8192],
-    status: u32,
-    len: usize,
-}
-impl Reply {
-    fn append_report(&mut self, n: i32) {
-        self.len = (self.len + n.unsigned_abs() as usize).min(self.bytes.len());
-        self.status |= (n < 0) as u32;
-    }
-}
-impl fmt::Write for Reply {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        let end = self.len + s.len();
-        self.bytes
-            .get_mut(self.len..end)
-            .ok_or(fmt::Error)?
-            .copy_from_slice(s.as_bytes());
-        self.len = end;
-        Ok(())
-    }
-}
 // A batch parks for one turn. Keep the foreground runnable until it resumes.
 async fn yield_turn(runnable: &core::cell::Cell<bool>) {
     poll_fn(|_| {
@@ -316,57 +208,33 @@ async fn yield_turn(runnable: &core::cell::Cell<bool>) {
     }).await;
 }
 
-// Arm cleanup before the first submission. On cancellation the inner
-// offload drains the pinned reply before this guard releases the audit
-// or measurement, even on disconnect during its first batch.
-async fn board_reply(code: u32, out: &mut Reply, runnable: &core::cell::Cell<bool>) {
-    struct Pending(u32);
-    impl Drop for Pending {
-        fn drop(&mut self) {
-            if self.0 != 0 {
-                unsafe { lab_board_cancel(self.0) };
-            }
+// The channel owns the command until completion. Dropping a pending
+// offload drains its stack before the command's cancellation hook runs.
+#[repr(C)]
+#[derive(Default)]
+struct Command {
+    counters:[u64;13], state:[u32;4], kind:u32, arg:u32, op:u32, started:u32,
+    io:u32, allowed:u32, provision:u32, power:u32, quit:u32, status:u32, len:u32, files:u32,
+}
+unsafe extern "C" {
+    fn console_parse(c:*mut Command,line:*const u8,n:u32);
+    fn console_step(c:*mut Command,line:*const u8,n:u32,out:*mut u8)->i32;
+    fn console_cancel(c:*mut Command);
+}
+impl Drop for Command {
+    fn drop(&mut self) { unsafe { console_cancel(self) }; }
+}
+impl Command {
+    async fn answer(&mut self,line:&[u8],out:&mut [u8;8192],runnable:&core::cell::Cell<bool>) {
+        let io=self.io;
+        let mut step=|| unsafe { console_step(self,line.as_ptr(),line.len() as u32,out.as_mut_ptr()) };
+        if io!=0 {
+            while unsafe { offload(&mut step).await }==2 { yield_turn(runnable).await; }
+            if self.files!=0 { files::release().await; }
+        } else {
+            poll_fn(|_| if step()==0 { Poll::Pending } else { Poll::Ready(()) }).await;
         }
     }
-    let batched = matches!(code, 20..=27 | 52);
-    let mut pending = Pending(if batched {code} else {0});
-    let n = loop {
-        let n = unsafe { offload(|| lab_board(code, out.bytes.as_mut_ptr(), out.bytes.len() as u32)) }.await;
-        if n != 0 || !batched {
-            pending.0 = 0;
-            break n;
-        }
-        yield_turn(runnable).await;
-    };
-    out.append_report(n);
-}
-
-async fn answer(cmd: Command<'_>, runnable: &core::cell::Cell<bool>, out: &mut Reply) {
-    let _=match cmd{
-  Command::WifiJoin=>out.write_str("Use the encrypted provisioning channel.\r\n"),
-  Command::SelectWifi(name)=>{
-    if unsafe { offload(|| lab_wifi_select(name.as_ptr(),name.len())) }.await!=0 {out.write_str("Checking selected WPA2 network. Use wifi for status.\r\n")}
-    else {out.status=1;out.write_str("Radio busy or unavailable.\r\n")}
-  },
-  Command::Board(code)=>{board_reply(code,out,runnable).await;Ok(())},
-  Command::Store(index,op)=>{store::answer(index,op,out).await;Ok(())},
-  Command::Cores|Command::Core(..)|Command::Read(_)|Command::Freq(_)=>telemetry::answer(cmd,out).await,
-  Command::Identify=>{display(2);out.write_str("Identification banner on the local display.\r\n")},
-  Command::Clear=>{display(3);out.write_str("Identification banner cleared.\r\n")},
-  Command::Help=>{
-    #[cfg(feature = "uefi")]
-    let _ = out.write_str("boot     UEFI boot settings, read/write/verify\r\n");
-    out.write_str("store    list | refresh | install/update/remove NAME   See store list for names\r\ngpu      Connected monitors and hardware scanout\r\ndesktop  Display state or display, files, computer, notepad, console, monitor, settings, sound, wifi, about, show\r\naudio    Devices and DMA status, audio test plays a short ping\r\nwifi     Radio status, wifi verify, wifi init, wifi scan (passive)\r\nboard    Hardware and drivers\r\ndriver check    Test bundled read-only PCI drivers\r\nio test  One second of paired read-only NVMe and USB checks\r\nsensors  CPU, PCH and power\r\nwatchdog Report watchdog state\r\nsata     AHCI link status\r\nusb      Hot-plug, devices and USB interrupts\r\ncheck /usb[N]    Read-only exFAT allocation check\r\neject /usb[N]    Flush and unmount a USB drive\r\npci      Devices or pci bars\r\nmem      Page pool or mem test\r\nsimd     Per-core vector checks and FIR timing\r\nmem copy       Warm RAM copy comparison\r\nmem latency    Dependent reads, 16 KiB to 32 MiB (cooperative batches)\r\nrtc      Boot clock plus elapsed time\r\nstatus   System and uptime\r\ncpu      Model, topology and frequency\r\ncores    Core jobs and load\r\ncore N   start [xorshift|fir], status, benchmark or stop (see cores for IDs)\r\nfreq [50%|max|MHz]    Active clock and target where supported\r\ntemp     Thermal sensors and headroom\r\nlimits   External PROCHOT, power and thermal limits\r\nirq      Local timers, Ethernet interrupts and idle time\r\nirq latency    Timer IRQ to foreground while awake, 100 ms\r\njitter   100 ms live timer lateness and SMI count\r\nnet      Ethernet counters\r\nnvme     NVMe boot device\r\ndma      NVMe queues | dma reads N (both), desktop N or remote N (0..3)\r\nfs       Workspace and read-only boot check\r\nls [dir] List files\r\ncat file Text preview\r\nwrite file text   Save or replace text (alias save)\r\nreboot   Restart the computer\r\npoweroff Shut down\r\nidentify Show a banner on the local display\r\nclear    Remove the banner\r\nexit     Close console\r\n")
-  },
-  #[cfg(feature = "uefi")]
-  Command::Boot(b)=>unsafe { offload(|| boot::answer(b,out)) }.await,
-  Command::Files(b)=>{if !files::cli(b,out,runnable).await{out.status=1;}Ok(())},
-  Command::NoReset=>{out.status=1;out.write_str("ACPI reset unavailable.\r\n")},
-  Command::Power(Power::Off)=>out.write_str("Powering off.\r\n"),
-  Command::Power(Power::Reboot)=>out.write_str("Restarting NativeOS.\r\n"),
-  Command::Unknown=>out.write_str("Unknown command. Type help.\r\n"),
-  Command::Exit=>out.write_str("Goodbye.\r\n")
- };
 }
 
 async fn serve<'a, 'b>(
@@ -422,37 +290,39 @@ async fn serve<'a, 'b>(
             }
             if overflow { used = 0; }
         }
-        let cmd = parse(core::str::from_utf8(&input[..used]).unwrap_or(""));
-        if observer && !observable(cmd) {
+        let line=core::str::from_utf8(&input[..used]).unwrap_or("").trim().as_bytes();
+        let mut cmd=Command::default();
+        unsafe { console_parse(&mut cmd,line.as_ptr(),line.len() as u32) };
+        if observer && cmd.allowed==0 {
             if shell { channel.write_all_stdout(READ_ONLY).await?; continue; }
             channel.write_all_stderr(READ_ONLY).await?;
             return channel.exit(1).await;
         }
-        if !shell && cmd == Command::WifiJoin {
+        if !shell && cmd.provision!=0 {
             // Provisioning uses binary stdin exclusively.
             let mut b = zeroize::Zeroizing::new([0u8;65]);
             let ok = channel.read_exact_stdin(&mut *b).await? == b.len()
-                && unsafe { offload(|| wifi::join(&b)) }.await;
+                && (1..=32).contains(&b[0])
+                && unsafe { offload(|| lab_wifi_join(b[1..].as_ptr(), b[0] as usize, b[33..].as_ptr()) != 0).await };
             drop(b);
             return channel.exit(if ok {0} else {1}).await;
         }
-        if let (false, Command::Power(action)) = (shell, cmd) { power.set(Some(action)); }
-        let mut reply = Reply { bytes: [0; 8192], status: 0, len: 0 };
-        answer(cmd, runnable, &mut reply).await;
-        channel.write_all_stdout(&reply.bytes[..reply.len]).await?;
-        if !shell {
-            return channel.exit(if cmd == Command::Unknown { 127 } else { reply.status }).await;
-        }
-        if let Command::Power(action) = cmd { power.set(Some(action)); }
-        if cmd == Command::Exit || power.get().is_some() { return channel.exit(0).await; }
+        let action=match cmd.power { 1=>Some(Power::Reboot), 2=>Some(Power::Off), _=>None };
+        if !shell { power.set(action); }
+        let mut reply=[0;8192];
+        cmd.answer(line,&mut reply,runnable).await;
+        let len=cmd.len as usize;
+        let status=cmd.status;
+        let quit=cmd.quit!=0;
+        core::mem::forget(cmd);
+        channel.write_all_stdout(&reply[..len]).await?;
+        if !shell { return channel.exit(status).await; }
+        power.set(action);
+        if quit||power.get().is_some() { return channel.exit(0).await; }
     }
 }
 
 const READ_ONLY: &[u8] = b"Primary console busy. Read only: status, net, irq, help, exit.\r\n";
-fn observable(cmd: Command<'_>) -> bool {
-    matches!(cmd, Command::Read(Reading::Status | Reading::Net | Reading::Irq) | Command::Help | Command::Exit)
-}
-
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Role {
     #[default]

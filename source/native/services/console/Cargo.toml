@@ -4,10 +4,6 @@ version = "0.21.19"
 edition = "2021"
 publish = false
 
-[features]
-default = ["uefi"]
-uefi = []
-
 [lib]
 crate-type = ["staticlib"]
 
@@ -17,17 +13,9 @@ panic = "abort"
 opt-level = "s"
 lto = "fat"
 
-[workspace]
-members = ["radio"]
-
-[workspace.dependencies]
-sha2 = { version = "0.11", default-features = false }
+[dependencies]
 zeroize = {version="1.8",default-features=false}
 
-[dependencies]
-sha2.workspace = true
-zeroize.workspace = true
-native-radio = {path="radio"}
 smoltcp = { version = "0.14", default-features = false, features = ["medium-ip", "proto-ipv4", "socket-tcp", "socket-dns"] }
 zssh = {path="vendor/zssh"}
 embedded-io-async = "0.7"

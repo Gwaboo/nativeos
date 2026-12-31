@@ -23,7 +23,6 @@ jobs:
         working-directory: source/native
         run: |
           set -euo pipefail
-          rustup target add i586-unknown-linux-gnu
           export LIMINE_DIR="$RUNNER_TEMP/limine"
           mkdir -p "$LIMINE_DIR"
           curl -fLSs https://github.com/Limine-Bootloader/Limine/releases/download/v12.12.0/limine-binary.tar.xz \
