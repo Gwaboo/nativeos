@@ -1,8 +1,19 @@
 # Raspberry Pi 4 Model B
 
-Experimental ARM64 port. The Pi firmware loads kernel8.img and hands the device tree to NativeOS. The same C desktop, window manager, renderer, Files, Notepad, Task Manager and FAT workspace used on PCs run directly at EL1. This card image is independent of the PC ISO.
+Experimental ARM64 port. The Pi firmware loads kernel8.img and hands the device tree to NativeOS. The same C desktop, window manager, renderer, Files, Notepad, Task Manager and FAT workspace used on PCs run directly at EL1. The PC and Pi 4 payloads ship together in NativeOS.iso.
 
 QEMU boots the desktop with an emulated framebuffer, serial input, a direct DWC2 keyboard or mouse and a writable SD workspace. The AVS thermal sensor uses calibration from the board device tree. The GENET driver shares the NativeOS DHCP, ARP and ICMP code. Hardware testing is pending.
+
+## Use the universal ISO
+
+**Live** starts directly with a temporary RAM workspace. Pi boot files share the FAT partition used for PC UEFI boot. Board testing requires writing the whole ISO as a raw image to a spare card, which erases its contents. Copying the ISO file onto a filesystem cannot boot the Pi. Physical firmware boot is unconfirmed.
+
+With the ISO mounted at /mnt/native on Linux, run either command from a writable directory containing NativeOS.iso.
+
+    python3 /mnt/native/pi4/pi4.py NativeOS.iso
+    bash /mnt/native/pi4/media.sh NativeOS.iso NEW-CARD.img
+
+The first runs the ARM64 desktop in QEMU with a keyboard and serial console. It needs Python 3, mtools, device-tree-compiler and QEMU with raspi4b support. The second creates a persistent microSD image from the same build. It needs Bash, xorriso, mtools, dosfstools and sfdisk. It refuses existing output paths. Neither tool writes physical disks. The Linux-hosted Debug and partition installer menus run on x86 PCs only.
 
 ## Board bring-up
 
@@ -22,6 +33,10 @@ Run from source/native on Linux. Use Bash, Clang, LLD, llvm-objcopy, ARM64 libc 
     bash boot/pi/build.sh
     bash boot/pi/media.sh
     bash boot/pi/test.sh
+
+After a full build, test the embedded Live payload with the same VM harness.
+
+    bash boot/pi/test.sh build/NativeOS.iso
 
 Set PI_TEST_EXTENDED=1 with QEMU 11.2 and libslirp to exercise isolated DHCP and link changes, the thermal sensor, a PCIe xHCI keyboard and mouse, keyboard hot-plug and a read-only USB FAT volume. The default tests also run on QEMU 10.2 without GENET.
 

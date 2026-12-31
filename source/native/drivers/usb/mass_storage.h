@@ -111,10 +111,8 @@ static void xmount(XSlot *s){
         if(s->retiring)ws_usb_remove(i);
         else{
             usb_disk[i]=s;usb_revision++;
-#ifdef NATIVE_PI
-            pi_log("USB storage mounted\n");
-#elif defined(NATIVE_MULTIBOOT)
-            mb_log("USB storage mounted\n");
+#ifdef usb_log
+            usb_log("USB storage mounted\n");
 #endif
         }
     }

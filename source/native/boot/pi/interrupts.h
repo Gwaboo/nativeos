@@ -47,18 +47,15 @@ void pi_irq(void){
     __asm__ volatile("dsb sy":::"memory");
     write32(hw.cpu+16,ack);
 }
-uint64_t pi_wait(uint64_t due){
+uint64_t pi_wait(void){
     if(!hw.gic||!hw.cpu)return 0;
     uint64_t idle=0;
-    uint64_t now=pi_ms(),next=(now/1000+1)*1000;
-    if(due&&due<next)next=due;
-    uint64_t deadline=start+(next*hz+999)/1000;
     __asm__ volatile("msr daifset,#2":::"memory");
-    if(usb.due&&usb.due<deadline)deadline=usb.due;
-    if(net.due&&net.due<deadline)deadline=net.due;
-    uint64_t io=pi_io_deadline(deadline-start);
+    uint64_t io=pi_io_deadline();
     if(io&&head==tail&&!usb.event&&!net.event){
-        deadline=start+io;
+        uint64_t deadline=start+io;
+        if(usb.due&&usb.due<deadline)deadline=usb.due;
+        if(net.due&&net.due<deadline)deadline=net.due;
         uint64_t before=counter();
         __asm__ volatile("msr cntp_cval_el0,%0; msr cntp_ctl_el0,%1; isb; wfi"
             ::"r"(deadline),"r"(1UL):"memory");

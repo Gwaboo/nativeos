@@ -1,4 +1,6 @@
 #pragma once
+#include "platform/types.h"
+#include "platform/pci_device.h"
 #include "../../../display/frame.h"
 typedef struct {
     Display display;
@@ -25,17 +27,18 @@ int pi_volume(void);
 int pi_blocks(int,uint32_t,unsigned,uint8_t *);
 typedef struct {
     uintptr_t cfg,mmio;
-    unsigned key,id,bytes,irq,index;
+    unsigned irq,index;
+    Device endpoint;
 } PiHost;
 extern PiHost pi_host;
 int pi_intx(int on);
 void pi_xirq(void);
 void pi_hid_changed(void);
-uint64_t pi_io_deadline(uint64_t);
+uint64_t pi_io_deadline(void);
 enum { IO_BASE=60u<<20,IO_PAGES=1024 };
 uint64_t pi_ms(void);
 void pi_events(void);
-uint64_t pi_wait(uint64_t);
+uint64_t pi_wait(void);
 uint64_t pi_ticks(void);
 extern uint64_t hz;
 const char *pi_power(int);

@@ -5,11 +5,6 @@
 static void stop(const char *why){mb_fail(why);}
 #include "core/io.h"
 #include "core/task.h"
-static int park32(IoRequest *r){
-    if(!executing)return IO_FAILED;
-    task_yield(r);
-    return r->result;
-}
 static void fence(void){dma_release();}
 static int cache_mmio(UINT64 base,UINT64 bytes){
     if(!mb_map_range(base,bytes))return 0;
@@ -49,6 +44,10 @@ void lab_fault(void){mb_fail("Radio service stopped");}
 #include "drivers/wifi/events.h"
 static void save_sound(void);
 #include "drivers/audio/hda.h"
+#include "core/interrupts/usb.h"
+#ifdef NATIVE_MULTIBOOT
+#define usb_log mb_log
+#endif
 #include "drivers/usb/xhci.h"
 #include "drivers/audio/router.h"
 
@@ -66,6 +65,6 @@ static void start_io(void){
     local_apic[0xf0/4]=0x100|VECTOR_SPURIOUS;
     local_apic[0x80/4]=0;
     clock_ready=1;
-    io_park=park32;
+    io_park=task_park;
     ring=&mb_ring;
 }

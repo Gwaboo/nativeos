@@ -106,6 +106,10 @@ void native_release(void *p){pages_put((UINTN)p);}
 #include "packages/store.h"
 #include "network/web.h"
 #include "ui/desktop/saver.h"
+#include "core/interrupts/usb.h"
+#ifdef NATIVE_MULTIBOOT
+#define usb_log mb_log
+#endif
 #include "drivers/usb/xhci.h"
 #include "drivers/audio/router.h"
 #include "drivers/bind.h"

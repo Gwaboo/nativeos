@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
-# The release always includes both desktops. EFI-only builds are for development.
+# The release includes i686, x86-64 and Pi 4. EFI-only builds are for development.
 profile=()
 console=()
 case "$#:${1:-}" in
@@ -42,6 +42,7 @@ platform=("${profile[@]}" -I. -I"$D" -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -
           -fno-stack-check -maccumulate-outgoing-args -fdata-sections)
 libs=("${driver_objects[@]}" "$D/runtime.o" "$D/stack.o" "$D/speed.o" "$D/worker.o" "$D/simd.o" "$D/irq.o" "$CARGO_TARGET_DIR/release/liblabconsole.a" "$D/https.o" "$D/libbearssl.a")
 if (($#==0)); then
+    BUILD_DIR="$D" bash boot/pi/build.sh
     source boot/multiboot/build.sh
     BUILD_DIR="$D" bash media/pack.sh --pack-only
     exit 0

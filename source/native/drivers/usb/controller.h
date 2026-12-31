@@ -272,8 +272,7 @@ static int xstart(XHost *hc){
     xwr(hc->intr,8,1);xaddr(hc->intr,24,(UINTN)hc->events);
     fence();xaddr(hc->intr,16,(UINTN)erst);
     volatile UINT32 *iman=(volatile UINT32 *)hc->intr;
-    hc->mode=irq_prepare(d,VECTOR_USB,1,&hc->pin,&usb_irqs,iman,iman);
-    if(irq_arm(d,&hc->mode,1,&hc->pin)){
+    if(usb_irq_start(d,&hc->mode,&hc->pin,iman)){
         xwr(hc->intr,4,0); // one event can wake the idle CPU immediately
         xwr(hc->intr,0,3);
     }else if(hc->mode){hc->state=X_HALT_FAILED;return 0;}

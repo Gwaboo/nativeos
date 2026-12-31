@@ -12,7 +12,7 @@ static UsbInfo xhci_device(unsigned i){
         i-=hc->used;
     }
     if(!s||!s->port||s->retiring)return (UsbInfo){0};
-    UsbInfo u={.controller=s->host->dev-devices,.port=s->port,.route=s->route,.vid=s->vid,.pid=s->pid,.cls=s->cls,
+    UsbInfo u={.controller=s->host->controller,.port=s->port,.route=s->route,.vid=s->vid,.pid=s->pid,.cls=s->cls,
         .protocol=s->protocol,.ready=s->ready,.ejected=s->ejected,.capacity=s->capacity,
         .ports=s->ports,.speed=s->speed,.diag=s->diag};
     if(s->cls==USB_HID){

@@ -85,7 +85,7 @@ static uint32_t little32(const uint8_t *p){
 }
 int pi_volume(void){
     uint8_t b[512];
-    if(!sd_start()||!sector(0,0,b))return 0;
+    if(!hw.workspace||!sd_start()||!sector(0,0,b))return 0;
     if(memcmp(b+384,"NativeOS Pi v1",14)||b[510]!=85||b[511]!=170||
        b[450]!=12||b[466]!=12||little32(b+454)!=2048||little32(b+458)!=131072||
        little32(b+462+8)!=133120||little32(b+462+12)!=262144)return 0;

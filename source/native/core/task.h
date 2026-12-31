@@ -29,6 +29,11 @@ static void task_yield(IoRequest *r){
     life_leave(&saved);
     if(t==&desktop_job)desktop_reclaim();
 }
+static int task_park(IoRequest *r){
+    if(!executing)return IO_FAILED;
+    task_yield(r);
+    return r->result;
+}
 static int task_step(void *ctx,Engine *e){
     IoTask *t=ctx;
     IoRequest *r=t->wait;

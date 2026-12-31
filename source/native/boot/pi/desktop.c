@@ -15,9 +15,6 @@ void device_turn(void);
 #include "ui/desktop/desktop.h"
 #include "ui/adapters/framebuffer.h"
 #include "io.h"
-static CpuTopology topology;
-static const CpuTopology *hw_topology(void){return &topology;}
-static unsigned hw_load(unsigned i){return i?0:panel.trace[0][HISTORY-1];}
 static unsigned hw_pci_count(void){return pi_count;}
 static PciInfo hw_pci(unsigned i){
     if(i>=pi_count)return (PciInfo){0};
@@ -25,20 +22,16 @@ static PciInfo hw_pci(unsigned i){
     return (PciInfo){.address=i,.id=p->id,.cls=p->cls,.driver=p->driver,.irq=p->irq,
         .status=p->driver?DEVICE_DETECTED:DEVICE_UNBOUND};
 }
+#include "ui/adapters/foreground.h"
 #include "ui/adapters/usb.h"
 #include "ui/adapters/usb_inventory.h"
 static unsigned hw_usb_count(void){return xhci_count()+(pi_hid.role!=0);}
 static UsbInfo hw_usb(unsigned i){
-    if(!pi_hid.role||i){
-        UsbInfo u=xhci_device(i-(pi_hid.role!=0));
-        u.controller=pi_host.index;
-        return u;
-    }
+    if(!pi_hid.role||i)return xhci_device(i-(pi_hid.role!=0));
     return (UsbInfo){.controller=pi_controller,.port=1,.vid=pi_hid.vendor,.pid=pi_hid.product,
         .cls=3,.protocol=pi_hid.role,.ready=1,.speed=pi_hid.speed,
         .interval_us=pi_hid.interval,.boot=pi_hid.role};
 }
-static int ui_keys(char *out){*out=0;return 0;}
 static int ui_diagnostic(unsigned code,unsigned char *buf,unsigned cap){
     (void)code;
     return copy_text((char *)buf,cap,model_name)-(char *)buf;
@@ -47,7 +40,6 @@ void pi_network(unsigned phase,uint32_t ip,unsigned mbps){
     if(panel.phase==phase&&panel.ip==ip&&panel.mbps==mbps)return;
     panel.phase=phase;panel.ip=ip;panel.mbps=mbps;desk.dirty=1;
 }
-static int ui_frequency(unsigned target){(void)target;return 0;}
 static void wifi_load(int start){(void)start;}
 static int ui_wifi_busy(void){return 0;}
 static void ui_wifi_stop(void){}
@@ -64,8 +56,7 @@ static const char *ui_power(int off){
     return pi_power(off);
 }
 static void ui_metrics(void){
-    extern char __stack[];
-    panel.ram[HISTORY-1]=((uintptr_t)__stack+4095)/4096+managed-available;
+    panel.ram[HISTORY-1]=ram_in_use();
     panel.ram_free=available;
     panel.temperature=pi_temperature();
     desk.up=ui_ms()/1000;
@@ -77,7 +68,7 @@ static void ui_metrics(void){
 static BootKeyboard keyboard;
 void pi_hid_changed(void){usb_revision++;}
 void pi_keys(const unsigned char report[8]){
-    keyboard_report(&keyboard,report,ui_ms(),1000);
+    keyboard_report(&keyboard,report,ticks(),hz);
 }
 void pi_pointer(int x,int y,int buttons,int wheel){
     panel.pointer=1;panel.buttons=buttons;
@@ -87,7 +78,6 @@ void pi_pointer(int x,int y,int buttons,int wheel){
 }
 void pi_key(unsigned key,unsigned mods){desktop_key(key,mods);}
 void device_turn(void){pi_events();}
-void directory_turn(void){device_turn();}
 static uint8_t ram[LIVE_SECTORS*512] __attribute__((aligned(4096)));
 static int persistent;
 int portable_live(void){return persistent?0:LIVE_DIRECT;}
@@ -96,11 +86,25 @@ unsigned workspace_sector_size(void){return 512;}
 int lab_blocks(int wr,uint32_t s,unsigned n,uint8_t *b){return persistent?pi_blocks(wr,s,n,b):live_blocks(wr,s,n,b);}
 int esp_blocks(int wr,uint32_t s,unsigned n,uint8_t *b){(void)wr;(void)s;(void)n;(void)b;return 0;}
 extern int ws_mount(void);
+static unsigned refresh;
+static void sample_due(NativeTimer *timer,uint64_t late){
+    uint64_t now=timer->due+late;
+    refresh=1;
+    timer_set(now,now+hz-late%hz,timer);
+}
+uint64_t pi_io_deadline(void){
+    if(wake||ui_pending())return 0;
+    uint64_t now=ticks();
+    uint64_t delay=foreground_delay(now,remaining(now,INT64_MAX,keyboard.due));
+    return delay?now+delay:0;
+}
 void pi_desktop(const PiBoard *board){
     screen=board->display;
     copy_text(model_name,sizeof model_name,"Raspberry Pi 4 Model B");
     copy_text(manufacturer,sizeof manufacturer,"Raspberry Pi");
     copy_text(hardware.processor,sizeof hardware.processor,"Arm Cortex-A72");
+    extern char __stack[];
+    boot_pages=((uintptr_t)__stack+4095)/4096;
     hardware.installed=board->ram;
     hardware.mapping="Direct";
     for(unsigned i=0;i<board->cores&&i<CPU_LIMIT;i++){
@@ -121,32 +125,20 @@ void pi_desktop(const PiBoard *board){
     pi_io_start();
     desktop_draw();
     pi_log(panel_valid?"Desktop ready\n":"Display unavailable\n");
-    uint64_t last=pi_ticks(),idle=0;
+    ready_ui=1;
+    static NativeTimer sample_timer={.fire=sample_due};
+    uint64_t last=ticks(),idle=0;
+    timer_set(last,last+hz,&sample_timer);
     for(;;){
-        uint64_t now=pi_ticks();
-        int sample=now/hz!=last/hz&&!desktop_job.run;
-        if(sample){
-            uint64_t span=now-last;
-            for(unsigned j=1;j<HISTORY;j++){
-                panel.trace[0][j-1]=panel.trace[0][j];
-                panel.ram[j-1]=panel.ram[j];
-            }
-            panel.trace[0][HISTORY-1]=idle<span?100-idle*100/span:0;
-            if(panel.points<HISTORY)panel.points++;
-            last=now;idle=0;
-            task_sample(now);
-            char minute=desk.time[4];
-            ui_metrics();
-            if(minute!=desk.time[4]||desktop_charts()||shown(APP_SETTINGS))desk.dirty=1;
-        }
-        device_turn();
+        wake=0;
+        foreground_events();
+        if(refresh&&!desktop_job.run)foreground_sample(&last,&idle);
+        foreground_io();
         pi_io_step();
-        keyboard_tick(&keyboard,ui_ms(),1000);
-        if(!xhost_count)desktop_tick();
-        else if(!desktop_job.run&&(sample||painting||desk.dirty||desk.head!=desk.tail||desk.requested)){
-            if(!task_start_pages(&desktop_job,&desktop_job,desktop_tick,32))stop("No desktop stack");
-            continue;
-        }
-        idle+=pi_wait(keyboard.due);
+        device_turn();
+        if(keyboard.due)keyboard_tick(&keyboard,ticks(),hz);
+        foreground_desktop(refresh);
+        refresh=0;
+        idle+=pi_wait();
     }
 }

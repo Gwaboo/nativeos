@@ -1,4 +1,4 @@
-# Limine owns every boot path. Linux runs only for Install and Debug.
+# Limine selects the PC payload. Pi firmware reads the same FAT partition.
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 iso="$tmp/iso"
@@ -9,6 +9,8 @@ if [[ -f "$wall" && $(stat -c %s "$wall") != 8294400 ]]; then
     exit 1
 fi
 cp boot/multiboot/README.md "$iso/README.TXT"
+mkdir "$iso/pi4"
+cp boot/pi/{README.md,media.sh,pi4.py} "$iso/pi4/"
 cp media/README.md "$iso/UEFI-GUIDE.TXT"
 cp media/updates.md "$iso/updates.md"
 mkdir "$iso/partition"
@@ -50,9 +52,11 @@ if [[ -n ${NATIVE_UPDATE_MANIFEST:-} ]]; then
     python3 -B media/update.py verify "$out" "$NATIVE_UPDATE_MANIFEST"
     cp "$NATIVE_UPDATE_MANIFEST" "$system/boot/Update.sig"
 fi
-# The El Torito ESP needs only the two architecture-specific Limine loaders.
+# A single FAT16 partition serves El Torito, USB UEFI and raw Pi 4 media.
 mkfs.fat -C --invariant -F16 -s 2 "$iso/esp.img" 5120 >/dev/null
 mcopy -si "$iso/esp.img" "$iso/EFI" ::/
+source boot/pi/bootfs.sh
+pi_bootfs "$iso/esp.img" "$out/pi" ram
 bash media/debug/build.sh "$iso" "$system" "$loader"
 host_entry(){
     cat >>"$conf" <<EOF

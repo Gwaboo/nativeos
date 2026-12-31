@@ -176,7 +176,7 @@ static void startup(void){
     xhost_count=0;xhosts=NULL;
     devices[0].class_rev=devices[2].class_rev=0x0c033000;
     device_count=3;
-    usb_online();
+    usb_online(devices,device_count,0);
     assert(xhost_count==2&&usb_starting==2&&!usb_idle()&&io_work==&xhosts->task.work);
     for(unsigned i=0;i<2;i++){
         XHost *c=xhosts+i;

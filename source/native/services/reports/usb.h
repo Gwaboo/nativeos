@@ -83,7 +83,7 @@ static void usb_host_report(Report *r,Device *d){
     }
 }
 static void usb_report(Report *r,int start){
-    if(start)usb_online();
+    if(start)usb_online(devices,device_count,0);
     SAY("USB IRQs ");DEC(usb_irqs);ENDL();
     unsigned count=0;
     for(unsigned i=0;i<device_count;i++)if((devices[i].class_rev>>8)==0x0c0330){

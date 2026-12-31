@@ -1,10 +1,6 @@
 // BCM2711 GENET v5. Ring 16 receives unclassified packets. No priority queues.
 // The SCB maps low RAM directly. DMA owns whole cache lines until completion.
-typedef uint8_t UINT8;
-typedef uint16_t UINT16;
-typedef uint32_t UINT32;
-typedef uint64_t UINT64;
-typedef size_t UINTN;
+#include "platform/types.h"
 #include "network/wire.h"
 enum { RX=0x2000,TX=0x4000,RING=0x1000,CFG=0x1040,COUNT=32,FRAME=2048,
        STATUS=64,PAD=2,UP=16,DOWN=32,RECEIVED=1<<13,MDIO=1<<23,

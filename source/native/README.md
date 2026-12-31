@@ -2,7 +2,15 @@
 
 [NativeOS.iso](boot/multiboot/README.md) uses Limine on BIOS and UEFI. Its [Multiboot2 entry](boot/multiboot/entry.S) starts the [i686 desktop](boot/multiboot/live32.c) or the [x86-64 desktop](boot/multiboot/live64.h). Both use the same [installed volume binding](boot/multiboot/storage.h). The [media builder](media/debug/build.sh) packages both Linux hosts.
 
-Both CPU targets compile the same [storage, USB, audio and network drivers](boot/multiboot/README.md#shared-drivers). The [build script](drivers/build.sh) keeps their object files separate. The [driver engine](drivers/bind.h) probes devices, connects drivers and reports ownership to [Device Manager](ui/adapters/hardware.h).
+Both PC targets compile the same [storage, USB, audio and network drivers](boot/multiboot/README.md#shared-drivers). The [build script](drivers/build.sh) keeps their object files separate. The [driver engine](drivers/bind.h) probes devices, connects drivers and reports ownership to [Device Manager](ui/adapters/hardware.h).
+
+[Pi 4](boot/pi/README.md) boots ARM64 from the same FAT partition as the PC UEFI loaders. It shares the desktop, timer queue, I/O tasks, xHCI and USB device binding with the PC builds. The [single-core desktop adapter](ui/adapters/foreground.h) serves Pi 4 and i686. ARM64 uses its own board discovery and interrupt controller.
+
+## Adding a built-in driver
+
+For a USB device on xHCI, implement its interface once in [drivers/usb](drivers/usb). Parse descriptors in [config.h](drivers/usb/config.h), bind the selected interface in [driver_bind_usb](drivers/usb/bind.h) and handle removal in the shared xHCI path. Use the existing I/O tasks for waits. Test descriptor handling and detach under [tests/usb](tests/usb), then boot each applicable target. No CPU-specific USB registration is needed.
+
+For a new controller, separate device logic from bus discovery, interrupt routing and DMA mapping. A PC discovers PCI functions. Pi 4 also has devices described by its firmware tree. See the [PCI device record](platform/pci_device.h), [PC interrupt routing](core/interrupts/usb.h) and [Pi bridge](boot/pi/io.h). A shared source file builds separately for each CPU. An x64 loadable package cannot run on ARM64 or i686.
 
 ## Installation and Debug
 

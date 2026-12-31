@@ -6,7 +6,7 @@ static void drivers_probe(void){
 }
 static void drivers_attach(void){
     ether_bind();
-    usb_online();
+    usb_online(devices,device_count,0);
 }
 static void drivers_quiesce(void){
     radio_stop();

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Repack a complete build, preserving both desktop payloads used for offline updates.
+# Repack all targets. PC offline updates still use the two x86 payloads.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $# != 1 || $1 != --pack-only ]]; then
@@ -23,6 +23,7 @@ cmp packages/seed/native.cat ../../docs/catalog/native.cat
 for cpu in ia-32 x86-64; do
     test -s "$out/native-$cpu.elf" || { echo "Missing $cpu desktop. Run bash build.sh first." >&2; exit 1; }
 done
+test -s "$out/pi/kernel8.img" || { echo "Missing Pi 4 desktop. Run bash build.sh first." >&2; exit 1; }
 source media/universal.sh
 fsck.fat -n "$iso/esp.img"
 cp "$tmp/NativeOS.iso" "$out/NativeOS.iso"

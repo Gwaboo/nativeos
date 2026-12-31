@@ -43,7 +43,7 @@ struct XHost {
     Device *dev;
     IntxSource pin;
     volatile UINT8 *cap,*op,*db,*intr;
-    unsigned ports,slots,stride,head,cycle,state,used,code;
+    unsigned controller,ports,slots,stride,head,cycle,state,used,code;
     unsigned mode,changes,attached,removed,quarantined,last_port,last_connected;
     UINT64 seen,due;
     RootPort *root;
@@ -334,13 +334,11 @@ static __attribute__((cold)) void xprobe(XSlot *s){
     s->storage_probe=0;
     s->ready=ok;
     usb_revision++;
-#ifdef NATIVE_PI
-    if(ok&&s->cls==USB_HID)pi_log(s->protocol&HID_KEYS?"xHCI keyboard ready\n":"xHCI mouse ready\n");
-#elif defined(NATIVE_MULTIBOOT)
-    if(ok&&s->cls==USB_AUDIO)mb_log("USB audio ready\n");
+#ifdef usb_log
+    if(ok&&s->cls==USB_AUDIO)usb_log("USB audio ready\n");
     if(ok&&s->cls==USB_HID){
-        if(s->protocol&HID_KEYS)mb_log("USB keyboard ready\n");
-        if(s->protocol&HID_POINTER)mb_log("USB mouse ready\n");
+        if(s->protocol&HID_KEYS)usb_log("USB keyboard ready\n");
+        if(s->protocol&HID_POINTER)usb_log("USB mouse ready\n");
     }
 #endif
     if(ok)xmount(s);
@@ -546,7 +544,7 @@ static void usb_service(void){
 }
 static void xhalt(XHost *hc){
     xwr(hc->op,0,0);
-    if(!irq_stop(hc->dev,&hc->mode,&hc->pin))hc->state=X_HALT_FAILED;
+    if(!usb_irq_stop(hc->dev,&hc->mode,&hc->pin))hc->state=X_HALT_FAILED;
 }
 // The startup task alone touches a controller until its DMA rings and
 // vector are live and the first command completes. Other hosts can run

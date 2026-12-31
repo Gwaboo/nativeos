@@ -7,7 +7,7 @@ typedef struct {
     int32_t slope,offset;
     uint32_t uart_irq,sd_irq,usb_irq,genet_irq,phy;
     uint8_t mac[6];
-    unsigned cores;
+    unsigned cores,workspace;
     uint64_t ram;
 } PiDevices;
 static uint64_t cells(const fdt32_t *p,int n){
@@ -47,6 +47,24 @@ static int pi_discover(const void *dt,PiDevices *d){
     if(!dt||fdt_check_header(dt))return 0;
     if(fdt_node_check_compatible(dt,0,"raspberrypi,4-model-b")||
        fdt_node_check_compatible(dt,0,"brcm,bcm2711"))return 0;
+    // A Live boot must never claim a persistent card left in the SD slot.
+    int chosen=fdt_path_offset(dt,"/chosen"),length;
+    const char *cmd=chosen<0?NULL:fdt_getprop(dt,chosen,"bootargs",&length);
+    const char key[]="native.workspace=";
+    d->workspace=0;
+    while(cmd&&length>1){
+        int n=0;
+        while(n<length&&cmd[n]&&cmd[n]!=' ')n++;
+        if(n>=length)break;
+        if(n>=sizeof key-1&&!memcmp(cmd,key,sizeof key-1)){
+            if(d->workspace||n!=sizeof key+1||memcmp(cmd+sizeof key-1,"sd",2)){
+                d->workspace=0;break;
+            }
+            d->workspace=1;
+        }
+        if(!cmd[n])break;
+        cmd+=n+1;length-=n+1;
+    }
     int g=fdt_node_offset_by_compatible(dt,-1,"arm,gic-400");
     int u=fdt_node_offset_by_compatible(dt,-1,"arm,pl011");
     int sd=fdt_path_offset(dt,"mmc0");

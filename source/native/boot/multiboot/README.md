@@ -1,4 +1,8 @@
-# NativeOS.iso for BIOS and UEFI
+# NativeOS.iso
+
+**Raspberry Pi 4 Model B** uses the ARM64 Live payload on the same image. See [Pi 4 instructions](../pi/README.md) or /pi4/README.md on the ISO. Physical boot is experimental.
+
+## BIOS and UEFI
 
 One Limine menu supports BIOS, IA32 UEFI and x64 UEFI. Use the arrow keys
 and Enter. **NativeOS Live** starts after five seconds. A 64-bit CPU runs

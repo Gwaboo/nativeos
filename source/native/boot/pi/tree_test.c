@@ -15,6 +15,20 @@ int main(int argc,char **argv){
     assert(d.sd==0xfe340000&&d.sd_irq==158);
     assert(d.gic==0xff841000&&d.cpu==d.gic+4096);
     assert(d.mbox==0xfe00b880&&d.pm==0xfe100000);
+    assert(!d.workspace);
+    assert(!fdt_open_into(blob,blob,sizeof blob));
+    int node=fdt_path_offset(blob,"/chosen");
+    if(node<0)node=fdt_add_subnode(blob,0,"chosen");
+    assert(node>=0);
+    const char *args[]={"console=tty native.workspace=sd quiet","native.workspace=ram",
+        "native.workspace=sdx","other=native.workspace=sd","native.workspace=sd native.workspace=ram",
+        "native.workspace=ram native.workspace=sd","native.workspace=sd native.workspace=sd",""};
+    for(unsigned i=0;i<sizeof args/sizeof *args;i++){
+        assert(!fdt_setprop_string(blob,node,"bootargs",args[i]));
+        d=(PiDevices){0};
+        assert(pi_discover(blob,&d)&&d.workspace==(i==0));
+    }
+    puts("PASS explicit SD opt-in and ambiguous workspace options");
     assert(!pi_discover(NULL,&d));
     puts("PASS Pi 4 device tree, bus ranges, PHY and IRQs");
 }

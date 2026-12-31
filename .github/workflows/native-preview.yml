@@ -18,7 +18,7 @@ jobs:
       - name: Install build and virtual machine tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld llvm make ca-certificates gnu-efi gcc-multilib libc6-dev-i386 python3-pil binutils file python3-cryptography xorriso dosfstools mtools gdisk fdisk e2fsprogs ntfs-3g qemu-system-x86 ovmf curl cpio kmod rsync zstd
+          sudo apt-get install -y clang lld llvm make ca-certificates gnu-efi gcc-multilib libc6-dev-i386 libc6-dev-arm64-cross libfdt-dev device-tree-compiler python3-pil binutils file python3-cryptography xorriso dosfstools mtools gdisk fdisk e2fsprogs ntfs-3g qemu-system-x86 ovmf curl cpio kmod rsync zstd
       - name: Check the desktop, app ABI, Store and production media
         working-directory: source/native
         run: |
@@ -35,6 +35,7 @@ jobs:
           sudo bash media/debug/deps.sh "$NATIVE_DEBUG_ROOT"
           export NATIVE_DEBUG32_ROOT="$RUNNER_TEMP/alpine-x86"
           sudo bash media/debug/deps.sh "$NATIVE_DEBUG32_ROOT" x86
+          bash boot/pi/deps.sh
           bash build.sh
           python3 -B -m unittest discover -s media/partition -p test_slots.py
           bash media/check-boot.sh
@@ -75,4 +76,4 @@ jobs:
           gh release create "$tag" NativeOS.iso native.cat SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease \
             --title "NativeOS $tag" \
-            --notes "One unsigned x86 development image for BIOS, IA32 UEFI and x64 UEFI. Try NativeOS Live in a disposable VM. Review the installer and catalogue trust requirements in GUIDE.md before using hardware."
+            --notes "One unsigned development image for BIOS, IA32 UEFI, x64 UEFI and experimental Pi 4 Live. Try NativeOS Live in a disposable VM. Review the installer and catalogue trust requirements in GUIDE.md before using hardware."

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=build/pi
+out=${BUILD_DIR:-build}/pi
 mkdir -p "$out"
 fdt=${DTC_DIR:-$HOME/.cache/nativeos/pi-tools/dtc-1.7.2}/libfdt
 headers=${ARM_HEADERS:-/usr/aarch64-linux-gnu/include}

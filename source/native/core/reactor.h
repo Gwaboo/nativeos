@@ -6,10 +6,7 @@ static UINT64 suspended_io;
 #endif
 
 static int suspend_owner(IoRequest *r){
-    if(executing){
-        task_yield(r);
-        return r->result;
-    }
+    if(executing)return task_park(r);
     if(pending_io)stop("Recursive device request");
     pending_io=r;
 #ifdef NATIVE_VM_TEST

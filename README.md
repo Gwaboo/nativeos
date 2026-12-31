@@ -1,6 +1,6 @@
 # NativeOS
 
-NativeOS is a bare-metal desktop for **32-bit and 64-bit x86 PCs**. It boots through BIOS or UEFI. After the bootloader hands over control, NativeOS runs its own drivers, event loop and window system directly on the hardware.
+NativeOS is a bare-metal desktop for **32-bit and 64-bit x86 PCs** with experimental **Raspberry Pi 4** support. PCs boot through BIOS or UEFI. After the bootloader hands over control, NativeOS runs its own drivers, event loop and window system directly on the hardware.
 
 [Desktop tour](https://terrafirma2026.github.io/nativeos/#desktop) · [Installation guide](https://terrafirma2026.github.io/nativeos/install.html) · [Source map](source/native/README.md) · [Experimental Pi 4 port](source/native/boot/pi/) · [Roadmap](source/native/design/README.md#stage-checklist)
 
@@ -10,9 +10,13 @@ NativeOS is a bare-metal desktop for **32-bit and 64-bit x86 PCs**. It boots thr
 
 ## Boot NativeOS
 
-[Build NativeOS.iso](GUIDE.md#build-nativeosiso) once for BIOS, 32-bit UEFI and 64-bit UEFI. The bootloader selects the desktop for your CPU. Even a PC with 32-bit UEFI can run the 64-bit desktop.
+[Build NativeOS.iso](GUIDE.md#build-nativeosiso) once for PCs and Pi 4 Model B.
 
-**NativeOS Live** starts after five seconds. Use the arrow keys and Enter to choose another mode. UEFI needs Secure Boot off. [Try it in QEMU](GUIDE.md#try-the-desktop-in-qemu) without changing your firmware settings.
+**Pi 4** starts ARM64 Live from the same image. The [Pi 4 guide](source/native/boot/pi/) covers the QEMU launcher and persistent card builder included on the ISO. Physical boot still needs a board test.
+
+**On PCs** the bootloader selects the desktop for your CPU. Even a PC with 32-bit UEFI can run the 64-bit desktop.
+
+The PC menu starts **NativeOS Live** after five seconds. Use the arrow keys and Enter to choose another mode. UEFI needs Secure Boot off. [Try it in QEMU](GUIDE.md#try-the-desktop-in-qemu) without changing your firmware settings.
 
 **Live** keeps the workspace in 32 MiB of RAM. Files disappear at shutdown. Install to NVMe or direct SATA AHCI to keep them across boots. Choose **Debug** to try the matching 32-bit or 64-bit desktop in a virtual machine. Only Debug and Install load Linux from the ISO.
 
@@ -22,8 +26,8 @@ Back up your files and recovery keys before changing partitions.
 
 ## Desktop
 
-Press the **Windows key** for Start, **F8** for Computer, **F7** for Notepad or **Ctrl+Shift+Esc** for Task Manager. Both builds support PS/2 and xHCI USB keyboards and mice.
+Press the **Windows key** for Start, **F8** for Computer, **F7** for Notepad or **Ctrl+Shift+Esc** for Task Manager. Both PC builds support PS/2 and xHCI USB keyboards and mice.
 
-The **i686** desktop runs on one core. Both builds share USB storage, audio and network drivers. SSH, SFTP, TinyCC and loadable x64 drivers require x86-64. See the [hardware requirements](source/native/boot/multiboot/README.md#hardware-and-input) before installing.
+The **i686** desktop runs on one core. Both PC builds share USB storage, audio and network drivers. SSH, SFTP, TinyCC and loadable x64 drivers require x86-64. See the [hardware requirements](source/native/boot/multiboot/README.md#hardware-and-input) before installing.
 
 On **x86-64**, you can [write and run C in Notepad](source/native/dev/README.md#a-window-in-c) and [assign jobs to worker cores](source/native/core/ENGINE.md).

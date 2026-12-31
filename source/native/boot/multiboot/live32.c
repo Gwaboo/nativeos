@@ -10,18 +10,12 @@
 #include "drivers/wifi/networks.h"
 #include "drivers/usb/keys.h"
 #include "filesystem/ram.h"
-typedef uint8_t UINT8;
-typedef uint16_t UINT16;
-typedef uint32_t UINT32;
-typedef uint64_t UINT64;
-typedef uintptr_t UINTN;
-typedef int64_t INT64;
+#include "platform/types.h"
 #include "network/wire.h"
 #include "platform/pci_scan.h"
 
 static Panel panel;
 static Canvas canvas;
-static CpuTopology topology;
 static void admit_ram(uint64_t address,uint64_t pages){
     if(!pages_add(address,pages))mb_fail("Bad RAM map");
 }
@@ -40,15 +34,13 @@ void device_turn(void);
 #include "pc32.h"
 #include "io32.h"
 #include "platform/power.h"
+#include "ui/adapters/foreground.h"
 #include "ui/adapters/usb.h"
-void *native_pages(unsigned n){return (void*)(UINTN)pages_get(n,0);}
-void native_release(void *p){pages_put((UINTN)p);}
 #include "drivers/nvme/storage.h"
 #include "drivers/nvme/nv_irq.h"
 #include "storage.h"
 static unsigned long long ui_ms(void){return (ticks()-epoch)/(hz/1000);}
 void device_turn(void){ps_service();}
-void directory_turn(void){device_turn();}
 static void arm(unsigned count){
     out8(0x43,0x30);
     out8(0x40,count);out8(0x40,count>>8);
@@ -74,13 +66,9 @@ static void start_clock(void){
 }
 #include "drivers/bind.h"
 #include "ui/adapters/hardware.h"
-static const CpuTopology *hw_topology(void){return &topology;}
-static unsigned hw_load(unsigned i){return i?0:panel.trace[0][HISTORY-1];}
 #include "ui/adapters/framebuffer.h"
-static int ui_frequency(unsigned target){(void)target;return 0;}
 static void save_sound(void){ /* i686 preferences last for this session. */ }
 #include "ui/adapters/wifi.h"
-static int ui_keys(char *out){*out=0;return 0;}
 static int ui_diagnostic(unsigned code,unsigned char *out,unsigned cap){
     (void)code;
     char *start=(char *)out;
@@ -124,10 +112,6 @@ static void start_link(void){
         if(net.starting&&tick_before(now,due))io_delay(due-now);
     }
 }
-static unsigned ready_ui;
-static int ui_pending(void){
-    return ready_ui&&!desktop_job.run&&(desk.head!=desk.tail||desk.dirty||painting||desk.requested);
-}
 static void open_desktop(void){
     storage_start();
     if(!lab_enabled)mb_fail("Workspace unavailable");
@@ -170,40 +154,19 @@ void multiboot_main(uint8_t *mb){
         unsigned sample=refresh;
         refresh=0;
         __asm__ volatile("sti":::"memory");
-        if(sample&&ready_ui&&!desktop_job.run){
-            uint64_t now=ticks(),elapsed=now-last;
-            unsigned load=elapsed>idle?100-(idle*100/elapsed):0;
-            last=now;idle=0;
-            for(unsigned j=1;j<HISTORY;j++){
-                panel.trace[0][j-1]=panel.trace[0][j];
-                panel.ram[j-1]=panel.ram[j];
-            }
-            panel.trace[0][HISTORY-1]=load;
-            if(panel.points<HISTORY)panel.points++;
-            char previous=desk.time[4];
-            ui_metrics();
-            int charts=desktop_charts();
-            if(charts)task_sample(now);
-            if(charts||desk.time[4]!=previous||shown(APP_SETTINGS))desk.dirty=1;
-        }
-        if(sample)mouse_rates(ticks());
-        if(timers.head)timer_dispatch(ticks());
-        usb_service();
+        if(sample&&ready_ui&&!desktop_job.run)foreground_sample(&last,&idle);
+        foreground_events();
         audio_service();
         if(wifi.scanning||radio_cancel)radio_turn(ticks(),1);
-        if(io_work){
-            Engine turn={ticks(),INT64_MAX};
-            io_advance(&turn);
-        }
+        foreground_io();
         int online=ready_ui&&nic_key&&!phy_job.run;
         uint64_t due=online?wired_step(&net):0;
         device_turn();
-        if(ui_pending()||(sample&&ready_ui&&!desktop_job.run))
-            task_start(&desktop_job,&desktop_job,desktop_tick);
+        foreground_desktop(sample);
         __asm__ volatile("cli":::"memory");
         if(refresh||ps_head!=ps_tail||ui_pending())continue;
         uint64_t start=ticks();
-        uint64_t delay=audio_delay(start,usb_window(start,io_window(start,timer_delay(start,INT64_MAX)),0));
+        uint64_t delay=audio_delay(start,foreground_delay(start,INT64_MAX));
         delay=radio_window(start,delay);
         if(due)delay=remaining(start,delay,due);
         if(online)delay=ether_delay(start,delay);

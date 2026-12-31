@@ -1,9 +1,10 @@
 """Exercise the shared desktop through a real ARM64 guest and its UART."""
-import json, os, shutil, socket, subprocess, tempfile, threading, time
+import json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
+from pi4 import guest, otg
 from PIL import Image, ImageChops
 
-out=Path("build/pi").resolve()
+out=Path(os.getenv("BUILD_DIR","build")).resolve()/"pi"
 def run(tmp, card, expect, hid=None, extended=False):
     log=Path(tmp)/"serial.log"
     log.write_text("")
@@ -17,10 +18,9 @@ def run(tmp, card, expect, hid=None, extended=False):
               "-device","usb-kbd,id=k,bus=x.0","-device","usb-mouse,id=m,bus=x.0",
               "-device","usb-storage,drive=stick,bus=x.0"]
     elif hid:opt+=["-device",f"usb-{hid},bus=usb-bus.0,port=1,id=hid"]
-    with subprocess.Popen(["qemu-system-aarch64","-M","raspi4b","-kernel",Path(tmp)/"kernel8.img",
-        "-dtb",Path(tmp)/"qemu.dtb",*opt,"-display","none","-chardev",f"socket,id=uart,path={tmp}/uart,server=on,wait=on,logfile={log}",
+    with subprocess.Popen([*cmd,*opt,"-display","none","-chardev",f"socket,id=uart,path={tmp}/uart,server=on,wait=on,logfile={log}",
         "-serial","chardev:uart",
-        "-qmp","stdio","-no-reboot"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as vm:
+        "-qmp","stdio"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as vm:
         try:
             uart=socket.socket(socket.AF_UNIX)
             def q(cmd, **args):
@@ -77,12 +77,12 @@ def run(tmp, card, expect, hid=None, extended=False):
                 wait_for("xHCI online")
                 wait_for("USB storage mounted")
                 print("PASS read-only xHCI FAT volume mounted")
-                wait_for("xHCI mouse ready")
-                wait_for("xHCI keyboard ready")
+                wait_for("USB mouse ready")
+                wait_for("USB keyboard ready")
                 q("device_del",id="k")
                 time.sleep(.4)
                 q("device_add",driver="usb-kbd",id="replacement",bus="x.0")
-                wait_for("xHCI keyboard ready",2)
+                wait_for("USB keyboard ready",2)
                 print("PASS xHCI keyboard unplug and reattach")
             elif hid:
                 prompt="USB keyboard ready" if hid=="kbd" else "USB mouse ready"
@@ -121,16 +121,26 @@ def run(tmp, card, expect, hid=None, extended=False):
                 vm.wait()
             uart.close()
 with tempfile.TemporaryDirectory() as tmp:
-    tree=Path(tmp)/"qemu.dtb"
-    boot=f"{out / 'NativeOS-Pi4.img'}@@{1<<20}"
-    subprocess.run(["mcopy","-i",boot,"::bcm2711-rpi-4-b.dtb",tree],check=True)
-    subprocess.run(["mcopy","-i",boot,"::kernel8.img",Path(tmp)/"kernel8.img"],check=True)
-    # The emulator wires its card to the original SDHCI, not EMMC2.
-    subprocess.run(["fdtput","-t","s",tree,"/aliases","mmc0","/soc/mmc@7e300000"],check=True)
+    # Boot from the actual FAT partition in either product. Firmware is
+    # outside the emulator, so pass its command line and DT explicitly.
+    live=len(sys.argv)>1
+    source=Path(sys.argv[1]).resolve() if live else out/"NativeOS-Pi4.img"
+    cmd=guest(source,tmp,live)
+    extended=os.getenv("PI_TEST_EXTENDED")=="1"
+    if live:
+        # Attach the ISO as a power-of-two SD image on a disposable copy.
+        disk=Path(tmp)/"live.img"
+        shutil.copyfile(source,disk)
+        with disk.open("r+b") as f:f.truncate(1<<(source.stat().st_size-1).bit_length())
+        if not extended:
+            otg(tmp)
+        run(tmp,disk,"RAM workspace ready","kbd",extended)
+        print("PASS Pi 4 Live from hybrid ISO")
+        sys.exit(0)
     run(tmp,None,"RAM workspace ready")
     card=Path(tmp)/"card.img"
     shutil.copyfile(out/"NativeOS-Pi4.img",card)
-    subprocess.run(["fdtput","-t","s",tree,"/soc/usb@7e980000","status","okay"],check=True)
+    otg(tmp)
     run(tmp,None,"RAM workspace ready","mouse")
     # A plausible FAT32 layout without our marker must stay untouched.
     with card.open("r+b") as f:
@@ -142,7 +152,6 @@ with tempfile.TemporaryDirectory() as tmp:
     assert b"Documents" not in directory and b"Untitled" not in directory
     print("PASS unrecognised card stayed unmounted")
     shutil.copyfile(out/"NativeOS-Pi4.img",card)
-    extended=os.getenv("PI_TEST_EXTENDED")=="1"
     if extended:run(tmp,None,"RAM workspace ready","kbd")
     run(tmp,card,"SD workspace ready","kbd",extended)
     text=subprocess.check_output(["mtype","-i",disk,"::workspace/Documents/Untitled.txt"])

@@ -31,7 +31,8 @@ static void pi_host_map(const void *dt,int node,uintptr_t rc,unsigned slot){
     if((read32(cfg+16)&~15u)!=bus)return;
     PiDevice *d=pi_device+slot;
     d->irq=irq;
-    pi_host=(PiHost){cfg,cpu,d->base,d->id,bytes,irq,slot};
+    pi_host=(PiHost){cfg,cpu,irq,slot,
+        {.key=d->base,.id=d->id,.class_rev=read32(cfg+8),.bar={bus},.length={bytes}}};
 }
 static void pi_pcie(const void *dt,int node,uintptr_t rc){
     if(!rc)return;

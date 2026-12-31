@@ -14,7 +14,7 @@ static int driver_bind_usb(XSlot *s,const UsbConfig *config,unsigned cfg){
     }
 }
 
-static __attribute__((cold)) void usb_online(void){
+static __attribute__((cold)) void usb_online(Device *devices,unsigned device_count,unsigned first){
     if(xhosts||usb_closing)return;
     unsigned n=0;
     for(unsigned i=0;i<device_count;i++)if((devices[i].class_rev>>8)==0x0c0330)n++;
@@ -25,7 +25,7 @@ static __attribute__((cold)) void usb_online(void){
         Device *d=devices+i;
         if((d->class_rev>>8)!=0x0c0330)continue;
         XHost *hc=xhosts+xhost_count++;
-        hc->dev=d;hc->state=1;
+        hc->dev=d;hc->controller=first+i;hc->state=1;
     }
     usb_starting=n;
     // io_submit prepends tasks. Queue in reverse PCI order for cold boot.

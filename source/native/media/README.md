@@ -1,5 +1,7 @@
 # Install NativeOS
 
+The [Pi 4 port](../boot/pi/README.md) shares this image. Its Live desktop starts directly. The pi4 directory on the ISO includes a host-side card builder and VM launcher.
+
 BIOS, IA32 UEFI and x64 UEFI use one [Limine boot layout](../boot/multiboot/README.md)
 and the same partition planner.
 
