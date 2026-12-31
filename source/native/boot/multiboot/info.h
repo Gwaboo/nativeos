@@ -94,7 +94,12 @@ static void mb_parse(const uint8_t *mb){
         if(type==8&&n>=38&&p[29]==1&&p[28]==32&&p[33]==8&&p[34]==8&&p[35]==8&&p[37]==8&&
            ((p[32]==16&&!p[36])||(!p[32]&&p[36]==16))){
             uint64_t addr=mb64(p+8),bytes=(uint64_t)mb32(p+16)*mb32(p+24);
-            if(!addr||addr>UINT32_MAX||bytes>0x100000000ULL-addr||((addr|mb32(p+16))&3))continue;
+#ifdef __x86_64__
+            const uint64_t limit=1ULL<<47;
+#else
+            const uint64_t limit=1ULL<<32;
+#endif
+            if(!addr||addr>=limit||bytes>limit-addr||((addr|mb32(p+16))&3))continue;
             Display fb={(void*)(uintptr_t)addr,mb32(p+20),mb32(p+24),mb32(p+16)/4,!p[32]};
             if(display_geometry(fb.width,fb.height,fb.pitch,bytes))screen=fb;
         }

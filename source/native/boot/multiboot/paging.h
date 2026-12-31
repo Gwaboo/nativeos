@@ -4,7 +4,7 @@
 extern uint64_t tables[];
 static uint64_t *mb_child(uint64_t *entry){
     if(!*entry){
-        uint64_t page=pages_get(1,1);
+        uint64_t page=pages_get(1,0);
         if(!page)return NULL;
         zero((UINT8 *)(UINTN)page,4096);
         *entry=page|3;
