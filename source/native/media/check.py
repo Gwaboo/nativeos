@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Boot the production ISO as CD and USB. Use only throwaway QEMU files."""
 import argparse
+import hashlib
+import json
 import os
 import pathlib
 import shutil
 import subprocess
 import tempfile
 import time
-
-from guest import Guest as MediaGuest, MiB, digest
 
 parser = argparse.ArgumentParser()
 parser.add_argument("image", type=pathlib.Path)
@@ -19,15 +19,110 @@ iso = args.image.resolve(strict=True)
 assert iso.is_file() and iso.suffix.lower() == ".iso"
 if args.screens:
     args.screens.mkdir(parents=True, exist_ok=True)
-
+ovmf = os.environ.get("OVMF_CODE", "/usr/share/OVMF/OVMF_CODE_4M.fd")
+variables = os.environ.get("OVMF_VARS", "/usr/share/OVMF/OVMF_VARS_4M.fd")
+qdata = os.environ.get("QEMU_DATA", "/usr/share/qemu")
+MiB = 1024 * 1024
 def run(*parts):
     return subprocess.run(parts, check=True, stdout=subprocess.PIPE).stdout
 
-class Guest(MediaGuest):
-    def __init__(self, root, disk, medium, boot_media=iso, *, sata=False, reuse_vars=False):
-        super().__init__(root,disk,medium,boot_media,sata=sata,reuse_vars=reuse_vars,
-                         screens=args.screens,capture="png" if args.screens else "ppm")
+def digest(path, pos=0, limit=None):
+    h = hashlib.sha256()
+    with open(path,"rb") as f:
+        f.seek(pos)
+        while limit is None or limit > 0:
+            b = f.read(MiB if limit is None else min(MiB,limit))
+            if not b:
+                break
+            h.update(b)
+            if limit is not None:
+                limit -= len(b)
+    return h.digest()
 
+class Guest:
+    def __init__(self, root, disk, medium, boot_media=iso, *, sata=False, reuse_vars=False):
+        self.medium = medium
+        self.serial = root / (medium + ".log")
+        var = root / (medium + ".fd")
+        if not reuse_vars:
+            shutil.copyfile(variables,var)
+        else:
+            assert var.is_file()
+        self.screens = args.screens or root
+        cmd = ["qemu-system-x86_64","-L",qdata,"-machine","q35","-accel","tcg",
+               "-cpu","max","-smp","4","-rtc","base=2027-01-01T00:00:00","-m","512","-nic","none","-display","none",
+               "-no-reboot","-serial","file:"+str(self.serial),"-qmp","stdio",
+               "-drive",f"if=pflash,unit=0,format=raw,readonly=on,file={ovmf}",
+               "-drive",f"if=pflash,unit=1,format=raw,file={var}",
+               "-device","qemu-xhci,id=x,addr=5","-device","usb-kbd,bus=x.0,port=1",
+               "-device","usb-mouse,bus=x.0,port=2",
+               "-drive",f"if=none,format=raw,id=int,file={disk}",
+               "-device","nvme,drive=int,serial=NativeTest,addr=7,bootindex=2"]
+        if sata:
+            cmd[-1] = "ide-hd,bus=ide.0,drive=int,bootindex=2"
+        if os.environ.get("NATIVE_TEST_SECURE") == "1":
+            cmd[cmd.index("q35")] = "q35,smm=on"
+            cmd += ["-global","driver=cfi.pflash01,property=secure,value=on",
+                    "-global","ICH9-LPC.disable_s3=1"]
+        if medium == "usb":
+            cmd += ["-drive",f"if=none,id=media,format=raw,readonly=on,file={boot_media}",
+                    "-device","usb-storage,bus=x.0,port=3,drive=media,bootindex=1"]
+        elif medium != "installed":
+            cmd += ["-drive",f"if=none,media=cdrom,id=media,format=raw,readonly=on,file={boot_media}",
+                    "-device","ide-cd,bus=ide.1,drive=media,bootindex=1"]
+        self.q = subprocess.Popen(cmd, stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+        assert "QMP" in json.loads(self.q.stdout.readline())
+        self.call("qmp_capabilities")
+    def __enter__(self):
+        return self
+    def __exit__(self, exc, *ignored):
+        try:
+            if exc:
+                print(self.serial.read_text(errors="replace")[-1800:], flush=True)
+                if self.q.poll() is None:
+                    self.screen("failure-"+self.medium)
+        finally:
+            if self.q.poll() is None:
+                self.q.kill()
+            self.q.wait()
+    def call(self, verb, **kw):
+        self.q.stdin.write(json.dumps({"execute":verb,"arguments":kw})+"\n")
+        self.q.stdin.flush()
+        while True:
+            reply = json.loads(self.q.stdout.readline())
+            if "error" in reply:
+                raise RuntimeError(reply)
+            if "return" in reply:
+                return reply["return"]
+    def key(self,*keys):
+        for name in keys:
+            self.call("human-monitor-command",**{"command-line":"sendkey "+name+" 55"})
+            time.sleep(.22)
+    def expect(self,text,timeout=24):
+        end=time.monotonic()+timeout
+        while time.monotonic()<end and self.q.poll() is None:
+            if text in self.serial.read_text(errors="replace"):
+                return
+            time.sleep(.08)
+        raise AssertionError(text)
+    def screen(self,name):
+        path=self.screens/(name+".png")
+        self.call("screendump",filename=str(path),format="png")
+        return digest(path)
+    def select_install(self):
+        self.key("i")
+        self.expect("Select an empty")
+        self.key("1")
+        self.expect("Type INSTALL")
+    def desktop(self):
+        self.expect("handing off")
+        time.sleep(4)
+        a=self.screen(self.medium)
+        self.key("meta_l")
+        time.sleep(.6)
+        b=self.screen(self.medium+"-start")
+        assert a!=b, "Start menu unresponsive"
+        self.key("esc")
     def open_store(self):
         self.key("meta_l",*(["down"]*7),"ret")
         time.sleep(.35)
@@ -75,6 +170,11 @@ class Guest(MediaGuest):
             time.sleep(.45)
             self.screen("live-c-restarted")
             self.key("esc","ctrl-w","ret")
+    def shutdown(self):
+        self.key("meta_r","end","ret","right","ret")
+        assert self.q.wait(timeout=12)==0
+        messages=[json.loads(line) for line in self.q.stdout]
+        assert any(m.get("event")=="SHUTDOWN" and m["data"]["reason"]=="guest-shutdown" for m in messages)
     def quit(self):
         self.call("quit")
         assert self.q.wait(timeout=10)==0
