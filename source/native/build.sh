@@ -50,7 +50,7 @@ gcc "${native_flags[@]}" "${platform[@]}" -g -c "$name.c" -o "$D/$name.o"
 # Keep local names in the debug file and drop the unused export table.
 echo '{ local: *; };' > "$D/private.map"
 ld --version-script="$D/private.map" -nostdlib -znocombreloc -T "$L/elf_x86_64_efi.lds" -shared -Bsymbolic \
-  --gc-sections --no-undefined --wrap=memcpy "$L/crt0-efi-x86_64.o" "$D/$name.o" "${libs[@]}" -L"$L" -lefi -lgnuefi -o "$D/$name.so"
+  --gc-sections --no-undefined --wrap=memcpy "$L/crt0-efi-x86_64.o" "$D/$name.o" "${libs[@]}" -L"$L" -lefi -lgnuefi "$(gcc -print-libgcc-file-name)" -o "$D/$name.so"
 # Keep the full symbols in native.so for debugging, outside the boot image.
 objcopy --strip-all -j .text -j .sdata -j .data -j .dynamic -j .dynsym -j .rel -j .rela -j .reloc \
   -j .rodata -j .dynstr --output-target=efi-app-x86_64 "$D/$name.so" "$D/$name.efi"
