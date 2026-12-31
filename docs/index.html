@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#f8f8f6">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>NativeOS — A bare-metal desktop for x86-64 PCs</title>
-  <meta name="description" content="NativeOS is a lightweight desktop for x86-64 PCs with UEFI. Explore the built-in apps, see which devices have drivers and try the live ISO.">
+  <title>NativeOS — A bare-metal desktop for 32-bit and 64-bit PCs</title>
+  <meta name="description" content="Run NativeOS directly on x86 hardware. Choose a BIOS or UEFI boot path, explore the desktop and install to SATA or NVMe for persistent storage.">
   <link rel="canonical" href="https://terrafirma2026.github.io/nativeos/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="NativeOS — A bare-metal desktop for x86-64 PCs">
-  <meta property="og:description" content="A desktop that runs directly on PC hardware. Explore the apps, drivers and portable installer.">
+  <meta property="og:title" content="NativeOS — A bare-metal desktop for 32-bit and 64-bit PCs">
+  <meta property="og:description" content="Explore the NativeOS desktop and choose a Live or installed system for BIOS, 32-bit UEFI or 64-bit UEFI.">
   <meta property="og:url" content="https://terrafirma2026.github.io/nativeos/">
   <meta property="og:image" content="https://terrafirma2026.github.io/nativeos/assets/task-manager.webp">
   <meta property="og:image:alt" content="Task Manager showing open apps on the NativeOS desktop">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="assets/home.webp?v=26" as="image">
-  <link rel="stylesheet" href="style.css?v=26">
-  <script src="app.js?v=26" defer></script>
+  <link rel="preload" href="assets/home.webp?v=27" as="image">
+  <link rel="stylesheet" href="style.css?v=27">
+  <script src="app.js?v=27" defer></script>
 </head>
 <body id="overview">
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -57,18 +57,19 @@
     <section class="hero" aria-labelledby="headline">
       <div class="wrap hero-inner">
         <div class="intro">
-          <p class="eyebrow version">x86-64 PCs · UEFI</p>
+          <p class="eyebrow version">x86 · BIOS &amp; UEFI</p>
           <h1 id="headline">Your PC,<br>on bare metal<span>.</span></h1>
-          <p class="lead">NativeOS starts through UEFI, then takes control of the hardware. Write C in Notepad, browse drives and follow CPU activity in Task Manager, all without a host operating system.</p>
+          <p class="lead">Boot a 32-bit or 64-bit desktop straight from the ISO. NativeOS takes over the display, memory and devices, then runs your apps without a host operating system.</p>
           <div class="actions">
             <a class="button" href="#desktop">Explore the desktop <svg><use href="#arrow"/></svg></a>
             <button id="watch"><svg><use href="#play"/></svg>Watch boot</button>
           </div>
+          <a class="guide-link" href="install.html">Choose an ISO and install NativeOS <svg><use href="#out"/></svg></a>
         </div>
         <div class="product">
           <div class="foot" aria-hidden="true"></div><div class="neck" aria-hidden="true"></div>
           <button class="screen" aria-label="Enlarge the NativeOS desktop preview" data-preview="home">
-            <img src="assets/home.webp?v=26" width="1920" height="1080" fetchpriority="high" alt="NativeOS desktop with the Start menu open over the Alpine wallpaper">
+            <img src="assets/home.webp?v=27" width="1920" height="1080" fetchpriority="high" alt="NativeOS desktop with the Start menu open over the Alpine wallpaper">
             <span class="chin" aria-hidden="true"><i></i></span>
           </button>
         </div>
@@ -88,20 +89,20 @@
         </div>
         <div class="demo">
           <button class="snapshot" data-preview="computer" aria-label="Expand app preview">
-            <img src="assets/computer.webp?v=26" width="1920" height="1080" loading="lazy" alt="Computer showing the Live RAM workspace and a USB drive">
+            <img src="assets/computer.webp?v=27" width="1920" height="1080" loading="lazy" alt="Computer showing the Live RAM workspace and a USB drive">
             <span><svg><use href="#expand"/></svg></span>
           </button>
           <p id="app-description" aria-live="polite">Check free space and write access for each drive. In this Live session the workspace runs in RAM and a USB drive appears alongside it.</p>
         </div>
       </div>
-      <small>NativeOS Live in QEMU at 1920 &times; 1080 and 100% scale. <span>Use the function keys shown to launch each app.</span></small>
+      <small>NativeOS Live on x86-64 in QEMU at 1920 &times; 1080 and 100% scale. <span>Use the function keys shown to launch each app.</span></small>
     </section>
     <section id="why" class="wrap section why" aria-labelledby="why-title">
       <div>
         <p class="eyebrow">Bare metal</p>
         <h2 id="why-title">Why choose NativeOS?</h2>
         <p class="distinction">No host kernel. <span>No general-purpose scheduler.</span></p>
-        <p><a href="https://docs.kernel.org/scheduler/sched-design-CFS.html">Linux</a>, <a href="https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/always-preemptible-and-always-interruptible">Windows</a> and <a href="https://docs.oracle.com/cd/E36784_01/html/E36868/gen-51573.html">Unix</a> use a kernel to share CPU time. In NativeOS, core 0 runs the desktop and handles device events. You decide which cores run extra jobs.</p>
+        <p><a href="https://docs.kernel.org/scheduler/sched-design-CFS.html">Linux</a>, <a href="https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/always-preemptible-and-always-interruptible">Windows</a> and <a href="https://docs.oracle.com/cd/E36784_01/html/E36868/gen-51573.html">Unix</a> use a kernel to share CPU time. In NativeOS, core 0 runs the desktop and handles device events. On x86-64, you can assign extra jobs to worker cores.</p>
       </div>
       <figure class="timing">
         <h3>One million timer checks</h3>
@@ -117,11 +118,11 @@
         <div>
           <p class="eyebrow">Source code</p>
           <h2 id="project-title">NativeOS on GitHub.</h2>
-          <p>Follow the code from UEFI startup to the first desktop frame, or see how a device interrupt wakes the event loop.</p>
+          <p>Follow the code from BIOS or UEFI startup to the first desktop frame, or see how a device interrupt wakes the event loop.</p>
           <a class="button repo" href="https://github.com/terrafirma2026/nativeos"><svg><use href="#github"/></svg>terrafirma2026/nativeos <svg><use href="#out"/></svg></a>
         </div>
         <div class="paths">
-          <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot">UEFI startup <span>source/native/boot</span><svg><use href="#out"/></svg></a>
+          <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot">BIOS and UEFI <span>source/native/boot</span><svg><use href="#out"/></svg></a>
           <a href="https://github.com/terrafirma2026/nativeos/blob/main/source/native/core/ENGINE.md">Event engine <span>source/native/core</span><svg><use href="#out"/></svg></a>
           <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/ui">Desktop and apps <span>source/native/ui</span><svg><use href="#out"/></svg></a>
           <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/drivers">Device drivers <span>source/native/drivers</span><svg><use href="#out"/></svg></a>
@@ -132,20 +133,20 @@
       <div>
         <p class="eyebrow">Hardware</p>
         <h2 id="hardware-title">Will it run on my PC?</h2>
-        <p>The unsigned preview runs on x86-64 PCs with UEFI and Secure Boot off. To keep Secure Boot on for your PC, use a virtual machine and leave it off in the guest.</p>
-        <p>Boot the ISO and press Enter to try the desktop in RAM. Press D for Linux-hosted Debug. Press I, then D, to choose a drive, review its partitions and see exactly where NativeOS would go. You can keep Windows and Linux on the same disk.</p>
+        <p>The Universal ISO boots through <a href="install.html#universal">BIOS or 32-bit UEFI</a> as well as 64-bit UEFI. It selects the desktop for your processor. Even a PC with 32-bit UEFI can run the 64-bit desktop if its CPU supports it.</p>
+        <p>On <a href="install.html#x64">64-bit UEFI</a>, either ISO gives you the full installer and Linux-hosted Debug mode. UEFI previews require Secure Boot off. Try a VM first to keep your PC’s settings unchanged.</p>
         <a class="button" href="install.html">Read the installation guide <svg><use href="#out"/></svg></a>
       </div>
       <div class="specs">
-        <h3>Current hardware support</h3>
+        <h3>What works on both CPU types</h3>
         <dl>
-          <div><dt>Startup</dt><dd>64-bit UEFI · Secure Boot off</dd></div>
-          <div><dt>Display</dt><dd>UEFI framebuffer</dd></div>
-          <div><dt>Input</dt><dd>USB keyboard and mouse via xHCI</dd></div>
-          <div><dt>Storage</dt><dd>NVMe, SATA AHCI and USB drives</dd></div>
-          <div><dt>Ethernet</dt><dd>Realtek RTL8168H · VirtIO in QEMU</dd></div>
+          <div><dt>Processor</dt><dd>i686 or x86-64</dd></div>
+          <div><dt>Display</dt><dd>Boot framebuffer at 100% scale</dd></div>
+          <div><dt>Keyboard and mouse</dt><dd>PS/2 or USB via xHCI</dd></div>
+          <div><dt>Live workspace</dt><dd>32 MiB in RAM</dd></div>
+          <div><dt>Persistent storage</dt><dd>NVMe or direct SATA AHCI</dd></div>
         </dl>
-        <p>Choose a blank drive, use free space or shrink an eligible NTFS or ext4 partition. The installer detects the sector size. NVMe and direct SATA AHCI keep your workspace on disk. USB installations use a temporary workspace.</p>
+        <p>The i686 desktop runs on one core. External drives, networking, audio, TinyCC and x64 driver packages require x86-64. Check the <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot/multiboot#hardware-and-input">hardware requirements</a> before installing.</p>
       </div>
     </section>
   </main>
@@ -153,7 +154,7 @@
     <div class="wrap bar">
       <a class="brand" href="#overview"><img src="favicon.svg" width="28" height="28" alt="">NativeOS</a>
       <a href="https://github.com/terrafirma2026/nativeos">GitHub repository <svg><use href="#out"/></svg></a>
-      <a href="https://github.com/terrafirma2026/nativeos#desktop">Desktop guide <svg><use href="#out"/></svg></a>
+      <a href="install.html">Installation guide <svg><use href="#out"/></svg></a>
       <a href="#overview">Back to top <svg class="up"><use href="#arrow"/></svg></a>
     </div>
   </footer>
@@ -162,13 +163,13 @@
       <h2 id="preview-title">NativeOS desktop</h2>
       <button id="zoom" hidden>Zoom in</button>
       <button id="replay" hidden>Replay</button>
-      <a id="open-boot" hidden href="assets/run-live.mp4?v=26">Open MP4</a>
+      <a id="open-boot" hidden href="assets/run-live.mp4?v=27">Open MP4</a>
       <button class="close" aria-label="Close preview" autofocus><svg><use href="#cross"/></svg></button>
     </div>
     <div class="pan"><img alt="" width="1920" height="1080"></div>
-    <video hidden muted loop controls playsinline preload="none" width="1920" height="1080" poster="assets/run-live.webp?v=26" aria-label="NativeOS Live booting in QEMU, then opening Task Manager, Computer and Files. Silent.">
-      <source src="assets/run-live.mp4?v=26" type="video/mp4">
-      <source src="assets/run-live.webm?v=26" type="video/webm">
+    <video hidden muted loop controls playsinline preload="none" width="1920" height="1080" poster="assets/run-live.webp?v=27" aria-label="Portable x64 UEFI ISO booting NativeOS Live in QEMU, then opening Task Manager, Computer and Files. Silent.">
+      <source src="assets/run-live.mp4?v=27" type="video/mp4">
+      <source src="assets/run-live.webm?v=27" type="video/webm">
     </video>
   </dialog>
 </body>

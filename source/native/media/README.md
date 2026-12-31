@@ -1,6 +1,6 @@
 # NativeOS for x86-64 UEFI
 
-Boot the ISO from USB or optical media in x86-64 UEFI mode.
+This guide covers the **Portable ISO**. Boot it from USB or optical media in x86-64 UEFI mode. For the **Universal ISO** and its BIOS, IA32 UEFI and x64 UEFI menu, see the [Universal guide](../boot/multiboot/README.md).
 
 | Key | Action | Result |
 | --- | --- | --- |

@@ -1,14 +1,16 @@
 # NativeOS source map
 
-NativeOS runs as a freestanding x86-64 EFI application. The portable boot menu can launch an existing Windows Boot Manager through UEFI. See the [setup guide](../../GUIDE.md) for builds, VM tests, remote access and recovery.
+The [Universal ISO](boot/multiboot/README.md) uses Limine on BIOS and UEFI. Its [Multiboot2 entry](boot/multiboot/entry.S) starts the [i686 desktop](boot/multiboot/live32.c) or the [x86-64 desktop](boot/multiboot/live64.h). Both use the [installed volume binding](boot/multiboot/storage.h) and shared AHCI and NVMe drivers. On BIOS and IA32 UEFI, the [32-bit installer host](media/partition/build32.sh) uses the same disk planner as Portable.
 
-## Boot profiles
+The **Portable ISO** boots through x64 UEFI. Its installed menu can also launch an existing Windows Boot Manager. See the [setup guide](../../GUIDE.md) for builds, VM tests, remote access and recovery.
+
+## Portable boot profiles
 
 The [portable chooser](boot/install.h) runs before the firmware handoff. Its default Live path uses a RAM workspace with internal storage disabled and read-only removable data. Installed mode checks the [dedicated volume](platform/portable.h) at every startup. The optional [firmware HTTPS request](boot/catalogue.h) only stages a bounded catalogue in memory. The Store authenticates it after storage starts. The [runtime client](network/https/README.md) can also download updates after handoff without SSH. Use `bash build.sh` for the Live and Install ISO. The original OptiPlex disk layout is available only through `bash build.sh --dell-debug`.
 
 The [media host](media/debug/init) runs Debug or [Install](media/partition/install.py) from one Alpine image. Only Debug starts networking and QEMU. Install runs the [C partition planner](boot/disk/plan.h) through a [locked Linux disk adapter](media/partition/plan.c) and uses Linux tools for offline NTFS and ext4 shrinking, FAT32 creation and file verification. The [startup menu](../display/chooser.h) stays in UEFI. Installed and Live desktops independently exit firmware boot services.
 
-## Startup
+## x64 UEFI startup
 
 1. [Boot](boot/entry.h) prepares the framebuffer, memory, processor information and console credentials while firmware services are available.
 2. After leaving UEFI boot services, [run](native.c) paints the first desktop frame, starts storage, sets up the CPUs and enters the network loop.

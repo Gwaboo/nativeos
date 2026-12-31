@@ -6,8 +6,14 @@
 
 Use x86-64 Linux or WSL. Run the commands below from the repository root. The first build downloads locked Rust dependencies. Set `EFI_PREFIX` if GNU-EFI is installed outside `/usr`.
 
-For BIOS, IA32 UEFI or an i686 CPU, see the [universal Live and Install build](source/native/boot/multiboot/README.md).
-The regular release and installed system still target x64 UEFI.
+Choose a build before following the boot instructions.
+
+| Image | Build from `source/native` | Output |
+| --- | --- | --- |
+| [Universal](source/native/boot/multiboot/README.md#reproduce) for BIOS, IA32 UEFI and x64 UEFI | `bash build.sh --universal` | `build/universal/NativeOS.iso` |
+| [Portable](#build-the-portable-iso) for x64 UEFI | `bash build.sh` | `build/portable/NativeOS.iso` |
+
+Universal needs the additional [32-bit build environment and Limine](source/native/boot/multiboot/README.md#reproduce). The shortcut keys and eight-second countdown below apply to Portable. For the five-second Universal menu and dedicated-disk installation, follow the [Universal guide](source/native/boot/multiboot/README.md).
 
 ### Build the portable ISO
 
@@ -32,7 +38,7 @@ The [portable guide](source/native/media/README.md) covers Live, install require
 
 The production test creates its own files in a temporary directory. It runs a Live session, cancels an installation, verifies the original disk hash, installs to an empty partition, checks for rejected repeat installs, installs both apps, the audio profile and the HDA filter, exercises TinyCC and a local C window, verifies offline compiler removal and reinstall across cold boots without the ISO and checks adjacent bytes and the FAT filesystem. It does not mount a host drive or use the network.
 
-Push the tested `main` commit to both [terrafirma2021/nativeos](https://github.com/terrafirma2021/nativeos) and [terrafirma2026/nativeos](https://github.com/terrafirma2026/nativeos). Verify that both remote branch IDs match `git rev-parse main`. GitHub Pages publishes `docs/` from the 2026 repository.
+GitHub Pages publishes `docs/` from `main` in [terrafirma2026/nativeos](https://github.com/terrafirma2026/nativeos).
 
 See [Store signing](source/native/packages/README.md) before making a release. Version 21.1 pins the owner’s public key. Keep the signing file outside the repository and retain a protected backup of the signing account. Verify live downloads with the optional [network test](source/native/network/https/README.md). The manual [release workflow](.github/workflows/native-preview.yml) on the 2026 repository builds and tests `main`. It stages an ISO, catalogue and checksums for review in a draft release.
 

@@ -279,6 +279,14 @@ small { font-size: .82rem; color: var(--mid) }
 .paths a:hover { color: #bc380e; border-color: var(--accent) }
 
 /* Hardware and footer */
+.guide-link {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 20px;
+  font-size: .93rem; font-weight: 520; letter-spacing: -.02em;
+}
+.guide-link svg { color: var(--accent); width: 16px }
+.guide-link:hover, .hardware p a:hover { color: #b43810 }
+.hardware p a { text-decoration: underline; text-underline-offset: 3px }
+.hardware dt { flex-shrink: 0; max-width: 47% }
 .hardware .button { margin-top: 34px }
 .specs { padding-top: 5px }
 dl { margin-top: 18px; border-top: 1px solid var(--line) }
@@ -398,7 +406,7 @@ video { aspect-ratio: 16 / 9 }
   .actions, .actions .button { font-size: .82rem }
   .apps button { font-size: .8rem }
   .apps svg { width: 1.1em }
-  .specs dt { white-space: nowrap }
+  .specs dt { max-width: 40% }
   header .brand { font-size: 1.15rem; gap: 5px }
   header .brand img { width: 25px; height: 25px }
   header .menu { margin-left: 3px }

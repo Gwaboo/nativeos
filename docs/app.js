@@ -72,7 +72,7 @@ const description = document.querySelector('#app-description');
 const appButtons = document.querySelectorAll('[data-app]');
 const camera = snapshot.querySelector('img');
 apps.computer = [camera.alt, description.textContent];
-const imagePath = name => 'assets/' + name + '.webp?v=26';
+const imagePath = name => 'assets/' + name + '.webp?v=27';
 
 for (const button of appButtons) {
   button.addEventListener('click', () => {
@@ -124,7 +124,7 @@ video.lastElementChild.addEventListener('error', () => {
 function preview(button) {
   const name = button.dataset.preview;
   const movie = !name;
-  title.textContent = movie ? 'NativeOS Live in QEMU'
+  title.textContent = movie ? 'Portable ISO · x64 UEFI'
     : name === 'home' ? 'NativeOS desktop' : document.querySelector('.apps [aria-pressed=true] span').textContent;
   video.hidden = replay.hidden = !movie;
   openBoot.hidden = true;
