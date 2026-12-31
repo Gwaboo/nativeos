@@ -262,8 +262,10 @@ window ends or recovery is observed, then requests normal guest shutdown.
 
 A pass requires at least 45 seconds of consecutive recognized offline
 indications (Disconnected, QuZ reconnecting or QuZ waiting for network)
-followed by WPA2 connected. Unknown screens and sampling gaps longer than
-two seconds break continuity. The supervisor observes guest UI state.
+followed by WPA2 connected. Once the 45 seconds are confirmed, WPA2 association
+and DHCP discovery or request screens preserve the result without adding
+to the measured loss. Unknown screens and sampling gaps longer than two
+seconds break continuity. The supervisor observes guest UI state.
 It cannot measure RF strength or establish the cause of a disconnect.
 
 Exit 0 means observed recovery. Exit 2 with state inconclusive means

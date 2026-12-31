@@ -85,14 +85,15 @@ class WifiTest(unittest.TestCase):
         self.assertFalse(wifi_check.matches(screen,"Test"))
         self.assertFalse(wifi_check.matches(screen,"test."))
 
-    def observe(self, frames):
+    def observe(self, frames, times=None):
         events = []
         guest = Mock()
+        times = times or range(1,len(frames)+1)
         with patch.object(wifi_check,"join") as join, patch.object(wifi_check,"capture",side_effect=frames), \
              patch.object(wifi_check,"matches",side_effect=lambda image,label,**kw:image==label), \
              patch.object(wifi_check.time,"sleep"), patch.object(wifi_check.time,"monotonic",
-                     side_effect=[0]+[t for i in range(len(frames)) for t in (i,i+1)]+[len(frames)]):
-            result = wifi_check.observe(guest,events.append,("Lab",[]),len(frames))
+                     side_effect=[0]+[t for i in times for t in (i-1,i)]+[times[-1]]):
+            result = wifi_check.observe(guest,events.append,("Lab",[]),times[-1])
         join.assert_called_once()
         guest.key.assert_not_called()
         return events,result
@@ -109,6 +110,18 @@ class WifiTest(unittest.TestCase):
             events,result = self.observe([down]*30+[gap]+[down]*30+[up])
             self.assertEqual(events,["connected"])
             self.assertEqual(result[0],"no-qualifying-loss")
+
+    def test_recovery_through_dhcp(self):
+        down,up = "QuZ waiting for network","WPA2 connected"
+        joining = ["WPA2 associated","Wi-Fi / DHCP discover","Wi-Fi / DHCP request"]
+        for transition in (joining,joining[1:],joining[2:],joining+[down]+joining):
+            events,result = self.observe([down]*46+transition+[up])
+            self.assertEqual((events,result),(["connected","recovered"],("recovered",45,1)))
+        for frames in ([down]*45+joining+[up], joining*16+[up],
+                       [down]*46+joining+["unknown",up], [down]*46+joining):
+            self.assertEqual(self.observe(frames)[0],["connected"])
+        frames = [down]*46+joining+[up]
+        self.assertEqual(self.observe(frames,[*range(1,48),50,51,52])[0],["connected"])
 
     def test_disconnect_required(self):
         events = []
