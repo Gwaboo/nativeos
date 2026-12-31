@@ -75,6 +75,8 @@ typedef struct {
 } Client;
 static Client desktop,remote;
 static unsigned changes[FF_VOLUMES];
+// Stable read-only view for the foreground. Writers still update one counter.
+const unsigned *const ws_primary_revision=changes;
 unsigned ws_revision(unsigned vol){return vol<FF_VOLUMES?changes[vol]:0;}
 static unsigned ready,efi_ready,serial;
 static int mounted(unsigned p){return p>=2?usb_ready[p-2]:p?efi_ready:ready;}

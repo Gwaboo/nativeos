@@ -94,3 +94,19 @@ static int body_pause(int next){
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
 #endif
+
+// These checks run on every foreground turn, outside the size-optimised UI.
+// Compare independent counters in parallel. OR the differences so changes
+// in two sources can never cancel one another.
+static inline int desktop_needs_io(unsigned rev){
+    unsigned input=(desk.head^desk.tail)|desk.requested;
+    unsigned changed=(rev^folder.revision)|(browser.media^(unsigned)ui_media());
+    if(input|changed|!folder.ready)return 1;
+    if(*pad.path&&rev!=pad.revision)return 1;
+    return sound.listening&&(desk.section!=SEC_SOUND||foreground()!=APP_SETTINGS);
+}
+// Only Display and Device Manager need device_sync between redraws.
+static inline int desktop_needs_tick(void){
+    return (desk.dirty|desk.key_test)||about.next||
+           ((desk.section==SEC_DISPLAY||desk.section==SEC_DEVICES)&&shown(APP_SETTINGS));
+}

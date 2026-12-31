@@ -42,10 +42,27 @@ int main(void){
     screen=(Display){pixels,W,H,W,0};canvas_init(arena);
     desktop_start();places_start();desktop_draw();
     assert(panel_valid);
+    unsigned rev=folder.revision;
+    assert(!desktop_needs_io(rev));
+    assert(desktop_needs_io(rev+1));
+    media++;assert(desktop_needs_io(rev)&&desktop_needs_io(rev+1));media--;
+    desk.requested=1;assert(desktop_needs_io(rev));desk.requested=0;
+    desk.tail=1;assert(desktop_needs_io(rev));desk.tail=0;
+    folder.ready=0;assert(desktop_needs_io(rev));folder.ready=1;
+    *pad.path='x';pad.revision=rev-1;assert(desktop_needs_io(rev));
+    *pad.path=0;pad.revision=rev;
+    sound.listening=1;assert(desktop_needs_io(rev));sound.listening=0;
+    assert(!desktop_needs_io(rev));
     assert(!desktop_needs_tick());
     desk.key_test=1;assert(desktop_needs_tick());desk.key_test=0;
     about.next=1;assert(desktop_needs_tick());about.next=0;
-    desk.windows[APP_SETTINGS].visible=1;assert(desktop_needs_tick());
+    desk.windows[APP_SETTINGS].visible=1;
+    int section=desk.section;
+    for(int i=0;i<SECTIONS;i++){
+        desk.section=i;
+        assert(desktop_needs_tick()==(i==SEC_DISPLAY||i==SEC_DEVICES));
+    }
+    desk.section=section;
     desk.windows[APP_SETTINGS].visible=0;
     desk.dirty=1;assert(desktop_needs_tick());desk.dirty=0;
     writes=0;
