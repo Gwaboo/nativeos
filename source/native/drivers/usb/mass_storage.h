@@ -107,6 +107,12 @@ static void xmount(XSlot *s){
     unsigned i=xmount_index(s);
     if(i==X_MOUNTS)return;
     usb_mounting[i]=s;
+#ifdef USB_WORKSPACE
+    if(claim_workspace(i)){
+        if(s->retiring)lost_workspace(i);
+        else usb_disk[i]=s;
+    }else
+#endif
     if(ws_usb_mount(i)){
         if(s->retiring)ws_usb_remove(i);
         else{

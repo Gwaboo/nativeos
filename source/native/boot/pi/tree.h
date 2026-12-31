@@ -8,6 +8,7 @@ typedef struct {
     uint32_t uart_irq,sd_irq,usb_irq,genet_irq,phy;
     uint8_t mac[6];
     unsigned cores,workspace;
+    char usb_id[16];
     uint64_t ram;
 } PiDevices;
 static uint64_t cells(const fdt32_t *p,int n){
@@ -57,10 +58,18 @@ static int pi_discover(const void *dt,PiDevices *d){
         while(n<length&&cmd[n]&&cmd[n]!=' ')n++;
         if(n>=length)break;
         if(n>=sizeof key-1&&!memcmp(cmd,key,sizeof key-1)){
-            if(d->workspace||n!=sizeof key+1||memcmp(cmd+sizeof key-1,"sd",2)){
-                d->workspace=0;break;
-            }
-            d->workspace=1;
+            const char *v=cmd+sizeof key-1;
+            if(d->workspace){d->workspace=0;break;}
+            if(n==sizeof key+1&&!memcmp(v,"sd",2))d->workspace=1;
+            else if(n==sizeof key+19&&!memcmp(v,"usb-",4)){
+                d->workspace=2;
+                memcpy(d->usb_id,v+4,16);
+                for(unsigned j=0;j<16;j++){
+                    char c=d->usb_id[j];
+                    if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))d->workspace=0;
+                }
+                if(!d->workspace)break;
+            }else break;
         }
         if(!cmd[n])break;
         cmd+=n+1;length-=n+1;

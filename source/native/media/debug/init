@@ -1,6 +1,8 @@
 #!/bin/sh
 # Only the RAM filesystem and kernel interfaces are mounted.
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin HOME=/root XDG_RUNTIME_DIR=/run
+arch=$(/bin/busybox uname -m)
+if [ "$arch" = aarch64 ]; then /bin/busybox --install -s; fi
 mount -t devtmpfs devtmpfs /dev
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
@@ -23,16 +25,21 @@ udevadm trigger --action=add
 udevadm settle --timeout=8
 if [ "$mode" = install ]; then
     # Install is local only. No X, VM, network configuration or guest disk access.
-    modprobe vfat
-    modprobe nls_cp437
-    modprobe nls_utf8
-    python3 -Bu /install/install.py </dev/tty1 >/dev/tty1 2>&1
+    if [ "$arch" != aarch64 ]; then
+        modprobe vfat
+        modprobe nls_cp437
+        modprobe nls_utf8
+    fi
+    tty=/dev/tty1
+    if [ "$arch" = aarch64 ] && { [ ! -e /dev/fb0 ] || grep -qw native_serial /proc/cmdline; }; then tty=/dev/ttyAMA0; fi
+    python3 -Bu /install/install.py <"$tty" >"$tty" 2>&1
     sync
     reboot -f
     exit 1
 fi
 # Discover all devices above. Link setup and DHCP never gate the VM.
 (
+    [ "$arch" = aarch64 ] && exit 0
     modprobe af_packet
     ip link set lo up
     for dev in /sys/class/net/*; do
@@ -59,6 +66,18 @@ if read -r -t 25 number </run/display; then
 else
     echo 'No local display. Continuing Debug with console output.'
     set -- -display none
+fi
+if [ "$arch" = aarch64 ]; then
+    # raspi4b reserves a 2 GiB guest address range. Map it on demand in
+    # this disposable host. NativeOS uses only low RAM and a framebuffer.
+    echo 1 >/proc/sys/vm/overcommit_memory
+    echo "NativeOS Debug guest qemu-system-aarch64"
+    qemu-system-aarch64 "$@" -M raspi4b -kernel /system/kernel8.img -dtb /system/guest.dtb \
+        -append native.workspace=ram -nic none -no-reboot -monitor none -serial stdio \
+        -device usb-kbd,bus=usb-bus.0,port=1
+    echo 'NativeOS Debug stopped'
+    poweroff -f
+    exit 1
 fi
 case $(uname -m) in
     x86_64) qemu=qemu-system-x86_64; cpu=max; cores=4 ;;

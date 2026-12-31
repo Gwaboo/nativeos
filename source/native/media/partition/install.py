@@ -18,6 +18,7 @@ import release
 from resize import MIB, Refused, require, tool
 
 CMD = Path("/proc/cmdline").read_text().split()
+PI = "native_fw=PI4" in CMD
 BIOS = "native_fw=BIOS" in CMD
 ROOT = Path("/mnt")
 BOOT = ROOT / "boot"
@@ -27,9 +28,10 @@ ESP = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
 SYSTEM = Path("/system")
 PAYLOAD = SYSTEM / "boot"
 EFI_FILE = "BOOTIA32.EFI" if struct.calcsize("P") == 4 else "BOOTX64.EFI"
-lib = c.CDLL("/install/plan.so")
-for fn in (lib.scan, lib.select_gap, lib.boot_gap, lib.edit, lib.commit_plan):
-    fn.restype = c.c_char_p
+if not PI:
+    lib = c.CDLL("/install/plan.so")
+    for fn in (lib.scan, lib.select_gap, lib.boot_gap, lib.edit, lib.commit_plan):
+        fn.restype = c.c_char_p
 row = (c.c_uint64 * 3)()
 
 
@@ -164,7 +166,13 @@ def disks():
     for dev in sorted(Path("/sys/block").iterdir()):
         path = "/dev/" + dev.name
         try:
-            info, parts = r.hardware(path)
+            info, parts = r.hardware(path, pi=PI)
+            if PI:
+                if info["transport"]=="usb" and info["size"]>=1<<41:
+                    continue  # READ(10) and the native capacity probe use 32-bit LBAs.
+                if info["size"] >= 256*MIB and b"CD001" not in r.read(path,32768,8):
+                    yield drive_label(info), (info, parts, {}, 0)
+                continue
             if (BIOS and info["transport"] == "usb") or (info["mbr"] and not BIOS):
                 continue
             rows = layout(info, parts)
@@ -681,6 +689,16 @@ def run(action):
         return existing(action)
     target = choose(list(disks()), "Attached drives")
     info = target[0]
+    if PI:
+        from pi import install as install_pi
+        heading("Install NativeOS   /   Pi 4")
+        say(drive_label(info))
+        say("This erases the partition table and replaces ALL volumes on this drive.\n"
+            "NativeOS will use 64 MiB for boot and 128 MiB for files. Remaining space stays unallocated.")
+        confirm("ERASE")
+        install_pi(info, target[1])
+        say("Pi installation complete. Remove the Live media before restarting.")
+        return
     heading("Partitions" if action == "P" else "Install   /   Choose space")
     identity = f"   WWN {info['wwn']!r}" if info["wwn"] else ""
     parts = (f"{node}   {count*info['sector']//MIB} MiB   LBA {start} to {start+count-1}"
@@ -696,6 +714,15 @@ def run(action):
 
 def main():
     global incoming
+    if PI:
+        while True:
+            heading("Install and maintenance   /   Pi 4")
+            try:
+                return run("D")
+            except Refresh:
+                continue
+            except Cancel:
+                return
     require(BIOS or "native_fw=UEFI" in CMD, "Unknown firmware.")
     require(graphics or Path("/sys/class/graphics/fb0").exists(), "No visible installer display.")
     if "lm" not in Path("/proc/cpuinfo").read_text().split():
@@ -732,11 +759,12 @@ def main():
 
 
 if __name__ == "__main__":
-    serial = open("/dev/ttyS0", "w") if "ttyS0" in Path("/proc/consoles").read_text() else None
+    port = "ttyAMA0" if PI else "ttyS0"
+    serial = open("/dev/"+port, "w") if port in Path("/proc/consoles").read_text() and os.ttyname(0)!="/dev/"+port else None
     original = termios.tcgetattr(0)
     try:
         tty.setcbreak(0)
-        graphics = lib.view_open()
+        graphics = not PI and lib.view_open()
         if serial and graphics:
             print("NativeOS installer framebuffer", file=serial, flush=True)
         current = termios.tcgetattr(0)
@@ -751,5 +779,6 @@ if __name__ == "__main__":
             if ch.lower() == "r":
                 break
     finally:
-        lib.view_close()
+        if not PI:
+            lib.view_close()
         termios.tcsetattr(0, termios.TCSANOW, original)

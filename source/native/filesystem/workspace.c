@@ -35,6 +35,10 @@ DRESULT disk_ioctl(BYTE p,BYTE cmd,void *b){
         return RES_OK;
     }
     (void)b;
+#ifdef NATIVE_PI
+    extern int workspace_sync(void);
+    if(!p&&cmd==CTRL_SYNC)return workspace_sync()?RES_OK:RES_ERROR;
+#endif
     if(p>=2&&p<FF_VOLUMES&&cmd==CTRL_SYNC)return slice_sync(p-2)?RES_OK:RES_ERROR;
     return p<=1&&cmd==CTRL_SYNC?RES_OK:RES_PARERR; // synchronous FUA writes
 }

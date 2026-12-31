@@ -28,6 +28,9 @@ int main(int argc,char **argv){
         d=(PiDevices){0};
         assert(pi_discover(blob,&d)&&d.workspace==(i==0));
     }
+    assert(!fdt_setprop_string(blob,node,"bootargs","native.workspace=usb-0123456789abcdef"));
+    d=(PiDevices){0};
+    assert(pi_discover(blob,&d)&&d.workspace==2&&!memcmp(d.usb_id,"0123456789abcdef",16));
     puts("PASS explicit SD opt-in and ambiguous workspace options");
     assert(!pi_discover(NULL,&d));
     puts("PASS Pi 4 device tree, bus ranges, PHY and IRQs");

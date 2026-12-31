@@ -52,11 +52,23 @@ if [[ -n ${NATIVE_UPDATE_MANIFEST:-} ]]; then
     python3 -B media/update.py verify "$out" "$NATIVE_UPDATE_MANIFEST"
     cp "$NATIVE_UPDATE_MANIFEST" "$system/boot/Update.sig"
 fi
-# A single FAT16 partition serves El Torito, USB UEFI and raw Pi 4 media.
-mkfs.fat -C --invariant -F16 -s 2 "$iso/esp.img" 5120 >/dev/null
+# One FAT partition serves El Torito, USB UEFI and Pi firmware.
+arm="$NATIVE_DEBUG_ROOT/tmp/pi-apks"
+ub="${PI_TOOLS:-$HOME/.cache/nativeos/pi-tools}/ubsrc"
+[[ -x "$ub/tools/mkimage" && -s "$arm/boot/vmlinuz-rpi" ]] || { echo 'Run bash boot/pi/prepare.sh first.' >&2; exit 1; }
+BUILD_DIR="$out" bash boot/pi/media.sh
+bash boot/pi/host.sh "$arm" "$out/pi"
+"$ub/tools/mkimage" -A arm64 -T script -C none -n NativeOS -d boot/pi/menu.cmd "$tmp/native.scr" >/dev/null
+cp "$ub/u-boot.bin" "$tmp/menu.bin"
+sed 's/^kernel=kernel8.img$/kernel=menu.bin/' boot/pi/config.txt >"$tmp/config.txt"
+mkdir "$iso/licenses/pi4"
+cp "$ub/COPYING" "$ub/.config" boot/pi/{host.sh,prepare.sh,menu.cmd} "$iso/licenses/pi4/"
+awk '/^P:/{name=substr($0,3)} /^V:/{print name "-" substr($0,3)}' "$arm/lib/apk/db/installed" >"$iso/licenses/pi4/alpine-packages.txt"
+mkfs.fat -C --invariant -F32 -s 1 "$iso/esp.img" 73728 >/dev/null
 mcopy -si "$iso/esp.img" "$iso/EFI" ::/
 source boot/pi/bootfs.sh
 pi_bootfs "$iso/esp.img" "$out/pi" ram
+mcopy -oi "$iso/esp.img" "$tmp"/{menu.bin,native.scr,config.txt} "$out/pi"/host.{img,cpio} ::/
 bash media/debug/build.sh "$iso" "$system" "$loader"
 host_entry(){
     cat >>"$conf" <<EOF

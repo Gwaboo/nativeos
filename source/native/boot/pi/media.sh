@@ -20,7 +20,10 @@ if (( $# )); then
     mkdir "$tmp/boot"
     mcopy -si "$tmp/esp.img" '::*' "$tmp/boot/"
     [[ -s "$tmp/boot/kernel8.img" && -s "$tmp/boot/start4.elf" ]]
-    mv "$tmp/boot/EFI" "$tmp/"
+    for path in EFI native.scr menu.bin host.img host.cpio; do
+        if [[ -e "$tmp/boot/$path" ]]; then mv "$tmp/boot/$path" "$tmp/"; fi
+    done
+    sed -i 's/^kernel=menu.bin$/kernel=kernel8.img/' "$tmp/boot/config.txt"
     echo native.workspace=sd >"$tmp/boot/cmdline.txt"
     mcopy -si "$tmp/boot.fat" "$tmp"/boot/* ::/
 else

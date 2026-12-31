@@ -5,7 +5,8 @@
 typedef struct {
     Display display;
     uint64_t ram;
-    unsigned cores;
+    unsigned cores,workspace;
+    const char *usb_id;
 } PiBoard;
 typedef struct {
     const char *name,*driver;
@@ -23,7 +24,7 @@ void pi_keys(const unsigned char report[8]);
 void pi_pointer(int,int,int,int);
 void pi_network(unsigned phase,uint32_t ip,unsigned mbps);
 void pi_log(const char *);
-int pi_volume(void);
+int pi_sd_start(void);
 int pi_blocks(int,uint32_t,unsigned,uint8_t *);
 typedef struct {
     uintptr_t cfg,mmio;

@@ -388,6 +388,9 @@ static void xdetach(XHost *hc,unsigned index){
 #endif
     if(s->mouse){panel.pointer=panel.buttons=0;desktop_mouse(panel.mx,panel.my,0,0);}
     for(unsigned i=0;i<X_MOUNTS;i++)if(s==usb_disk[i]){
+#ifdef USB_WORKSPACE
+        lost_workspace(i);
+#endif
         ws_usb_remove(i);usb_disk[i]=NULL;
     }
     s->pending=0;
@@ -578,7 +581,15 @@ static void xonline_run(void){
 static int usb_flush_all(void){
     extern void ws_end(void);
     ws_end();
-    for(unsigned i=0;i<X_MOUNTS;i++)if(usb_disk[i]&&!usb_eject(i))return 0;
+    for(unsigned i=0;i<X_MOUNTS;i++)if(usb_disk[i]){
+#ifdef USB_WORKSPACE
+        if(is_workspace(i)){
+            if(!usb_flush(i))return 0;
+            continue;
+        }
+#endif
+        if(!usb_eject(i))return 0;
+    }
     return 1;
 }
 static int usb_halt_probe(void *ctx){

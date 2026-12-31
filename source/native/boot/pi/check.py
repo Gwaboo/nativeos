@@ -5,7 +5,7 @@ from pi4 import guest, otg
 from PIL import Image, ImageChops
 
 out=Path(os.getenv("BUILD_DIR","build")).resolve()/"pi"
-def run(tmp, card, expect, hid=None, extended=False):
+def run(tmp, card, expect, hid=None, extended=False, disk=None):
     log=Path(tmp)/"serial.log"
     log.write_text("")
     opt=[] if not card else ["-drive",f"if=sd,format=raw,file={card}"]
@@ -17,6 +17,9 @@ def run(tmp, card, expect, hid=None, extended=False):
               "-device","qemu-xhci,id=x,bus=pcie.1,msi=off,msix=off",
               "-device","usb-kbd,id=k,bus=x.0","-device","usb-mouse,id=m,bus=x.0",
               "-device","usb-storage,drive=stick,bus=x.0"]
+        if disk:
+            opt+=["-drive",f"if=none,file={disk},id=workspace,format=raw",
+                  "-device","usb-storage,drive=workspace,bus=x.0,id=system"]
     elif hid:opt+=["-device",f"usb-{hid},bus=usb-bus.0,port=1,id=hid"]
     with subprocess.Popen([*cmd,*opt,"-display","none","-chardev",f"socket,id=uart,path={tmp}/uart,server=on,wait=on,logfile={log}",
         "-serial","chardev:uart",
@@ -123,9 +126,19 @@ def run(tmp, card, expect, hid=None, extended=False):
 with tempfile.TemporaryDirectory() as tmp:
     # Boot from the actual FAT partition in either product. Firmware is
     # outside the emulator, so pass its command line and DT explicitly.
-    live=len(sys.argv)>1
+    usb=len(sys.argv)>1 and sys.argv[1]=="--usb"
+    live=len(sys.argv)>1 and not usb
     source=Path(sys.argv[1]).resolve() if live else out/"NativeOS-Pi4.img"
-    cmd=guest(source,tmp,live)
+    if usb:source=Path(sys.argv[2]).resolve()
+    cmd=guest(source,tmp,live,usb)
+    if usb:
+        disk=Path(tmp)/"system.img"
+        shutil.copyfile(source,disk)
+        run(tmp,None,"USB workspace ready","kbd",True,disk)
+        text=subprocess.check_output(["mtype","-i",f"{disk}@@{65<<20}","::workspace/Documents/Untitled.txt"])
+        assert text==b"hello",text
+        print("PASS USB workspace file saved without an SD card")
+        sys.exit(0)
     extended=os.getenv("PI_TEST_EXTENDED")=="1"
     if live:
         # Attach the ISO as a power-of-two SD image on a disposable copy.

@@ -1,0 +1,91 @@
+"""Exercise the actual Pi menu on disposable drives. Requires QEMU raspi4b with PCIe."""
+import json, os, shutil, struct, subprocess, sys, tempfile, time
+from pathlib import Path
+
+iso=Path(sys.argv[1]).resolve()
+mode=sys.argv[2]
+sd_target=mode=="install-sd"
+install=sd_target or mode=="install"
+out=Path(os.getenv("BUILD_DIR","build")).resolve()/"pi"
+out.mkdir(parents=True,exist_ok=True)
+
+with tempfile.TemporaryDirectory() as tmp:
+    td=Path(tmp)
+    log=td/"uart.log"
+    with iso.open("rb") as f:
+        mbr=f.read(512)
+    assert mbr[466]==0xef
+    boot=f"{iso}@@{struct.unpack_from('<I',mbr,470)[0]*512}"
+    dt=td/"qemu.dtb"
+    for name,path in (("menu.bin",td/"menu.bin"),("bcm2711-rpi-4-b.dtb",dt)):
+        subprocess.run(["mcopy","-i",boot,"::"+name,path],check=True)
+    # Emulate firmware serial routing and the legacy SD wiring of raspi4b.
+    for node,prop,value in (("/aliases","mmc0","/soc/mmc@7e300000"),
+            ("/soc/mmc@7e300000","status","okay"),("/soc/mmcnr@7e300000","status","disabled"),
+            ("/emmc2bus/mmc@7e340000","status","disabled"),
+            ("/soc/mmc@7e300000","compatible","brcm,bcm2835-sdhci"),
+            ("/aliases","serial0","/soc/serial@7e201000"),("/aliases","serial1","/soc/serial@7e215040"),
+            ("/soc/serial@7e201000/bluetooth","status","disabled"),("/soc/rng@7e104000","status","disabled")):
+        subprocess.run(["fdtput","-t","s",dt,node,prop,value],check=True)
+    sd=td/"live.img"
+    shutil.copyfile(iso,sd)
+    with sd.open("r+b") as f:f.truncate(1<<(iso.stat().st_size-1).bit_length())
+    usb=td/"target.img"
+    with usb.open("xb") as f:f.truncate(256<<20)
+    if sd_target:sd,usb=usb,sd
+    cmd=["qemu-system-aarch64","-M","raspi4b","-kernel",td/"menu.bin","-dtb",dt,
+         "-drive",f"file={sd},if=sd,format=raw","-device","qemu-xhci,id=x,bus=pcie.1,msi=off,msix=off",
+         "-device","usb-kbd,bus=x.0","-display","none","-nic","none","-qmp","stdio","-serial","file:"+str(log),"-no-reboot"]
+    if install:
+        cmd+=["-drive",f"file={usb},if=none,format=raw,id=target","-device","usb-storage,bus=x.0,drive=target"]
+    with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as vm:
+        def q(op,**args):
+            print(json.dumps(dict(execute=op,arguments=args)),file=vm.stdin,flush=True)
+            for line in vm.stdout:
+                event=json.loads(line)
+                if "error" in event: raise RuntimeError(event)
+                if "return" in event:return
+            raise RuntimeError("VM exited")
+        def wait(text,seconds):
+            end=time.monotonic()+seconds
+            while time.monotonic()<end and vm.poll() is None:
+                if text in log.read_text(errors="replace"):return
+                time.sleep(.1)
+            raise RuntimeError(text+" missing, "+log.read_text(errors="replace")[-340:])
+        def keys(*seq):
+            for key in seq:
+                q("human-monitor-command",**{"command-line":"sendkey "+key+" 60"})
+                time.sleep(.28)
+        def screen():
+            q("screendump",filename=str(out/(mode+"-menu.png")),format="png")
+        try:
+            assert "QMP" in json.loads(vm.stdout.readline())
+            q("qmp_capabilities")
+            wait("3. Install",35)
+            print("PASS Pi menu",flush=True)
+            if mode!="live":keys(*(["down"]*(2 if install else 1)),"ret")
+            wait("Starting kernel",260)
+            if install:
+                wait("Attached drives",110)
+                targets=log.read_text(errors="replace").split("Attached drives")[0]
+                assert ("mmcblk" if sd_target else "/dev/sda") in targets
+                assert targets.count(" MiB   ")==1,targets
+                keys("1")
+                wait("Type ERASE",15)
+                keys(*"erase")
+                wait("Pi installation complete",150)
+            else:
+                if mode=="debug":wait("NativeOS Debug guest",120)
+                wait("Desktop ready",190)
+                if mode=="live":wait("USB keyboard ready",15)
+            print("PASS Pi "+mode,flush=True)
+        finally:
+            if vm.poll() is None:
+                try:screen()
+                finally:vm.terminate()
+            shutil.copyfile(log,out/(mode+".log"))
+    if sd_target:
+        assert subprocess.check_output(["mtype","-i",f"{sd}@@{1<<20}","::cmdline.txt"]).strip()==b"native.workspace=sd"
+        subprocess.run(["mdir","-i",f"{sd}@@{65<<20}","::workspace"],check=True)
+    elif install:
+        subprocess.run([sys.executable,"-Bu","boot/pi/check.py","--usb",usb],check=True)

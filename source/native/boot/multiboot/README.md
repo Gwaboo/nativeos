@@ -1,6 +1,6 @@
 # NativeOS.iso
 
-**Raspberry Pi 4 Model B** uses the ARM64 Live payload on the same image. See [Pi 4 instructions](../pi/README.md) or /pi4/README.md on the ISO. Physical boot is experimental.
+**Raspberry Pi 4 Model B** offers ARM64 Live, Debug and Install on the same image. See [Pi 4 instructions](../pi/README.md) or /pi4/README.md on the ISO. Physical boot is experimental.
 
 ## BIOS and UEFI
 

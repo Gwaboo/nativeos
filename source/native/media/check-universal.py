@@ -166,9 +166,8 @@ def boot(name, disk=None, stage="live", stick=None):
                 if stage == "save":
                     keys(*"native", "ctrl-s", "ret")
                 else:
-                    # Home also contains the resize backup after shrinking a volume.
-                    documents = 2 + (bits == "64") + (medium == "mbr")
-                    keys("ctrl-o", "home", *(["down"] * documents),
+                    # Launchers, catalogue and resize backups change the Home row order.
+                    keys("ctrl-o", "ctrl-l", "slash", *"workspace", "slash", *"documents",
                          "ret", "home", "ret", "end", "x", "ctrl-s")
                 time.sleep(1)
                 frame(stage)

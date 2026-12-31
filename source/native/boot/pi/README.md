@@ -1,19 +1,29 @@
 # Raspberry Pi 4 Model B
 
-Experimental ARM64 port. The Pi firmware loads kernel8.img and hands the device tree to NativeOS. The same C desktop, window manager, renderer, Files, Notepad, Task Manager and FAT workspace used on PCs run directly at EL1. The PC and Pi 4 payloads ship together in NativeOS.iso.
+Experimental ARM64 port. The ISO uses U-Boot for mode selection. On installed drives the firmware loads kernel8.img directly. The same C desktop, window manager, renderer, Files, Notepad, Task Manager and FAT workspace used on PCs run directly at EL1. The PC and Pi 4 payloads ship together in NativeOS.iso.
 
 QEMU boots the desktop with an emulated framebuffer, serial input, a direct DWC2 keyboard or mouse and a writable SD workspace. The AVS thermal sensor uses calibration from the board device tree. The GENET driver shares the NativeOS DHCP, ARP and ICMP code. Hardware testing is pending.
 
 ## Use the universal ISO
 
-**Live** starts directly with a temporary RAM workspace. Pi boot files share the FAT partition used for PC UEFI boot. Board testing requires writing the whole ISO as a raw image to a spare card, which erases its contents. Copying the ISO file onto a filesystem cannot boot the Pi. Physical firmware boot is unconfirmed.
+| Mode | What starts |
+| --- | --- |
+| Live | ARM64 NativeOS with a temporary RAM workspace after five seconds. |
+| Debug | Temporary ARM64 Linux host with NativeOS in an isolated QEMU Pi 4 guest. |
+| Install | The same Linux installer console as on PCs with microSD and USB destinations. |
+
+Use the arrow keys and Enter. **Install erases the entire selected drive.** Back it up first. Select a second drive by number, check its name, size and transport, then type ERASE. Remove the Live drive before restarting. The installed desktop runs directly on the Pi. USB boot requires a [Pi EEPROM boot order](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#usb-mass-storage-boot) that includes USB.
+
+The Pi layout requires at least 256 MiB and 512-byte logical sectors. It creates a 64 MiB boot partition and 128 MiB FAT32 workspace. Additional capacity stays unallocated. The PC resize, dual-boot, update and rollback tools do not apply to Pi drives. USB persistence requires a writable xHCI mass-storage device supporting bulk-only transport and READ(10), below 2 TiB. USB installations match a per-installation identifier. Removing the workspace disconnects it until restart.
+
+Pi boot files share the FAT partition used for PC UEFI boot. Board testing requires writing the whole ISO as a raw image to a spare card, which erases its contents. Copying the ISO file onto a filesystem cannot boot the Pi. Physical firmware boot is unconfirmed.
 
 With the ISO mounted at /mnt/native on Linux, run either command from a writable directory containing NativeOS.iso.
 
     python3 /mnt/native/pi4/pi4.py NativeOS.iso
     bash /mnt/native/pi4/media.sh NativeOS.iso NEW-CARD.img
 
-The first runs the ARM64 desktop in QEMU with a keyboard and serial console. It needs Python 3, mtools, device-tree-compiler and QEMU with raspi4b support. The second creates a persistent microSD image from the same build. It needs Bash, xorriso, mtools, dosfstools and sfdisk. It refuses existing output paths. Neither tool writes physical disks. The Linux-hosted Debug and partition installer menus run on x86 PCs only.
+The first runs the ARM64 desktop in QEMU with a keyboard and serial console. It needs Python 3, mtools, device-tree-compiler and QEMU with raspi4b support. The second creates a persistent microSD image from the same build. It needs Bash, xorriso, mtools, dosfstools and sfdisk. It refuses existing output paths. Neither tool writes physical disks.
 
 ## Board bring-up
 
@@ -23,7 +33,7 @@ For initial input, use a PL011 serial terminal at 115200 8N1 with software flow 
 
 Device Manager lists PCIe functions behind an active root port. A single idle xHCI endpoint with a free BAR on the Pi 4 direct DMA window can use the shared NativeOS driver. It uses INTx, an uncached page pool and the same I/O tasks and USB stack as the PC port. DWC2 separately accepts one boot-protocol HID device on an enabled OTG host.
 
-The Pi 4 USB-A ports depend on the physical VL805 controller. PCIe link training, controller firmware and preconfigured endpoints still need hardware work. Keep serial available for the first boot. Wireless networking, SSH, audio, Bluetooth, GPU acceleration, ARM64 app packages and the PC installer and Debug environment remain unavailable.
+The Pi 4 USB-A ports depend on the physical VL805 controller. The bridge can reclaim an already assigned BAR only after the controller has halted. PCIe link training and firmware still need board tests. Keep serial available for the first boot. Wireless networking, SSH, audio, Bluetooth, GPU acceleration, ARM64 app packages and PC partition editing remain unavailable.
 
 ## Build and test
 
@@ -38,10 +48,17 @@ After a full build, test the embedded Live payload with the same VM harness.
 
     bash boot/pi/test.sh build/NativeOS.iso
 
+To exercise the U-Boot handoff with PCIe-capable QEMU, run these separately.
+
+    python3 -B boot/pi/menu_test.py build/NativeOS.iso live
+    python3 -B boot/pi/menu_test.py build/NativeOS.iso install
+    python3 -B boot/pi/menu_test.py build/NativeOS.iso debug
+    python3 -B boot/pi/menu_test.py build/NativeOS.iso install-sd
+
 Set PI_TEST_EXTENDED=1 with QEMU 11.2 and libslirp to exercise isolated DHCP and link changes, the thermal sensor, a PCIe xHCI keyboard and mouse, keyboard hot-plug and a read-only USB FAT volume. The default tests also run on QEMU 10.2 without GENET.
 
 DTC_DIR and PI_FIRMWARE select prepared source and firmware directories. ARM_HEADERS selects the ARM64 include directory. The dependency script uses a per-user cache and leaves existing directories alone.
 
 The build produces build/pi/NativeOS-Pi4.img, a 256 MiB raw card image. It contains a 64 MiB firmware partition and a 128 MiB workspace. Only the second partition of a card with the NativeOS marker, matching geometry and FAT32 label is eligible for workspace writes. An absent or unrecognised card uses temporary RAM. The scripts work on image files only.
 
-QEMU loads the ARM image directly, bypassing Pi firmware. The test adjusts a temporary device tree for QEMU's SD wiring and OTG controller. It exercises input and saves a document on a disposable copy of the image. Physical SD routing and HDMI output still require board tests.
+The quick test loads the ARM image directly. The menu test loads U-Boot from the ISO and selects a mode. Both bypass the physical Pi EEPROM and VideoCore boot process. The test adjusts a temporary device tree for QEMU's SD wiring and OTG controller. It exercises input and saves a document on a disposable copy of the image. Physical SD routing and HDMI output still require board tests.

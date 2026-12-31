@@ -14,6 +14,10 @@ void device_turn(void);
 #include "core/lifecycle.h"
 #include "ui/desktop/desktop.h"
 #include "ui/adapters/framebuffer.h"
+#define USB_WORKSPACE
+static int is_workspace(unsigned);
+static int claim_workspace(unsigned);
+static void lost_workspace(unsigned);
 #include "io.h"
 static unsigned hw_pci_count(void){return pi_count;}
 static PciInfo hw_pci(unsigned i){
@@ -79,13 +83,7 @@ void pi_pointer(int x,int y,int buttons,int wheel){
 void pi_key(unsigned key,unsigned mods){desktop_key(key,mods);}
 void device_turn(void){pi_events();}
 static uint8_t ram[LIVE_SECTORS*512] __attribute__((aligned(4096)));
-static int persistent;
-int portable_live(void){return persistent?0:LIVE_DIRECT;}
-unsigned portable_seed(const uint8_t **out){*out=NULL;return 0;}
-unsigned workspace_sector_size(void){return 512;}
-int lab_blocks(int wr,uint32_t s,unsigned n,uint8_t *b){return persistent?pi_blocks(wr,s,n,b):live_blocks(wr,s,n,b);}
-int esp_blocks(int wr,uint32_t s,unsigned n,uint8_t *b){(void)wr;(void)s;(void)n;(void)b;return 0;}
-extern int ws_mount(void);
+#include "workspace.h"
 static unsigned refresh;
 static void sample_due(NativeTimer *timer,uint64_t late){
     uint64_t now=timer->due+late;
@@ -97,6 +95,14 @@ uint64_t pi_io_deadline(void){
     uint64_t now=ticks();
     uint64_t delay=foreground_delay(now,remaining(now,INT64_MAX,keyboard.due));
     return delay?now+delay:0;
+}
+static void start_ui(void){
+    canvas_init((uint32_t *)&canvas);
+    places_start();
+    desktop_start();
+    desktop_draw();
+    pi_log(panel_valid?"Desktop ready\n":"Display unavailable\n");
+    ready_ui=1;
 }
 void pi_desktop(const PiBoard *board){
     screen=board->display;
@@ -112,29 +118,25 @@ void pi_desktop(const PiBoard *board){
         if(i)panel.job[i]=4;
     }
     panel.phase=NET_ABSENT;
-    persistent=pi_volume();
-    if(persistent&&!ws_mount())persistent=0;
-    if(persistent)pi_log("SD workspace ready\n");
-    else{
-        live_ram=ram;live_format(ram);
-        pi_log(ws_mount()?"RAM workspace ready\n":"Workspace unavailable\n");
-    }
-    canvas_init((uint32_t *)&canvas);
-    places_start();
-    desktop_start();
     pi_io_start();
-    desktop_draw();
-    pi_log(panel_valid?"Desktop ready\n":"Display unavailable\n");
-    ready_ui=1;
+    open_workspace(board);
     static NativeTimer sample_timer={.fire=sample_due};
     uint64_t last=ticks(),idle=0;
     timer_set(last,last+hz,&sample_timer);
     for(;;){
         wake=0;
         foreground_events();
-        if(refresh&&!desktop_job.run)foreground_sample(&last,&idle);
+        if(refresh&&ready_ui&&!desktop_job.run)foreground_sample(&last,&idle);
         foreground_io();
         pi_io_step();
+        if(!ready_ui&&!desktop_job.run){
+            if(wanted&&!persistent&&ticks()>=expire){
+                wanted=NULL;
+                pi_log("USB workspace unavailable, using RAM\n");
+                open_workspace(&(PiBoard){0});
+            }
+            if(!wanted)task_start(&desktop_job,&desktop_job,start_ui);
+        }
         device_turn();
         if(keyboard.due)keyboard_tick(&keyboard,ticks(),hz);
         foreground_desktop(refresh);

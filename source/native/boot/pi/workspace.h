@@ -1,0 +1,70 @@
+// SD and USB installations share one partition layout. Only the disk
+// whose boot command selected it may supply a persistent workspace.
+enum { DATA_LBA=133120, DATA_BLOCKS=262144 };
+static int persistent;
+static unsigned boot_usb=X_MOUNTS;
+static int is_workspace(unsigned i){return i==boot_usb;}
+static const char *wanted;
+static uint64_t expire;
+extern int ws_mount(void);
+extern void ws_disable(void);
+int portable_live(void){return persistent?0:LIVE_DIRECT;}
+unsigned portable_seed(const uint8_t **out){*out=NULL;return 0;}
+unsigned workspace_sector_size(void){return 512;}
+int workspace_sync(void){return persistent!=2||usb_flush(boot_usb);}
+static int raw_blocks(int wr,uint32_t s,unsigned n,uint8_t *b){
+    return persistent==2?usb_transfer(boot_usb,s,n,b,wr):pi_blocks(wr,s,n,b);
+}
+int lab_blocks(int wr,uint32_t s,unsigned n,uint8_t *b){
+    if(!persistent)return live_blocks(wr,s,n,b);
+    return b&&n&&s<DATA_BLOCKS&&n<=DATA_BLOCKS-s&&raw_blocks(wr,DATA_LBA+s,n,b);
+}
+int esp_blocks(int wr,uint32_t s,unsigned n,uint8_t *b){(void)wr;(void)s;(void)n;(void)b;return 0;}
+static uint32_t little32(const uint8_t *p){
+    uint32_t n;memcpy(&n,p,4);return n;
+}
+static int volume_matches(const uint8_t *b){
+    if(memcmp(b+384,"NativeOS Pi v1",14)||b[510]!=85||b[511]!=170||
+       b[450]!=12||b[466]!=12||little32(b+454)!=2048||little32(b+458)!=131072||
+       little32(b+470)!=DATA_LBA||little32(b+474)!=DATA_BLOCKS)return 0;
+    for(int i=478;i<510;i++)if(b[i])return 0;
+    return 1;
+}
+static int mount_data(void){
+    uint8_t b[512];
+    return lab_blocks(0,0,1,b)&&!memcmp(b+71,"NATIVEPI   ",11)&&little32(b+32)==DATA_BLOCKS&&
+        !b[11]&&b[12]==2&&b[510]==85&&b[511]==170&&ws_mount();
+}
+static int claim_workspace(unsigned i){
+    uint8_t b[512];
+    if(!wanted||persistent||!usb_can_write(i)||usb_capacity(i)<DATA_LBA+DATA_BLOCKS||
+       !usb_blocks(i,0,1,b)||!wanted||persistent||!volume_matches(b)||memcmp(b+400,wanted,16))return 0;
+    boot_usb=i;persistent=2;
+    if(!mount_data()){persistent=0;boot_usb=X_MOUNTS;return 0;}
+    wanted=NULL;
+    pi_log("USB workspace ready\n");
+    return 1;
+}
+static void lost_workspace(unsigned i){
+    if(i!=boot_usb)return;
+    boot_usb=X_MOUNTS;
+    ws_disable();
+    pi_log("USB workspace disconnected\n");
+}
+static void open_workspace(const PiBoard *board){
+    if(board->workspace==1&&pi_sd_start()){
+        uint8_t b[512];
+        persistent=1;
+        if(raw_blocks(0,0,1,b)&&volume_matches(b)&&mount_data()){
+            pi_log("SD workspace ready\n");return;
+        }
+        persistent=0;
+    }
+    if(board->workspace==2&&pi_host.cfg){
+        wanted=board->usb_id;
+        expire=ticks()+ticks_seconds(10);
+        return;
+    }
+    live_ram=ram;live_format(ram);
+    pi_log(ws_mount()?"RAM workspace ready\n":"Workspace unavailable\n");
+}

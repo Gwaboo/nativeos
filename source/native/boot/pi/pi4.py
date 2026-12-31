@@ -2,7 +2,7 @@
 from pathlib import Path
 import argparse, struct, subprocess, tempfile
 
-def guest(source, tmp, live=True):
+def guest(source, tmp, live=True, usb=False):
     tree=Path(tmp)/"qemu.dtb"
     with source.open("rb") as f:
         mbr=f.read(512)
@@ -14,7 +14,9 @@ def guest(source, tmp, live=True):
                       ("cmdline.txt",Path(tmp)/"cmdline.txt")]:
         subprocess.run(["mcopy","-i",boot,"::"+name,dest],check=True)
     cmdline=(Path(tmp)/"cmdline.txt").read_text().strip()
-    if cmdline!=("native.workspace=ram" if live else "native.workspace=sd"):
+    expected="native.workspace=ram" if live else "native.workspace=sd"
+    if usb:expected="native.workspace=usb-"+mbr[400:416].decode("ascii")
+    if cmdline!=expected:
         raise ValueError("Unexpected NativeOS workspace mode")
     # The emulator wires its card to the original SDHCI, not EMMC2.
     subprocess.run(["fdtput","-t","s",tree,"/aliases","mmc0","/soc/mmc@7e300000"],check=True)

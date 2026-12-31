@@ -2,6 +2,16 @@
 .section .text.entry,"ax"
 .global _start
 _start:
+    // The same entry works with Pi firmware and the ARM64 Image loader.
+    b start
+    .long 0
+    .quad 0x80000
+    .quad 0x3b80000
+    .quad 8
+    .space 24
+    .ascii "ARM\x64"
+    .long 0
+start:
     msr daifset,#15
     mrs x1,mpidr_el1
     tst x1,#0xffffff

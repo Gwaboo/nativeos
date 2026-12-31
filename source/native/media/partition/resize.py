@@ -66,8 +66,8 @@ def save(path, body):
         os.close(fd)
 
 
-def disk_path(disk):
-    require(isinstance(disk, str) and re.fullmatch(r"/dev/(sd[a-z]+|nvme[0-9]+n[0-9]+)", disk),
+def disk_path(disk, *, pi=False):
+    require(isinstance(disk, str) and re.fullmatch(r"/dev/(sd[a-z]+|mmcblk[0-9]+)" if pi else r"/dev/(sd[a-z]+|nvme[0-9]+n[0-9]+)", disk),
             "Choose a whole internal SATA or NVMe disk by its current /dev name.")
     require(stat.S_ISBLK(os.lstat(disk).st_mode), "Expected a block device.")
     return disk
@@ -82,9 +82,9 @@ def locked_disk(disk, writing=False):
         yield lock
 
 
-def hardware(disk, number=None):
+def hardware(disk, number=None, *, pi=False):
     """Reject any use of the entire disk, including other mounted partitions."""
-    disk_path(disk)
+    disk_path(disk, pi=pi)
     tree = json.loads(tool("lsblk", "-JbT", "-o", COLUMNS, disk))["blockdevices"]
     require(len(tree) == 1, "Cannot uniquely identify this disk.")
     dev = tree[0]
@@ -92,9 +92,13 @@ def hardware(disk, number=None):
     if not dev.get("tran"):
         route = str((Path("/sys/dev/block") / dev["maj:min"]).resolve())
         dev["tran"] = next((t for t in ("usb", "nvme", "ata") if "/"+t in route), None)
+    if pi and disk.startswith("/dev/mmcblk"):
+        require(Path("/sys/block",Path(disk).name,"device/type").read_text().strip()=="SD","Requires an SD card.")
+        dev["tran"]="sd"
     internal = not dev["rm"] and dev["tran"] in ("ata", "sata", "nvme")
     usb = number is None and dev["tran"] == "usb"
-    require(dev["type"] == "disk" and dev["path"] == disk and (internal or usb) and sector in SECTORS,
+    supported = (dev["tran"] in ("sd","usb") and sector==512) if pi else (internal or usb) and sector in SECTORS
+    require(dev["type"] == "disk" and dev["path"] == disk and supported,
             "Requires a fixed SATA or NVMe disk with a supported logical sector size.")
     swaps = {os.path.realpath(x.split()[0]) for x in Path("/proc/swaps").read_text().splitlines()[1:]}
     parts = {}

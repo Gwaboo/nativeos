@@ -1,6 +1,6 @@
 # NativeOS source map
 
-[NativeOS.iso](boot/multiboot/README.md) uses Limine on BIOS and UEFI. Its [Multiboot2 entry](boot/multiboot/entry.S) starts the [i686 desktop](boot/multiboot/live32.c) or the [x86-64 desktop](boot/multiboot/live64.h). Both use the same [installed volume binding](boot/multiboot/storage.h). The [media builder](media/debug/build.sh) packages both Linux hosts.
+[NativeOS.iso](boot/multiboot/README.md) uses Limine on BIOS and UEFI. Its [Multiboot2 entry](boot/multiboot/entry.S) starts the [i686 desktop](boot/multiboot/live32.c) or the [x86-64 desktop](boot/multiboot/live64.h). Both use the same [installed volume binding](boot/multiboot/storage.h). The [PC media builder](media/debug/build.sh) packages both x86 Linux hosts. The [Pi host builder](boot/pi/host.sh) packages the ARM64 tools with the same mode launcher and installer console.
 
 Both PC targets compile the same [storage, USB, audio and network drivers](boot/multiboot/README.md#shared-drivers). The [build script](drivers/build.sh) keeps their object files separate. The [driver engine](drivers/bind.h) probes devices, connects drivers and reports ownership to [Device Manager](ui/adapters/hardware.h).
 
@@ -14,7 +14,7 @@ For a new controller, separate device logic from bus discovery, interrupt routin
 
 ## Installation and Debug
 
-Limine starts Live and installed desktops directly. Install and Debug load Linux from the ISO. Both installer hosts run [the same installer](media/partition/install.py). The [Store client](network/https/README.md) downloads catalogue updates after handoff. The original Dell EFI build remains a hardware development target only.
+Limine starts Live and installed desktops directly. Install and Debug load Linux from the ISO. All three installer hosts run [the same installer](media/partition/install.py). The [Store client](network/https/README.md) downloads catalogue updates after handoff. The original Dell EFI build remains a hardware development target only.
 
 The [media host](media/debug/init) loads shared Alpine tools plus the selected mode’s files. Debug follows the CPU width. [Install](media/partition/install.py) follows the bootloader width so it can use the firmware interfaces. Only Debug starts networking and QEMU. Install runs the [C partition planner](boot/disk/plan.h) through a [locked Linux disk adapter](media/partition/plan.c) and uses Linux tools for offline NTFS and ext4 shrinking, FAT32 creation and file verification. Limine handles the boot menu and exits UEFI boot services before starting the desktop.
 

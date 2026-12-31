@@ -78,29 +78,8 @@ static int sector(int wr,uint32_t lba,uint8_t *buf){
     }
     return sd_wait(2);
 }
-// Only the dedicated second FAT32 partition in an image we created is writable.
-static uint32_t base_lba,volume_sectors;
-static uint32_t little32(const uint8_t *p){
-    uint32_t n;memcpy(&n,p,4);return n;
-}
-int pi_volume(void){
-    uint8_t b[512];
-    if(!hw.workspace||!sd_start()||!sector(0,0,b))return 0;
-    if(memcmp(b+384,"NativeOS Pi v1",14)||b[510]!=85||b[511]!=170||
-       b[450]!=12||b[466]!=12||little32(b+454)!=2048||little32(b+458)!=131072||
-       little32(b+462+8)!=133120||little32(b+462+12)!=262144)return 0;
-    for(int i=478;i<510;i++)if(b[i])return 0;
-    if(!sector(0,133120,b)||memcmp(b+71,"NATIVEPI   ",11)||little32(b+32)!=262144||
-       b[11]||b[12]!=2||b[510]!=85||b[511]!=170)return 0;
-    base_lba=133120;
-    volume_sectors=262144;
-    return 1;
-}
+int pi_sd_start(void){return hw.workspace==1&&sd_start();}
 int pi_blocks(int wr,uint32_t first,unsigned count,uint8_t *p){
-    if(!p||!count||first>=volume_sectors||count>volume_sectors-first)return 0;
-    for(unsigned i=0;i<count;i++)if(!sector(wr,base_lba+first+i,p+512*i)){
-        volume_sectors=0;
-        return 0;
-    }
+    for(unsigned i=0;i<count;i++)if(!sector(wr,first+i,p+512*i))return 0;
     return 1;
 }

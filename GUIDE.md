@@ -8,9 +8,9 @@ Use x86-64 Linux or WSL. Run the commands below from the repository root. The fi
 
 ### Build NativeOS.iso
 
-One image covers BIOS, IA32 UEFI, x64 UEFI and the experimental Pi 4 ARM64 Live desktop. Prepare an x86-64 Linux environment with IA32 execution support. The installer build uses chroot. Use a disposable Linux environment. The setup needs root and the installer build uses sudo for chroot when running as a regular user. Keep the two Alpine roots on the Linux filesystem, outside the checkout.
+One image covers BIOS, IA32 UEFI, x64 UEFI and the experimental Pi 4 ARM64 menu. Prepare an x86-64 Linux environment with IA32 execution support. The installer build uses chroot. Use a disposable Linux environment. The setup needs root and the installer build uses sudo for chroot when running as a regular user. Keep the two Alpine roots on the Linux filesystem, outside the checkout.
 
-Install GNU-EFI, GCC with multilib and 32-bit development headers, make, binutils, file, Rust, Cargo, Python 3.10+, Python cryptography and CA certificates. TinyCC needs Clang with a RISC-V target, LLD and llvm-objcopy. On Ubuntu also install `libc6-dev-arm64-cross libfdt-dev device-tree-compiler curl xorriso dosfstools mtools gdisk fdisk rsync cpio zstd kmod ntfs-3g e2fsprogs`.
+Install GNU-EFI, GCC with multilib and 32-bit development headers, make, binutils, file, Rust, Cargo, Python 3.10+, Python cryptography and CA certificates. TinyCC needs Clang with a RISC-V target, LLD and llvm-objcopy. On Ubuntu also install `bison flex swig libssl-dev python3-dev python3-setuptools libc6-dev-arm64-cross libfdt-dev device-tree-compiler curl xorriso dosfstools mtools gdisk fdisk rsync cpio zstd kmod ntfs-3g e2fsprogs`.
 
 Run this setup once from the repository root. If reusing an older build environment, prepare a fresh x86 root with the Debug packages. The two Linux roots must start empty. The i586 Rust target keeps SSE2 optional on the i686 desktop.
 
@@ -25,6 +25,7 @@ make -C "$LIMINE_DIR"
 bash boot/pi/deps.sh
 sudo bash media/debug/deps.sh "$HOME/.cache/nativeos/alpine"
 sudo bash media/debug/deps.sh "$HOME/.cache/nativeos/alpine-x86" x86
+bash boot/pi/prepare.sh
 ```
 
 For subsequent builds, run one command from `source/native` with `LIMINE_DIR` set.
@@ -33,7 +34,7 @@ For subsequent builds, run one command from `source/native` with `LIMINE_DIR` se
 bash build.sh
 ```
 
-For Pi 4, see the [Pi 4 instructions](source/native/boot/pi/README.md#use-the-universal-iso). The ISO includes tools to run the ARM64 guest or make a persistent card image on Linux.
+For Pi 4, see the [Pi 4 instructions](source/native/boot/pi/README.md#use-the-universal-iso). The ISO includes the Pi boot menu, ARM64 Linux host and optional offline card builder.
 
 On a PC, boot **`build/NativeOS.iso`** from USB or optical media. The bootloader selects the CPU architecture. The ELF outputs are build components. The optional wallpaper comes from `build/Alpine.bgrx` or `NATIVE_WALLPAPER`. A clean checkout uses a solid background.
 

@@ -5,7 +5,7 @@ PiHost pi_host;
 static void pi_host_map(const void *dt,int node,uintptr_t rc,unsigned slot){
     uintptr_t cfg=rc+0x8000;
     unsigned pin=read32(cfg+0x3c)>>8&255;
-    if(pi_host.cfg||!pin||pin>4||(read32(cfg+4)&7))return;
+    if(pi_host.cfg||!pin||pin>4)return;
     int len;
     const fdt32_t *p=fdt_getprop(dt,node,"interrupt-map",&len);
     unsigned irq=0;
@@ -18,12 +18,22 @@ static void pi_host_map(const void *dt,int node,uintptr_t rc,unsigned slot){
     if(!p||len!=28||fdt32_to_cpu(p[0])!=0x2000000||cells(p+5,2)<(1u<<20))return;
     uint64_t bus=cells(p+1,2),cpu=cells(p+3,2);
     if(bus!=0xc0000000||cpu!=0x600000000ULL)return;
-    unsigned bar=read32(cfg+16);
-    if((bar&3)||(bar&~15u)||((bar&4)&&read32(cfg+20)))return;
+    unsigned bar=read32(cfg+16),cmd=read32(cfg+4)&65535;
+    if((bar&3)||((bar&4)&&read32(cfg+20)))return;
+    // Firmware may have assigned BAR0 for its keyboard. Only reclaim a
+    // halted xHC in the known direct window, with decoding off for sizing.
+    if((bar&~15u)&&(bar&~15u)!=bus)return;
+    if(cmd&7){
+        if(!(cmd&2)||(bar&~15u)!=bus||!(read32(rc+4)&2))return;
+        unsigned cap=read32(cpu)&255;
+        if(cap<32||(cap&3)||(read32(cpu+cap)&1)||!(read32(cpu+cap+4)&1))return;
+        write32(cfg+4,cmd&~7u);
+        if(read32(cfg+4)&7)return;
+    }
     write32(cfg+16,~0u);
     unsigned bytes=-(read32(cfg+16)&~15u);
     write32(cfg+16,bar);
-    if(bytes<4096||bytes>(1u<<20)||(bytes&(bytes-1)))return;
+    if(bytes<4096||bytes>(1u<<20)||(bytes&(bytes-1))){write32(cfg+4,cmd);return;}
     write32(rc+0x20,(bus&0xfff00000)|(bus>>16));
     write32(rc+4,(read32(rc+4)&65535)|6);
     write32(cfg+16,bus);
