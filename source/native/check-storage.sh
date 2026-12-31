@@ -74,7 +74,7 @@ mkfs.fat -F32 -s 1 "$d/fs.img" >/dev/null
 hd="$d/fs.img"
 mmd -i "$hd" ::EFI ::EFI/BOOT ::EFI/OptiPlexLab
 mcopy -i "$hd" "$d/build/native.efi" ::EFI/BOOT/BOOTX64.EFI
-mcopy -i "$hd" source/menu/build/{Motion.bin,menu.efi} ::EFI/OptiPlexLab/
+mcopy -i "$hd" source/menu/build/menu.efi ::EFI/OptiPlexLab/
 if test -f "$s/build/Alpine.bgrx"; then mcopy -i "$hd" "$s/build/Alpine.bgrx" ::EFI/OptiPlexLab/; fi
 mcopy -i "$hd" "$d/build/native.efi" ::EFI/OptiPlexLab/Native.efi
 dd if="$hd" of="$d/hd.img" bs=1M seek=1 conv=notrunc,sparse status=none
@@ -169,11 +169,11 @@ fields, marker, _ = report.partition("!")
 if not marker:
     raise SystemExit("VM stopped before completion. " + report)
 n=[int(x,16) for x in fields.split()]
-late,step,skipped,private,state,turn=n[16:]
+late,step,skipped,private,state,turn=n[15:]
 assert private and step and state and turn
 print(f"PASS mixed Elapsed, HDA, keys, ARP, NVMe and close during paint: max late {late} ns, callback {step} ns, turn {turn} ns, skipped {skipped}, private {private} B, state {state} B, no open handles")
 print(n)
-assert n[0]==20 and n[1]==0 and n[12]==len(b) and n[14]==zlib.crc32(b)
+assert n[0]==20 and n[1]==0 and n[12]==len(b) and n[13]==zlib.crc32(b)
 print("PASS 64-bit worker startup, per-core SIMD validation, timers and dispatch",os.environ.get("NATIVE_VM_CPU","qemu64"))
 import wave,array
 with wave.open(str(Path(os.environ["LAB_TEST_DIR"])/"usb.wav"),"rb") as wav:
@@ -219,7 +219,7 @@ print("PASS worker reply interrupts, concurrent AP jobs, speed change, stops and
 print("PASS asynchronous NVMe read, exclusive submission and data after dispatch")
 print("PASS direct completion, suspended stack, timer and transport during IO, timeout and resumption")
 print("PASS storage IRQ before worker startup, Start menu opens and closes via xHCI during held NVMe reads")
-print("PASS post-EBS NVMe GPT FAT32 Native CRC32 %08x"%n[14])
+print("PASS post-EBS NVMe GPT FAT32 Native CRC32 %08x"%n[13])
 PY
 
 dd if="$d/usb.img" of="$d/after.ex" bs=1M skip=1 count=64 status=none

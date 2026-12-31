@@ -267,7 +267,7 @@ def shrink(p):
     require(filesystem(node) == (p["fs"], p["fsuuid"]), "Filesystem identity changed.")
 
 
-def commit(p, backup):
+def commit(p, backup, report):
     disk, number, mib = p["path"], p["partition"], p["release_mib"]
     require(plan(disk, number, mib) == p, "Disk changed during confirmation. Nothing applied.")
     backup.mkdir(mode=0o700)
@@ -286,17 +286,17 @@ def commit(p, backup):
     require(width in (512, sector), "Unexpected GPT backup geometry.")
     expected = b"".join(read(disk, pos, width) for pos in (0, sector, p["size"]-sector)) + raw
     require(saved == expected, "The saved GPT differs from the source.")
-    print(f"GPT saved to {table}. Shrinking {p['node']} first. Do not interrupt.", flush=True)
+    report(f"GPT saved to {table}. Shrinking {p['node']} first. Do not interrupt.")
     shrink(p)
     require(snapshot(disk, number) == (before, stamp, raw),
             "Disk changed after filesystem resize. Keeping the original partition end.")
-    print("Filesystem verified. Committing the partition end.", flush=True)
+    report("Filesystem verified. Committing the partition end.")
     editor(disk, number, p["new_count"], preview=False)
     flush(disk)
     return stamp, raw
 
 
-def apply(p, file, confirm_action):
+def apply(p, file, confirm_action, report=print):
     disk, number, mib = p["path"], p["partition"], p["release_mib"]
     with locked_disk(disk):
         require(plan(disk, number, mib) == p, "Plan is stale. Refresh and save a new one.")
@@ -304,7 +304,7 @@ def apply(p, file, confirm_action):
         return
     backup = file.with_name(file.name + ".backup")
     with locked_disk(disk, writing=True):
-        stamp, raw = commit(p, backup)
+        stamp, raw = commit(p, backup, report)
     tool("udevadm", "settle", "--timeout=20")
     after, new_stamp, new_raw = snapshot(disk, number)
     expected = bytearray(raw)
@@ -319,8 +319,8 @@ def apply(p, file, confirm_action):
     else:
         tool("e2fsck", "-fn", p["node"])
     save(backup / "verified.json", after)
-    print("Verified both GPT copies, filesystem and kernel.")
+    report("Verified both GPT copies, filesystem and kernel.")
 
     if p["fs"] == "ntfs":
-        print("Let the scheduled disk check finish the next time Windows starts.")
+        report("Let the scheduled disk check finish the next time Windows starts.")
     return after

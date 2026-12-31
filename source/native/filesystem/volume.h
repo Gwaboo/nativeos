@@ -15,7 +15,7 @@ typedef struct {
     BootDisk disk;
     uint32_t spc, clusters, root, next_budget;
     uint64_t fat, data;
-    uint32_t bytes[3],native_crc;
+    uint32_t bytes[2],native_crc;
 } Volume;
 
 #include "disk.h"
@@ -105,9 +105,9 @@ static uint8_t alias_sum(const uint8_t *p){
     return sum;
 }
 typedef struct {uint32_t cluster,bytes;} Entry;
-enum FileId {DIR_EFI,DIR_LAB,FILE_MENU,FILE_NATIVE,FILE_MOTION};
+enum FileId {DIR_EFI,DIR_LAB,FILE_MENU,FILE_NATIVE};
 static int lookup(Volume *v,FatWindow *w,uint32_t dir,enum FileId id,Entry *out){
-    static const char names[][12]={"EFI        ","","MENU    EFI","NATIVE  EFI","MOTION  BIN"};
+    static const char names[][12]={"EFI        ","","MENU    EFI","NATIVE  EFI"};
     int check=-1;
     for(unsigned hops=0;hops<64&&cluster_ok(v,dir);hops++){
         for(uint32_t i=0;i<v->spc;i++){
@@ -141,7 +141,6 @@ static int check_asset(Volume *v,FatWindow *w,Entry e,enum FileId id){
             const uint8_t *p=cluster_sector(v,c,i);
             if(!p)return 0;
             if(left==e.bytes){
-                if(id==FILE_MOTION)return same_bytes(p,(const uint8_t *)"DLMOTION",8);
                 if(p[0]!='M'||p[1]!='Z')return 0;
                 if(id==FILE_MENU)return 1;
             }
@@ -162,7 +161,7 @@ static inline unsigned check_volume(Volume *v){
     w.base=UINT32_MAX;
     Entry e,dir;
     if(!lookup(v,&w,v->root,DIR_EFI,&e)||!lookup(v,&w,e.cluster,DIR_LAB,&dir))return 3;
-    for(unsigned i=0;i<3;i++){
+    for(unsigned i=0;i<2;i++){
         enum FileId id=(enum FileId)(FILE_MENU+i);
         if(!lookup(v,&w,dir.cluster,id,&e)||!check_asset(v,&w,e,id))return 4+i;
         v->bytes[i]=e.bytes;

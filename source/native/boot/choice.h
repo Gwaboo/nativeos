@@ -1,12 +1,6 @@
 // The firmware remains the authority for both EFI applications. This code
 // never enrolls keys or changes SecureBoot, SetupMode, BootNext or Windows.
 static EFI_HANDLE setup_image;
-static int setup_flag(CHAR16 *name){
-    UINT8 v=0;
-    UINTN n=1;
-    EFI_STATUS s=RT->GetVariable(name,&boot_global,NULL,&n,&v);
-    return s==EFI_SUCCESS&&n==1&&v<=1?v:-1;
-}
 static EFI_STATUS setup_load(EFI_HANDLE device,CHAR16 *name,UINT8 *app,UINTN bytes,EFI_HANDLE *child){
     EFI_DEVICE_PATH *path=FileDevicePath(device,name);
     if(!path)return EFI_OUT_OF_RESOURCES;

@@ -1,44 +1,35 @@
 #include <stdio.h>
 #include <assert.h>
 #include <stdlib.h>
+#define PANEL_TEST
 #include "../../../menu/menu.c"
-static UINT32 pixels[W*H] __attribute__((aligned(64)));
+
+static void render(unsigned w,unsigned h,int rgb){
+    unsigned pitch=w+7;
+    uint32_t *pixels=calloc(pitch*h,sizeof(*pixels));
+    assert(pixels);
+    screen=(Display){pixels,w,h,pitch,rgb};
+    Canvas canvas;
+    canvas_init((uint32_t*)&canvas);
+    int y=dy(SETUP_FIRST+58+2*SETUP_STEP+50);
+    unsigned mid=y*pitch+w/2;
+    setup_paint(MENU_LAB,1,0,2,0,2);
+    assert(canvas.valid&&pixels[mid]==display_color(0xff9754));
+    writes=0;
+    setup_paint(MENU_LAB,1,0,2,0,2);
+    assert(!writes);
+    setup_paint(MENU_LAB,1,BOOT_FPS+1,2,0,2);
+    assert(writes&&writes<w*h/8&&pixels[mid]==display_color(0x283c54));
+    setup_paint(MENU_LAB,1,0,0,1,2);
+    assert(pixels[mid]==display_color(0x0b1526));
+    for(unsigned row=0;row<h;row++)for(unsigned x=w;x<pitch;x++)assert(!pixels[row*pitch+x]);
+    free(pixels);
+}
 int main(void){
-    screen=(Display){pixels,W,H,W,0};
-    palette[0]=0x04080e;
-    unsigned source=0;
-    assert(AUTO_FRAMES==240&&SELECT==120&&MANUAL+12==VIEWS);
-    for(unsigned frame=0;frame<AUTO_FRAMES;frame++){
-        unsigned n=source_end(frame);
-        assert(n>source&&n<=source+2&&n<=MANUAL);
-        source=n;
-        draw_countdown(frame);
-        if(frame>=INTRO&&frame<INTRO+SELECT){
-            const Font *digit=frame<INTRO+60?&Sec2:&Sec1;
-            for(int y=0;y<12;y++)for(int x=0;x<26;x++)
-                assert(pixels[(496+y)*W+417+x]==tint(palette[0],0x65fce7,digit->p[y*26+x]));
-        }
-    }
-    assert(source==MANUAL);
-    // Prepared animation spans use the same bounded writer as live UI.
-    // Exercise the final tile on a padded framebuffer with reversed colors.
-    unsigned stride=W+7;
-    UINT32 *mem=calloc((H+2)*stride,sizeof(*mem));assert(mem);
-    screen=(Display){mem,W+3,H+2,stride,1};
-    origin_x=3;origin_y=1;
-    Tile tile={.slot=TILES-1};
-    for(int i=0;i<16;i++){
-        tile.px[i]=i;
-        palette[i]=display_color(0x123400+i);
-    }
-    views[MANUAL]=(View){&tile,1};
-    present(MANUAL);
-    for(unsigned y=0;y<H+2;y++)for(unsigned x=0;x<stride;x++){
-        unsigned want=0;
-        if(y==H&&x>=W+3-16&&x<W+3)want=0x3412|((x-(W+3-16))<<16);
-        assert(mem[y*stride+x]==want);
-    }
-    free(mem);
-    puts("PASS two-second countdown, motion sequencing, padded pitch and RGB tile output");
-    return 0;
+    render(640,360,1);
+    render(1280,720,0);
+    render(2560,1080,1);
+    assert(setup_action(MENU_INSTALLED,0,1)->key=='U');
+    assert(setup_action(MENU_LAB,1,1)->key=='W');
+    puts("PASS shared chooser, two-second countdown, idle and partial frames, RGB, pitch and ultrawide");
 }

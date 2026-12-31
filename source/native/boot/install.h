@@ -4,7 +4,7 @@
 #define BOOT_FILE L"\\EFI\\BOOT\\BOOTX64.EFI"
 #define PROFILE_FILE L"\\EFI\\NativeOS\\Volume.bin"
 #define MEDIA_CATALOG L"\\EFI\\NativeOS\\Native.cat"
-#include "panel.h"
+#include "../../display/chooser.h"
 #include "disk/device.h"
 #include "choice.h"
 #include "update.h"
@@ -43,10 +43,8 @@ static EFI_STATUS setup_host(EFI_LOADED_IMAGE *src,CHAR16 key){
     }
     EFI_STATUS s=RT->SetVariable(L"NativeHost",&vendor,6,len,request);
     if(EFI_ERROR(s))return s;
-    Print(L"   Loading NativeOS %s...\r\n",key=='G'?L"Debug":L"Install");
     return setup_start(src->DeviceHandle,L"\\EFI\\NativeOS\\Host.efi");
 }
-#include "screen.h"
 static EFI_STATUS setup_menu(EFI_LOADED_IMAGE *src,EFI_HANDLE win){
     unsigned delay=live_mode?8:2;
     for(;;){
@@ -75,17 +73,14 @@ static EFI_STATUS setup_menu(EFI_LOADED_IMAGE *src,EFI_HANDLE win){
         EFI_STATUS status=setup_host(src,key);
         Print(L"   Media host returned (%r). Press any key.\r\n",status);
         setup_key(0);
-
     }
 }
 static EFI_STATUS portable_select(EFI_HANDLE image,EFI_LOADED_IMAGE *src){
     if(!src||!src->DeviceHandle)return EFI_UNSUPPORTED;
     setup_image=image;
-    setup_secure=setup_flag(L"SecureBoot");
-    if(setup_secure==1&&setup_flag(L"SetupMode")!=0)setup_secure=-1;
+    setup_init();
     UINTN n=0;
     UINT8 flag[8];
-    BS->SetWatchdogTimer(0,0,0,NULL);
     if(!read_local(src,MEDIA_FLAG,flag,sizeof flag,&n)){
         if(!read_local(src,PROFILE_FILE,(UINT8*)&binding,sizeof binding,&n)||
            n!=sizeof binding||!profile_valid(&binding))return EFI_LOAD_ERROR;

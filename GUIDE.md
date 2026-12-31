@@ -99,10 +99,9 @@ The standard Live/Install build supports the Intel 8265 path and a [QuZ/JF1 tran
 
 ## Dell debug profile
 
-The original Dell installation is a separate hardware test target. From the repository root, `bash source/native/build.sh --dell-debug` writes `source/native/build/dell-debug/native.efi`. The ISO never needs this file. The older instrumented VM uses a synthetic Dell layout and builds its own copy in a temporary directory. To run it, add G++, exfatprogs and ntfs-3g.
+The original Dell installation is a separate hardware test target. From the repository root, `bash source/native/build.sh --dell-debug` writes `source/native/build/dell-debug/native.efi`. The ISO never needs this file. The older instrumented VM uses a synthetic Dell layout and builds its own copy in a temporary directory. To run it, add exfatprogs and ntfs-3g.
 
 ```sh
-bash source/menu/make.sh
 bash source/menu/build.sh
 NATIVE_VM_CPU=max bash source/native/check-storage.sh
 ```
@@ -117,7 +116,7 @@ The following details describe the existing OptiPlex setup. The [NVMe profile](s
 
 ### Boot and recovery
 
-The [boot menu](source/menu) loads `Motion.bin` and `Native.efi` from `\EFI\OptiPlexLab`. Space pauses the countdown. Use the arrow keys and Enter to select **Bare Metal** or **Windows**, or Esc to return to firmware.
+The [boot menu](source/menu) uses the [shared chooser](source/display/chooser.h) and loads `Native.efi` from `\EFI\OptiPlexLab`. Space pauses the countdown. Use the arrow keys and Enter to select **NativeOS** or **Windows**, or Esc to return to firmware.
 
 On the reference PC, F12 lets you select the Windows drive directly. The [recovery application](source/recovery) can start Windows from removable media. Build it with `bash source/recovery/build.sh`. The [Windows-first script](recovery/Windows-First.cmd) changes the original machine’s boot order and is specific to that setup.
 

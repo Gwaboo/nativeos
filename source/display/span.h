@@ -13,7 +13,7 @@ static uint64_t writes;
 static inline void display_finish(void){_mm_sfence();}
 
 // A null previous span means the producer already knows this span is
-// dirty (animation deltas and initial frames). Compare live content here.
+// dirty, as on the first frame. Compare live content here.
 static inline void display_write(const Display *out,unsigned x,unsigned y,const uint32_t *src,
                                 const uint32_t *old,unsigned n){
     if(y>=out->height||x>=out->width)return;

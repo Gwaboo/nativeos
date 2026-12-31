@@ -7,7 +7,7 @@ I="$P/include/efi"
 L="$P/lib"
 D="${BUILD_DIR:-build}"
 mkdir -p "$D"
-gcc -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -ffreestanding -fpic -fshort-wchar \
+gcc -I"$D" -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -ffreestanding -fpic -fshort-wchar \
   -fno-stack-protector -fno-stack-check -mno-red-zone -maccumulate-outgoing-args \
   -Wall -Wextra -Werror "$2" -g -c "$name.c" -o "$D/$name.o"
 ld -nostdlib -znocombreloc -T "$L/elf_x86_64_efi.lds" -shared -Bsymbolic \

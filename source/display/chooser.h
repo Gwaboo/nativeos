@@ -1,7 +1,44 @@
+// Firmware chooser. Disk discovery and boot actions stay in the callers.
+#include "gop.h"
+#include "panel.h"
+#include "version.h"
+static int setup_flag(CHAR16 *name){
+    EFI_GUID global=EFI_GLOBAL_VARIABLE;
+    UINT8 v=0;
+    UINTN n=1;
+    EFI_STATUS s=RT->GetVariable(name,&global,NULL,&n,&v);
+    return s==EFI_SUCCESS&&n==1&&v<=1?v:-1;
+}
+static int setup_secure;
+static void setup_init(void){
+    BS->SetWatchdogTimer(0,0,0,NULL);
+    setup_secure=setup_flag(L"SecureBoot");
+    if(setup_secure==1&&setup_flag(L"SetupMode")!=0)setup_secure=-1;
+}
+static CHAR16 setup_read(void){
+    EFI_INPUT_KEY key;
+    if(EFI_ERROR(ST->ConIn->ReadKeyStroke(ST->ConIn,&key))||key.ScanCode==SCAN_ESC)return 27;
+    if(key.ScanCode==SCAN_UP||key.ScanCode==SCAN_DOWN)return (CHAR16)(0x100+key.ScanCode);
+    CHAR16 c=key.UnicodeChar;
+    if(c>='a'&&c<='z')c-=32;
+    return c?c:' ';
+}
+static CHAR16 setup_key(UINT64 timeout){
+    EFI_STATUS s=WaitForSingleEvent(ST->ConIn->WaitForKey,timeout);
+    return s==EFI_TIMEOUT?0:EFI_ERROR(s)?27:setup_read();
+}
+static void setup_title(CHAR16 *heading){
+    ST->ConOut->SetAttribute(ST->ConOut,EFI_LIGHTGRAY);
+    ST->ConOut->ClearScreen(ST->ConOut);
+    ST->ConOut->SetAttribute(ST->ConOut,EFI_LIGHTCYAN);
+    Print(L"\r\n   NativeOS  " NATIVE_VERSION_W L"       /       %s\r\n\r\n",heading);
+    ST->ConOut->SetAttribute(ST->ConOut,EFI_LIGHTGRAY);
+    Print(L"   Secure Boot   %s\r\n\r\n",setup_secure==1?L"On":setup_secure==0?L"Off":L"Unknown");
+}
 // Use the desktop's font, scene composer and display writer, with the
 // firmware text console as a fallback for serial output and non-GOP PCs.
 enum { BOOT_FPS=50 };
-enum { MENU_INSTALLED,MENU_LIVE,MENU_INSTALL };
+enum { MENU_INSTALLED,MENU_LIVE,MENU_INSTALL,MENU_LAB };
 typedef struct {char key;const char *title,*detail;} SetupAction;
 static char setup_shortcut(const SetupAction *action){
     return action->key+('a'-'A');
@@ -34,7 +71,7 @@ static const SetupAction *setup_action(int menu,int windows,unsigned index){
 static void setup_paint(int menu,int windows,unsigned frame,unsigned total,unsigned choice,unsigned count){
     unsigned remaining=frame<total*BOOT_FPS?total*BOOT_FPS-frame:0;
     unsigned seconds=(remaining+BOOT_FPS-1)/BOOT_FPS;
-    setup_header(menu==MENU_INSTALL?"Install   /   Maintenance":menu?"Start   /   Installation media":"Start   /   Installed system",
+    setup_header(menu==MENU_INSTALL?"Install   /   Maintenance":menu==MENU_LIVE?"Start   /   Installation media":"Start   /   Installed system",
                  !total||frame>=20?20:frame);
     setup_line(SETUP_FIRST,"Version " NATIVE_VERSION "     /     x86-64 UEFI",0xc7d5ea);
     label(1120,SETUP_FIRST,SETUP_END,SETUP_EM,0xc7d5ea,
@@ -62,14 +99,14 @@ static void setup_paint(int menu,int windows,unsigned frame,unsigned total,unsig
         box(SETUP_LEFT,y+50,SETUP_WIDTH,3,0x283c54);
         box(SETUP_LEFT,y+50,SETUP_WIDTH*remaining/(total*BOOT_FPS),3,0xff9754);
     }
-    viewport=(Damage){0};
-    present_frame(!surface->valid,raster_span);
+    setup_present();
 }
 static CHAR16 setup_choice(int menu,int windows,unsigned total){
     unsigned count=menu==MENU_INSTALL?sizeof install_actions/sizeof *install_actions:
-                   menu?sizeof media_actions/sizeof *media_actions:
+                   menu==MENU_LIVE?sizeof media_actions/sizeof *media_actions:
+                   menu==MENU_LAB?2:
                         sizeof installed_actions/sizeof *installed_actions-!windows;
-    setup_title(menu==MENU_INSTALL?L"Install and maintenance":menu?L"UEFI x86-64":L"Start");
+    setup_title(menu==MENU_INSTALL?L"Install and maintenance":menu==MENU_LIVE?L"UEFI x86-64":L"Start");
     for(unsigned i=0;i<count;i++){
         const SetupAction *action=setup_action(menu,windows,i);
         Print(L"   [%c]  %a   %a\r\n",setup_shortcut(action),action->title,action->detail);
@@ -77,7 +114,7 @@ static CHAR16 setup_choice(int menu,int windows,unsigned total){
     if(menu==MENU_INSTALL)Print(L"   esc  Back\r\n");
     else Print(L"   enter  Start selected    esc  Firmware%s\r\n\r\n",
                menu==MENU_LIVE?L"    u  Refresh catalogue":L"");
-    if(total)Print(menu?L"   Live starts in %d seconds. Internal disks stay untouched.\r\n":
+    if(total)Print(menu==MENU_LIVE?L"   Live starts in %d seconds. Internal disks stay untouched.\r\n":
                         L"   NativeOS starts in %d seconds.\r\n",total);
     void *mem=screen_open(640,360)?AllocatePool(canvas_bytes()):NULL;
     if(mem){
@@ -95,7 +132,7 @@ static CHAR16 setup_choice(int menu,int windows,unsigned total){
     unsigned frame=0,choice=0;
     CHAR16 key=0;
     for(;;){
-        if(mem)setup_paint(menu,windows,animated?frame:20,total,choice,count);
+        if(mem)setup_paint(menu,windows,frame,total,choice,count);
         if(animated&&total){
             UINTN ready;
             if(EFI_ERROR(BS->WaitForEvent(3,events,&ready))){key=27;break;}
@@ -103,19 +140,29 @@ static CHAR16 setup_choice(int menu,int windows,unsigned total){
             if(ready==2){frame++;continue;}
             key=setup_read();
         }else key=setup_key(total*10000000ULL);
-        if(mem&&(key==0x100+SCAN_UP||key==0x100+SCAN_DOWN)){
+        if(key==' '||(mem&&(key==0x100+SCAN_UP||key==0x100+SCAN_DOWN))){
             if(animated&&total){
                 BS->SetTimer(events[1],TimerCancel,0);
                 BS->SetTimer(events[2],TimerCancel,0);
             }
             total=0;
-            choice=(choice+(key==0x100+SCAN_UP?count-1:1))%count;
+            if(key!=' ')choice=(choice+(key==0x100+SCAN_UP?count-1:1))%count;
             continue;
         }
         if(key=='\r')key=setup_action(menu,windows,choice)->key;
         break;
     }
     for(unsigned i=1;i<3;i++)if(events[i])BS->CloseEvent(events[i]);
+    // Paint the handoff before releasing the menu canvas. Firmware text
+    // would otherwise overwrite the middle of the selection.
+    int debug=menu==MENU_LIVE&&key=='D';
+    if(debug||(menu==MENU_INSTALL&&key!='B'&&key!=27)){
+        if(mem){
+            setup_header(debug?"Debug":"Install   /   Maintenance",20);
+            setup_line(SETUP_FIRST,"Starting the temporary Linux environment...",0xc7d5ea);
+            setup_present();
+        }else Print(L"   Loading NativeOS %s...\r\n",debug?L"Debug":L"Install");
+    }
     if(mem){
         surface=NULL;recording=NULL;
         FreePool(mem);

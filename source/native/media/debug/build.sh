@@ -38,7 +38,7 @@ install -m755 "$here/wifi" "$fs/bin/debug-wifi"
 cp "$here/xorg.conf" "$fs/etc/X11/"
 mkdir "$fs/install" "$fs/mnt"
 cp "$here"/../partition/{install,resize}.py "$fs/install/"
-gcc -shared -nostdlib -fPIC -Os -Wall -Werror -o "$fs/install/plan.so" "$here/../partition/plan.c"
+gcc -shared -nostdlib -fPIC -Os -Wall -Werror -o "$fs/install/plan.so" "$here/../partition/plan.c" "$here/../partition/display.c"
 # RFC 8410 SubjectPublicKeyInfo, using the same public key as the boot loader.
 python3 - "$here/../../packages/release.h" "$fs/install/root.der" <<'PYKEY'
 from pathlib import Path
@@ -51,7 +51,8 @@ cp "$guest" "$fs/guest.img"
 cd "$fs"
 find . -print0 | sort -z | cpio -o -0 -H newc --owner=0:0 --quiet | zstd -q -T4 -5 -o "$tmp/initrd"
 printf 'ID=nativeos-host\nNAME="NativeOS Media"\n' >"$tmp/os"
-printf '%s\0' 'quiet console=tty0 console=ttyS0,115200 panic=10' >"$tmp/cmd"
+# Bind scanout before the installer switches tty1 to graphics mode.
+printf '%s\0' 'quiet fbcon=nodefer console=tty0 console=ttyS0,115200 panic=10' >"$tmp/cmd"
 stub="$base/usr/lib/systemd/boot/efi/linuxx64.efi.stub"
 kernel="$base/boot/vmlinuz-lts"
 # PE virtual addresses include the stub image base. Align each new section.

@@ -10,6 +10,7 @@ import sys
 import tempfile
 import termios
 import tty
+import textwrap
 import uuid
 import zlib
 
@@ -38,18 +39,37 @@ class Cancel(Exception):
     pass
 
 
+lines = []
+title = b"Install and maintenance"
+
+
+def draw(prompt=None):
+    if graphics:
+        visible = lines[-18:] + [b">  " + prompt.encode()] if prompt is not None else lines[-19:]
+        lib.view_draw(title, (c.c_char_p * len(visible))(*visible), len(visible))
+
+
 def say(text):
     print("   " + text.replace("\n", "\n   "))
+    if graphics:
+        for line in text.split("\n"):
+            lines.extend(s.encode("ascii", "replace") for s in textwrap.wrap(line, 76) or [""])
+        del lines[:-19]
+        draw()
     if serial:
         print(text, file=serial, flush=True)
 
 
-def heading(title):
-    print("\033[2J\033[H\n   \033[1;37mNativeOS   \033[1;36m/   "+title+"\033[0m")
+def heading(name):
+    global title
+    title = name.encode()
+    lines.clear()
+    print("\033[2J\033[H\n   \033[1;37mNativeOS   \033[1;36m/   "+name+"\033[0m")
     print("   \033[36m"+"-"*70+"\033[0m\n")
 
 
-def key():
+def key(prompt=None):
+    draw(prompt)
     ch = sys.stdin.read(1).lower()
     if ch in ("", "\x1b", "\x03"):
         raise Cancel
@@ -61,7 +81,7 @@ def number(prompt, maximum=None, default=None):
     print("   > ", end="")
     digits = ""
     while True:
-        ch = key()
+        ch = key(digits)
         if maximum and ch == "r":
             raise Refresh
         if ch in "\r\n":
@@ -91,11 +111,12 @@ def confirm(word):
     print("\033[1;33m", end="")
     say(f"\nType {word} to confirm. Any other key cancels.")
     print("\033[0m   > ", end="")
-    for ch in word.lower():
-        if key() != ch:
+    for i, ch in enumerate(word.lower()):
+        if key(word[:i]) != ch:
             raise Cancel
         print(ch, end="")
     print()
+    draw(word)
     return True
 
 
@@ -113,6 +134,12 @@ def layout(info, parts):
     return {i: raw[(i-1)*128:i*128] for i in table}
 
 
+def drive_label(info):
+    label = f"{info['path']}   {info['size']//MIB} MiB   {info['transport'].upper()}"
+    serial = (info["serial"] or "").strip()
+    return label + (f"   Serial {serial!r}" if serial else "")
+
+
 def disks():
     for dev in sorted(Path("/sys/block").iterdir()):
         path = "/dev/" + dev.name
@@ -127,7 +154,7 @@ def disks():
                     for v in rows.values()):
                 continue
             ns = int((dev / "nsid").read_text()) if info["transport"] == "nvme" else 0
-            label = f"{path}   {info['size']//MIB} MiB   {info['transport']}   {info['serial']!r}"
+            label = drive_label(info)
             if info["transport"] == "usb":
                 label += "   RAM workspace"
             yield label, (info, parts, rows, ns)
@@ -210,9 +237,9 @@ def install(target, temp):
         say(f"\n{plan['node']}   {plan['fs']}   {plan['partuuid']}\n"
             f"Start sector {plan['start']} stays fixed. End sector {plan['start']+plan['count']-1} -> {plan['start']+plan['new_count']-1}\n"
             f"Shrink {plan['count']//unit} to {plan['new_count']//unit} MiB. Release {size} MiB.\n"
-            "Back up first. The recovery metadata stays in RAM until installation succeeds.\n"
+            "Back up first. Recovery data stays in RAM until installation succeeds.\n"
             "Shrinking is permanent even if you cancel the following installation.")
-        after = r.apply(plan, temp / "resize", confirm)
+        after = r.apply(plan, temp / "resize", confirm, say)
         backup = temp / "resize.backup"
         target = next((t for _, t in disks() if t[0] == info), None)
         require(target and r.snapshot(path, shrink)[0] == after, "Resized disk changed.")
@@ -328,7 +355,8 @@ def publish(target, i, backup=None):
 def register(target, i):
     start, count, _ = target[1][i]
     guid = target[2][i][16:32]
-    say(f"\nAppend NativeOS last in UEFI boot order   {uuid.UUID(bytes_le=guid)}")
+    heading("UEFI boot menu")
+    say(f"{target[1][i][2]}   {uuid.UUID(bytes_le=guid)}\n\nAppend NativeOS last in UEFI boot order.")
     confirm("BOOT")
     recheck(target)
     path = "\\EFI\\BOOT\\BOOTX64.EFI\0".encode("utf-16le")
@@ -366,11 +394,13 @@ def register(target, i):
         before += struct.pack("<H", n)
         order.write_bytes(before)
     require(order.read_bytes() == before, "Boot order unverified.")
-    say("UEFI entry verified")
+    heading("UEFI boot menu")
+    say(f"UEFI entry verified   /   NativeOS   /   {target[1][i][2]}")
 
 
 def complete(target, i):
-    say("Install verified\n[b] Add NativeOS last in UEFI boot order    [esc] Skip")
+    heading("Installation complete")
+    say(f"Install verified   /   {target[1][i][2]}\n\n[b] Add NativeOS last in UEFI boot order    [esc] Skip")
     if sys.stdin.read(1).lower() == "b":
         register(target, i)
 
@@ -441,14 +471,16 @@ def existing(action):
                 continue
     require(choices, "No eligible target." if action == "I" else "No eligible installed volume.")
     target, i, record, old = choose(choices, "Select an empty partition" if action == "I" else "Select an installation")
-    say(f"\n{uuid.UUID(bytes_le=record[8:24])}   {target[1][i][2]}")
+    if action == "E":
+        return register(target, i)
+    heading("Review   /   " + {"I": "Install NativeOS", "A": "Update NativeOS", "R": "Roll back"}[action])
+    say(drive_label(target[0]))
+    say(f"{target[1][i][2]}   {uuid.UUID(bytes_le=record[8:24])}")
     if action == "I":
         confirm("INSTALL")
         with r.locked_disk(target[0]["path"]):
             publish(target, i)
         return complete(target, i)
-    if action == "E":
-        return register(target, i)
     update = action == "A"
     active = int(old[2] > old[1] or not any(old[1:]))
     bank = "AB"[1-active if update else active]
@@ -479,7 +511,10 @@ def run(action):
         return existing(action)
     target = choose(list(disks()), "Attached drives")
     info = target[0]
-    say(f"\n{info['path']}   {info['sector']} bytes per sector   WWN {info['wwn']!r}")
+    heading("Partitions" if action == "P" else "Install   /   Choose space")
+    say(drive_label(info))
+    identity = f"   WWN {info['wwn']!r}" if info["wwn"] else ""
+    say(f"{info['sector']} bytes per sector{identity}\n")
     for i, (start, count, node) in target[1].items():
         say(f"{node}   {count*info['sector']//MIB} MiB   LBA {start} to {start+count-1}")
     if action == "P":
@@ -527,6 +562,9 @@ if __name__ == "__main__":
     original = termios.tcgetattr(0)
     try:
         tty.setcbreak(0)
+        graphics = lib.view_open()
+        if serial and graphics:
+            print("NativeOS installer framebuffer", file=serial, flush=True)
         current = termios.tcgetattr(0)
         current[3] &= ~termios.ISIG  # Ctrl+C cancels prompts only, never an active write.
         termios.tcsetattr(0, termios.TCSANOW, current)
@@ -539,4 +577,5 @@ if __name__ == "__main__":
             if ch.lower() == "r":
                 break
     finally:
+        lib.view_close()
         termios.tcsetattr(0, termios.TCSANOW, original)

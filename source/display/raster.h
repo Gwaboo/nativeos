@@ -15,9 +15,9 @@ static void box(int x,int y,int w,int h,uint32_t c){
 static inline const Glyph *glyph_face(unsigned glyph,int em){
     return glyphs+glyph+(em>=11&&em<=14?(em-10)*96:0);
 }
-static void label(int x,int y,int end,int size,uint32_t c,const char *text){
+static const char *label(int x,int y,int end,int size,uint32_t c,const char *text){
     int base=dy(y),em=px(size),limit=dx(end),pen=dx(x)*64;
-    if(em<=0||em>511){recording->failed=1;return;}
+    if(em<=0||em>511){recording->failed=1;return text;}
     for(;*text;text++){
         unsigned ch=(unsigned char)*text;
         unsigned glyph=ch==176?95:ch>=32&&ch<=126?ch-32:31;
@@ -40,6 +40,7 @@ static void label(int x,int y,int end,int size,uint32_t c,const char *text){
         emit_op(xx,yy,w,h,LETTER,(em<<7)|glyph,display_color(c));
         pen+=g->advance*em;
     }
+    return text;
 }
 static inline const unsigned char *master_row(const Glyph *g,int y){
     return (unsigned)y<(unsigned)g->h?master_ink+2u*glyph_rows[g->at+y]:NULL;
@@ -93,7 +94,7 @@ static void letter_span(const DrawOp *op,int x,int y,int n,uint32_t *dst){
 }
 // Interpolate directly into the retained plot. Only the sampled endpoints
 // can set a new peak. Round once, after interpolation and scaling.
-static void plot(int x,int floor,int first,int last,const uint8_t *height,
+static inline void plot(int x,int floor,int first,int last,const uint8_t *height,
                  int scale,uint32_t line,uint32_t shade){
     if(first<0||last<first||last>=PLOT_POINTS||recording->nplots>=PLOTS){
         recording->failed=1;return;

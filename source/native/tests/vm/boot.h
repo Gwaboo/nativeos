@@ -1201,7 +1201,7 @@ static void vm_check(void){
     const BootDisk *disk=&nv.vol.disk;
     const UINT32 info[]={nv.stage,nv.err,nv.id,nv.ns,disk->bytes,(UINT32)disk->blocks,
         disk->blocks>>32,nv.read_count,disk->part,(UINT32)disk->count,nv.vol.spc,
-        nv.vol.bytes[0],nv.vol.bytes[1],nv.vol.bytes[2],nv.vol.native_crc,nv.pci,
+        nv.vol.bytes[0],nv.vol.bytes[1],nv.vol.native_crc,nv.pci,
         elapsed.worst_late*1000000000/hz,elapsed.worst_step*1000000000/hz,
         elapsed.skipped,app_bytes,sizeof elapsed,worst_turn*1000000000/hz};
     // Refuse a live file without ejecting media, then close the remaining

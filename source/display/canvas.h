@@ -43,7 +43,7 @@ typedef struct {
 } Canvas;
 static Canvas *surface;
 static SceneList *recording;
-static uint64_t canvas_bytes(void){return sizeof(Canvas);}
+static inline uint64_t canvas_bytes(void){return sizeof(Canvas);}
 static void canvas_init(uint32_t *mem){
     surface=(Canvas *)mem;
     surface->pages[0]=surface->frames;

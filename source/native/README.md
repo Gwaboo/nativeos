@@ -6,7 +6,7 @@ NativeOS runs as a freestanding x86-64 EFI application. The portable boot menu c
 
 The [portable chooser](boot/install.h) runs before the firmware handoff. Its default Live path uses a RAM workspace with internal storage disabled and read-only removable data. Installed mode checks the [dedicated volume](platform/portable.h) at every startup. The optional [firmware HTTPS request](boot/catalogue.h) only stages a bounded catalogue in memory. The Store authenticates it after storage starts. The [runtime client](network/https/README.md) can also download updates after handoff without SSH. Use `bash build.sh` for the Live and Install ISO. The original OptiPlex disk layout is available only through `bash build.sh --dell-debug`.
 
-The [media host](media/debug/init) runs Debug or [Install](media/partition/install.py) from one Alpine image. Only Debug starts networking and QEMU. Install runs the [C partition planner](boot/disk/plan.h) through a [locked Linux disk adapter](media/partition/plan.c) and uses Linux tools for offline NTFS and ext4 shrinking, FAT32 creation and file verification. The [startup menu](boot/screen.h) stays in UEFI. Installed and Live desktops independently exit firmware boot services.
+The [media host](media/debug/init) runs Debug or [Install](media/partition/install.py) from one Alpine image. Only Debug starts networking and QEMU. Install runs the [C partition planner](boot/disk/plan.h) through a [locked Linux disk adapter](media/partition/plan.c) and uses Linux tools for offline NTFS and ext4 shrinking, FAT32 creation and file verification. The [startup menu](../display/chooser.h) stays in UEFI. Installed and Live desktops independently exit firmware boot services.
 
 ## Startup
 

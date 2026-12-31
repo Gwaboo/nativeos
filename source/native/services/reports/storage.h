@@ -8,7 +8,7 @@ static void storage_report(Report *r,int files){
         "DMA allocation","boot device identity","PCI resource","capabilities",
         "controller disable","controller enable","controller identify",
         "namespace identify","completion queue","submission queue","GPT",
-        "FAT32 BPB","lab directory","Menu.efi","Native.efi","Motion.bin"
+        "FAT32 BPB","lab directory","Menu.efi","Native.efi"
     };
     unsigned profile=storage_profile(),stage=nv.stage;
     const BootDisk *d=&nv.vol.disk;
@@ -45,8 +45,7 @@ static void storage_report(Report *r,int files){
     if(profile==STORAGE_REFERENCE){
         SAY(" | ");DEC(d->bytes*nv.vol.spc);SAY(" B clusters | read-only boot check");ENDL();
         SAY("Menu.efi   ");DEC(nv.vol.bytes[0]);SAY(" bytes");ENDL();
-        SAY("Native.efi ");DEC(nv.vol.bytes[1]);SAY(" bytes CRC32 ");HEX(nv.vol.native_crc,8);ENDL();
-        SAY("Motion.bin ");DEC(nv.vol.bytes[2]);SAY(" bytes");
+        SAY("Native.efi ");DEC(nv.vol.bytes[1]);SAY(" bytes CRC32 ");HEX(nv.vol.native_crc,8);
     }
     ENDL();
 }
