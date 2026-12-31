@@ -25,3 +25,9 @@ static void live_format(uint8_t *p){
         fat[0]=0xf8;fat[1]=fat[2]=fat[3]=0xff;
     }
 }
+static inline int live_mount(uint8_t *pages){
+    extern int ws_mount(void);
+    live_ram=pages;
+    live_format(pages);
+    return ws_mount();
+}

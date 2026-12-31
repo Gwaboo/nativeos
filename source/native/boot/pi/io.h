@@ -62,14 +62,7 @@ static void save_sound(void){} // Session preferences, like i686.
 #include "drivers/audio/router.h"
 
 static void pi_io_start(void){
-    if(!pages_add(IO_BASE,IO_PAGES)||!task_prepare(&desktop_job,32))stop("No desktop stack");
+    if(!pages_add(IO_BASE,IO_PAGES))stop("No I/O memory");
     io_park=task_park;
     if(pi_host.cfg)usb_online(&pi_host.endpoint,1,pi_host.index);
-}
-static void pi_io_step(void){
-    if(!xhost_count)return;
-    PiDevice *d=pi_device+pi_host.index;
-    if(!d->driver&&xhosts[0].state==X_RUNNING){
-        d->driver="xHCI";pi_log("xHCI online\n");
-    }
 }

@@ -9,8 +9,26 @@ void *native_pages(unsigned n){return (void *)(UINTN)pages_get(n,0);}
 void native_release(void *p){pages_put((UINTN)p);}
 void directory_turn(void){device_turn();}
 static unsigned ready_ui;
+static void foreground_open(void){
+    places_start();
+    desktop_start();
+    desktop_draw();
+    ready_ui=1;
+}
+static void foreground_time(unsigned h,unsigned m){
+    desk.time[0]='0'+h/10;desk.time[1]='0'+h%10;desk.time[2]=':';
+    desk.time[3]='0'+m/10;desk.time[4]='0'+m%10;desk.time[5]=0;
+}
+static void board_metrics(void);
+static void ui_metrics(void){
+    panel.ram[HISTORY-1]=ram_in_use();
+    panel.ram_free=available;
+    desk.up=ui_ms()/1000;
+    board_metrics();
+    volume_space(0,panel.total,panel.available);
+}
 static int ui_pending(void){
-    return ready_ui&&!desktop_job.run&&(desk.head!=desk.tail||desk.dirty||painting||desk.requested);
+    return ready_ui&&!desktop_job.run&&(refresh||desk.head!=desk.tail||desk.dirty||painting||desk.requested);
 }
 static void foreground_sample(uint64_t *last,uint64_t *idle){
     uint64_t now=ticks(),elapsed=now-*last;
@@ -32,6 +50,7 @@ static void foreground_sample(uint64_t *last,uint64_t *idle){
 static inline void foreground_events(void){
     if(timers.head)timer_dispatch(ticks());
     usb_service();
+    audio_service();
 }
 static inline void foreground_io(void){
     if(io_work){
@@ -39,10 +58,16 @@ static inline void foreground_io(void){
         io_advance(&turn);
     }
 }
-static inline void foreground_desktop(int sample){
-    if(ui_pending()||(sample&&ready_ui&&!desktop_job.run))
-        task_start(&desktop_job,&desktop_job,desktop_tick);
+// Coalesce RTC and timer samples while the desktop is parked on I/O.
+static inline void foreground_desktop(uint64_t *last,uint64_t *idle){
+    if(!ui_pending())return;
+    if(refresh){
+        refresh=0;
+        foreground_sample(last,idle);
+    }
+    task_start(&desktop_job,&desktop_job,desktop_tick);
 }
 static inline uint64_t foreground_delay(uint64_t now,uint64_t limit){
-    return usb_window(now,io_window(now,timer_delay(now,limit)),0);
+    limit=io_window(now,timer_delay(now,limit));
+    return audio_delay(now,usb_window(now,limit,0));
 }

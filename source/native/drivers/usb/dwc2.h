@@ -2,7 +2,6 @@
 // already in host mode. The USB-A ports use a separate PCIe controller.
 #include "drivers/usb/config.h"
 PiHid pi_hid;
-static void enable(unsigned id);
 enum { OFF,DEBOUNCE,RESET,RECOVER,FIRST,ADDRESS,ADDRESSED,DEVICE,CONFIG,SIZE,
        SET_CONFIG,PROTOCOL,READY,INPUT };
 static struct {
@@ -29,13 +28,12 @@ static void usb_irq(void){
     }
 }
 static void usb_schedule(unsigned phase,uint64_t us){
-    usb.phase=phase;usb.due=counter()+hz*us/1000000;
+    usb.phase=phase;usb.due=pi_ticks()+hz*us/1000000;
 }
 static void usb_start(void){
     if(!hw.usb||!hw.usb_irq||!hw.gic||!hw.cpu)return;
     if(usb_read(0x40)>>16!=0x4f54||!(usb_read(0x14)&1))return;
-    *(volatile uint8_t *)(hw.gic+0x800+hw.usb_irq)=1;
-    enable(hw.usb_irq);
+    gic_enable(hw.usb_irq);
     pi_device[pi_controller].driver="DWC2";
     usb_write(8,0x21);
     usb_write(0x418,1);
@@ -74,12 +72,12 @@ static void report(void){
     usb.pid^=2;
 }
 static void usb_step(void){
-    if(!usb.event&&(!usb.due||counter()<usb.due))return;
+    if(!usb.event&&(!usb.due||pi_ticks()<usb.due))return;
     __asm__ volatile("msr daifset,#2":::"memory");
     unsigned event=usb.event;usb.event=0;
     __asm__ volatile("msr daifclr,#2; isb":::"memory");
     // A previous channel halt can arrive during a new port debounce.
-    if(!(event&(1u<<31))&&usb.due&&counter()<usb.due&&
+    if(!(event&(1u<<31))&&usb.due&&pi_ticks()<usb.due&&
        (usb.phase<=RECOVER||usb.phase==ADDRESSED||usb.phase==READY))return;
     unsigned state=usb.phase;
     usb.due=0;usb.phase=OFF;

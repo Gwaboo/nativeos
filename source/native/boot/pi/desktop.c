@@ -23,9 +23,11 @@ static unsigned hw_pci_count(void){return pi_count;}
 static PciInfo hw_pci(unsigned i){
     if(i>=pi_count)return (PciInfo){0};
     PiDevice *p=pi_device+i;
-    return (PciInfo){.address=i,.id=p->id,.cls=p->cls,.driver=p->driver,.irq=p->irq,
-        .status=p->driver?DEVICE_DETECTED:DEVICE_UNBOUND};
+    const char *driver=pi_host.cfg&&i==pi_host.index&&xhost_count&&xhosts[0].state==X_RUNNING?"xHCI":p->driver;
+    return (PciInfo){.address=i,.id=p->id,.cls=p->cls,.driver=driver,.irq=p->irq,
+        .status=driver?DEVICE_DETECTED:DEVICE_UNBOUND};
 }
+static unsigned refresh;
 #include "ui/adapters/foreground.h"
 #include "ui/adapters/usb.h"
 #include "ui/adapters/usb_inventory.h"
@@ -57,15 +59,9 @@ static const char *ui_power(int off){
     usb_quiesce();
     return pi_power(off);
 }
-static void ui_metrics(void){
-    panel.ram[HISTORY-1]=ram_in_use();
-    panel.ram_free=available;
+static void board_metrics(void){
     panel.temperature=pi_temperature();
-    desk.up=ui_ms()/1000;
-    unsigned m=desk.up/60,h=m/60%24;
-    desk.time[0]='0'+h/10;desk.time[1]='0'+h%10;desk.time[2]=':';
-    desk.time[3]='0'+m%60/10;desk.time[4]='0'+m%10;desk.time[5]=0;
-    volume_space(0,panel.total,panel.available);
+    foreground_time(desk.up/3600%24,desk.up/60%60);
 }
 static BootKeyboard keyboard;
 void pi_hid_changed(void){usb_revision++;}
@@ -84,27 +80,21 @@ static uint8_t ram[LIVE_SECTORS*512] __attribute__((aligned(4096)));
 #include "drivers/sd/sdhci.h"
 #include "workspace.h"
 static const PiBoard *boot_board;
-static void start_storage(void){open_workspace(boot_board);}
-static unsigned refresh;
 static void sample_due(NativeTimer *timer,uint64_t late){
     uint64_t now=timer->due+late;
     refresh=1;
     timer_set(now,now+hz-late%hz,timer);
 }
-uint64_t pi_io_deadline(void){
+uint64_t pi_io_deadline(uint64_t now){
     if(wake||ui_pending())return 0;
-    uint64_t now=ticks();
     uint64_t delay=foreground_delay(now,remaining(now,INT64_MAX,keyboard.due));
-    delay=audio_delay(now,delay);
     return delay?now+delay:0;
 }
 static void start_ui(void){
+    open_workspace(boot_board);
     canvas_init((uint32_t *)&canvas);
-    places_start();
-    desktop_start();
-    desktop_draw();
+    foreground_open();
     pi_log(panel_valid?"Desktop ready\n":"Display unavailable\n");
-    ready_ui=1;
 }
 void pi_desktop(const PiBoard *board){
     screen=board->display;
@@ -123,29 +113,17 @@ void pi_desktop(const PiBoard *board){
     sound.status="No USB audio device";
     pi_io_start();
     boot_board=board;
-    if(!task_start(&desktop_job,&desktop_job,start_storage))stop("Storage startup failed");
+    if(!task_start_pages(&desktop_job,&desktop_job,start_ui,32))stop("Desktop stack");
     static NativeTimer sample_timer={.fire=sample_due};
     uint64_t last=ticks(),idle=0;
     timer_set(last,last+hz,&sample_timer);
     for(;;){
         wake=0;
         foreground_events();
-        if(refresh&&ready_ui&&!desktop_job.run)foreground_sample(&last,&idle);
-        audio_service();
         foreground_io();
-        pi_io_step();
-        if(!ready_ui&&!desktop_job.run){
-            if(wanted&&!persistent&&ticks()>=expire){
-                wanted=NULL;
-                pi_log("USB workspace unavailable, using RAM\n");
-                open_workspace(&(PiBoard){0});
-            }
-            if(!wanted)task_start(&desktop_job,&desktop_job,start_ui);
-        }
         device_turn();
         if(keyboard.due)keyboard_tick(&keyboard,ticks(),hz);
-        foreground_desktop(refresh);
-        refresh=0;
+        foreground_desktop(&last,&idle);
         idle+=pi_wait();
     }
 }

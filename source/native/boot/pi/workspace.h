@@ -5,7 +5,6 @@ static int persistent;
 static unsigned boot_usb=X_MOUNTS;
 static int is_workspace(unsigned i){return i==boot_usb;}
 static const char *wanted;
-static uint64_t expire;
 extern int ws_mount(void);
 extern void ws_disable(void);
 int portable_live(void){return persistent?0:LIVE_DIRECT;}
@@ -40,7 +39,9 @@ static int claim_workspace(unsigned i){
     if(!wanted||persistent||!usb_can_write(i)||usb_capacity(i)<DATA_LBA+DATA_BLOCKS||
        !usb_blocks(i,0,1,b)||!wanted||persistent||!volume_matches(b)||memcmp(b+400,wanted,16))return 0;
     boot_usb=i;persistent=2;
-    if(!mount_data()){persistent=0;boot_usb=X_MOUNTS;return 0;}
+    int mounted=mount_data();
+    io_again=1;
+    if(!mounted){persistent=0;boot_usb=X_MOUNTS;return 0;}
     wanted=NULL;
     pi_log("USB workspace ready\n");
     return 1;
@@ -50,6 +51,13 @@ static void lost_workspace(unsigned i){
     boot_usb=X_MOUNTS;
     ws_disable();
     pi_log("USB workspace disconnected\n");
+}
+// Once the matched disk starts mounting, it owns the filesystem until
+// completion. Never format a RAM workspace underneath an active mount.
+static int workspace_wait(void *ctx,Engine *e){
+    if(!wanted)return IO_DONE;
+    if(persistent)return IO_PENDING;
+    return delay_step(ctx,e)==IO_DONE?IO_TIMEOUT:IO_PENDING;
 }
 static void open_workspace(const PiBoard *board){
     if(board->workspace==1&&sd_start()){
@@ -62,9 +70,10 @@ static void open_workspace(const PiBoard *board){
     }
     if(board->workspace==2&&pi_host.cfg){
         wanted=board->usb_id;
-        expire=ticks()+ticks_seconds(10);
-        return;
+        UINT64 end=ticks()+ticks_seconds(10);
+        if(io_await(workspace_wait,&end,NULL,INT64_MAX)==IO_DONE)return;
+        wanted=NULL;
+        pi_log("USB workspace unavailable, using RAM\n");
     }
-    live_ram=ram;live_format(ram);
-    pi_log(ws_mount()?"RAM workspace ready\n":"Workspace unavailable\n");
+    pi_log(live_mount(ram)?"RAM workspace ready\n":"Workspace unavailable\n");
 }

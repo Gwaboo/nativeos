@@ -85,15 +85,10 @@ static const char *ui_power(int off){
     if(ps_write(0x64,0xfe))for(;;)__asm__ volatile("cli; hlt");
     return "Reset unavailable.";
 }
-static void ui_metrics(void){
-    panel.ram[HISTORY-1]=ram_in_use();panel.ram_free=available;
-    desk.up=ui_ms()/1000;
+static void board_metrics(void){
     PcTime t;
-    if(rtc_sample(&t)){
-        desk.time[0]='0'+t.hour/10;desk.time[1]='0'+t.hour%10;desk.time[2]=':';
-        desk.time[3]='0'+t.minute/10;desk.time[4]='0'+t.minute%10;desk.time[5]=0;
-    }else if(!desk.time[0])copy_text(desk.time,sizeof desk.time,"--:--");
-    volume_space(0,panel.total,panel.available);
+    if(rtc_sample(&t))foreground_time(t.hour,t.minute);
+    else if(!desk.time[0])copy_text(desk.time,sizeof desk.time,"--:--");
 }
 // The i686 desktop handles ARP and ICMP without a TCP service.
 static void online_service(void){
@@ -115,10 +110,7 @@ static void start_link(void){
 static void open_desktop(void){
     storage_start();
     if(!lab_enabled)mb_fail("Workspace unavailable");
-    places_start();
-    desktop_start();
-    desktop_draw();
-    ready_ui=1;
+    foreground_open();
     if(virt.common)wired_start(&net);
     else if(nic_key&&!task_start(&phy_job,&phy_job,start_link))mb_fail("Ethernet stack");
     mb_log("Desktop ready\n");
@@ -151,22 +143,18 @@ void multiboot_main(uint8_t *mb){
     if(!task_start_pages(&desktop_job,&desktop_job,open_desktop,32))mb_fail("Desktop stack");
     uint64_t last=ticks(),idle=0;
     for(;;){
-        unsigned sample=refresh;
-        refresh=0;
         __asm__ volatile("sti":::"memory");
-        if(sample&&ready_ui&&!desktop_job.run)foreground_sample(&last,&idle);
         foreground_events();
-        audio_service();
         if(wifi.scanning||radio_cancel)radio_turn(ticks(),1);
         foreground_io();
         int online=ready_ui&&nic_key&&!phy_job.run;
         uint64_t due=online?wired_step(&net):0;
         device_turn();
-        foreground_desktop(sample);
+        foreground_desktop(&last,&idle);
         __asm__ volatile("cli":::"memory");
-        if(refresh||ps_head!=ps_tail||ui_pending())continue;
+        if(ps_head!=ps_tail||ui_pending())continue;
         uint64_t start=ticks();
-        uint64_t delay=audio_delay(start,foreground_delay(start,INT64_MAX));
+        uint64_t delay=foreground_delay(start,INT64_MAX);
         delay=radio_window(start,delay);
         if(due)delay=remaining(start,delay,due);
         if(online)delay=ether_delay(start,delay);

@@ -1,17 +1,19 @@
 // GICv2. Interrupts capture input, the foreground dispatches it to the UI.
 static volatile unsigned head,tail;
 static uint8_t serial_input[128];
-static void enable(unsigned id){
-    if(id)write32(hw.gic+0x100+(id/32)*4,1u<<(id%32));
+// Route shared peripheral lines to the boot CPU. Private timer IRQs
+// already belong to this core and have no writable target byte.
+static void gic_enable(unsigned id){
+    if(id>=32)*(volatile uint8_t *)(hw.gic+0x800+id)=1;
+    write32(hw.gic+0x100+(id/32)*4,1u<<(id%32));
 }
 static void interrupts_start(void){
     if(!hw.gic||!hw.cpu)return;
     write32(hw.gic,1);
     write32(hw.cpu+4,255);write32(hw.cpu,1);
-    enable(30);
+    gic_enable(30);
     if(hw.uart&&hw.uart_irq){
-        *(volatile uint8_t *)(hw.gic+0x800+hw.uart_irq)=1;
-        enable(hw.uart_irq);
+        gic_enable(hw.uart_irq);
         write32(hw.uart+0x38,0x50);
     }
     __asm__ volatile("dsb sy; msr daifclr,#2; isb":::"memory");
@@ -19,10 +21,8 @@ static void interrupts_start(void){
 int pi_intx(int on){
     unsigned id=pi_host.irq;
     if(!id||!hw.gic||!hw.cpu)return 0;
-    if(on){
-        *(volatile uint8_t *)(hw.gic+0x800+id)=1;
-        enable(id);
-    }else write32(hw.gic+0x180+(id/32)*4,1u<<(id%32));
+    if(on)gic_enable(id);
+    else write32(hw.gic+0x180+(id/32)*4,1u<<(id%32));
     return 1;
 }
 void pi_irq(void){
@@ -51,15 +51,16 @@ uint64_t pi_wait(void){
     if(!hw.gic||!hw.cpu)return 0;
     uint64_t idle=0;
     __asm__ volatile("msr daifset,#2":::"memory");
-    uint64_t io=pi_io_deadline();
-    if(io&&head==tail&&!usb.event&&!net.event){
-        uint64_t deadline=start+io;
+    if(head==tail&&!usb.event&&!net.event){
+        uint64_t deadline=pi_io_deadline(pi_ticks());
         if(usb.due&&usb.due<deadline)deadline=usb.due;
         if(net.due&&net.due<deadline)deadline=net.due;
-        uint64_t before=counter();
-        __asm__ volatile("msr cntp_cval_el0,%0; msr cntp_ctl_el0,%1; isb; wfi"
-            ::"r"(deadline),"r"(1UL):"memory");
-        idle=counter()-before;
+        uint64_t before=pi_ticks();
+        if(deadline>before){
+            __asm__ volatile("msr cntp_cval_el0,%0; msr cntp_ctl_el0,%1; isb; wfi"
+                ::"r"(deadline),"r"(1UL):"memory");
+            idle=pi_ticks()-before;
+        }
     }
     __asm__ volatile("msr daifclr,#2; isb":::"memory");
     return idle;

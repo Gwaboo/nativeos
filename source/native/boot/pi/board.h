@@ -35,11 +35,16 @@ extern PiHost pi_host;
 int pi_intx(int on);
 void pi_xirq(void);
 void pi_hid_changed(void);
-uint64_t pi_io_deadline(void);
+uint64_t pi_io_deadline(uint64_t now);
 enum { IO_BASE=60u<<20,IO_PAGES=1024 };
 uint64_t pi_ms(void);
 void pi_events(void);
 uint64_t pi_wait(void);
-uint64_t pi_ticks(void);
+// All ARM deadlines use the physical counter. Only uptime needs an epoch.
+static inline uint64_t pi_ticks(void){
+    uint64_t t;
+    __asm__ volatile("isb; mrs %0,cntpct_el0":"=r"(t));
+    return t;
+}
 extern uint64_t hz;
 const char *pi_power(int);
