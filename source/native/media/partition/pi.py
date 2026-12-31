@@ -1,20 +1,29 @@
-"""Apply the same card image used by the offline builder to one chosen Pi drive."""
+"""Reuse the Pi boot image and format the selected workspace in place."""
 import fcntl
 import gzip
 import os
 from pathlib import Path
+import struct
 import tempfile
 import uuid
 
-from resize import MIB, hardware, require, tool
+from resize import MIB, fat_cluster, hardware, require, tool
 
 
-def publish(f, template, transport):
+DATA = 65 * MIB
+
+
+def publish(f, template, transport, sectors):
+    size = f.seek(0, os.SEEK_END)
+    require(128*MIB <= sectors*512 <= size-DATA and size <= 1 << 41,
+            "Workspace outside the Pi drive.")
     # Stage the FAT boot partition in RAM. Each USB installation gets its
     # own workspace ID, independent of USB port and enumeration order.
     with tempfile.TemporaryDirectory() as tmp, gzip.open(template,"rb") as image:
         mbr=bytearray(image.read(512))
         require(mbr[384:398]==b"NativeOS Pi v1" and transport in ("usb","sd"),"Wrong Pi layout.")
+        require(struct.unpack_from("<I", mbr, 470)[0] * 512 == DATA, "Wrong Pi data offset.")
+        struct.pack_into("<I", mbr, 474, sectors)
         image.seek(MIB)
         boot=Path(tmp)/"boot.fat"
         with boot.open("wb") as fat:
@@ -38,19 +47,25 @@ def publish(f, template, transport):
         with boot.open("rb") as fat:
             for _ in range(64):
                 write(fat.read(MIB))
-        for _ in range(128):
-            data=image.read(MIB)
-            require(len(data)==MIB,"Incomplete Pi workspace.")
-            write(data)
         f.flush()
         os.fsync(f.fileno())
+        # Address the open disk, even if the original device name is reused.
+        data = f"/proc/{os.getpid()}/fd/{f.fileno()}@@{DATA}"
+        tool("mformat", "-i", data, "-F", "-v", "NATIVEPI", "-H", DATA//512,
+             "-T", sectors, "-c", fat_cluster(sectors, 512), "::")
+        tool("mmd", "-i", data, "::workspace")
+        os.fsync(f.fileno())
+        f.seek(DATA)
+        b = f.read(512)
+        require(len(b) == 512 and b[71:82] == b"NATIVEPI   " and
+                struct.unpack_from("<I", b, 32)[0] == sectors, "Wrong Pi filesystem size.")
         f.seek(0)
         write(mbr)
         f.flush()
         os.fsync(f.fileno())
 
 
-def install(info, parts):
+def install(info, parts, sectors):
     path=info["path"]
     require(hardware(path,pi=True)==(info,parts),"Drive changed. Rescan.")
     with os.fdopen(os.open(path,os.O_RDWR|os.O_EXCL|os.O_NOFOLLOW),"r+b",buffering=0) as f:
@@ -61,4 +76,4 @@ def install(info, parts):
                 seq.read_text().strip()==info["diskseq"] and
                 f.seek(0,os.SEEK_END)==info["size"] and info["size"]>=256*MIB,
                 "Drive changed. Rescan.")
-        publish(f,"/system/card.gz",info["transport"])
+        publish(f,"/system/card.gz",info["transport"],sectors)

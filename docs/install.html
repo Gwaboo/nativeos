@@ -55,11 +55,11 @@
 </div><figure><a href="assets/boot/pi4-menu.png"><img class="terminal" src="assets/boot/pi4-menu.png" width="640" height="480" alt="Pi U-Boot menu with NativeOS Live highlighted above Debug, Install and Exit"></a><figcaption>U-Boot in QEMU. Live starts automatically. Debug opens the ARM64 desktop in a virtual machine.</figcaption></figure></section>
 <section class="page"><div>
 <p class="eyebrow">02 &nbsp; / &nbsp; Storage</p><h2>Choose a second drive.</h2>
-<p>Booted from microSD? Connect a USB stick or SSD. If you booted from USB, you can install to microSD. Press <kbd>r</kbd> to rescan, then select the destination by number.</p>
-<p>The installer creates a 64 MiB boot partition and a 128 MiB workspace automatically. Any remaining space stays unallocated.</p>
+<p>Booted from microSD? Connect a USB stick or SSD. If you booted from USB, you can install to microSD. Press <kbd>d</kbd> and select the destination by number. Press <kbd>r</kbd> to rescan.</p>
+<p>Press <kbd>f</kbd> to dedicate the drive. Press <kbd>a</kbd> to use all available space or enter a workspace size of at least 128 MiB. The Pi reserves 1 MiB for alignment and 64 MiB for boot. A custom size leaves any remainder unallocated.</p>
 <p><strong>Installation erases the entire selected drive.</strong> Check its name, size and connection before typing <kbd>ERASE</kbd>. The last letter starts the write. Press <kbd>Esc</kbd> to cancel before confirming.</p>
 <p>When you see “Pi installation complete”, remove the Live drive and press <kbd>r</kbd> to restart. NativeOS boots from the installed drive with your workspace ready.</p>
-</div><figure><a href="assets/boot/pi4-install.png"><img class="terminal" src="assets/boot/pi4-install.png" width="800" height="480" alt="Pi installer in QEMU showing the USB erase warning and completed installation"></a><figcaption>The destination needs at least 256 MiB and 512-byte logical sectors. USB drives must be under 2 TiB and support <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot/pi#use-the-universal-iso">bulk-only transport</a> on xHCI.</figcaption></figure></section>
+</div><figure><a href="assets/boot/pi4-install.png?v=30"><img class="terminal" src="assets/boot/pi4-install.png?v=30" width="800" height="480" alt="Pi installer in QEMU showing the USB erase warning and completed installation"></a><figcaption>The destination needs at least 256 MiB and 512-byte logical sectors. USB drives must be under 2 TiB and support <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot/pi#use-the-universal-iso">bulk-only transport</a> on xHCI.</figcaption></figure></section>
 </div>
 <div class="pc-steps">
 <p class="notice"><strong>Before you start</strong><br>Back up your files and recovery keys. Keep power connected. UEFI requires Secure Boot off. You can also <a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md#try-the-desktop-in-qemu">try NativeOS in QEMU</a> without changing firmware settings.</p>
@@ -71,11 +71,13 @@
 <section class="page"><div>
 <p class="eyebrow">02 &nbsp; / &nbsp; Storage</p><h2>Choose a drive.</h2>
 <p>In the installation menu, press <kbd>d</kbd>. Check the device path, serial number when available, capacity and partition layout. Press <kbd>r</kbd> to refresh the drive list.</p>
-<p>Choose unallocated space, shrink a supported volume or select an empty disk. NativeOS detects the sector size. A disk without a partition map must be empty. NVMe and direct SATA AHCI installations keep your workspace on disk. UEFI USB targets use a temporary workspace.</p>
+<p><strong>Dedicate the drive.</strong> Press <kbd>f</kbd>, then <kbd>a</kbd> for all available space or enter a size in MiB. Review the destination. Typing <kbd>ERASE</kbd> deletes every partition on that drive, even for a custom size. Any space left over stays unallocated.</p>
+<p><strong>Keep existing partitions.</strong> Press <kbd>k</kbd> on a supported drive. Choose free space or shrink a supported volume. Enter a size in MiB within the displayed range.</p>
+<p>NativeOS detects the sector size. NVMe and direct SATA AHCI installations keep your workspace on disk. UEFI USB targets use a temporary workspace.</p>
 <p><strong>BIOS with GPT</strong> needs unused boot code, two spare GPT entries and an empty gap before the first MiB.</p>
 <p><strong>BIOS with MBR</strong> keeps the existing partition table. You need a spare primary slot, 512-byte sectors and empty sectors 1–62. Extended, logical and hybrid layouts are unsupported.</p>
 <p>For plain NTFS or ext4, follow the <a href="https://github.com/terrafirma2026/nativeos/blob/main/source/native/media/partition/README.md">integrated resize guide</a>. Type <kbd>SHRINK</kbd> to release space and <kbd>INSTALL</kbd> to use it in the same session. For encrypted disks use the original operating system's tools.</p>
-</div><figure><img src="assets/boot/space.png?v=29" width="1280" height="800" alt="A 94 MiB gap after the existing EFI partition"><figcaption>This test drive has 94 MiB of free space after partition 1. Select option 1 to use that space.</figcaption></figure></section>
+</div><figure><a href="assets/boot/space.png?v=30"><img src="assets/boot/space.png?v=30" width="1920" height="1080" alt="NativeOS installer on a 4K-sector NVMe drive offering a custom size or all available space"></a><figcaption>After choosing <kbd>f</kbd>, enter a size in MiB or press <kbd>a</kbd> to use all available space. The next screen shows what will be erased.</figcaption></figure></section>
 <section class="page"><div>
 <p class="eyebrow">Optional &nbsp; / &nbsp; Shared drive</p><h2>Make room in one session.</h2>
 <p>If there is no suitable gap, choose a clean, unencrypted NTFS or ext4 partition on a fixed NVMe or SATA drive. Enter the amount to release in MiB. Back up first and shut the original system down fully. Disable Windows hibernation and Fast Startup before shrinking NTFS.</p>
@@ -85,7 +87,7 @@
 <section class="page"><div>
 <p class="eyebrow">03 &nbsp; / &nbsp; Confirmation</p><h2>Review the changes.</h2>
 <p>Choose a size within the displayed range. The minimum depends on the sector size. Check the drive ID and exact partition boundaries. <kbd>Esc</kbd> cancels before saving.</p>
-<p>Type <kbd>INSTALL</kbd> for free space, or <kbd>RESIZE</kbd> to shrink an eligible FAT32 data partition with unused space at the end. The last letter commits the operation. Keep power connected.</p>
+<p>Type <kbd>ERASE</kbd> for a dedicated drive, <kbd>INSTALL</kbd> for free space, or <kbd>RESIZE</kbd> to shrink an eligible FAT32 data partition with unused space at the end. The last letter commits the operation. Keep power connected.</p>
 <p>NativeOS creates its own FAT32 EFI partition for the system and workspace. It reads back the partition map, volume binding and boot menu.</p>
 </div><figure><img src="assets/boot/review.png?v=29" width="1280" height="800" loading="lazy" alt="Review screen showing the proposed EFI partition and exact sector range"><figcaption>The preview shows a new 64 MiB partition 2. Partition 1 stays in place.</figcaption></figure></section>
 <section class="page"><div>

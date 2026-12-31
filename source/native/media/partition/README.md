@@ -11,6 +11,7 @@ with a hibernation file, even if Windows appears shut down.
 
 1. Check the drive path, serial, capacity and partition boundaries. Prefer
    unallocated space if you already have enough. Press **r** to rescan.
+   Press **k** to keep partitions. **f** erases the drive after confirmation.
 2. Select **Shrink ntfs** or **Shrink ext4** on the intended data partition.
    Enter the number of MiB to **release for NativeOS**. Leave enough space
    for files and future updates on the original system.

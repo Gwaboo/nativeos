@@ -58,7 +58,14 @@ can trigger recovery.
 Choosing Install in Limine starts a temporary Linux host. It uses the local
 console without launching a VM or configuring networking. The host stays on the ISO.
 
-1. Choose **Install and maintenance**, then press **d**, and choose the drive by number. Check the
+To dedicate a drive on PC or Pi 4, press **d**, select the drive and press **f**.
+Type a size in MiB or press **a** to use all space after boot and partition metadata.
+A smaller size leaves the remainder unallocated. **ERASE** removes every partition
+on that drive, even when you select a smaller size. This is a quick format.
+
+To install alongside another system on a supported PC drive, follow these steps.
+
+1. Choose **Install and maintenance**, press **d**, choose the drive and press **k**. Check the
    device path, capacity, partition layout and serial when shown.
    The installer detects logical sectors of 512, 1024,
    2048 or 4096 bytes. It excludes the boot source and read-only disks.

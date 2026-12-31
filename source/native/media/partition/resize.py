@@ -21,6 +21,13 @@ TYPES = {"ext4": "0fc63daf-8483-4772-8e79-3d69d8477de4",
 COLUMNS = "NAME,PATH,TYPE,MAJ:MIN,SIZE,RO,RM,LOG-SEC,TRAN,SERIAL,WWN,MOUNTPOINTS,PTTYPE"
 
 
+def fat_cluster(count, sector):
+    spc = 1
+    while spc < 32768 // sector and count // spc >= 196608:
+        spc *= 2
+    return spc
+
+
 class Refused(Exception):
     pass
 

@@ -37,6 +37,8 @@ def exercise(root):
         g.key("d")
         g.expect("Attached drives")
         g.key("1")
+        g.expect("Storage options")
+        g.key("k")
         g.expect("Choose space")
         time.sleep(.65)
         g.screen("space")

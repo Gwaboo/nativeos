@@ -80,17 +80,19 @@ def key(prompt=None):
     return ch
 
 
-def number(prompt, maximum=None, default=None):
-    say(prompt + (f" [{default}]" if default is not None else ""))
+def number(prompt, maximum=None, default=None, all_space=False):
+    say(prompt)
     print("   > ", end="")
     digits = ""
     while True:
         ch = key(digits)
+        if all_space and ch == "a" and not digits:
+            return "all"
         if maximum and ch == "r":
             raise Refresh
         if ch in "\r\n":
             print()
-            return int(digits or default or 0)
+            return int(digits) if digits else default or 0
         if ch in "\b\x7f" and digits:
             digits = digits[:-1]
             print("\b \b", end="")
@@ -100,6 +102,24 @@ def number(prompt, maximum=None, default=None):
             if maximum and int(digits)*10 > maximum:
                 print()
                 return int(digits)
+
+
+def partition_size(sector, capacity, erase=False):
+    unit = MIB // sector
+    minimum = 128 if PI else 64 if sector == 512 else 66560//unit
+    maximum = min(capacity, 0xffffffff)//unit
+    require(minimum <= maximum, "Too little space for NativeOS.")
+    fits = capacity <= 0xffffffff
+    if erase and fits:
+        default, choice = "all", "   [a or Enter] Use all"
+    else:
+        default = min(maximum, 1024)
+        choice = ("   [a] Use all" if fits else "   FAT32 limit") + f"   [Enter] {default} MiB"
+    size = number(f"Size in MiB   {minimum} to {maximum}{choice}", default=default, all_space=fits)
+    if size == "all":
+        return capacity
+    require(minimum <= size <= maximum, "Outside usable range.")
+    return size*unit
 
 
 def choose(items, prompt):
@@ -162,18 +182,18 @@ def controller(info, ns):
     return struct.pack("<III", key, device, port)
 
 
-def disks():
+def disks(installing=False):
     for dev in sorted(Path("/sys/block").iterdir()):
         path = "/dev/" + dev.name
         try:
             info, parts = r.hardware(path, pi=PI)
             if PI:
-                if info["transport"]=="usb" and info["size"]>=1<<41:
+                if info["size"] > 1<<41 or (info["transport"]=="usb" and info["size"]==1<<41):
                     continue  # READ(10) and the native capacity probe use 32-bit LBAs.
                 if info["size"] >= 256*MIB and b"CD001" not in r.read(path,32768,8):
                     yield drive_label(info), (info, parts, {}, 0)
                 continue
-            if (BIOS and info["transport"] == "usb") or (info["mbr"] and not BIOS):
+            if (BIOS and info["transport"] == "usb") or (info["mbr"] and not BIOS and not installing):
                 continue
             rows = layout(info, parts)
             # Skip hybrid ISO and multiboot USB media, including virtual CD sources.
@@ -304,9 +324,7 @@ def install(target, temp):
         recheck(target)
         boot = mbr_plan(info, temp) if info["mbr"] else None
         index, shrink, maximum = spaces(target, f)
-        minimum = 64 if sector == 512 else 66560//unit
-        size = number(f"\nSize in MiB   {minimum} to {maximum}", default=min(maximum, 1024))
-        require(minimum <= size <= maximum and size * unit <= 0xffffffff, "Outside usable range.")
+        size = partition_size(sector, maximum*unit)//unit
         recheck(target)
         if index is None:
             plan = r.plan(path, shrink, size)
@@ -365,21 +383,7 @@ def install(target, temp):
         say("Saving and verifying. Keep power connected.")
         checked(lib.commit_plan(0))
         try:
-            refresh(f)
-            new, current = r.hardware(path)
-            entries = layout(new, current)
-            require(new == info and current[part][:2] == (first, count)
-                    and entries[part][:32] == uuid.UUID(ESP).bytes_le+guid.bytes_le,
-                    "New partition identity differs.")
-            node = current[part][2]
-            spc = 1
-            while spc < 32768//sector and count//spc >= 196608:
-                spc *= 2
-            # Use one-sector tracks so DOS geometry cannot shorten the FAT.
-            tool("mkfs.fat", "-F", "32", "-g", "1/1", "-s", spc,
-                 "-h", first if first <= 0xffffffff else 0, "-n", "NATIVEOS", node)
-            fresh = new, current, entries, ns
-            publish(fresh, part, backup, boot)
+            fresh = format_volume(f, info, ns, part, first, count, guid, backup, boot)
             if boot:
                 recheck(fresh)
                 mbr_publish(f, boot)
@@ -389,10 +393,68 @@ def install(target, temp):
                 refresh(f)
             raise
         if BIOS and not boot:
-            recheck(fresh)
-            tool("limine", "bios-install", path, slot.value)
-            os.sync()
+            bios_install(fresh, slot.value)
     complete(fresh, part)
+
+
+def bios_install(target, slot):
+    recheck(target)
+    tool("limine", "bios-install", target[0]["path"], slot)
+    os.sync()
+
+
+def format_volume(f, info, ns, part, first, count, guid, backup=None, boot=None):
+    path, sector = info["path"], info["sector"]
+    refresh(f)
+    new, current = r.hardware(path)
+    entries = layout(new, current)
+    require(new == info and part in current and current[part][:2] == (first, count)
+            and entries[part][:32] == uuid.UUID(ESP).bytes_le+guid.bytes_le,
+            "New partition identity differs.")
+    node = current[part][2]
+    spc = r.fat_cluster(count, sector)
+    # Use one-sector tracks so DOS geometry cannot shorten the FAT.
+    tool("mkfs.fat", "-F", "32", "-g", "1/1", "-s", spc,
+         "-h", first if first <= 0xffffffff else 0, "-n", "NATIVEOS", node)
+    fresh = new, current, entries, ns
+    publish(fresh, part, backup, boot)
+    return fresh
+
+
+def erase_install(target):
+    info, parts, _, ns = target
+    path, sector = info["path"], info["sector"]
+    unit = MIB // sector
+    first = 65*unit if PI else unit
+    tail = 0 if PI else 1 + 16384//sector
+    capacity = info["size"]//sector - first - tail
+    say("Erase all partitions and files on the selected drive.")
+    if PI:
+        say("The Pi boot partition uses 64 MiB. Choose the size for your files.")
+    count = partition_size(sector, capacity, erase=True)
+    heading("Review   /   Erase and install")
+    say(drive_label(info))
+    free = capacity - count
+    say(f"ALL partitions on {path} will be erased.\n"
+        f"NativeOS   {count//unit} MiB   LBA {first} to {first+count-1}\n" +
+        (f"Unallocated   {free*sector//1024} KiB" if free else "Using all available space."))
+    confirm("ERASE")
+    if PI:
+        from pi import install as install_pi
+        install_pi(info, parts, count)
+        say("Pi installation complete. Remove the Live media before restarting.")
+        return
+    guid = uuid.uuid4()
+    bios = ["-n", f"2:{tail+1}:{first-1}", "-t", "2:ef02"] if BIOS else []
+    with r.locked_disk(path, writing=True) as f:
+        recheck(target)
+        # Only this confirmed path may replace the entire partition table.
+        tool("sgdisk", "--clear", "-a", 1, "-n", f"1:{first}:{first+count-1}",
+             "-t", "1:ef00", "-u", f"1:{guid}", "-c", "1:NativeOS", *bios, path)
+        fresh = format_volume(f, dict(info, mbr=False), ns, 1, first, count, guid)
+        if BIOS:
+            bios_install(fresh, 2)
+    complete(fresh, 1)
 
 
 @contextmanager
@@ -687,19 +749,9 @@ def existing(action):
 def run(action):
     if action in "IAER":
         return existing(action)
-    target = choose(list(disks()), "Attached drives")
+    target = choose(list(disks(installing=action == "D")), "Attached drives")
     info = target[0]
-    if PI:
-        from pi import install as install_pi
-        heading("Install NativeOS   /   Pi 4")
-        say(drive_label(info))
-        say("This erases the partition table and replaces ALL volumes on this drive.\n"
-            "NativeOS will use 64 MiB for boot and 128 MiB for files. Remaining space stays unallocated.")
-        confirm("ERASE")
-        install_pi(info, target[1])
-        say("Pi installation complete. Remove the Live media before restarting.")
-        return
-    heading("Partitions" if action == "P" else "Install   /   Choose space")
+    heading("Partitions" if action == "P" else "Install   /   Storage")
     identity = f"   WWN {info['wwn']!r}" if info["wwn"] else ""
     parts = (f"{node}   {count*info['sector']//MIB} MiB   LBA {start} to {start+count-1}"
              for start, count, node in target[1].values())
@@ -708,40 +760,47 @@ def run(action):
         with r.locked_disk(target[0]["path"], writing=True) as f:
             recheck(target)
             partition(target, f)
+        return
+    shared = not PI and (BIOS or not info["mbr"])
+    say("\nStorage options   /   [esc] Cancel")
+    if shared:
+        say("[k] Keep existing partitions and choose space")
     else:
+        say("This boot layout requires a dedicated drive.")
+    say("[f] Erase drive and install")
+    choice = key()
+    if choice == "f":
+        erase_install(target)
+    elif choice == "k" and shared:
         install(target, Path(tempfile.mkdtemp(dir="/run")))
+    else:
+        raise Cancel
 
 
 def main():
     global incoming
-    if PI:
-        while True:
-            heading("Install and maintenance   /   Pi 4")
-            try:
-                return run("D")
-            except Refresh:
-                continue
-            except Cancel:
-                return
-    require(BIOS or "native_fw=UEFI" in CMD, "Unknown firmware.")
-    require(graphics or Path("/sys/class/graphics/fb0").exists(), "No visible installer display.")
-    if "lm" not in Path("/proc/cpuinfo").read_text().split():
-        tables = Path("/sys/firmware/acpi/tables")
-        require((tables/"APIC").exists() and not any((tables/t).exists() for t in ("DMAR", "IVRS")),
-                "i686 disk access requires a local APIC and direct DMA. Use Live on this machine.")
-    incoming = version(PAYLOAD, optional=True)
+    if not PI:
+        require(BIOS or "native_fw=UEFI" in CMD, "Unknown firmware.")
+        require(graphics or Path("/sys/class/graphics/fb0").exists(), "No visible installer display.")
+        if "lm" not in Path("/proc/cpuinfo").read_text().split():
+            tables = Path("/sys/firmware/acpi/tables")
+            require((tables/"APIC").exists() and not any((tables/t).exists() for t in ("DMAR", "IVRS")),
+                    "i686 disk access requires a local APIC and direct DMA. Use Live on this machine.")
+        incoming = version(PAYLOAD, optional=True)
     heading("Install and maintenance")
-    say("Install and maintenance   /   " + ("BIOS" if BIOS else "UEFI"))
-    say("[d] Install to drive     [p] Manage partitions")
-    if not BIOS:
-        say("[i] Install to prepared partition     [e] Register UEFI entry")
-    say("[a] Update NativeOS      [r] Roll back     [esc] Cancel")
-    say("Back up your files before making changes.")
+    say("Install and maintenance   /   " + ("Pi 4" if PI else "BIOS" if BIOS else "UEFI"))
+    say("[d] Install to drive")
+    if not PI:
+        say("[p] Manage partitions")
+        if not BIOS:
+            say("[i] Install to prepared partition     [e] Register UEFI entry")
+        say("[a] Update NativeOS      [r] Roll back")
+    say("[esc] Cancel   /   Back up your files before making changes.")
     try:
         action = key().upper()
     except Cancel:
         return
-    require(action in ("DPAR" if BIOS else "DPIEAR"), "Unknown selection.")
+    require(action in ("D" if PI else "DPAR" if BIOS else "DPIEAR"), "Unknown selection.")
     require(action != "A" or incoming[0], "No valid signed system release.")
     while True:
         try:

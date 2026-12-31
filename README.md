@@ -22,6 +22,8 @@ The PC menu starts **NativeOS Live** after five seconds. Use the arrow keys and 
 
 [One installer](https://terrafirma2026.github.io/nativeos/install.html) supports shared GPT disks and, on BIOS, primary MBR partitions. It can shrink eligible volumes, install, update and roll back. UEFI can add NativeOS to the firmware boot menu. A UEFI USB installation uses a temporary workspace.
 
+**Install on PC or Pi 4** with `d`, then choose a drive. Press `f` to dedicate it and enter a size in MiB or press `a` for all available space. Confirming `ERASE` deletes every partition on the selected drive. To keep partitions on a supported PC drive, choose `k` instead.
+
 Back up your files and recovery keys before changing partitions.
 
 ## Desktop

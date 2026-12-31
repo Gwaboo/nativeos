@@ -21,7 +21,8 @@ CASES = [f"{fw}-{bits}-{medium}" for fw, bits in (
 
 INSTALL = ["bios-32-sata", "bios-32-nvme", "efi32-32-sata", "efi32-64-nvme", "bios-64-sata", "efi64-64-nvme", "efi64-64-sata",
            "bios-64-shared", "efi32-64-shared", "efi64-64-shared",
-           "bios-64-wide", "efi32-64-wide", "efi64-64-wide", "bios-64-mbr", "bios-32-mbr"]
+           "bios-64-wide", "efi32-64-wide", "efi64-64-wide", "bios-64-mbr", "bios-32-mbr",
+           "bios-32-erase", "efi64-64-erase4k", "efi64-64-custom"]
 
 
 def boot(name, disk=None, stage="live", stick=None):
@@ -66,8 +67,8 @@ def boot(name, disk=None, stage="live", stick=None):
                 "-drive", f"if=pflash,format=raw,unit=1,file={var}"]
     if disk:
         serial = disk.parent / "serial"
-        device = "nvme,serial=sample" if medium in ("nvme","wide") else "ide-hd,bus=ide.0"
-        if medium == "wide":
+        device = "nvme,serial=sample" if medium in ("nvme","wide","erase4k") else "ide-hd,bus=ide.0"
+        if medium in ("wide","erase4k"):
             device += ",logical_block_size=4096,physical_block_size=4096"
         cmd += ["-drive", f"if=none,id=t,format=raw,file={disk}",
                 "-device", device + ",drive=t,bootindex=2", "-serial", f"file:{serial}"]
@@ -133,21 +134,31 @@ def boot(name, disk=None, stage="live", stick=None):
                 keys("down", "down", "ret")
                 expect("Install and maintenance")
                 frame("maintenance")
+                erase = medium in ("erase", "erase4k", "custom")
                 keys("d")
-                for prompt, answer in (("Attached drives", "1"), ("Choose space", "1"), ("Size in MiB", "ret")):
-                    expect(prompt)
-                    if medium == "mbr" and answer == "ret":
-                        keys("6", "4")
-                    keys(answer)
+                expect("Attached drives")
+                keys("1")
+                expect("[f] Erase drive")
+                keys("f" if erase else "k")
+                if not erase:
+                    expect("Choose space")
+                    keys("1")
+                expect("Size in MiB")
+                frame("size")
+                if medium == "mbr" or medium == "custom":
+                    keys("6", "4", "ret")
+                else:
+                    keys("a" if erase else "ret")
                 if medium == "mbr":
                     expect("Type BOOT")
                     keys(*"boot")
                     expect("Type SHRINK")
                     keys(*"shrink")
-                expect("Type INSTALL")
+                word = "ERASE" if erase else "INSTALL"
+                expect("Type " + word)
                 if len(frame("review").getcolors(8) or []) in (1, 2):
                     raise RuntimeError("Blank installation screen")
-                keys(*"install")
+                keys(*word.lower())
                 expect("BIOS installation complete" if firmware == "bios" else "Install verified")
                 frame("installed")
                 return
@@ -281,21 +292,32 @@ def check(name):
     with tempfile.TemporaryDirectory() as tmp:
         disk = Path(tmp)/"test.raw"
         with disk.open("xb") as f:
-            f.truncate((272 if name.endswith("-wide") else 100) * 1024 * 1024)
+            f.truncate((272 if name.endswith(("-wide","-erase4k")) else 100) * 1024 * 1024)
         shared = name.endswith("-shared")
         offset = 1024 * 1024
-        if shared:
+        erase = name.endswith(("-erase", "-custom", "-erase4k"))
+        if shared or (erase and not name.endswith("-erase4k")):
             subprocess.run(["sgdisk", "-o", "-n", "1:2048:+8M", "-t", "1:0700", str(disk)],
                            stdout=subprocess.DEVNULL, check=True)
             with disk.open("r+b") as f:
                 f.seek(offset)
                 f.write(b"preserve me")
-            offset *= 9
+            if shared:
+                offset *= 9
         mbr = name.endswith("-mbr")
         if mbr:
             before = mbr_fixture(disk, "64" in name)
             offset *= 97
         boot(name, disk, "install")
+        if erase:
+            sector = 4096 if name.endswith("-erase4k") else 512
+            with disk.open("rb") as f:
+                f.seek(2*sector+32)
+                start = int.from_bytes(f.read(8), "little")
+                end = int.from_bytes(f.read(8), "little")
+                assert start*sector == offset
+                limit = 65*offset if name.endswith("-custom") else disk.stat().st_size-16384-sector
+                assert (end+1)*sector == limit, (start, end, limit)
         if mbr:
             check_mbr(disk, before, "64" in name)
         for stage, text in (("save", b"native"), ("reopen", b"nativex")):

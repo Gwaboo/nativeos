@@ -66,11 +66,18 @@ with tempfile.TemporaryDirectory() as tmp:
             if mode!="live":keys(*(["down"]*(2 if install else 1)),"ret")
             wait("Starting kernel",260)
             if install:
-                wait("Attached drives",110)
+                wait("Install and maintenance",110)
+                keys("d")
+                wait("Attached drives",25)
                 targets=log.read_text(errors="replace").split("Attached drives")[0]
                 assert ("mmcblk" if sd_target else "/dev/sda") in targets
                 assert targets.count(" MiB   ")==1,targets
                 keys("1")
+                wait("[f] Erase drive",15)
+                keys("f")
+                wait("Size in MiB",15)
+                if sd_target:keys("1","6","0","ret")
+                else:keys("a")
                 wait("Type ERASE",15)
                 keys(*"erase")
                 wait("Pi installation complete",150)
@@ -86,4 +93,10 @@ with tempfile.TemporaryDirectory() as tmp:
             shutil.copyfile(log,out/(mode+".log"))
     if install:
         target=["--sd",sd] if sd_target else ["--usb",usb]
+        with target[1].open("rb") as f:
+            start,count=struct.unpack_from("<II",f.read(512),470)
+            assert start==65*2048 and count==(160 if sd_target else 191)*2048
+            f.seek(start*512+32)
+            assert int.from_bytes(f.read(4),"little")==count
+            print("PASS Pi workspace",count//2048,"MiB")
         subprocess.run([sys.executable,"-Bu","boot/pi/check.py",*target],check=True)

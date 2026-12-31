@@ -1,6 +1,7 @@
 // SD and USB installations share one partition layout. Only the disk
 // whose boot command selected it may supply a persistent workspace.
-enum { DATA_LBA=133120, DATA_BLOCKS=262144 };
+enum { DATA_LBA=133120, DATA_MIN=262144 };
+static uint32_t data_blocks;
 static int persistent;
 static unsigned boot_usb=X_MOUNTS;
 static int is_workspace(unsigned i){return i==boot_usb;}
@@ -16,28 +17,30 @@ static int raw_blocks(int wr,uint32_t s,unsigned n,uint8_t *b){
 }
 int lab_blocks(int wr,uint32_t s,unsigned n,uint8_t *b){
     if(!persistent)return live_blocks(wr,s,n,b);
-    return b&&n&&s<DATA_BLOCKS&&n<=DATA_BLOCKS-s&&raw_blocks(wr,DATA_LBA+s,n,b);
+    return b&&n&&s<data_blocks&&n<=data_blocks-s&&raw_blocks(wr,DATA_LBA+s,n,b);
 }
 int esp_blocks(int wr,uint32_t s,unsigned n,uint8_t *b){(void)wr;(void)s;(void)n;(void)b;return 0;}
 static uint32_t little32(const uint8_t *p){
     uint32_t n;memcpy(&n,p,4);return n;
 }
-static int volume_matches(const uint8_t *b){
+static int volume_matches(const uint8_t *b,uint64_t capacity){
+    uint32_t blocks=little32(b+474);
     if(memcmp(b+384,"NativeOS Pi v1",14)||b[510]!=85||b[511]!=170||
        b[450]!=12||b[466]!=12||little32(b+454)!=2048||little32(b+458)!=131072||
-       little32(b+470)!=DATA_LBA||little32(b+474)!=DATA_BLOCKS)return 0;
+       little32(b+470)!=DATA_LBA||blocks<DATA_MIN||(uint64_t)DATA_LBA+blocks>capacity)return 0;
     for(int i=478;i<510;i++)if(b[i])return 0;
+    data_blocks=blocks;
     return 1;
 }
 static int mount_data(void){
     uint8_t b[512];
-    return lab_blocks(0,0,1,b)&&!memcmp(b+71,"NATIVEPI   ",11)&&little32(b+32)==DATA_BLOCKS&&
+    return lab_blocks(0,0,1,b)&&!memcmp(b+71,"NATIVEPI   ",11)&&little32(b+32)==data_blocks&&
         !b[11]&&b[12]==2&&b[510]==85&&b[511]==170&&ws_mount();
 }
 static int claim_workspace(unsigned i){
     uint8_t b[512];
-    if(!wanted||persistent||!usb_can_write(i)||usb_capacity(i)<DATA_LBA+DATA_BLOCKS||
-       !usb_blocks(i,0,1,b)||!wanted||persistent||!volume_matches(b)||memcmp(b+400,wanted,16))return 0;
+    if(!wanted||persistent||!usb_can_write(i)||
+       !usb_blocks(i,0,1,b)||!wanted||persistent||memcmp(b+400,wanted,16)||!volume_matches(b,usb_capacity(i)))return 0;
     boot_usb=i;persistent=2;
     int mounted=mount_data();
     io_again=1;
@@ -63,7 +66,9 @@ static void open_workspace(const PiBoard *board){
     if(board->workspace==1&&sd_start()){
         uint8_t b[512];
         persistent=1;
-        if(raw_blocks(0,0,1,b)&&volume_matches(b)&&mount_data()){
+        // SDSC addresses bytes. Check the last sector before allowing writes.
+        if(raw_blocks(0,0,1,b)&&volume_matches(b,1ULL<<(32-block_shift))&&
+           lab_blocks(0,data_blocks-1,1,b)&&mount_data()){
             pi_log("SD workspace ready\n");return;
         }
         persistent=0;
