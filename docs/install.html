@@ -56,13 +56,10 @@
 <section class="page"><div>
 <p class="eyebrow">02 &nbsp; / &nbsp; Storage</p><h2>Choose a second drive.</h2>
 <p>Booted from microSD? Connect a USB stick or SSD. If you booted from USB, you can install to microSD. Press <kbd>r</kbd> to rescan, then select the destination by number.</p>
+<p>The installer creates a 64 MiB boot partition and a 128 MiB workspace automatically. Any remaining space stays unallocated.</p>
 <p><strong>Installation erases the entire selected drive.</strong> Check its name, size and connection before typing <kbd>ERASE</kbd>. The last letter starts the write. Press <kbd>Esc</kbd> to cancel before confirming.</p>
+<p>When you see “Pi installation complete”, remove the Live drive and press <kbd>r</kbd> to restart. NativeOS boots from the installed drive with your workspace ready.</p>
 </div><figure><a href="assets/boot/pi4-install.png"><img class="terminal" src="assets/boot/pi4-install.png" width="800" height="480" alt="Pi installer in QEMU showing the USB erase warning and completed installation"></a><figcaption>The destination needs at least 256 MiB and 512-byte logical sectors. USB drives must be under 2 TiB and support <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot/pi#use-the-universal-iso">bulk-only transport</a> on xHCI.</figcaption></figure></section>
-<section class="page"><div>
-<p class="eyebrow">03 &nbsp; / &nbsp; First boot</p><h2>Save your first file.</h2>
-<p>Wait for “Pi installation complete”. Remove the Live drive, leave the destination connected and press <kbd>r</kbd> to restart.</p>
-<p>Open Notepad, type a line and press <kbd>Ctrl</kbd> + <kbd>S</kbd> to save. The Pi layout reserves 64 MiB for boot files and 128 MiB for your workspace. The rest stays unallocated.</p>
-</div><figure><a href="assets/boot/pi4-desktop.png"><img src="assets/boot/pi4-desktop.png" width="640" height="480" loading="lazy" alt="NativeOS on the emulated Pi 4 showing Saved in the Notepad status bar"></a><figcaption>NativeOS on an emulated Pi 4 with a writable workspace.</figcaption></figure></section>
 </div>
 <div class="pc-steps">
 <p class="notice"><strong>Before you start</strong><br>Back up your files and recovery keys. Keep power connected. UEFI requires Secure Boot off. You can also <a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md#try-the-desktop-in-qemu">try NativeOS in QEMU</a> without changing firmware settings.</p>
