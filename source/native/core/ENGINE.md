@@ -23,6 +23,7 @@ completion or a confirmed stop can release device-visible memory.
 | USB audio | 0 | Each isochronous endpoint's posted packets and progress watchdog |
 | HD Audio | 0 | One cyclic stream per direction until RUN clears |
 | Intel 8265 | 0 | RX, frame TX, command or firmware transfer, and pinned firmware pages |
+| Intel QuZ | 0 | Firmware, command, RX stream and TX completion |
 | Display | 0 | A pending scanout flip, confirmed by the active surface or DISPI readback |
 
 The common API adds no central request queue. Core 0 handles system drivers
@@ -38,6 +39,22 @@ another filesystem call. [DMA32 allocation](memory/dma_pages.h) checks the
 entire range, alignment and cache policy before publication. The boot NIC and
 NVMe allocations have the same address constraints. A rejected unpublished
 allocation goes straight back to the allocator.
+
+## PCI interrupt routing
+
+The [PCI interrupt engine](interrupts/device_irq.h) programs MSI or MSI-X
+while the driver keeps its interrupt sources quiet. Drivers request the
+number of MSI-X slots their hardware uses, or zero for conventional MSI.
+All slots in a request wake the same CPU service. NVMe can target additional
+slots at individual workers. The driver owns the cause registers and
+acknowledges completions before releasing its DMA buffers.
+
+[QuZ](../drivers/wifi/quz/README.md) uses two MSI-X slots or a single MSI.
+For pin-only functions the engine supports one exclusive INTx line on the
+boot CPU. This requires a [direct firmware MP assignment](../platform/pci_pin.h),
+a masked I/O APIC input and direct DMA mode. The interrupt gate masks the
+line before EOI. The driver clears its source and rearms the line. Shared
+lines and ACPI link devices require additional routing support.
 
 ## Motherboard DMA discovery
 

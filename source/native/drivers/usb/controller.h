@@ -263,9 +263,8 @@ static int xstart(XHost *hc){
     xaddr(hc->op,0x18,(UINTN)hc->command.p|1);
     xwr(hc->intr,8,1);xaddr(hc->intr,24,(UINTN)hc->events);
     fence();xaddr(hc->intr,16,(UINTN)erst);
-    if(clock_ready)hc->mode=device_vector(d,VECTOR_USB);
+    if(clock_ready)hc->mode=device_irq_start(d,VECTOR_USB,1);
     if(hc->mode){
-        unmask_device_vector(d,hc->mode);
         xwr(hc->intr,4,0); // one event can wake the idle CPU immediately
         xwr(hc->intr,0,3);
     }

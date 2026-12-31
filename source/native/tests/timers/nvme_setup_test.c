@@ -15,6 +15,7 @@ typedef struct { UINT32 b; } CpuId;
 static CpuId cpu_leaf(unsigned leaf,unsigned sub){(void)leaf;(void)sub;return (CpuId){0};}
 static Device device;
 static UINT32 config[64],bar[2048],table[4][4];
+static unsigned drop;
 static UINT64 pci_base(const Device *d,unsigned n){
     assert(d==&device&&n<6);
     return n==0?(UINTN)bar:n==2?(UINTN)table:0;
@@ -25,11 +26,13 @@ static UINT32 pci_read(UINT32 key,unsigned off){
     return config[off/4];
 }
 static void pci_write16(UINT32 key,unsigned off,UINT16 val){
+    if(off==drop)return;
     unsigned shift=(off&2)*8;
     config[off/4]=(pci_read(key,off)&~(65535u<<shift))|((UINT32)val<<shift);
 }
 static void pci_write32(UINT32 key,unsigned off,UINT32 val){
     assert(key==device.key&&off<256);
+    if(off==drop)return;
     config[off/4]=val;
 }
 static int cache_dma(const void *p,UINT64 n,int strict){return !strict&&p&&n;}
@@ -82,7 +85,7 @@ static void fixture(void){
     zero((UINT8 *)config,sizeof config);
     zero((UINT8 *)table,sizeof table);
     device=(Device){.key=1,.msix=64,.id=2,.length={sizeof bar,0,sizeof table}};
-    config[1]=6;config[16]=17|(3<<16);config[17]=2;
+    config[0]=device.id;config[1]=6;config[16]=17|(3<<16);config[17]=2;
     nv_io=nv_peer=(NvGroup){0};
     nv.id=device.id;nv.pci=device.key;nv.mmio=(UINTN)bar;nv.stride=4;
     nv.stage=12;nv.started=ticks();nv.ns=7;nv.dma=&pages;nv.cursor[0].phase=1;
@@ -108,6 +111,33 @@ static int mock_read(uint32_t rel,unsigned count,uint8_t *buf){
     assert(rel==42&&count==1&&nv.reserved==4&&!nv_power_idle());
     buf[0]=42;return 1;
 }
+static void check_routes(void){
+    fixture();
+    assert(device_vectors(&device,VECTOR_WIFI,2)==IRQ_MSIX);
+    for(unsigned i=0;i<2;i++)
+        assert(table[i][0]==0xfee00000&&!table[i][1]&&table[i][2]==VECTOR_WIFI&&table[i][3]==1);
+    assert(!table[2][0]&&!device_vectors(&device,VECTOR_WIFI,2));
+    assert(device_interrupts(&device,IRQ_MSIX,2,1)&&!table[0][3]&&!table[1][3]);
+    assert(device_interrupts(&device,IRQ_MSIX,0,0)&&config[16]==(17|(3<<16)));
+    assert(device_vectors(&device,VECTOR_WIFI,2)==IRQ_MSIX);
+    assert(device_interrupts(&device,IRQ_MSIX,0,0));
+    fixture();config[16]=17;
+    assert(!device_vectors(&device,VECTOR_WIFI,2));
+    device.msi=80;config[20]=5;
+    assert(device_vectors(&device,VECTOR_WIFI,2)==IRQ_MSI&&!table[0][0]);
+    assert(device_interrupts(&device,IRQ_MSI,0,0)&&config[20]==5);
+    config[16]|=1u<<31;
+    assert(!device_vectors(&device,VECTOR_WIFI,0)&&config[20]==5);
+    fixture();device.msi=80;config[20]=5|(1<<16);
+    assert(!device_vectors(&device,VECTOR_WIFI,2)&&!table[0][0]);
+    config[20]=5;drop=66;
+    assert(!device_vectors(&device,VECTOR_WIFI,2)&&!table[0][0]&&config[20]==5);
+    drop=88;config[20]=5|(128<<16);config[22]=1;
+    assert(!device_vectors(&device,VECTOR_WIFI,0)&&!(config[20]&0x10000));
+    drop=0;
+    assert(!device_vectors(&device,31,1)&&!device_vectors(&device,255,1));
+    puts("PASS shared MSI-X slots, MSI fallback, active routes and dropped PCI writes");
+}
 static void check_msi(void){
     for(unsigned wide=0;wide<2;wide++){
         fixture();
@@ -115,19 +145,20 @@ static void check_msi(void){
         unsigned data=wide?19:18,c=256|(wide<<7)|0x70;
         config[16]=5|(c<<16);config[18]=UINT32_MAX;
         config[data]=0xaaaa1234;config[data+1]=UINT32_MAX;
-        assert(device_vector(&device,VECTOR_NV)==1&&config[17]==0xfee00000);
+        assert(device_vectors(&device,VECTOR_NV,1)==1&&config[17]==0xfee00000);
         assert(!wide||!config[18]);
         assert(config[data]==(0xaaaa0000|VECTOR_NV)&&config[data+1]==UINT32_MAX);
         assert((config[16]>>16)==((c&~0x70u)|1));
-        assert(!device_vector(&device,VECTOR_NV));
-        unmask_device_vector(&device,1);
+        assert(!device_vectors(&device,VECTOR_NV,1));
+        assert(device_irq_enable(&device,IRQ_MSI,1));
         assert(config[data+1]==UINT32_MAX-1);
         config[16]=5|(c<<16);config[data+1]=3;
-        assert(msi_install(device.key,64,c,3,VECTOR_ETHER,1));
+        assert(msi_install(device.key,64,c,3,VECTOR_ETHER)&&msi_unmask(device.key,64,c));
         assert(config[17]==0xfee03000&&config[data]==(0xaaaa0000|VECTOR_ETHER)&&config[data+1]==2);
     }
 }
 int main(void){
+    check_routes();
     check_msi();
     worker_count=0;fixture();begin();assert(!nv_admin.requested&&!nv_setup_workers());
     worker_count=1;fixture();begin();assert(nv_admin.requested==1&&nv_setup_workers()==1);
@@ -163,7 +194,7 @@ int main(void){
     fixture();capacity=1;begin();assert(nv_setup_workers()==1&&!nv.err);
     fixture();device.length[2]=31;begin();assert(!nv_admin.requested&&commands==2);
     fixture();config[16]=17;begin();assert(!nv_admin.requested&&!nv_setup_workers());
-    fixture();device.msix=0;device.msi=80;
+    fixture();device.msix=0;device.msi=80;config[20]=5;
     nv_prepare_irq();assert(nv_prepared==1&&!nv_admin.requested&&config[22]==VECTOR_NV);
     fixture();nv.stride=1024;begin();assert(!nv_admin.requested);
     fixture();config[17]=6;assert(!device_msix_slot(&device,0));

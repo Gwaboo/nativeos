@@ -24,7 +24,11 @@ Check for a DHCP address, then verify ARP and ping from a peer on the same netwo
 
 ## Scheduling and shutdown
 
-The driver requires a conventional MSI vector with address and data readback. MSI-X-only routing is unsupported. The handler increments the Native Wi-Fi interrupt sequence. Foreground work checks the cause and handles up to eight RX descriptors per batch. QuZ uses no periodic receive timer. Startup has a 45 second cap and separate command and association deadlines. DHCP and lease expiry use the station deadlines.
+QuZ requests two MSI-X slots on the same BSP Wi-Fi vector. Slot 0 handles RX queue zero and slot 1 handles device events. Every reset rebuilds the Intel IVAR mapping. Foreground service acknowledges both cause banks before clearing the vector auto-mask. Conventional MSI uses one message and the CSR cause register. See Intel's [register definitions](https://github.com/torvalds/linux/blob/v6.12/drivers/net/wireless/intel/iwlwifi/iwl-csr.h#L585-L636) and [IVAR programming](https://github.com/torvalds/linux/blob/v6.12/drivers/net/wireless/intel/iwlwifi/pcie/trans.c#L1095-L1222).
+
+A pin-only device requires an exclusive, direct PCI assignment in the firmware MP table. The level-triggered ISR masks the I/O APIC line before EOI. Only an acknowledged cause can rearm it. Shared pins, dynamic ACPI links and ambiguous assignments are unsupported.
+
+The handler increments the Native Wi-Fi interrupt sequence. Foreground work handles up to eight RX descriptors per batch. QuZ uses no periodic receive timer. Startup has a 45 second cap and separate command and association deadlines. DHCP and lease expiry use the station deadlines.
 
 The driver checks ownership once and parks for 6 ms after reset, 2.5 ms for clock initialization and 1.5 ms for MAC access. Each readiness check samples the register once.
 

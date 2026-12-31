@@ -98,7 +98,7 @@ static void device_properties(Bounds b,uint64_t key){
         p=hw_hex(v,d.cls,6);hw_hex(append_text(p,"   /   "),d.revision,2);
         device_prop(b,4,"Class / Revision",v,FG);
         const char *cap=d.msix?(d.msi?"MSI-X, MSI":"MSI-X"):d.msi?"MSI":"None reported";
-        const char *mode=d.irq==2?"MSI-X":d.irq?"MSI":"Polling";
+        const char *mode=d.irq==3?"INTx":d.irq==2?"MSI-X":d.irq?"MSI":"Polling";
         if(d.reason&&*d.reason)
             device_prop(b,5,active?"Driver result":"Reason",d.reason,active?FG:WARM);
         else if(d.generation&&!active)device_prop(b,5,"IRQ capabilities",cap,FG);

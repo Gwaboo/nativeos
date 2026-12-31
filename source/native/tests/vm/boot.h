@@ -47,6 +47,19 @@ static EFI_STATUS EFIAPI vm_slow_read(CHAR16 *name,EFI_GUID *guid,UINT32 *attr,
 }
 static void vm_irq_check(void){
     if(!clock_ready||!interrupts_enabled())stop("VM foreground IRQs disabled");
+    // Exercise the installed pin gate with a synthetic I/O APIC window.
+    volatile UINT32 window[5]={0};
+    volatile UINT64 events=0;
+    if(intx_io)stop("VM INTx already claimed");
+    intx_index=50;intx_events=&events;intx_io=window;
+    __asm__ volatile("int %0"::"i"(VECTOR_INTX):"memory");
+    if(events!=1||!device_pending||window[0]!=50||window[4]!=(PIN_LOW|PIN_MASK))
+        stop("VM INTx mask or dispatch");
+    intx_rearm();
+    if(window[4]!=PIN_LOW)stop("VM INTx rearm");
+    intx_io=NULL;intx_events=NULL;
+    __asm__ volatile("int %0"::"i"(VECTOR_INTX):"memory");
+    if(events!=1)stop("VM stale INTx");
     // Exercise OVMF's runtime boundary without writing a boot variable.
     EFI_TIME t;
     UINT8 order[128];UINT32 attr;

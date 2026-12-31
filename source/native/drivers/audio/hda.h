@@ -49,8 +49,7 @@ static __attribute__((cold)) int ha_activate(void){
     }
     pci_write16(hd.dev->key,4,pci_read(hd.dev->key,4)|6);
     if((pci_read(hd.dev->key,4)&6)!=6)goto failed;
-    if(clock_ready)hd.irq=device_vector(hd.dev,VECTOR_AUDIO);
-    if(hd.irq)unmask_device_vector(hd.dev,hd.irq);
+    if(clock_ready)hd.irq=device_irq_start(hd.dev,VECTOR_AUDIO,1);
     for(unsigned in=0;in<2;in++)
         for(unsigned j=0;j<hd.codec->ports[in];j++)
             sound_add(in,hd.codec->labels[in][j],NULL,j);

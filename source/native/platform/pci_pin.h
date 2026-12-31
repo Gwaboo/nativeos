@@ -1,0 +1,58 @@
+// MP spec 1.4 tables 4-8..4-10 and appendix D. Direct PCI assignments
+// only. Neither a PCI Interrupt Line byte nor an ISA override proves a route.
+static const UINT8 *mp_table;
+static void pin_inventory(EFI_SYSTEM_TABLE *sys){
+    EFI_GUID guid=MPS_TABLE_GUID;
+    for(UINTN i=0;i<sys->NumberOfTableEntries;i++){
+        EFI_CONFIGURATION_TABLE *t=sys->ConfigurationTable+i;
+        if(!eq((const UINT8 *)&t->VendorGuid,(const UINT8 *)&guid,16))continue;
+        const UINT8 *p=t->VendorTable;
+        if(!p||!eq(p,(const UINT8 *)"_MP_",4)||p[8]!=1||p[11]||!u32le(p+4))return;
+        UINT8 sum=0;
+        for(unsigned k=0;k<16;k++)sum+=p[k];
+        if(sum)return;
+        p=(const UINT8 *)(UINTN)u32le(p+4);
+        unsigned n=u16le(p+4);
+        if(eq(p,(const UINT8 *)"PCMP",4)&&n>=44&&(p[6]==1||p[6]==4)&&acpi_valid(p,n)){
+            void *copy=NULL;
+            if(!EFI_ERROR(BS->AllocatePool(EfiLoaderData,n,&copy))){
+                cp(copy,p,n);
+                mp_table=copy;
+            }
+        }
+        return;
+    }
+}
+static UINT32 pin_target(const UINT8 *table,UINT32 key,unsigned pin,unsigned *input){
+    if(!table||!pin||pin>4)return 0;
+    unsigned bus=(key>>16)&255,source=((key>>9)&124)|(pin-1);
+    unsigned bytes=u16le(table+4),entries=u16le(table+34),pci=0;
+    const UINT8 *end=table+bytes,*route=NULL;
+    if(bytes<44)return 0;
+    for(const UINT8 *p=table+44;p<end;){
+        unsigned len=*p?8:20;
+        if(*p>4||end-p<len||!entries--)return 0;
+        if(*p==1&&p[1]==bus){
+            if(pci||!eq(p+2,(const UINT8 *)"PCI   ",6))return 0;
+            pci=1;
+        }
+        if(*p==3&&p[4]==bus&&p[5]==source){
+            unsigned flags=u16le(p+2);
+            if(route||p[1]||p[6]==255||(flags&3)==1||(flags&3)==2||
+               (flags>>2!=0&&flags>>2!=3))return 0;
+            route=p;
+        }
+        p+=len;
+    }
+    if(entries||!pci||!route)return 0;
+    UINT32 addr=0;
+    for(const UINT8 *p=table+44;p<end;p+=*p?8:20){
+        if(*p==2&&p[1]==route[6]){
+            if(addr||!(p[3]&1))return 0;
+            addr=u32le(p+4);
+        }
+        if(*p==3&&p!=route&&(p[6]==route[6]||p[6]==255)&&p[7]==route[7])return 0;
+    }
+    *input=route[7];
+    return addr;
+}

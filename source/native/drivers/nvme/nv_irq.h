@@ -13,7 +13,7 @@ static int nv_extra_fits(const Device *d,unsigned core){
 static void nv_prepare_irq(void){
     Device *d=pci_device(nv.pci);
     if(!d||d->id!=nv.id||pci_base(d,0)!=nv.mmio)return;
-    nv_prepared=device_vector(d,VECTOR_NV);
+    nv_prepared=device_vectors(d,VECTOR_NV,1);
     if(nv_prepared!=2)reg_set(0x0c,~0u);
     else if(clock_ready&&worker_count){
         for(unsigned core=1;core<=worker_count&&core<=NV_PAIR_WORKERS&&nv_extra_fits(d,core);core++)
@@ -23,7 +23,7 @@ static void nv_prepare_irq(void){
 static void nvme_events(void){
     if(nv.stage!=13||!clock_ready||!nv_prepared)return;
     Device *d=pci_device(nv.pci);
-    unmask_device_vector(d,nv_prepared);
+    if(!device_irq_enable(d,nv_prepared,1))return;
     if(nv_prepared==1)reg_set(0x10,1);
     nv_irq_mode=nv_prepared;
 }

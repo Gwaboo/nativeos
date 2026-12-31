@@ -43,14 +43,11 @@ static int radio_idle(void *unused){
 }
 static inline int radio_busy(void){return radio_closing||!radio_idle(NULL);}
 static int radio_is_quz(void){return radio_device&&radio_device->id==QUZ_PCI;}
-static int radio_disable_msi(void){
+static int radio_irq_stop(void){
     if(!wifi.irq)return 1;
-    unsigned key=radio_device->key,m=radio_device->msi;
-    if(!m)return 0;
-    unsigned c=pci_read(key,m)>>16;
-    if(c==65535)return 0;
-    pci_write16(key,m+2,c&~1u);
-    if(pci_read(key,m)&0x10000)return 0;
+    if(wifi.irq==IRQ_INTX){
+        if(!intx_release(radio_device))return 0;
+    }else if(!device_interrupts(radio_device,wifi.irq,0,0))return 0;
     wifi.irq=0;
     return 1;
 }

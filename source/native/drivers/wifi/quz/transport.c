@@ -3,12 +3,15 @@
 #include <stddef.h>
 #include <string.h>
 #include "channels.h"
+#include "../../../core/interrupts/pci_modes.h"
 int quz_bus(int);
 unsigned quz_command(void);
 uint64_t quz_due(unsigned ms);
 int quz_event(uint64_t end);
 int quz_continue(uint64_t end);
 int quz_route(void);
+int quz_enable_irq(void);
+void quz_rearm_pin(void);
 void quz_settle(unsigned us);
 void quz_kick(void);
 static const uint8_t snap[]={0xaa,0xaa,3,0,0,0};
@@ -96,12 +99,7 @@ static bool restock(uint8_t *mem, uint64_t bus, BootResult *r)
     dma_release();
     return write_reg(0x1c80, (unsigned)((posted + end) % slots));
 }
-// Legacy MSI causes from iwl-csr.h. No periodic RX interrupt.
-#define QUZ_MASK 0xa20000c9u
-static void acknowledge(uint32_t cause){
-    write_reg(8,cause&QUZ_MASK);
-    if(cause&0x80000000u)write_reg(0x10,0x40030000u);
-}
+#include "interrupts.h"
 static const char *drain_rx(uint8_t *mem,uint64_t bus,BootResult *r){
     if(!channel_active(quz_channels+Q_RX,tickets[Q_RX]))return "RX_OFFLINE";
     bool tx=r->link.pending||r->keyPending||(r->sent&&!r->txDone);
@@ -117,9 +115,7 @@ static const char *next_event(uint8_t *mem,uint64_t bus,BootResult *r,uint64_t e
     if(r->received==r->closed){
         int rc=quz_event(end);
         if(rc!=IO_DONE)return rc==IO_TIMEOUT?timeout:"CANCELLED";
-        uint32_t cause=reg32(8);
-        if(cause==~0u||(cause&0x220000c0))return "DEVICE_ERROR";
-        acknowledge(cause);
+        if(quz_ack()<0)return "DEVICE_ERROR";
     }
     return drain_rx(mem,bus,r);
 }
@@ -294,12 +290,12 @@ static const char *start(uint8_t *mem,uint64_t bus,BootResult *r){
     if(!ready(control,0x08000000,0x08000000))return "RF_KILL";
     if(!update(0xa8,0x800fffff,0)||!clock_ready(8,0x11,1,1500))
         return "MAC_ACCESS_UNAVAILABLE";
-    if(!quz_bus(1)||!quz_route())return "MSI_UNAVAILABLE";
+    if(!quz_bus(1)||!(irq_mode=quz_route()))return "IRQ_UNAVAILABLE";
     uint64_t end=quz_due(2000);
     if(!begin(Q_FW,end)||!begin(Q_RX,0))return "DMA_BUSY";
     write_reg(0x40,(uint32_t)bus);
     write_reg(0x44,0);
-    write_reg(12,QUZ_MASK);
+    if(!quz_interrupts())return "IRQ_SETUP_FAILED";
     write_reg(0x444,0x03005c44);
     write_reg(0x44c,1);
     if(!update(control,0,8))return "START_IO_FAILED";
@@ -308,10 +304,9 @@ static const char *start(uint8_t *mem,uint64_t bus,BootResult *r){
         if(!quz_continue(end))return "FIRMWARE_TIMEOUT";
         if(r->received==r->closed){
             if(quz_event(end)!=IO_DONE)return "FIRMWARE_WAIT_FAILED";
-            uint32_t cause=reg32(8);
-            if(cause&0x220000c0)return "DEVICE_ERROR";
-            acknowledge(cause);
-            if(!supplied&&(cause&1)){
+            int alive=quz_ack();
+            if(alive<0)return "DEVICE_ERROR";
+            if(!supplied&&alive){
                 write_reg(0x1c80,posted);
                 supplied=true;
             }
@@ -326,7 +321,7 @@ static const char *start(uint8_t *mem,uint64_t bus,BootResult *r){
     }
 }
 static bool stop(void){
-    write_reg(12,0);
+    quz_mask();
     bool halted=update(0x20,0x200,0)&&ready(0x20,0x100,0x100);
     bool disabled=quz_bus(0)&&!(quz_command()&4);
     bool reset=update(0x20,0x80,0);
@@ -380,11 +375,7 @@ int quz_queue(const uint8_t *frame,unsigned n){
 const char *quz_dispatch(uint8_t *mem,int irq,uint64_t now){
     uint64_t bus=(uintptr_t)(mem);
     if(!rx.link.bound)return "QuZ offline";
-    if(irq){
-        uint32_t cause=reg32(8);
-        if(cause&0x220000c0)return "QuZ device error";
-        acknowledge(cause);
-    }
+    if(irq&&quz_ack()<0)return "QuZ device error";
     if(irq||rx.received!=rx.closed){
         const char *error=drain_rx(mem,bus,&rx);
         if(error)return error;

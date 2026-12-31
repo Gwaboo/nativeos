@@ -3,25 +3,23 @@
 #ifndef LAB_EVENTS_H
 #define LAB_EVENTS_H
 static unsigned msi_live,irq_stage,tx_blocked;
-static int msi_install(UINT32,unsigned,unsigned,unsigned,UINT16,int);
 static UINT64 quiet_until,quiet_irq,phy_due;
 static void ether_events(void){
     if(!clock_ready||pci_read(nic_key,0)!=RTL_ID||!(pci_read(nic_key,4)&(1u<<20)))return;
     irq_stage=1;
     PciCaps c=pci_caps(nic_key);
-    if(!c.complete||c.active||!c.msi||c.msi>0xe8)return;
+    Device *d=pci_device(nic_key);
+    if(!d||!c.complete||c.active||!c.msi||d->msi!=c.msi||d->msix!=c.msix)return;
     irq_stage=2;
-    unsigned id=cpu_leaf(1,0).b>>24,control=pci_read(nic_key,c.msi)>>16;
-    if(id>=255||(control&1))return;
     R16(0x3c)=0;
-    msi_live=msi_install(nic_key,c.msi,control,id,VECTOR_ETHER,1);
+    msi_live=device_irq_start(d,VECTOR_ETHER,0);
     irq_stage=3;
     if(msi_live){
         // RX OK, RX error and link change stay enabled while core 0 works.
         // link_changed() acknowledges the device status before receive().
         R16(0x3c)=RTL_RX_LINK;
         if((R16(0x3c)&RTL_RX_LINK)==RTL_RX_LINK)irq_stage=4;
-        else{R16(0x3c)=0;msi_live=0;}
+        else{R16(0x3c)=0;device_interrupts(d,msi_live,0,0);msi_live=0;}
     }
 }
 // smoltcp must be able to pair RX with a TX token. Enable TxOK / TxErr

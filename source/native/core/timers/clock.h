@@ -8,6 +8,7 @@
 #include "../cpu/page.h"
 typedef struct __attribute__((packed)){UINT16 limit;UINT64 base;} TablePtr;
 static UINT32 bsp_vectors[256][4] __attribute__((aligned(16)));
+extern void intx_vector(void);
 static TablePtr native_table,firmware_table;
 volatile UINT32 device_pending,irq_waiting;
 volatile UINT64 irq_stamp;
@@ -125,6 +126,7 @@ static void clock_begin(void){
     bsp_gate(VECTOR_CLOCK,cs,clock_vector);
     bsp_gate(VECTOR_WORKER,cs,worker_vector);
     bsp_gate(VECTOR_WIFI,cs,wifi_vector);
+    bsp_gate(VECTOR_INTX,cs,intx_vector);
     bsp_gate(VECTOR_AUDIO,cs,audio_vector);
     bsp_gate(VECTOR_USB,cs,usb_vector);
     bsp_gate(VECTOR_NV,cs,nv_vector);

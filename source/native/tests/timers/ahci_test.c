@@ -16,8 +16,7 @@ static Device *pci_device(UINT32 key){(void)key;return NULL;}
 static UINT64 pci_base(const Device *d,unsigned i){return d->bar[i];}
 static UINT32 pci_read(UINT32 key,unsigned reg){(void)key;(void)reg;assert(0);return 0;}
 static void pci_write16(UINT32 key,unsigned reg,UINT16 v){(void)key;(void)reg;(void)v;assert(0);}
-static int device_vector(Device *d,UINT16 v){(void)d;(void)v;assert(0);return 0;}
-static void unmask_device_vector(Device *d,unsigned mode){(void)d;(void)mode;assert(0);}
+static int device_irq_start(Device *d,UINT16 v,unsigned n){(void)d;(void)v;(void)n;assert(0);return 0;}
 static UINT64 nv_irqs,idle_waits;
 static int clock_ready;
 static void fence(void){__asm__ volatile("mfence":::"memory");}

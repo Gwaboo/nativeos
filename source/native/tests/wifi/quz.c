@@ -4,6 +4,9 @@
 #include <string.h>
 #include "drivers/wifi/quz/transport.c"
 EngineChannel quz_channels[Q_COUNT];
+static unsigned enabled,rearmed;
+int quz_enable_irq(void){enabled++;return 1;}
+void quz_rearm_pin(void){rearmed++;}
 void quz_kick(void){}
 static unsigned beacons;
 void quz_beacon(void){beacons++;}
@@ -37,6 +40,35 @@ static void counts(unsigned live,unsigned draining){
     }
     assert(a==live&&b==draining);
     printf("Wi-Fi %u / %u\n",a,b);
+}
+static void interrupts(void){
+    static uint32_t regs[4096];
+    base=(uint8_t *)regs;
+    irq_mode=IRQ_MSIX;
+    assert(quz_interrupts()&&enabled==1&&reg32(12)==0);
+    assert(base[RX_IVAR]==128&&base[FH_IVAR+5]==129&&base[HW_IVAR]==129);
+    assert(base[HW_IVAR+25]==129&&!base[HW_IVAR+8]&&reg32(0x44c)==1u<<25);
+    assert(reg32(FH_MASK)==~(uint32_t)FH_EVENTS&&reg32(HW_MASK)==~(uint32_t)HW_EVENTS);
+    write_reg(FH_CAUSE,3);write_reg(HW_CAUSE,257);write_reg(AUTO_MASK,0);
+    assert(quz_ack()==1&&reg32(FH_CAUSE)==1&&reg32(HW_CAUSE)==1&&reg32(AUTO_MASK)==3);
+    write_reg(HW_CAUSE,0);write_reg(FH_CAUSE,FH_ERROR);write_reg(AUTO_MASK,0);
+    assert(quz_ack()<0&&!reg32(AUTO_MASK));
+    write_reg(FH_CAUSE,0);write_reg(HW_CAUSE,1u<<25);
+    assert(quz_ack()<0&&!reg32(AUTO_MASK));
+    quz_mask();
+    assert(!irq_mode&&reg32(FH_MASK)==~0u&&reg32(HW_MASK)==~0u);
+    irq_mode=IRQ_MSI;
+    assert(quz_interrupts()&&reg32(12)==CSR_EVENTS);
+    write_reg(8,0x80000001);
+    assert(quz_ack()==1&&reg32(16)==0x40030000&&!rearmed);
+    quz_mask();
+    irq_mode=IRQ_INTX;
+    assert(quz_interrupts()&&quz_ack()==1&&rearmed==1);
+    write_reg(8,~0u);
+    assert(quz_ack()<0&&rearmed==1);
+    quz_mask();
+    assert(!reg32(12)&&enabled==3);
+    puts("PASS QuZ MSI-X IVAR, cause acknowledgement, errors, MSI and INTx rearm");
 }
 static void transfers(uint8_t *dma){
     static uint32_t regs[4096];
@@ -101,6 +133,7 @@ static void transfers(uint8_t *dma){
     puts("PASS QuZ TX deadline, quarantine, late ticket, reset, IRQ TX, command and scan");
 }
 int main(void){
+    interrupts();
     heartbeat();
     uint8_t packet[1514]={0};
     assert(!quz_queue(packet,14));

@@ -12,6 +12,7 @@ static void smbios_name(const UINT8 *p,const UINT8 *end,unsigned idx,char *out,u
 }
 static void platform_prepare(EFI_SYSTEM_TABLE *sys){
     acpi_scan(sys);
+    pin_inventory(sys);
     reset_prepare();
     if(cpu_leaf(0x80000000,0).a>=0x80000004)cpu_brand((uint8_t*)hardware.processor);
     EFI_GUID ids[]={SMBIOS3_TABLE_GUID,SMBIOS_TABLE_GUID};
