@@ -92,6 +92,8 @@ const video = viewer.querySelector('video');
 const pan = viewer.querySelector('.pan');
 const frame = pan.querySelector('img');
 const zoom = document.querySelector('#zoom');
+const replay = viewer.querySelector('#replay');
+const openBoot = viewer.querySelector('#open-boot');
 
 function setScale(actual) {
   pan.classList.toggle('zoomed', actual);
@@ -103,12 +105,27 @@ function setScale(actual) {
 zoom.addEventListener('click', () => setScale(!pan.classList.contains('zoomed')));
 frame.addEventListener('click', () => setScale(false));
 
+function playBoot() {
+  replay.textContent = 'Replay';
+  video.currentTime = 0;
+  video.play().catch(error => {
+    if (error.name !== 'AbortError') replay.textContent = 'Play';
+  });
+}
+replay.addEventListener('click', playBoot);
+// With multiple sources, browsers report failures on each source in turn.
+video.lastElementChild.addEventListener('error', () => {
+  replay.hidden = true;
+  openBoot.hidden = video.hidden;
+});
+
 function preview(button) {
   const name = button.dataset.preview;
   const movie = !name;
-  title.textContent = movie ? 'NativeOS startup animation'
+  title.textContent = movie ? 'NativeOS Live in QEMU'
     : name === 'home' ? 'NativeOS desktop' : document.querySelector('.apps [aria-pressed=true] span').textContent;
-  video.hidden = !movie;
+  video.hidden = replay.hidden = !movie;
+  openBoot.hidden = true;
   zoom.hidden = pan.hidden = movie;
   if (!movie) {
     frame.src = imagePath(name);
@@ -117,8 +134,8 @@ function preview(button) {
   }
   viewer.showModal();
   if (movie) {
-    video.currentTime = 0;
-    video.play().catch(() => { /* The player also has manual controls. */ });
+    if (video.networkState === video.NETWORK_NO_SOURCE) video.load();
+    playBoot();
   } else {
     setScale(false);
   }

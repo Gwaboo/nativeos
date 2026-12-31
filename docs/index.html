@@ -19,8 +19,8 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/home.webp" as="image">
-  <link rel="stylesheet" href="style.css?v=23">
-  <script src="app.js?v=23" defer></script>
+  <link rel="stylesheet" href="style.css?v=24">
+  <script src="app.js?v=24" defer></script>
 </head>
 <body id="overview">
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -161,12 +161,14 @@
     <div class="viewer-title">
       <h2 id="preview-title">NativeOS desktop</h2>
       <button id="zoom" hidden>Zoom in</button>
+      <button id="replay" hidden>Replay</button>
+      <a id="open-boot" hidden href="assets/run-live.mp4">Open MP4</a>
       <button class="close" aria-label="Close preview" autofocus><svg><use href="#cross"/></svg></button>
     </div>
     <div class="pan"><img alt="" width="1200" height="675"></div>
-    <video hidden muted controls playsinline preload="none" poster="assets/boot.webp" aria-label="NativeOS startup logo animation, silent">
-      <source src="assets/boot.mp4" type="video/mp4">
-      <source src="assets/boot.webm" type="video/webm">
+    <video hidden muted loop controls playsinline preload="none" width="1280" height="800" poster="assets/run-live.webp" aria-label="NativeOS booting from the ISO in QEMU, opening Start and Files. Silent.">
+      <source src="assets/run-live.mp4" type="video/mp4">
+      <source src="assets/run-live.webm" type="video/webm">
     </video>
   </dialog>
 </body>
