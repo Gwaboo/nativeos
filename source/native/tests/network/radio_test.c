@@ -30,6 +30,11 @@ static void shutdown_radio(void){stopped++;wifi.scanning=0;}
 static void pending_scan(void){assert(0);}
 int quz_close(void){assert(0);return 0;}
 UINTN quz_size(void){assert(0);return 0;}
+static int rx_pending;
+int quz_rx_drained(UINT32 *cutoff){
+    if(!*cutoff)*cutoff=9;
+    return !rx_pending;
+}
 static void quz_arp(void){
     UINT8 arp[42]={[6]=2,[12]=8,6,0,1,8,0,6,4,0,1,2};
     put32(arp+38,sta.ip.addr);
@@ -49,12 +54,18 @@ static void quz_session(void){
     assert(!quz_silent(now)&&quz_silence==now+gap);
     quz_arp();
     assert(sta.arp==2&&!quz_silent(now+gap));
-    assert(!quz_silent(now+2*gap-1)&&quz_silent(now+2*gap));
+    rx_pending=1;
+    assert(!quz_silent(now+2*gap-1)&&!quz_cutoff);
+    assert(!quz_silent(now+2*gap)&&quz_cutoff==9);
+    rx_pending=0;
+    quz_beacon();
+    assert(!quz_silent(now+2*gap+1)&&!quz_cutoff);
+    assert(quz_silent(now+3*gap+1));
     quz_beacon();
     sta.phase=STA_IDLE;
     quz_rejoining=1;
     quz_stop();
-    assert(!quz_silent(now)&&!quz_silence&&request_quz.n==4&&request_quz.pmk[31]);
+    assert(!quz_silent(now)&&!quz_silence&&!quz_cutoff&&request_quz.n==4&&request_quz.pmk[31]);
     unsigned delay=0;
     for(unsigned i=0;i<64;i++){
         UINT64 start=ticks();

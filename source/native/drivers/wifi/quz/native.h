@@ -3,6 +3,7 @@ extern UINTN quz_size(void);
 extern const char *quz_start(volatile UINT8 *,UINT8 *,const UINT8 *,const UINT8 *,UINTN,const UINT8 *);
 EngineChannel quz_channels[Q_COUNT];
 extern const char *quz_dispatch(UINT8 *,int,UINT64);
+extern int quz_rx_drained(UINT32 *);
 extern int quz_close(void);
 static struct {
     UINT16 command;
@@ -65,6 +66,7 @@ extern int quz_queue(const UINT8 *,unsigned);
 extern const UINT8 *quz_local(void);
 static struct {UINT8 ssid[32],pmk[32];unsigned n,start;} request_quz;
 static UINT64 quz_silence;
+static UINT32 quz_cutoff;
 static int quz_rejoining,quz_activity;
 extern const char quz_missing[],quz_no_ack[];
 static unsigned quz_retry_ms;
@@ -73,9 +75,10 @@ void quz_beacon(void){quz_activity=1;}
 static int quz_silent(UINT64 now){
     if(quz_activity){
         quz_activity=0;
+        quz_cutoff=0;
         quz_silence=channel_deadline(now,ticks_ms(5000));
     }
-    return quz_silence&&!tick_before(now,quz_silence);
+    return quz_silence&&!tick_before(now,quz_silence)&&quz_rx_drained(&quz_cutoff);
 }
 static int quz_receiving;
 void quz_input(UINT8 *frame,unsigned n){
@@ -87,6 +90,7 @@ static void quz_stop(void){
     wifi.scanning=0;
     quz_activity=0;
     quz_silence=0;
+    quz_cutoff=0;
     quz_retry_ms=0;
     if(!quz_rejoining)sta_clear(&request_quz,sizeof request_quz);
     if(quz_receiving||!wifi.owned)return;

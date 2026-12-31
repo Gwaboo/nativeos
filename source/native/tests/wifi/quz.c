@@ -6,7 +6,8 @@
 EngineChannel quz_channels[Q_COUNT];
 static unsigned enabled;
 int quz_enable_irq(void){enabled++;return 1;}
-void quz_kick(void){}
+static unsigned kicks;
+void quz_kick(void){kicks++;}
 static unsigned beacons;
 void quz_beacon(void){beacons++;}
 static void heartbeat(void){
@@ -72,10 +73,35 @@ static void interrupts(void){
     assert(!reg32(12)&&enabled==3);
     puts("PASS QuZ MSI-X IVAR, cause acknowledgement, errors, MSI and INTx rearm");
 }
+static void queued_beacon(uint8_t *dma){
+    rx=(BootResult){.client=&client,.keysSet=2,.link.bound=true,.peer.channel=6,.sent=2,.txDone=true};
+    assert(begin(Q_RX,0));
+    for(unsigned i=0;i<17;i++){
+        dma[usedAt+i*4]=i+1;
+        uint8_t *p=dma+rxAt+i*page;
+        p[0]=92;p[4]=0xc1;p[7]=0x80;
+        uint8_t *desc=p+8;
+        desc[0]=40;desc[12]=3;desc[34]=i==8?6:1;desc[48]=0x80;
+    }
+    uint32_t cutoff=0;
+    beacons=kicks=0;
+    dma[statusAt]=9;
+    assert(!quz_dispatch(dma,1,5000)&&rx.received==8&&kicks==1&&!beacons);
+    assert(!quz_rx_drained(&cutoff)&&cutoff==9);
+    // Unrelated arrivals keep the ring busy, but the original tail is fixed.
+    dma[statusAt]=17;
+    assert(!quz_dispatch(dma,0,5001)&&rx.received==16&&kicks==2&&beacons==1);
+    assert(quz_rx_drained(&cutoff)&&cutoff==9);
+    assert(!quz_dispatch(dma,0,5002)&&rx.received==17&&kicks==2);
+    quz_cancel_channels();
+    quz_idle_channels();
+    memset(dma,0,dmaBytes);
+}
 static void transfers(uint8_t *dma){
     static uint32_t regs[4096];
     uint8_t packet[64]={0};
     base=(uint8_t *)regs;
+    queued_beacon(dma);
     assert(clock_ready(4,0x15,5,2500)&&elapsed==2500);
     assert(clock_ready(8,0x11,1,1500)&&elapsed==4000);
     write_reg(control,~0u);

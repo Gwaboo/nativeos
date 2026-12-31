@@ -371,6 +371,11 @@ int quz_queue(const uint8_t *frame,unsigned n){
     quz_kick();
     return 1;
 }
+// Freeze the RX tail at expiry. Later arrivals must not extend the wait.
+int quz_rx_drained(uint32_t *cutoff){
+    if(!*cutoff)*cutoff=rx.closed;
+    return (int32_t)(rx.received-*cutoff)>=0;
+}
 const char *quz_dispatch(uint8_t *mem,int irq,uint64_t now){
     uint64_t bus=(uintptr_t)(mem);
     if(!rx.link.bound)return "QuZ offline";
