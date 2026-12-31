@@ -8,7 +8,7 @@ NativeOS is a bare-metal desktop for **32-bit and 64-bit x86 PCs** with experime
   <a href="docs/assets/task-manager.webp"><img src="docs/assets/task-manager.webp" width="560" alt="NativeOS desktop with Task Manager showing open apps and CPU use"></a>
 </p>
 
-## How NativeOS runs the desktop
+## What NativeOS does differently
 
 NativeOS uses **[one cooperative event loop per active core](source/native/core/ENGINE.md#one-foreground-turn)** to run its drivers and desktop. On core 0, the same loop can start a disk read, [handle mouse movement](source/native/ui/input/progress.h) while the drive works, then resume the file operation without switching threads. Each step must return quickly or it delays the next one.
 
