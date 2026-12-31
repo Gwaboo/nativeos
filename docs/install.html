@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Install NativeOS · BIOS and UEFI</title>
-<meta name="description" content="Choose a NativeOS ISO for BIOS, 32-bit UEFI or 64-bit UEFI. Follow the screen-by-screen guide to try Live or install to a drive.">
+<meta name="description" content="Install NativeOS from one ISO on BIOS, 32-bit UEFI or 64-bit UEFI. Follow the screen-by-screen guide to try Live or install to a drive.">
 <link rel="icon" href="favicon.svg">
-<link rel="stylesheet" href="style.css?v=27">
+<link rel="stylesheet" href="style.css?v=28">
 <style>
 .manual{max-width:1160px;width:90%;margin:auto}
 .manual .intro{text-align:left;padding:clamp(45px,7vw,96px) 0 50px}
@@ -43,22 +43,22 @@
 <main class="manual">
 <div class="intro" id="choose">
 <p class="eyebrow">Installation guide</p>
-<h1>Choose your firmware.</h1>
-<p class="summary">The firmware determines which installer you see. The CPU determines which desktop runs. A 64-bit processor can run the 64-bit desktop even with 32-bit UEFI.</p>
+<h1>Install NativeOS.</h1>
+<p class="summary">Use one <a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md#build-nativeosiso">NativeOS.iso</a> for every supported PC. The bootloader picks the desktop for your CPU. Select your firmware below to see the installation steps.</p>
 <div class="routes">
-<a href="#universal"><strong>BIOS or 32-bit UEFI</strong><span>Universal ISO · Dedicated blank drive</span></a>
-<a href="#x64"><strong>64-bit UEFI</strong><span>Either ISO · Shared or dedicated drive</span></a>
+<a href="#universal"><strong>BIOS or 32-bit UEFI</strong><span>Dedicated blank drive</span></a>
+<a href="#x64"><strong>64-bit UEFI</strong><span>Shared or dedicated drive</span></a>
 </div>
-<p>Try <strong>Live</strong> first. Its 32 MiB workspace clears at shutdown. The unsigned UEFI previews require Secure Boot off. You can <a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md#try-the-desktop-in-qemu">try Portable in QEMU</a> without changing your PC’s firmware settings.</p>
+<p>Try <strong>Live</strong> first. Its 32 MiB workspace clears at shutdown. The unsigned ISO requires Secure Boot off. You can <a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md#try-the-desktop-in-qemu">try NativeOS in QEMU</a> without changing your PC’s firmware settings.</p>
 <p class="notice"><strong>Before you write to a drive</strong><br>Back up your files to a separate drive and keep recovery keys available. Keep power connected during installation. Linux runs the installer from the ISO. The installed desktop boots directly on the hardware.</p>
 </div>
 <div class="path" id="universal">
 <div class="path-head"><strong>BIOS or 32-bit UEFI</strong><a href="#choose">Change firmware selection ↑</a></div>
 <section class="page"><div>
-<p class="eyebrow">01 &nbsp; / &nbsp; Universal ISO</p><h2>Try the desktop.</h2>
-<p><a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot/multiboot#reproduce">Build the Universal ISO</a> and boot it. Limine starts <strong>NativeOS Live</strong> after five seconds. Use the arrow keys to stop the timer and <kbd>Enter</kbd> to select a mode.</p>
+<p class="eyebrow">01 &nbsp; / &nbsp; NativeOS.iso</p><h2>Try the desktop.</h2>
+<p><a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md#build-nativeosiso">Build NativeOS.iso</a> and boot it. Limine starts <strong>NativeOS Live</strong> after five seconds. Use the arrow keys to stop the timer and <kbd>Enter</kbd> to select a mode.</p>
 <p>Check the display, keyboard and mouse in Live. Both CPU builds support PS/2 and xHCI USB input. An i686 installation also needs ACPI, a local APIC and direct DMA. <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot/multiboot#hardware-and-input">Check hardware requirements</a>.</p>
-</div><figure><a href="assets/boot/universal.png"><img src="assets/boot/universal.png" width="1280" height="800" alt="Limine menu showing NativeOS Live and Install NativeOS"></a><figcaption>The Universal ISO on BIOS in QEMU. The 32-bit UEFI menu offers the same two choices.</figcaption></figure></section>
+</div><figure><a href="assets/boot/universal.png"><img src="assets/boot/universal.png" width="1280" height="800" alt="Limine menu showing NativeOS Live and Install NativeOS"></a><figcaption>NativeOS.iso on BIOS in QEMU. The 32-bit UEFI menu offers the same two choices.</figcaption></figure></section>
 <section class="page"><div>
 <p class="eyebrow">02 &nbsp; / &nbsp; Dedicated drive</p><h2>Review the whole disk.</h2>
 <p>Boot the ISO again and choose <strong>Install NativeOS</strong>. Select a firmware-bootable NVMe or direct SATA AHCI drive. BIOS requires 512-byte logical sectors.</p>
@@ -75,10 +75,9 @@
 <div class="path-head"><strong>64-bit UEFI</strong><a href="#choose">Change firmware selection ↑</a></div>
 <section class="page"><div>
 <p class="eyebrow">01 &nbsp; / &nbsp; Startup</p><h2>Choose a boot mode.</h2>
-<p><a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md#build-the-portable-iso">Portable ISO</a> starts <strong>Run Live</strong> after eight seconds. Press <kbd>l</kbd> to start immediately, <kbd>d</kbd> for Debug, <kbd>i</kbd> for Install or <kbd>x</kbd> to exit. Press <kbd>u</kbd> to refresh the catalogue before Live.</p>
-<p><a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot/multiboot#reproduce">Universal ISO</a> starts Live after five seconds. Use the arrows and <kbd>Enter</kbd> to select <strong>Install and maintenance</strong>. This opens the same menu as <kbd>i</kbd> on Portable.</p>
+<p>Boot <strong>NativeOS.iso</strong>. Press <kbd>Enter</kbd> to try <strong>NativeOS Live</strong> or wait five seconds. To install, use the arrow keys to select <strong>Install and maintenance</strong> and press <kbd>Enter</kbd>.</p>
 <p>Debug runs the desktop in a VM on a temporary Linux host. It requires at least 2 GiB of RAM.</p>
-</div><figure><img src="assets/boot/installer.png" width="1280" height="800" alt="Portable ISO menu with Run Live, Debug, Install and Exit"><figcaption>The Portable ISO on 64-bit UEFI. Press an arrow key to stop the countdown.</figcaption></figure></section>
+</div><figure><img src="assets/boot/installer.png?v=28" width="1280" height="800" alt="NativeOS Live, Debug and Install and maintenance on x64 UEFI"><figcaption>NativeOS.iso on 64-bit UEFI. Press an arrow key to stop the countdown.</figcaption></figure></section>
 <section class="page"><div>
 <p class="eyebrow">02 &nbsp; / &nbsp; Storage</p><h2>Choose a drive.</h2>
 <p>In the installation menu, press <kbd>d</kbd>. Check the device path, serial number when available, capacity and partition layout. Press <kbd>r</kbd> to refresh the drive list.</p>

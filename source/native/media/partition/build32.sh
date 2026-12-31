@@ -5,6 +5,8 @@ iso=$(realpath "$1")
 loader=$(realpath "$2")
 base=$(realpath "${NATIVE_INSTALL32_ROOT:-$HOME/.cache/nativeos/installer-x86}")
 here=$(realpath media/partition)
+enter=(chroot "$base")
+if ((EUID)); then enter=(sudo "${enter[@]}"); fi
 tmp=$(mktemp -d "$base/tmp/native-install.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 fs=$tmp/root
@@ -15,7 +17,7 @@ cp filesystem/*.h "$tmp/src/native/filesystem/"
 cp -r ../display "$tmp/src/"
 cp "$here"/{plan,display}.c "$tmp/src/native/media/partition/"
 cp "$loader"/{limine.c,limine-bios-hdd.h} "$tmp/"
-chroot "$base" /bin/sh -ec '
+"${enter[@]}" /bin/sh -ec '
     cd "$1"
     gcc -D_FILE_OFFSET_BITS=64 -Os -o root/sbin/limine limine.c
     gcc -D_FILE_OFFSET_BITS=64 -Os -shared -fPIC -Wall -Werror -o root/install/plan.so src/native/media/partition/*.c
@@ -36,6 +38,6 @@ mods=(simpledrm nvme ahci sd_mod vfat nls_cp437 nls_utf8 efivarfs evdev atkbd ps
 source "$here/../debug/modules.sh"
 cp boot/vmlinuz-lts "$iso/boot/install.kernel"
 cp "$here/build32.sh" "$iso/licenses/"
-chroot "$base" /sbin/apk info -v > "$iso/licenses/alpine-x86-packages.txt"
+"${enter[@]}" /sbin/apk info -v > "$iso/licenses/alpine-x86-packages.txt"
 cd "$fs"
 find . -print0 | sort -z | cpio --quiet -o -0 -H newc --owner 0:0 | zstd -q -T0 -3 > "$iso/boot/install.img"

@@ -313,8 +313,8 @@ dialog::backdrop { background: #080a0de0 }
 .pan { max-height: 76dvh; overflow: auto; overscroll-behavior: contain }
 .pan img, video { max-height: 76dvh; width: 100%; object-fit: contain; background: #05080d }
 .pan.zoomed img { width: auto; max-width: none; max-height: none; cursor: zoom-out }
-dialog:has(video:not([hidden])) { width: min(96vw, 1200px, 135.1dvh) }
-video { aspect-ratio: 16 / 9 }
+dialog:has(video:not([hidden])) { width: min(96vw, 1200px, 121.6dvh) }
+video { aspect-ratio: 16 / 10 }
 @media (prefers-reduced-motion: no-preference) {
   :root { scroll-behavior: smooth }
   .button svg { transition: transform .18s }

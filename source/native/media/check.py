@@ -115,15 +115,8 @@ def check(root):
     target = PreparedDisk(root)
     disk, vol = target.disk, target.volume
     before = digest(disk)
-    with Guest(root,disk,"exit") as g:
-        g.expect("Live starts in")
-        g.key("x")
-        g.expect("Aborted")
-        assert "handing off" not in g.serial.read_text(errors="replace")
-    assert digest(disk)==before
-    print("PASS Exit returned to firmware without touching the disk",flush=True)
     with Guest(root,disk,"live") as g:
-        g.expect("Live starts in")
+        g.menu()
         g.screen("chooser")
         g.key("ret")
         g.desktop()
@@ -140,22 +133,19 @@ def check(root):
     if args.power_only:
         return
     with Guest(root,disk,"usb") as g:
-        g.expect("Live starts in")
         g.select_install()
         g.key("esc")
         g.expect("Cancelled.")
         g.quit()
     assert digest(disk)==before
     with Guest(root,disk,"usb") as g:
-        g.expect("Live starts in")
-        g.key("u")
-        g.expect("HTTPS unavailable")
+        g.menu()
+        g.key("ret")
         g.desktop()
         g.shutdown()
     assert digest(disk)==before
-    print("PASS USB boot, cancelled install, offline HTTPS fallback and zero internal changes",flush=True)
+    print("PASS USB boot, cancelled install, Live shutdown and zero internal changes",flush=True)
     with Guest(root,disk,"install") as g:
-        g.expect("Live starts in")
         g.select_install()
         g.screen("confirm")
         g.key(*"install")
@@ -171,8 +161,8 @@ def check(root):
     print("PASS installed EFI, catalogue and partition profile read back",flush=True)
     before=digest(disk)
     with Guest(root,disk,"occupied") as g:
-        g.expect("Live starts in")
-        g.key("i","i")
+        g.maintenance()
+        g.key("i")
         g.expect("No eligible target",90)
         g.quit()
     assert digest(disk)==before

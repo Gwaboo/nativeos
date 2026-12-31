@@ -1,14 +1,12 @@
 # NativeOS source map
 
-The [Universal ISO](boot/multiboot/README.md) uses Limine on BIOS and UEFI. Its [Multiboot2 entry](boot/multiboot/entry.S) starts the [i686 desktop](boot/multiboot/live32.c) or the [x86-64 desktop](boot/multiboot/live64.h). Both use the same [installed volume binding](boot/multiboot/storage.h). On BIOS and IA32 UEFI, the [32-bit installer host](media/partition/build32.sh) uses the same disk planner as Portable.
+[NativeOS.iso](boot/multiboot/README.md) uses Limine on BIOS and UEFI. Its [Multiboot2 entry](boot/multiboot/entry.S) starts the [i686 desktop](boot/multiboot/live32.c) or the [x86-64 desktop](boot/multiboot/live64.h). Both use the same [installed volume binding](boot/multiboot/storage.h). On BIOS and IA32 UEFI, the [32-bit installer host](media/partition/build32.sh) uses the same disk planner as the x64 installer.
 
 Both CPU targets compile the same [storage, USB, audio and network drivers](boot/multiboot/README.md#shared-drivers). The [build script](drivers/build.sh) keeps their object files separate. The [driver engine](drivers/bind.h) probes devices, connects drivers and reports ownership to [Device Manager](ui/adapters/hardware.h).
 
-The **Portable ISO** boots through x64 UEFI. Its installed menu can also launch an existing Windows Boot Manager. See the [setup guide](../../GUIDE.md) for builds, VM tests, remote access and recovery.
+## x64 UEFI installation and Debug
 
-## Portable boot profiles
-
-The [portable chooser](boot/install.h) runs before the firmware handoff. Its default Live path uses a RAM workspace with internal storage disabled and read-only removable data. Installed mode checks the [dedicated volume](platform/portable.h) at every startup. The optional [firmware HTTPS request](boot/catalogue.h) only stages a bounded catalogue in memory. The Store authenticates it after storage starts. The [runtime client](network/https/README.md) can also download updates after handoff without SSH. Use `bash build.sh` for the Live and Install ISO. The original OptiPlex disk layout is available only through `bash build.sh --dell-debug`.
+Limine starts Live directly or launches [Setup.efi](boot/install.h) for Debug and maintenance. The installed menu can also launch Windows Boot Manager. Installed mode checks the [dedicated volume](platform/portable.h) at every startup. The optional [firmware HTTPS request](boot/catalogue.h) only stages a bounded catalogue in memory. The Store authenticates it after storage starts. The [runtime client](network/https/README.md) can also download updates after handoff without SSH. Use `bash build.sh` for the Live and Install ISO. The original OptiPlex disk layout is available only through `bash build.sh --dell-debug`.
 
 The [media host](media/debug/init) runs Debug or [Install](media/partition/install.py) from one Alpine image. Only Debug starts networking and QEMU. Install runs the [C partition planner](boot/disk/plan.h) through a [locked Linux disk adapter](media/partition/plan.c) and uses Linux tools for offline NTFS and ext4 shrinking, FAT32 creation and file verification. The [startup menu](../display/chooser.h) stays in UEFI. Installed and Live desktops independently exit firmware boot services.
 
@@ -36,7 +34,7 @@ The [media host](media/debug/init) runs Debug or [Install](media/partition/insta
 | [apps](apps) | [Local applications](apps/README.md), [x86-64 execution](apps/x64/README.md), core 0 event dispatch and the Elapsed loader |
 | [packages](packages/README.md) | Signed offline catalogue, Store actions, update receipts, recovery and release tools |
 | [dev](dev/README.md) | Notepad C subset and the isolated TinyCC guest |
-| [media](media/README.md) | Portable UEFI ISO build, Live mode and disposable installation checks |
+| [media](media/README.md) | Hybrid ISO build, Live mode and disposable installation checks |
 | [tests](tests) | Host tests and fixtures by subsystem, plus [VM checks](tests/vm) |
 
 [check.sh](check.sh) runs every `*_test.c` in `tests/audio`, `tests/gpu`, `tests/network`, `tests/cpu`, `tests/memory`, `tests/timers`, `tests/ui` and `tests/usb`. It also runs the [Phase 2 checks](design/check.sh). Keep test filenames unique across those folders because the executables share one build directory. [check-storage.sh](check-storage.sh) runs the volume and VM checks separately.
@@ -129,7 +127,7 @@ The [controller code](drivers/usb/controller.h) starts each host and owns its co
 
 The [xHCI driver](drivers/usb/xhci.h) allocates a host record for each segment 0 xHCI PCI function discovered at boot. The existing PCI inventory holds 128 functions across all device classes. Each host has independent command and event rings, deadlines, address-zero arbitration, and root and slot tables sized from its HCSPARAMS1 register. Every device points to its owning host, so identical slot IDs and port paths on different controllers stay distinct. MSI and MSI-X share a wake vector. Pin-only controllers can use [shared INTx](core/ENGINE.md#pci-interrupt-routing). Core 0 checks each host's event ring after a wake and uses the earliest outstanding deadline. Controllers without a usable interrupt route use a 1 ms polling deadline. Device records live in the unused part of each attached device's context page. The [hub driver](drivers/usb/hub.h) reads each hub's descriptor, debounces its ports, and serializes resets while a device uses address zero. The [route helpers](drivers/usb/route.h) keep the root port separate from up to five downstream hops, each numbered 1 through 15. High-speed hubs use the default single transaction translator. Removing a hub retires its descendants first. A failed Disable Slot quarantines the device's DMA pages. The eight USB filesystem mount names are independent of slot allocation.
 
-Run `bash check.sh` for input, tree, memory decoding and power confirmation tests. The storage VM test also verifies live USB changes in Device Manager. After building, run `python3 media/check.py build/portable/NativeOS.iso --power-only` with QEMU and OVMF to exercise both Windows keys and guest shutdown using an isolated temporary disk. The script boots the production image without any network or host disks attached.
+Run `bash check.sh` for input, tree, memory decoding and power confirmation tests. The storage VM test also verifies live USB changes in Device Manager. After building, run `python3 media/check.py build/NativeOS.iso --power-only` with QEMU and OVMF to exercise both Windows keys and guest shutdown using an isolated temporary disk. The script boots the production image without any network or host disks attached.
 
 ## Memory policy
 
@@ -207,7 +205,7 @@ Run `mem copy` to compare the scalar byte loop, SSE2 and the selected Native rou
 
 ## Development
 
-[build.sh](build.sh) keeps symbols in `build/portable/native.so` for debugging. Keep that file with its matching `build/portable/native.efi` when investigating addresses. The linker drops unreferenced sections, including unused filesystem functions. The EFI has no COFF symbol table. It keeps the runtime relocation data, the uncompressed fonts and the existing GNU-EFI layout for zero-initialized data.
+[build.sh](build.sh) keeps symbols in `build/native.so` for debugging. Keep that file with its matching `build/native.efi` when investigating addresses. The linker drops unreferenced sections, including unused filesystem functions. The EFI has no COFF symbol table. It keeps the runtime relocation data, the uncompressed fonts and the existing GNU-EFI layout for zero-initialized data.
 
 Use [the report writer](services/board.h) for bounded SSH diagnostics, including [desktop status](services/reports/desktop.h). Use [PCI configuration access](platform/pci_config.h) for segment 0 and [PCI labels](platform/pci_names.h) for both compact and full names. For measured intervals on any core use [ordered_time](core/timers/ordered.h). Ordinary clock reads still use [ticks](core/timers/tsc.h).
 

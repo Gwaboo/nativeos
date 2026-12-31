@@ -10,7 +10,7 @@ Linux installer ┘                │
 NativeOS desktop ────────────────┘
 ```
 
-[chooser.h](chooser.h) handles UEFI keys, selection, countdown and animation. The ISO defaults to Live after eight seconds. Installed and lab menus default to NativeOS after two. Space pauses the countdown. The animation uses firmware timer events and redraws changed layers. The menu no longer loads an animation file or spins between frames.
+[chooser.h](chooser.h) handles UEFI keys, selection, countdown and animation. Limine starts NativeOS Live from the ISO after five seconds. Installed and lab menus default to NativeOS after two. Space pauses the countdown. The animation uses firmware timer events and redraws changed layers. The menu no longer loads an animation file or spins between frames.
 
 [panel.h](panel.h) provides the common header, rows and selection highlight. The [installer adapter](../native/media/partition/display.c) binds the Linux framebuffer and restores the text console if graphics are unavailable. The installed desktop takes over the firmware framebuffer directly after the UEFI handoff. Linux remains on the installation media.
 

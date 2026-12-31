@@ -1,38 +1,24 @@
 # Preparing a system release
 
-The portable installer keeps the initial `EFI/BOOT/BOOTX64.EFI` as a recovery
+The x64 UEFI installer keeps the initial `EFI/BOOT/BOOTX64.EFI` as a recovery
 desktop and loader. For normal use follow [Offline system updates](README.md#offline-system-updates).
 These steps are for the release owner.
 
 ## Create release media
 
-Build the portable application once. Keep the exact bytes until packaging is
+Build the complete ISO once. Keep the exact bytes until packaging is
 complete. A build without a detached release signature can run Live and
 Install if firmware accepts it. It cannot offer an OS update.
 
-For a Secure Boot release, use a signing certificate trusted by your target
-firmware. Set `NATIVE_SB_KEY` and `NATIVE_SB_CERT` to paths outside the
-checkout and output directories. The first packaging pass runs `sbsign`
-and leaves the signed EFI application in the build directory. Keep the
-private key off the ISO. The installer never enrolls keys or changes the
-firmware's Secure Boot settings.
+Prepare the [ISO build environment](../../../GUIDE.md#build-nativeosiso).
+This update targets installed x64 UEFI systems. The ISO requires Secure Boot off.
+Keep both Live desktops and the installer EFI in the same output directory.
 
 ```sh
 cd source/native
-out=build/portable
-export NATIVE_SB_KEY=/secure/owner.key
-export NATIVE_SB_CERT=/secure/owner.crt
+out=build
 unset NATIVE_UPDATE_MANIFEST
-BUILD_DIR="$out" bash media/pack.sh
-unset NATIVE_SB_KEY NATIVE_SB_CERT
-```
-
-If firmware signing is unnecessary, use this build step instead.
-
-```sh
-cd source/native
-out=build/portable
-BUILD_DIR="$out" bash build.sh --efi-only
+bash build.sh
 ```
 
 Now prepare the Ed25519 release record from the **final EFI bytes**.
@@ -58,7 +44,7 @@ and release directories. The following command expects a private path
 in the `NATIVE_OWNER_VAULT` environment variable.
 
 ```powershell
-python -B media/update.py sign build/portable/native.efi build/portable/Update.sig --generation 21020001 --vault $env:NATIVE_OWNER_VAULT
+python -B media/update.py sign build/native.efi build/Update.sig --generation 21020001 --vault $env:NATIVE_OWNER_VAULT
 ```
 
 Return to the original build environment in `source/native`. Use
@@ -66,13 +52,9 @@ Return to the original build environment in `source/native`. Use
 signature. Publish only this final ISO.
 
 ```sh
-out=build/portable
-# For Secure Boot, supply the original certificate and key again.
-# The existing NativeOS EFI is verified unchanged. Only Debug is signed here.
-# export NATIVE_SB_KEY=/secure/owner.key NATIVE_SB_CERT=/secure/owner.crt
+out=build
 python3 -B media/update.py verify "$out/native.efi" "$out/Update.sig"
 NATIVE_UPDATE_MANIFEST="$out/Update.sig" BUILD_DIR="$out" bash media/pack.sh --pack-only
-unset NATIVE_SB_KEY NATIVE_SB_CERT
 python3 -B media/check.py "$out/NativeOS.iso"
 python3 -B media/check-update.py "$out/NativeOS.iso"
 ```

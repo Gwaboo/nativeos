@@ -4,7 +4,6 @@
 import os
 from pathlib import Path
 import shutil
-from struct import unpack_from
 from tempfile import TemporaryDirectory
 
 from check import Guest, PreparedDisk, digest, iso, run
@@ -12,14 +11,10 @@ from update import ROOT, read_root, verify
 
 
 def payload(media):
-    """Locate the appended ESP in this project's GPT optical/USB image."""
-    with media.open("rb") as f:
-        hdr = f.read(1024)
-        assert hdr[512:520] == b"EFI PART"
-        f.seek(unpack_from("<Q", hdr, 584)[0] * 512 + 128)
-        esp = f.read(128)
-        assert esp[:16] == bytes.fromhex("28732ac11ff8d211ba4b00a0c93ec93b")
-        return str(media) + "@@" + str(unpack_from("<Q", esp, 32)[0] * 512)
+    """Read the ISO extent directly. Limine can convert the USB layout to MBR."""
+    report = run("xorriso", "-indev", str(media), "-find", "/esp.img", "-exec", "report_lba", "--")
+    lba, = (int(line.split(b",")[1]) for line in report.splitlines() if line.startswith(b"File data lba:"))
+    return f"{media}@@{lba * 2048}"
 
 
 def read(vol, path):
@@ -36,7 +31,7 @@ def check(root):
     efipath = "EFI/BOOT/BOOTX64.EFI"
     folder = "EFI/NativeOS/"
     sigpath = folder + "Update.sig"
-    app = read(payload(iso), efipath)
+    app = read(payload(iso), folder + "Setup.efi")
     sig = read(payload(iso), sigpath)
     generation = verify(app, sig, read_root(ROOT))
     disc = root / "test.iso"
@@ -46,12 +41,11 @@ def check(root):
     target = PreparedDisk(root)
     disk, vol = target.disk, target.volume
     with Guest(root, disk, "development", disc) as g:
-        g.expect("Live starts in")
-        g.key("i","a")
+        g.maintenance()
+        g.key("a")
         g.expect("No valid signed system",90)
         g.quit()
     with Guest(root,disk,"base",disc) as g:
-        g.expect("Live starts in")
         g.select_install()
         g.key(*"install")
         g.expect("Install verified", timeout=45)
@@ -64,8 +58,8 @@ def check(root):
     def refuse(media, name, text, cancel=False):
         before = digest(disk)
         with Guest(root, disk, name, media) as g:
-            g.expect("Live starts in")
-            g.key("i","a")
+            g.maintenance()
+            g.key("a")
             g.expect(text,90)
             if cancel:
                 g.key("1")
@@ -84,8 +78,8 @@ def check(root):
 
     def action(verb, release=iso):
         with Guest(root, disk, verb, release) as g:
-            g.expect("Live starts in")
-            g.key("i","r" if verb == "rollback" else "a")
+            g.maintenance()
+            g.key("r" if verb == "rollback" else "a")
             g.expect("Select an installation",90)
             g.key("1")
             g.expect("Type " + verb.upper())
@@ -121,7 +115,7 @@ def check(root):
     print("PASS verified chainload, damaged payload and interrupted signature recovery", flush=True)
     if os.environ.get("NATIVE_NEXT_ISO"):
         newer = Path(os.environ["NATIVE_NEXT_ISO"]).resolve(strict=True)
-        next_image = read(payload(newer), efipath)
+        next_image = read(payload(newer), folder + "Setup.efi")
         next_sig = read(payload(newer), sigpath)
         version = verify(next_image, next_sig, read_root(ROOT))
         assert version > generation

@@ -74,7 +74,7 @@ def frame(g, name):
 
 def exercise(g, save, scan, credentials, observe):
     observation = None
-    g.expect("Live starts in", 36)
+    g.menu()
     g.key("ret")
     g.desktop()
     save("keyboard")

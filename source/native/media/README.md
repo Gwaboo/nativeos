@@ -1,16 +1,15 @@
-# NativeOS for x86-64 UEFI
+# NativeOS on x64 UEFI
 
-This guide covers the **Portable ISO**. Boot it from USB or optical media in x86-64 UEFI mode. For the **Universal ISO** and its BIOS, IA32 UEFI and x64 UEFI menu, see the [Universal guide](../boot/multiboot/README.md).
+Use the same NativeOS.iso on every supported PC. For BIOS and IA32 UEFI,
+see the [dedicated disk instructions](../boot/multiboot/README.md#installing-on-bios-or-ia32-uefi).
 
-| Key | Action | Result |
-| --- | --- | --- |
-| Enter or l | Run Live | Exit UEFI boot services and run NativeOS directly in RAM. |
-| d | Debug | Boot a temporary Linux host and open NativeOS in a VM. |
-| i | Install | Install, manage partitions, register a boot entry, update or roll back. |
-| Esc or x | Exit | Return to firmware. |
-| u | Refresh catalogue | Check for a new app catalogue through UEFI, then start Live. |
+Use the arrow keys and Enter. NativeOS Live starts after five seconds.
 
-Run Live starts automatically after eight seconds. Arrow keys stop the countdown.
+| Menu entry | Result |
+| --- | --- |
+| NativeOS Live | Run the desktop directly on the hardware with a temporary RAM workspace. |
+| Debug | Boot a temporary Linux host and open NativeOS in a VM. |
+| Install and maintenance | Install, manage partitions, register a boot entry, update or roll back. |
 
 ## Debug
 
@@ -36,7 +35,7 @@ No incoming ports are forwarded. Debug attaches no host disks or physical
 PCI devices. It starts the same NativeOS EFI from a read-only guest image,
 skipping the outer menu. Host packages and the VM stay off installed drives.
 
-Use Run Live to check physical drivers and measure hardware latency.
+Use NativeOS Live to check physical drivers and measure hardware latency.
 Debug can test the desktop and virtual drivers even if NativeOS lacks a
 driver for a particular physical adapter.
 
@@ -52,7 +51,7 @@ Install and Debug share a temporary Alpine Linux image. The firmware menu
 selects the operation before the host starts. Install uses the local console
 without launching a VM or configuring networking. The host stays on the ISO.
 
-1. Press **i**, then **d**, and choose the drive by number. Check the
+1. Choose **Install and maintenance**, then press **d**, and choose the drive by number. Check the
    device path, capacity, partition layout and serial when shown.
    The installer detects logical sectors of 512, 1024,
    2048 or 4096 bytes. It excludes the boot source and read-only disks.
@@ -86,7 +85,7 @@ and inspect both the partition table and filesystem before retrying.
 
 ### Manage partitions and boot entries
 
-From the ISO, press **i** then **p**. Choose the drive and partition.
+From the ISO, choose **Install and maintenance**, then press **p**. Choose the drive and partition.
 Use **s** to shrink or grow an eligible FAT32 Basic Data partition.
 The allowed range respects allocated clusters, the existing FAT capacity
 and the start of the next partition. The filesystem stays at the same
@@ -95,14 +94,14 @@ GPT entry, press **d** and check the partition GUID. Typing **DELETE**
 makes its files inaccessible and may prevent an installed system from
 booting. Esc cancels before the change. Restart after a confirmed edit.
 
-Press **i** then **e** to register an existing NativeOS installation.
+Choose **Install and maintenance**, then press **e** to register an existing NativeOS installation.
 Select its partition, check the GUID and type **BOOT**. The installer
 verifies the files and appends a missing entry without changing the
 default or duplicating an existing matching entry.
 
 ### If you need space from NTFS or ext4
 
-Press **i**, then **d** on this ISO. Choose a supported NTFS or ext4
+Choose **Install and maintenance**, then press **d** on this ISO. Choose a supported NTFS or ext4
 partition and enter the size to release for NativeOS. Review the [resize
 requirements](partition/README.md) before typing **SHRINK**. After verification,
 type **INSTALL** to use the new gap without rebooting. If verification fails,
@@ -111,7 +110,7 @@ Windows starts. For encrypted volumes use the original system's tools.
 
 ### If you already prepared an empty partition
 
-Press **i**, then **i**, for an existing dedicated, empty FAT32 EFI System Partition
+Choose **Install and maintenance**, then press **i** for an existing dedicated, empty FAT32 EFI System Partition
 labelled `NATIVEOS` with two FATs and the minimum size shown above. Check the drive,
 partition number and GUID, then type **INSTALL**. This path copies files
 without repartitioning or formatting. Never relabel the Windows EFI
@@ -138,7 +137,7 @@ On NVMe and direct SATA AHCI, files persist in `/workspace` on the dedicated par
 The installation records the partition GUID, geometry, FAT serial and
 storage binding.
 
-## Run Live
+## NativeOS Live
 
 The desktop, files, settings and optional apps use a 32 MiB RAM volume.
 Changes disappear at power off. Live mode has no SSH keys or writable
@@ -186,30 +185,22 @@ This requires a supported NIC, DHCP with DNS, a valid clock and RDSEED.
 Choose Install or Update after the catalogue is checked. Hardware packages
 are applied only when the local device matches.
 
-For a separate firmware check, press U in the live or installed boot
-menu. This requests the app catalogue from
-terrafirma2026.github.io using the first firmware HTTP service. It needs
-working IPv4 settings, DNS, HTTPS and firmware trust. Failure leaves
-the offline catalogue available. The desktop validates the signed bundle
-before accepting it. This does not update the operating system.
-
 ## Offline system updates
 
 Use trusted release media. Confirm the ISO checksum through an independent
-trusted channel before booting it. With Secure Boot enabled, firmware
-must trust the EFI application. The installer never changes Secure Boot
+trusted channel before booting it. The preview requires Secure Boot off on UEFI. The installer never changes Secure Boot
 settings or enrolls keys. NativeOS checks a separate Ed25519 signature
 on each system update.
 
 For installations created with 21.2 or later, boot a newer signed release
-and press I, then A. Pick the installation by number. Confirm the partition GUID
+and choose **Install and maintenance**, then press **a**. Pick the installation by number. Confirm the partition GUID
 and the old and new generations. Type UPDATE to apply it. Development
 images have generation zero. Updates require the detached release signature.
 Remove the media and boot the installed system after verification. The updater
 preserves the original EFI boot file, workspace, settings and app packages.
 Use the Store separately to update installed apps.
 
-If the new desktop will not start, boot trusted recovery media and press I, then R.
+If the new desktop will not start, boot trusted recovery media and choose **Install and maintenance**, then press **r**.
 Choose the installation and type ROLLBACK. This withdraws the latest update
 and selects the preceding valid release or the original installation.
 Boot errors after firmware handoff require this manual recovery step.
@@ -239,7 +230,7 @@ or network connection are required. Use an ordinary user account.
 
 ```sh
 python3 media/supervisor.py detect
-python3 media/supervisor.py test build/portable/NativeOS.iso --sha256 "$EXPECTED_SHA256" --out run-01
+python3 media/supervisor.py test build/NativeOS.iso --sha256 "$EXPECTED_SHA256" --out run-01
 python3 media/supervisor.py status run-01
 python3 media/supervisor.py logs run-01
 python3 media/test_supervisor.py
@@ -283,7 +274,7 @@ and the second is the printable ASCII passphrase (8–63 bytes). Do not put
 passwords in commands, environment variables, traces or the checkout.
 
 ```sh
-"$PROFILE_PROVIDER" | python3 media/supervisor.py test build/portable/NativeOS.iso \
+"$PROFILE_PROVIDER" | python3 media/supervisor.py test build/NativeOS.iso \
     --sha256 "$EXPECTED_SHA256" --wifi "$PCI_ADDRESS" --wifi-reconnect \
     --timeout 180 --out run-02
 ```

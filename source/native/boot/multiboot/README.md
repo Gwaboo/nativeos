@@ -1,4 +1,4 @@
-# Universal Live and Install ISO
+# NativeOS.iso for BIOS and UEFI
 
 One Limine menu supports BIOS, IA32 UEFI and x64 UEFI. Use the arrow keys
 and Enter. **NativeOS Live** starts after five seconds. A 64-bit CPU runs
@@ -71,29 +71,12 @@ playback require hardware testing.
 
 ## Reproduce
 
-Prepare the standard [ISO build environment](../../../../GUIDE.md#build-the-portable-iso)
-and Linux host root. Install GCC multilib including the 32-bit development
-headers and libgcc. Install the Rust target for the shared radio library with
-`rustup target add i586-unknown-linux-gnu` or provide equivalent target libraries.
-This target keeps SSE2 optional. Extract the [Limine 12.12.0 binary distribution](https://github.com/Limine-Bootloader/Limine/releases/tag/v12.12.0)
-to a Linux directory and build its host tool with make. Use a Linux host with
-IA32 execution support. As root, prepare a separate x86 builder once in an
-empty directory on the Linux filesystem. From source/native run
+Follow the [build guide](../../../../GUIDE.md#build-nativeosiso) to prepare
+Limine, both Linux build roots and the x86 compilers. From source/native run
 
 ~~~sh
-export NATIVE_INSTALL32_ROOT="$HOME/.cache/nativeos/installer-x86"
-mkdir -p "$NATIVE_INSTALL32_ROOT"
-(
-    set -eu
-    cd "$NATIVE_INSTALL32_ROOT"
-    test -z "$(ls -A)"
-    curl -fLSs https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/x86/alpine-minirootfs-3.23.8-x86.tar.gz -o base.tgz
-    tar xf base.tgz
-    cp /etc/resolv.conf etc/
-    chroot . /sbin/apk add --no-scripts --no-progress python3 dosfstools lsblk blkid sfdisk sgdisk kmod eudev linux-lts gcc musl-dev linux-headers
-)
-LIMINE_DIR=/absolute/path/to/limine bash build.sh --universal
-python3 media/check-universal.py build/universal/NativeOS.iso
+bash build.sh
+python3 media/check-universal.py build/NativeOS.iso
 ~~~
 
 The tests require QEMU x86 system emulation, Pillow, dosfstools, mtools, ntfs-3g and OVMF for each
@@ -102,4 +85,4 @@ _CODE_4M.fd and _VARS_4M.fd if they differ from the defaults in /usr/share/OVMF.
 Live tests use read-only boot media. Device tests attach disposable USB images and an isolated QEMU network. Installer tests use disposable raw disks,
 save a Notepad document, boot again without the ISO and edit the saved file.
 Each guest gets a private variable store. Screenshots and logs go to
-build/universal/test. No physical disk is attached.
+build/iso-tests. No physical disk is attached.

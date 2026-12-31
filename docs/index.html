@@ -18,9 +18,9 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="assets/home.webp?v=27" as="image">
-  <link rel="stylesheet" href="style.css?v=27">
-  <script src="app.js?v=27" defer></script>
+  <link rel="preload" href="assets/home.webp?v=28" as="image">
+  <link rel="stylesheet" href="style.css?v=28">
+  <script src="app.js?v=28" defer></script>
 </head>
 <body id="overview">
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -64,12 +64,12 @@
             <a class="button" href="#desktop">Explore the desktop <svg><use href="#arrow"/></svg></a>
             <button id="watch"><svg><use href="#play"/></svg>Watch boot</button>
           </div>
-          <a class="guide-link" href="install.html">Choose an ISO and install NativeOS <svg><use href="#out"/></svg></a>
+          <a class="guide-link" href="install.html">Install NativeOS <svg><use href="#out"/></svg></a>
         </div>
         <div class="product">
           <div class="foot" aria-hidden="true"></div><div class="neck" aria-hidden="true"></div>
           <button class="screen" aria-label="Enlarge the NativeOS desktop preview" data-preview="home">
-            <img src="assets/home.webp?v=27" width="1920" height="1080" fetchpriority="high" alt="NativeOS desktop with the Start menu open over the Alpine wallpaper">
+            <img src="assets/home.webp?v=28" width="1920" height="1080" fetchpriority="high" alt="NativeOS desktop with the Start menu open over the Alpine wallpaper">
             <span class="chin" aria-hidden="true"><i></i></span>
           </button>
         </div>
@@ -89,7 +89,7 @@
         </div>
         <div class="demo">
           <button class="snapshot" data-preview="computer" aria-label="Expand app preview">
-            <img src="assets/computer.webp?v=27" width="1920" height="1080" loading="lazy" alt="Computer showing the Live RAM workspace and a USB drive">
+            <img src="assets/computer.webp?v=28" width="1920" height="1080" loading="lazy" alt="Computer showing the Live RAM workspace and a USB drive">
             <span><svg><use href="#expand"/></svg></span>
           </button>
           <p id="app-description" aria-live="polite">Check free space and write access for each drive. In this Live session the workspace runs in RAM and a USB drive appears alongside it.</p>
@@ -133,8 +133,8 @@
       <div>
         <p class="eyebrow">Hardware</p>
         <h2 id="hardware-title">Will it run on my PC?</h2>
-        <p>The Universal ISO boots through <a href="install.html#universal">BIOS or 32-bit UEFI</a> as well as 64-bit UEFI. It selects the desktop for your processor. Even a PC with 32-bit UEFI can run the 64-bit desktop if its CPU supports it.</p>
-        <p>On <a href="install.html#x64">64-bit UEFI</a>, either ISO gives you the full installer and Linux-hosted Debug mode. UEFI previews require Secure Boot off. Try a VM first to keep your PC’s settings unchanged.</p>
+        <p>One <strong>NativeOS.iso</strong> boots through <a href="install.html#universal">BIOS or 32-bit UEFI</a> as well as 64-bit UEFI. It selects the desktop for your processor. Even a PC with 32-bit UEFI can run the 64-bit desktop if its CPU supports it.</p>
+        <p>On <a href="install.html#x64">64-bit UEFI</a>, the same image includes the full installer and Linux-hosted Debug mode. UEFI systems require Secure Boot off. Try a VM first to keep your PC’s settings unchanged.</p>
         <a class="button" href="install.html">Read the installation guide <svg><use href="#out"/></svg></a>
       </div>
       <div class="specs">
@@ -163,13 +163,13 @@
       <h2 id="preview-title">NativeOS desktop</h2>
       <button id="zoom" hidden>Zoom in</button>
       <button id="replay" hidden>Replay</button>
-      <a id="open-boot" hidden href="assets/run-live.mp4?v=27">Open MP4</a>
+      <a id="open-boot" hidden href="assets/run-live.mp4?v=28">Open MP4</a>
       <button class="close" aria-label="Close preview" autofocus><svg><use href="#cross"/></svg></button>
     </div>
     <div class="pan"><img alt="" width="1920" height="1080"></div>
-    <video hidden muted loop controls playsinline preload="none" width="1920" height="1080" poster="assets/run-live.webp?v=27" aria-label="Portable x64 UEFI ISO booting NativeOS Live in QEMU, then opening Task Manager, Computer and Files. Silent.">
-      <source src="assets/run-live.mp4?v=27" type="video/mp4">
-      <source src="assets/run-live.webm?v=27" type="video/webm">
+    <video hidden muted loop controls playsinline preload="none" width="1280" height="800" poster="assets/boot/installer.png?v=28" aria-label="NativeOS.iso on x64 UEFI booting NativeOS Live in QEMU, then opening Task Manager, Computer and Files. Silent.">
+      <source src="assets/run-live.mp4?v=28" type="video/mp4">
+      <source src="assets/run-live.webm?v=28" type="video/webm">
     </video>
   </dialog>
 </body>

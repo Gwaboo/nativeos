@@ -1,6 +1,6 @@
 # Install alongside NTFS or ext4
 
-Boot the NativeOS ISO in x86-64 UEFI mode. Press **i**, then **d**.
+Boot the NativeOS ISO in x86-64 UEFI mode. Choose **Install and maintenance**, then press **d**.
 The ISO starts its temporary Linux host in RAM and opens the local installer.
 No network, second live image or intermediate reboot is needed.
 

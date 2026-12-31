@@ -124,7 +124,7 @@ video.lastElementChild.addEventListener('error', () => {
 function preview(button) {
   const name = button.dataset.preview;
   const movie = !name;
-  title.textContent = movie ? 'Portable ISO · x64 UEFI'
+  title.textContent = movie ? 'NativeOS.iso · x64 UEFI'
     : name === 'home' ? 'NativeOS desktop' : document.querySelector('.apps [aria-pressed=true] span').textContent;
   video.hidden = replay.hidden = !movie;
   openBoot.hidden = true;

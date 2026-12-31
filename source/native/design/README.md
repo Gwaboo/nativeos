@@ -14,7 +14,7 @@ The [foreground host](../apps/elapsed.h) follows three rules.
 
 ## Stage checklist
 
-These checks track the portable Live and Install ISO. The Dell profile is a separate hardware test target. The original desktop and engine baseline was Native 20.23 (`00618c0`). Native images and installed drivers run with full system privilege.
+These checks track NativeOS.iso. The Dell profile is a separate hardware test target. The original desktop and engine baseline was Native 20.23 (`00618c0`). Native images and installed drivers run with full system privilege.
 
 - [x] **2A · C contracts** — GCC and Clang build the same two exports without imports or relocations. [Host tests](check.sh) cover ownership conflicts, DMA retirement, tick wrap and stale handles.
 - [x] **2B · Elapsed** — [Window tests](../tests/ui/elapsed_test.c) and QEMU cover two instances, minimise, restore, replacement, interrupted drawing and final alarm removal.
@@ -94,13 +94,13 @@ The [offline store](../packages/store.h) stages versioned files under `/workspac
 
 ### Phases 5–6 · Online distribution and store
 
-Follow the [guide](../../../GUIDE.md) to update both repositories manually. The [draft release](../../../.github/workflows/native-preview.yml) runs separately on request. The [catalogue tools](../packages/README.md) verify a specific GitHub release asset. The Pages and ISO copies of the catalogue must match. Version 21.1 pins an owner public key. The signing file stays outside Git. Existing 21.0 receipts are accepted only with an exact match to the archived signed manifest.
+Follow the [guide](../../../GUIDE.md) to build NativeOS.iso. The [draft release](../../../.github/workflows/native-preview.yml) runs separately on request. The [catalogue tools](../packages/README.md) verify a specific GitHub release asset. The Pages and ISO copies of the catalogue must match. Version 21.1 pins an owner public key. The signing file stays outside Git. Existing 21.0 receipts are accepted only with an exact match to the archived signed manifest.
 
-The optional U key uses [UEFI HTTP over HTTPS](../boot/catalogue.h) before handoff. The desktop verifies the signed catalogue after storage starts and keeps local apps available offline. Press U in Store for an independent [post-handoff DNS and TLS download](../network/https/README.md). The Store verifies the filter's required profile before activation. A normal Store refresh leaves the running EFI image unchanged. See [offline system updates](../media/updates.md) for the separate installer workflow.
+The desktop verifies the signed catalogue after storage starts and keeps local apps available offline. On x86-64, press U in Store for a [post-handoff DNS and TLS download](../network/https/README.md). The Store verifies the filter's required profile before activation. A normal Store refresh leaves the running EFI image unchanged. See [offline system updates](../media/updates.md) for the separate installer workflow.
 
 ### Phase 7 · Live or installed
 
-The [portable image](../media/README.md) starts offline with a RAM workspace. In Live mode the taskbar displays **Live / RAM** and Computer reports RAM for the workspace. App installs last until power off. The [drive planner](../media/partition/install.py) can create a dedicated partition from free space on an NVMe or SATA drive, prepare a blank drive, or shrink an eligible FAT32 data partition. Every save needs explicit confirmation. The [shared media host](../media/partition/README.md) handles NTFS and ext4 in the same installation session. The original Dell boot policy remains separate.
+[NativeOS Live](../boot/multiboot/README.md) starts offline with a RAM workspace. In Live mode the taskbar displays **Live / RAM** and Computer reports RAM for the workspace. App installs last until power off. The [drive planner](../media/partition/install.py) can create a dedicated partition from free space on an NVMe or SATA drive, prepare a blank drive, or shrink an eligible FAT32 data partition. Every save needs explicit confirmation. The [shared media host](../media/partition/README.md) handles NTFS and ext4 in the same installation session. The original Dell boot policy remains separate.
 
 ### Phase 8 · Native development
 

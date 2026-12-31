@@ -5,9 +5,10 @@ cd "$(dirname "$0")/.."
 umask 077
 t=$(mktemp -d)
 trap 'rm -rf -- "$t"' EXIT
-out=${BUILD_DIR:-build/portable}
+out=${BUILD_DIR:-build}
 efi=${EFI_PREFIX:-/usr}
-export TEST_UNSIGNED="$out/NativeOS.iso" TEST_LOADER="$t/fixture.efi"
+release="$out/NativeOS.iso"
+export TEST_LOADER="$t/fixture.efi"
 export OVMF_CODE="${OVMF_SECURE_CODE:-$efi/share/OVMF/OVMF_CODE_4M.secboot.fd}"
 unset NATIVE_SB_KEY NATIVE_SB_CERT NATIVE_UPDATE_MANIFEST
 openssl req -newkey rsa:2048 -x509 -sha256 -nodes -days 1 -subj '/CN=NativeOS disposable VM/' \
@@ -34,5 +35,14 @@ objcopy --strip-all -j .text -j .sdata -j .data -j .dynamic -j .dynsym -j .rel -
 sbsign --key "$t/key" --cert "$t/cert" --output "$TEST_LOADER" "$t/fixture.raw"
 mkdir -p "$t/signed"
 sbsign --key "$t/key" --cert "$t/cert" --output "$t/signed/native.efi" "$out/native.efi"
-NATIVE_SB_KEY="$t/key" NATIVE_SB_CERT="$t/cert" BUILD_DIR="$t/signed" bash media/pack.sh --pack-only
-python3 -Bu media/check-boot.py "$t/signed/NativeOS.iso" "$@"
+# Test the standalone EFI loader on a disposable USB volume. The public
+# hybrid ISO always uses the unsigned Limine boot path.
+export NATIVE_DEBUG_ROOT="${NATIVE_DEBUG_ROOT:-$HOME/.cache/nativeos/alpine}"
+tmp=$t
+out="$t/signed"
+source media/efi-volume.sh
+sbsign --key "$t/key" --cert "$t/cert" --output "$out/Host.efi" "$t/Host.efi"
+export TEST_USB="$t/fixture.img"
+volume "$TEST_USB" NATIVE21 "$((payload+$(stat -c %s "$out/Host.efi")))" ::EFI/BOOT/BOOTX64.EFI
+mcopy -i "$TEST_USB" "$out/Host.efi" ::EFI/NativeOS/
+python3 -Bu media/check-boot.py "$release" "$@"

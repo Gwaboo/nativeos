@@ -6,69 +6,57 @@
 
 Use x86-64 Linux or WSL. Run the commands below from the repository root. The first build downloads locked Rust dependencies. Set `EFI_PREFIX` if GNU-EFI is installed outside `/usr`.
 
-Choose a build before following the boot instructions.
+### Build NativeOS.iso
 
-| Image | Build from `source/native` | Output |
-| --- | --- | --- |
-| [Universal](source/native/boot/multiboot/README.md#reproduce) for BIOS, IA32 UEFI and x64 UEFI | `bash build.sh --universal` | `build/universal/NativeOS.iso` |
-| [Portable](#build-the-portable-iso) for x64 UEFI | `bash build.sh` | `build/portable/NativeOS.iso` |
+One image covers BIOS, IA32 UEFI and x64 UEFI. Prepare an x86-64 Linux environment with IA32 execution support. The installer build uses chroot. Use a disposable Linux environment. The setup needs root and the installer build uses sudo for chroot when running as a regular user. Keep the two Alpine roots on the Linux filesystem, outside the checkout.
 
-Universal needs the additional [32-bit build environment and Limine](source/native/boot/multiboot/README.md#reproduce). The shortcut keys and eight-second countdown below apply to Portable. For the five-second Universal menu and dedicated-disk installation, follow the [Universal guide](source/native/boot/multiboot/README.md).
+Install GNU-EFI, GCC with multilib and 32-bit development headers, make, binutils, file, Rust, Cargo, Python 3.10+, Python cryptography and CA certificates. TinyCC needs Clang with a RISC-V target, LLD and llvm-objcopy. On Ubuntu also install `curl xorriso dosfstools mtools gdisk fdisk rsync cpio zstd kmod ntfs-3g e2fsprogs`.
 
-### Build the portable ISO
-
-Install GNU-EFI, GCC, make, binutils, file, Rust, Cargo, Python 3.10+, Python cryptography and CA certificates. TinyCC needs Clang with a RISC-V target, LLD and llvm-objcopy. The host tests use AddressSanitizer and UBSan. The VM tests use QEMU and OVMF.
-
-The ISO also needs `curl xorriso dosfstools mtools gdisk fdisk rsync cpio zstd kmod ntfs-3g e2fsprogs` on Ubuntu.
+Run this setup once from the repository root. The two Linux roots must start empty. The i586 Rust target keeps SSE2 optional on the i686 desktop.
 
 ```sh
 cd source/native
-bash check.sh
-export NATIVE_DEBUG_ROOT="$HOME/.cache/nativeos/alpine"
-# First build only. Use an empty directory on a Linux filesystem.
-sudo bash media/debug/deps.sh "$NATIVE_DEBUG_ROOT"
-bash build.sh
-bash packages/check.sh
-python3 media/check.py build/portable/NativeOS.iso --screens build/proof
-python3 media/check-debug.py build/portable/NativeOS.iso --screens build/proof
-python3 media/check-install.py build/portable/NativeOS.iso --screens build/installer
+rustup target add i586-unknown-linux-gnu
+export LIMINE_DIR="$HOME/.cache/nativeos/limine"
+mkdir -p "$LIMINE_DIR"
+curl -fLSs https://github.com/Limine-Bootloader/Limine/releases/download/v12.12.0/limine-binary.tar.xz \
+  | tar xJ --strip-components=1 -C "$LIMINE_DIR"
+make -C "$LIMINE_DIR"
+sudo bash media/debug/deps.sh "$HOME/.cache/nativeos/alpine"
+sudo bash media/partition/deps32.sh "$HOME/.cache/nativeos/installer-x86"
 ```
 
-The [portable guide](source/native/media/README.md) covers Live, install requirements and recovery. The ISO uses a shared FAT boot partition for optical and USB boot. The readme sits in the optical filesystem. Use a UEFI VM with [Secure Boot off](#secure-boot), 512 MiB or more and an xHCI keyboard. Compare the ISO with the SHA-256 checksum supplied with that build. Local builds write `SHA256SUMS` beside the ISO. The [archived Dell 20.12 list](releases/20.12/SHA256SUMS) covers only that older EFI package. The optional 1920 × 1080 wallpaper is loaded from `build/Alpine.bgrx` or the file named by `NATIVE_WALLPAPER`. A clean source checkout uses a solid background if the asset is absent.
+For subsequent builds, run one command from `source/native` with `LIMINE_DIR` set.
 
-The production test creates its own files in a temporary directory. It runs a Live session, cancels an installation, verifies the original disk hash, installs to an empty partition, checks for rejected repeat installs, installs both apps, the audio profile and the HDA filter, exercises TinyCC and a local C window, verifies offline compiler removal and reinstall across cold boots without the ISO and checks adjacent bytes and the FAT filesystem. It does not mount a host drive or use the network.
+```sh
+bash build.sh
+```
+
+Boot **`build/NativeOS.iso`** from USB or optical media. The bootloader selects the CPU architecture. The other EFI and ELF outputs are build components. The optional wallpaper comes from `build/Alpine.bgrx` or `NATIVE_WALLPAPER`. A clean checkout uses a solid background.
+
+Use the arrow keys and Enter. **NativeOS Live** starts after five seconds and keeps files in RAM. UEFI requires Secure Boot off. See [boot modes and hardware requirements](source/native/boot/multiboot/README.md) and the [illustrated installation guide](https://terrafirma2026.github.io/nativeos/install.html).
 
 GitHub Pages publishes `docs/` from `main` in [terrafirma2026/nativeos](https://github.com/terrafirma2026/nativeos).
 
 See [Store signing](source/native/packages/README.md) before making a release. Version 21.1 pins the owner’s public key. Keep the signing file outside the repository and retain a protected backup of the signing account. Verify live downloads with the optional [network test](source/native/network/https/README.md). The manual [release workflow](.github/workflows/native-preview.yml) on the 2026 repository builds and tests `main`. It stages an ISO, catalogue and checksums for review in a draft release.
 
-### Secure Boot repacks
-
-For a signed ISO, the first packaging pass signs both the NativeOS EFI and
-the shared Linux image. Pass the same signing certificate and key again when
-running `media/pack.sh --pack-only`. The repack verifies the existing NativeOS
-signature and signs the newly generated Host.efi. Without these variables
-Host.efi will be unsigned, even when the supplied NativeOS EFI is signed.
-
 ### Linux-hosted Debug
 
-Press **D** on the ISO. The [Debug guide](source/native/media/README.md#debug) describes
-the virtual devices, Wi-Fi setup and RAM workspace. The shell above exports
-`NATIVE_DEBUG_ROOT` for all ISO builds including repacks. Keep that build root
-separate from your host filesystem. The preparation script checks the bootstrap
-archive and uses Alpine package verification. Reuse the directory for subsequent
-builds. To refresh it, prepare a new empty directory. The standalone
+On x64 UEFI choose **Debug** from the boot menu. The [Debug guide](source/native/media/README.md#debug) describes
+the virtual devices, Wi-Fi setup and RAM workspace. Use `NATIVE_DEBUG_ROOT` and `NATIVE_INSTALL32_ROOT` to override the default build roots. Reuse both directories for subsequent builds. To refresh either one, prepare a new empty directory. The standalone
 `--efi-only` target does not need Linux host packages.
 
 ### Install to a drive
 
-Press **I**, then **D**, on the ISO. Check the drive path, serial when available, capacity and partition map. **R** refreshes the list. Select an unallocated gap, a blank drive or an eligible FAT32, NTFS or ext4 partition. The confirmation screen shows the exact sectors. Read the [installation guide](source/native/media/README.md) before saving. NativeOS uses a separate EFI partition and can coexist with NTFS and Linux partitions on the same physical disk. The existing firmware order is preserved when you opt to append the NativeOS entry.
+On BIOS or 32-bit UEFI, select **Install NativeOS** and follow the [dedicated disk instructions](source/native/boot/multiboot/README.md#installing-on-bios-or-ia32-uefi). This path needs a fully zeroed drive.
+
+On x64 UEFI, select **Install and maintenance**, then press **d**. Check the drive path, serial when available, capacity and partition map. **R** refreshes the list. Select an unallocated gap, a blank drive or an eligible FAT32, NTFS or ext4 partition. The confirmation screen shows the exact sectors. Read the [installation guide](source/native/media/README.md) before saving. NativeOS uses a separate EFI partition and can coexist with NTFS and Linux partitions on the same physical disk. The existing firmware order is preserved when you opt to append the NativeOS entry.
 
 For plain NTFS or ext4, [shrink and install](source/native/media/partition/README.md) in the same ISO session. Back up important files and keep recovery keys available. For encrypted disks, use the owning operating system's disk tools. The installer checks both copies of a standard 128-entry GPT and detects 512, 1024, 2048 or 4096-byte logical sectors. NVMe and direct SATA AHCI support a persistent workspace. USB installations use a temporary workspace. Choose **p** in Install for partition changes or **e** to register an existing installation with UEFI.
 
 ### Secure Boot
 
-**The preview ISO is unsigned. It needs Secure Boot off for both the live session and the installed desktop.** NativeOS boots directly through UEFI. The installer leaves firmware security settings and keys alone.
+**The preview ISO is unsigned. It needs Secure Boot off for both the live session and the installed desktop.** BIOS uses the same image. The installer leaves firmware security settings and keys alone.
 
 To keep Secure Boot enabled on your PC, [try the preview in a virtual machine](#try-the-desktop-in-qemu) with Secure Boot off. If the firmware rejects the boot application, the NativeOS menu cannot appear.
 
@@ -76,10 +64,10 @@ The Store still verifies its catalogue. **Update NativeOS** needs a [release sig
 
 ### Try the desktop in QEMU
 
-After building the ISO, run this from the repository root on Linux with QEMU and OVMF. Set `iso` to the preview ISO you want to try. Adjust `ovmf` if your distribution uses another firmware directory.
+After building the ISO, run this from the repository root on Linux with QEMU and OVMF. Adjust `ovmf` if your distribution uses another firmware directory.
 
 ```sh
-iso=source/native/build/portable/NativeOS.iso
+iso=source/native/build/NativeOS.iso
 ovmf=/usr/share/OVMF
 qemu-system-x86_64 -machine q35 -accel tcg -cpu max -smp 4 -m 512 -nic none \
   -drive if=pflash,format=raw,readonly=on,file="$ovmf/OVMF_CODE_4M.fd" \
@@ -88,18 +76,23 @@ qemu-system-x86_64 -machine q35 -accel tcg -cpu max -smp 4 -m 512 -nic none \
   -drive media=cdrom,format=raw,readonly=on,file="$iso"
 ```
 
-Press Enter for **Run Live**. The VM has a read-only CD and no writable drive. Its firmware settings are temporary. Choose **Start → Shut down** to exit. Changes to the live workspace disappear at shutdown.
+Press Enter for **NativeOS Live**. The VM has a read-only CD and no writable drive. Its firmware settings are temporary. Choose **Start → Shut down** to exit. Changes to the live workspace disappear at shutdown.
 
 ### Automated VM tests
 
-Install QEMU for x86-64, OVMF, Python 3, gdisk, mtools and dosfstools. From the repository root, run the production image with a temporary disk and emulated USB keyboard.
+Install QEMU x86, OVMF for both firmware widths, Python Pillow, gdisk, mtools, ntfs-3g and dosfstools. These tests use disposable disks. See [firmware paths](source/native/boot/multiboot/README.md#reproduce) for `OVMF32` and `OVMF`.
 
 ```sh
 cd source/native
-python3 media/check.py build/portable/NativeOS.iso --power-only
+bash check.sh
+bash packages/check.sh
+python3 media/check-universal.py build/NativeOS.iso
+python3 media/check.py build/NativeOS.iso --screens build/proof
+python3 media/check-debug.py build/NativeOS.iso --screens build/proof
+python3 media/check-install.py build/NativeOS.iso --screens build/installer
 ```
 
-This uses the same Live ISO test as the full suite. It opens Start, cancels one power request and confirms shutdown with the other Windows key.
+The first VM suite covers both CPU widths, input, storage, Ethernet and installed persistence. The other three exercise x64 UEFI power controls, Debug and disk management.
 
 ## Desktop shortcuts
 

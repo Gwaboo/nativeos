@@ -99,8 +99,8 @@ def check_fat(root, disk, first, count):
 
 
 def choose(guest, refresh=False, size=64):
-    guest.expect("Live starts in")
-    guest.key("i","d")
+    guest.maintenance()
+    guest.key("d")
     guest.expect("Attached drives",90)
     guest.key("1")
     guest.expect("Choose space")
@@ -231,9 +231,7 @@ def maintenance(root):
     shutil.copyfile(disk, saved)
     for mode, keys in (("cancel-delete", "d"), ("shrink", "s"), ("grow", "s"), ("delete", "d")):
         with Guest(root, disk, mode) as g:
-            g.expect("Live starts in")
-            g.key("i")
-            g.expect("Install and maintenance")
+            g.maintenance()
             if mode=="cancel-delete":
                 time.sleep(.5)
                 g.screen("maintenance")
@@ -284,8 +282,8 @@ def firmware_disk(root):
         g.key("esc")
         g.quit()
     with Guest(root,disk,"repair",usb_target=True) as g:
-        g.expect("Live starts in")
-        g.key("i","e")
+        g.maintenance()
+        g.key("e")
         g.expect("Select an installation",90)
         for attempt in range(2):
             g.key("1")

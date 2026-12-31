@@ -27,19 +27,19 @@ def exercise(root):
         dst.seek(MiB)
         shutil.copyfileobj(src, dst)
     before = digest(disk, MiB, 96*MiB)
-    unsigned = Path(os.environ["TEST_UNSIGNED"])
-    with Guest(root, disk, "unsigned", unsigned) as g:
+    fixture = Path(os.environ["TEST_USB"])
+    with Guest(root, disk, "unsigned", iso) as g:
         g.expect("Access Denied")
-        assert "Live starts in" not in g.serial.read_text(errors="replace")
+        assert "Desktop ready" not in g.debugcon.read_text(errors="replace")
         g.quit()
     print("PASS firmware declined unsigned ISO")
-    with DebugGuest(root,disk,"signed-debug",iso,debug=True) as g:
+    with DebugGuest(root,disk,"usb",fixture,debug=True) as g:
         g.expect("Secure Boot   On")
         g.key("d")
         g.expect("NativeOS Debug starting",90)
     assert digest(disk, MiB, 96*MiB)==before
     print("PASS firmware started signed Debug on disposable media",flush=True)
-    with Guest(root, disk, "trusted", iso) as g:
+    with Guest(root, disk, "usb", fixture) as g:
         g.expect("Live starts in")
         g.expect("Secure Boot   On")
         time.sleep(.2)
@@ -69,7 +69,7 @@ def exercise(root):
         time.sleep(.3)
         g.screen("secure-complete")
         g.quit()
-    shutil.copyfile(root/"trusted.fd", root/"installed.fd")
+    shutil.copyfile(root/"usb.fd", root/"installed.fd")
     with Guest(root, disk, "installed", reuse_vars=True) as g:
         g.expect("NativeOS starts in")
         g.expect("Secure Boot   On")

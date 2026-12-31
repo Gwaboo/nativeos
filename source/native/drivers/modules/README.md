@@ -6,7 +6,7 @@ Installed drivers run in ring 0 on the foreground CPU. Drivers run directly from
 
 ## Try it in a Live VM
 
-1. Use QEMU with `-machine q35 -device edu`. Boot the unsigned preview using x86-64 UEFI, a graphical display and an xHCI keyboard. Select **Run Live**.
+1. Use QEMU with `-machine q35 -device edu`. Boot the unsigned preview using x86-64 UEFI, a graphical display and an xHCI keyboard. Select **NativeOS Live**.
 2. Press **F3**, enter `driver example edu`, then choose **Run → Build .nx64...** in Notepad. Save as `/workspace/edu.nx64`.
 3. Return to Console and enter `driver load /workspace/edu.nx64`. The result includes a slot number. The example takes over the EDU BAR0 directly, reads its identification and checks the virtual-card register. Enter `driver list` to see **Ready** and **BAR verified**.
 4. Use `driver run 1` to run another check. Open **Devices** to inspect the driver name, generation and status. Substitute your own slot for 1.

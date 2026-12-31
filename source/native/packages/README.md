@@ -91,7 +91,7 @@ than 6,656 bytes. It checks signed metadata, freshness, digests, reviewed
 Elapsed bytes, driver instructions and dependencies before replacing the local output.
 An existing signed file provides a generation and version floor even after
 expiry. The device also validates Counter with its bounded C compiler.
-The portable boot path can use firmware HTTPS to request the same Pages mirror.
+On x86-64, press U in Store to request the same Pages mirror after Live starts.
 Publication to Pages and GitHub Releases is a separate release step.
 
 ## Trust and compatibility
@@ -148,7 +148,7 @@ bits and cycles. NCATv2 omits the fourth row and has a 272-byte signed header.
   touch memory addresses or issue device commands. The built-in HDA backend
   retains ownership of the controller and all DMA buffers.
 
-The portable installer checks the catalogue signature, payload digests and
+The x64 UEFI installer checks the catalogue signature, payload digests and
 package formats before writing to the selected partition. At startup and on
 each installation the Store checks the signed catalogue again. It stages,
 closes and reads back files before activation. It alternates

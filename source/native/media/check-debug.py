@@ -15,12 +15,9 @@ def check(root, iso, screens):
         f.truncate(96*MiB)
     before=digest(disk)
     with Guest(root,disk,"debug",iso,debug=True,screens=screens) as g:
-        g.expect("Live starts in",45)
+        g.menu()
         g.screen("menu")
-        g.key("i")
-        g.expect("Install and maintenance")
-        g.screen("install")
-        g.key("esc","d")
+        g.key("down","ret")
         g.expect("NativeOS Debug guest",90)
         # The Debug host must pass the active framebuffer size to QEMU.
         with (g.screens/"menu.png").open("rb") as png:
@@ -30,7 +27,6 @@ def check(root, iso, screens):
         g.expect(f"xres={width},yres={height},",5)
         g.expect("lease of ",60)
         g.expect("handing off",200)
-        assert g.serial.read_text(errors="replace").count("Live starts in")==1
         # Nested software emulation can take several seconds per redraw.
         time.sleep(25)
         g.screen("debug-desktop")

@@ -2,7 +2,7 @@
 # Opt-in. The only endpoint is the public NativeOS catalogue.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-d=${BUILD_DIR:-build/portable}
+d=${BUILD_DIR:-build}
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 gcc -O2 -I. -Wall -Wextra -Werror tests/network/tls_lifetime.c "$d/https.o" "$d/libbearssl.a" -o "$tmp/lifetime"

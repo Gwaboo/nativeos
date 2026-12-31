@@ -28,6 +28,7 @@ class Guest:
                  screens=None, accel="tcg", wifi=None, capture="png", log=None, debug=False, sector=512, usb_target=False):
         self.medium = medium
         self.serial = root / (medium + ".log")
+        self.debugcon = root / (medium + ".debug")
         var = root / (medium + ".fd")
         if not reuse_vars:
             shutil.copyfile(variables,var)
@@ -40,7 +41,7 @@ class Guest:
         cmd = ["qemu-system-x86_64","-L",qdata,"-machine","q35","-accel",accel,
                "-cpu",cpu,"-smp","4","-rtc","base=2027-01-01T00:00:00","-m","2048" if debug else "512",
                "-nic","user,model=e1000" if debug else "none","-display","none",
-               "-no-reboot","-serial","file:"+str(self.serial),"-qmp","stdio",
+               "-no-reboot","-debugcon","file:"+str(self.debugcon),"-serial","file:"+str(self.serial),"-qmp","stdio",
                "-drive",f"if=pflash,unit=0,format=raw,readonly=on,file={ovmf}",
                "-drive",f"if=pflash,unit=1,format=raw,file={var}",
                "-device","qemu-xhci,id=x,addr=5","-device","usb-kbd,bus=x.0,port=1",
@@ -99,26 +100,39 @@ class Guest:
         for name in keys:
             self.call("human-monitor-command",**{"command-line":"sendkey "+name+" 55"})
             time.sleep(.22)
-    def expect(self,text,timeout=24):
+    def menu(self):
+        # OVMF announces the loader over UART. Limine paints its menu on GOP.
+        self.expect("starting Boot",45)
+        time.sleep(2)
+    def maintenance(self):
+        self.menu()
+        self.key("down","down","ret")
+        self.expect("Install and maintenance",45)
+    def expect(self,text,timeout=24,*,log=None):
+        log=log or self.serial
         end=time.monotonic()+timeout
         while time.monotonic()<end and self.q.poll() is None:
-            if text in self.serial.read_text(errors="replace"):
+            if text in log.read_text(errors="replace"):
                 return
             time.sleep(.08)
         # A poweroff may finish between samples. Read the final serial bytes.
-        if text not in self.serial.read_text(errors="replace"):
+        if text not in log.read_text(errors="replace"):
             raise AssertionError(text)
     def screen(self,name):
         path=self.screens/(name+"."+self.capture)
         self.call("screendump",filename=str(path),format=self.capture)
         return digest(path)
     def select_install(self):
-        self.key("i","i")
+        self.maintenance()
+        self.key("i")
         self.expect("Select an empty",90)
         self.key("1")
         self.expect("Type INSTALL")
     def desktop(self):
-        self.expect("handing off")
+        if self.medium=="installed":
+            self.expect("handing off")
+        else:
+            self.expect("Desktop ready",45,log=self.debugcon)
         time.sleep(4)
         a=self.screen(self.medium)
         self.key("meta_l")

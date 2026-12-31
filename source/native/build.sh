@@ -1,18 +1,16 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
-# The product is the Live/Install ISO. Only explicit EFI targets stop at
-# the linker. Keep debug objects away from the portable release directory.
+# The release always includes both desktops. EFI-only builds are for development.
 profile=()
 case "$#:${1:-}" in
-  0:) exec bash media/pack.sh ;;
-  1:--universal)
-    export NATIVE_UNIVERSAL=1 BUILD_DIR="${BUILD_DIR:-build/universal}"
-    exec bash media/pack.sh ;;
-  1:--efi-only) D=${BUILD_DIR:-build/portable}; profile=(-DNATIVE_PORTABLE=1) ;;
+  0:|1:--efi-only) D=${BUILD_DIR:-build}; profile=(-DNATIVE_PORTABLE=1) ;;
   1:--dell-debug) D=${BUILD_DIR:-build/dell-debug} ;;
-  *) echo "Usage: bash build.sh [--universal | --efi-only | --dell-debug]" >&2; exit 2 ;;
+  *) echo "Usage: bash build.sh [--efi-only | --dell-debug]" >&2; exit 2 ;;
 esac
+if (($#==0)); then
+    : "${LIMINE_DIR:?Set LIMINE_DIR to the Limine binary distribution. See GUIDE.md}"
+fi
 P=${EFI_PREFIX:-/usr}
 I="$P/include/efi"
 L="$P/lib"
@@ -52,4 +50,7 @@ ld --version-script="$D/private.map" -nostdlib -znocombreloc -T "$L/elf_x86_64_e
 objcopy --strip-all -j .text -j .sdata -j .data -j .dynamic -j .dynsym -j .rel -j .rela -j .reloc \
   -j .rodata -j .dynstr --output-target=efi-app-x86_64 "$D/$name.so" "$D/$name.efi"
 file "$D/$name.efi"
-if [[ ${NATIVE_UNIVERSAL:-0} == 1 ]]; then source boot/multiboot/build.sh; fi
+if (($#==0)); then
+    source boot/multiboot/build.sh
+    BUILD_DIR="$D" bash media/pack.sh --pack-only
+fi

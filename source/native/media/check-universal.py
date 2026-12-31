@@ -28,7 +28,7 @@ def boot(name, disk=None, stage="live", stick=None):
     cpu = "pentium3" if old else "qemu" + bits
     if stick:
         cpu += ",+mtrr"
-    out = ISO.parent / "test" / name
+    out = ISO.parent / "iso-tests" / name
     out.mkdir(parents=True, exist_ok=True)
     log = out / (stage + ".txt" if disk else "boot.txt")
     log.write_text("")
