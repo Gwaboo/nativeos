@@ -19,7 +19,6 @@ uint8_t lab_cpu_count(void){return 32;}
 // Hosted filesystem calls complete inline. Native uses the same ABI and
 // completes the callback from its device queue.
 void lab_async(void (*run)(void *),void *arg){run(arg);}
-int lab_async_busy(void){return 0;}
 int lab_async_done(void){return 1;}
 void lab_async_drain(void){}
 // The isolated SSH harness has no signed catalogue in its synthetic volume.
@@ -226,7 +225,7 @@ int lab_wifi_join(const uint8_t *name,size_t n,const uint8_t *pmk){
 }
 void lab_board_cancel(unsigned code){
  extern void ws_audit_cancel(void);
- if(code==52)board_phase=0;
+ if(code==52){assert(board_phase);board_phase=0;}
  if(code>=20&&code<28)ws_audit_cancel();
 }
 // Exercise the real report using a synthetic queue on each processor.
@@ -250,7 +249,7 @@ enum { STORAGE_REFERENCE, STORAGE_NVME, STORAGE_AHCI, STORAGE_LIVE };
 static const struct {uint32_t stage,err,id,ns,pci,read_count;Volume vol;} nv={
     .stage=20,.id=0x503015b7,.ns=1,.pci=0x80010000,.read_count=830,
     .vol={.disk={.bytes=512,.blocks=1953525168,.part=1,.count=532480},.spc=1,
-          .bytes={526646,268928,40157796},.native_crc=0xdd76d266}
+          .bytes={526646,268928},.native_crc=0xdd76d266}
 };
 static unsigned storage_profile(void){return STORAGE_REFERENCE;}
 static int storage_nvme(void){return 1;}
@@ -300,7 +299,7 @@ typedef size_t UINTN;
 static uint8_t hop[6]={2,0,0,1,2,0};
 static UINT8 rx[1536],tx[1536];
 static int borrowed;
-// Exercise the real cooperative switch with the Rust future still pinned
+// Exercise the real cooperative switch with the C session still parked
 // on the foreground stack. A borrowed transport turn must never idle.
 static _Alignas(16) uint64_t service_mem[IO_STACK_PAGES*4096/sizeof(uint64_t)];
 static uint64_t *saved;
@@ -497,6 +496,7 @@ static unsigned link_mbps(void){return 1000;}
 static unsigned acks,icmp_out,frames,sent,dropped,overflows,dma_coherent,swaps,flush_lines,tx_busy;
 static struct {unsigned b;} boot_cpu;
 #define cpu_leaf(a,b) boot_cpu
+static const struct {int common;} virt={0};
 #include "../reports/monitor.h"
 #undef cpu_leaf
 #undef SAY

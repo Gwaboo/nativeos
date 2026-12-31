@@ -14,9 +14,9 @@ d="$tmp/native"
 export LAB_TEST_DIR="$d"
 cp -r source/display "$tmp/display"
 mkdir -p "$d/services/console" "$d/build"
-cp -r "$s/"{apps,boot,core,design,dev,packages,platform,drivers,filesystem,network,tests,ui,native.c,build.sh,version.sh} "$d/"
+cp -r "$s/"{apps,boot,core,design,dev,packages,platform,drivers,filesystem,network,tests,ui,native.c,build.sh,version.sh,VERSION} "$d/"
 cp -r "$s/services/"{*.h,reports} "$d/services/"
-cp -r "$s/services/console/"{Cargo.lock,Cargo.toml,src,vendor} "$d/services/console/"
+cp -r "$s/services/console/." "$d/services/console/"
 # Only the isolated copy receives the VM harness.
 sed -i '1i#define NATIVE_VM_TEST 1' "$d/native.c" "$d/core/interrupts/irq.S" "$d/core/cpu/speed.S"
 cpus=${NATIVE_VM_CPUS:-4}
@@ -232,4 +232,4 @@ echo 'PASS independent readback and adjacent partition unchanged'
 echo 'PASS paired read-only USB and NVMe turns, cancellation, clean restart and desktop presentation during load'
 echo 'PASS parked caller, two independent device stacks and emulated NVMe completion'
 echo 'PASS queued child, recursive lock handoff, cancelled client write drain and verified ESP readback'
-echo 'PASS Wi-Fi validation yields across C and Rust, rejects invalid image before DMA and releases memory'
+echo 'PASS Wi-Fi validation yields through the C dispatcher, rejects invalid image before DMA and releases memory'

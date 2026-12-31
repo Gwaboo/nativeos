@@ -210,7 +210,7 @@ The Windows helper does not export a plaintext private key.
 bash packages/check.sh
 ```
 
-The suite builds the local app objects and Rust verifier, compares the seed and
+The suite builds the local app objects and C verifier, compares the seed and
 Pages copy, and tests the Store under ASan and UBSan in a temporary workspace.
 Download responses are mocked and test signing keys exist only in memory.
 The main native checks also exercise simulated audio hardware and Store UI

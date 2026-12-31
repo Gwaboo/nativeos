@@ -38,7 +38,6 @@ typedef struct {unsigned line;} IntxSource;
 #include "ui/adapters/network.h"
 #include "network/wired.h"
 static int power_pending;
-void lab_fault(void){mb_fail("Radio service stopped");}
 #include "core/cpu/seed.h"
 #include "drivers/wifi/radio.h"
 #include "drivers/wifi/events.h"

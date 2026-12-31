@@ -3,9 +3,9 @@ set -eu
 cd "$(dirname "$0")"
 # The release includes i686, x86-64 and Pi 4. EFI-only builds are for development.
 profile=()
-console=()
+crypto=()
 case "$#:${1:-}" in
-  0:) D=${BUILD_DIR:-build}; profile=(-DNATIVE_PORTABLE=1); console=(--no-default-features) ;;
+  0:) D=${BUILD_DIR:-build}; profile=(-DNATIVE_PORTABLE=1); crypto=(--i686) ;;
   1:--dell-debug) D=${BUILD_DIR:-build/dell-debug} ;;
   *) echo "Usage: bash build.sh [--dell-debug]" >&2; exit 2 ;;
 esac
@@ -22,10 +22,8 @@ if [[ ${NATIVE_TINYCC:-1} == 1 ]]; then
     bash dev/tiny/build.sh "$D"
     profile+=(-DNATIVE_TINYCC=1)
 fi
-bash network/https/build.sh "$D"
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/build/cargo}"
-export RUSTFLAGS="-Cno-redzone=y -Crelocation-model=pic -Cforce-frame-pointers=y"
-cargo build --manifest-path services/console/Cargo.toml --locked --release "${console[@]}"
+bash network/https/build.sh "$D" "${crypto[@]}"
+bash services/console/build.sh "$D" "${profile[@]}"
 freestanding=(-mno-red-zone -fpic -ffreestanding)
 source drivers/build.sh
 build_drivers x86_64 "$D/drivers64" "${profile[@]}" "${freestanding[@]}" -O2
@@ -40,7 +38,7 @@ done
 name=native
 platform=("${profile[@]}" -I. -I"$D" -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -fshort-wchar
           -fno-stack-check -maccumulate-outgoing-args -fdata-sections)
-libs=("${driver_objects[@]}" "$D/runtime.o" "$D/stack.o" "$D/speed.o" "$D/worker.o" "$D/simd.o" "$D/irq.o" "$CARGO_TARGET_DIR/release/liblabconsole.a" "$D/https.o" "$D/libbearssl.a")
+libs=("${driver_objects[@]}" "$D/runtime.o" "$D/stack.o" "$D/speed.o" "$D/worker.o" "$D/simd.o" "$D/irq.o" "$D/libconsole.a" "$D/radio64.o" "$D/digest.o" "$D/https.o" "$D/libbearssl.a")
 if (($#==0)); then
     BUILD_DIR="$D" bash boot/pi/build.sh
     source boot/multiboot/build.sh
@@ -52,7 +50,7 @@ gcc "${native_flags[@]}" "${platform[@]}" -g -c "$name.c" -o "$D/$name.o"
 # Keep local names in the debug file and drop the unused export table.
 echo '{ local: *; };' > "$D/private.map"
 ld --version-script="$D/private.map" -nostdlib -znocombreloc -T "$L/elf_x86_64_efi.lds" -shared -Bsymbolic \
-  --gc-sections --no-undefined --wrap=memcpy "$L/crt0-efi-x86_64.o" "$D/$name.o" "${libs[@]}" -L"$L" -lefi -lgnuefi -o "$D/$name.so"
+  --gc-sections --no-undefined --wrap=memcpy "$L/crt0-efi-x86_64.o" "$D/$name.o" "${libs[@]}" -L"$L" -lefi -lgnuefi "$(gcc -print-libgcc-file-name)" -o "$D/$name.so"
 # Keep the full symbols in native.so for debugging, outside the boot image.
 objcopy --strip-all -j .text -j .sdata -j .data -j .dynamic -j .dynsym -j .rel -j .rela -j .reloc \
   -j .rodata -j .dynstr --output-target=efi-app-x86_64 "$D/$name.so" "$D/$name.efi"

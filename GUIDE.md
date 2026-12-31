@@ -4,19 +4,18 @@
 
 ## Build and test
 
-Use x86-64 Linux or WSL. Run the commands below from the repository root. The first build downloads locked Rust dependencies. Set `EFI_PREFIX` if GNU-EFI is installed outside `/usr`.
+Use x86-64 Linux or WSL. Run the commands below from the repository root. The console builds from bundled C sources. Set `EFI_PREFIX` if GNU-EFI is installed outside `/usr`.
 
 ### Build NativeOS.iso
 
 One image covers BIOS, IA32 UEFI, x64 UEFI and the experimental Pi 4 ARM64 menu. Prepare an x86-64 Linux environment with IA32 execution support. The installer build uses chroot. Use a disposable Linux environment. The setup needs root and the installer build uses sudo for chroot when running as a regular user. Keep the two Alpine roots on the Linux filesystem, outside the checkout.
 
-Install GNU-EFI, GCC with multilib and 32-bit development headers, make, binutils, file, Rust, Cargo, Python 3.10+, Python cryptography and CA certificates. TinyCC needs Clang with a RISC-V target, LLD and llvm-objcopy. On Ubuntu also install `bison flex swig libssl-dev python3-dev python3-setuptools libc6-dev-arm64-cross libfdt-dev device-tree-compiler curl xorriso dosfstools mtools gdisk fdisk rsync cpio zstd kmod ntfs-3g e2fsprogs`.
+Install GNU-EFI, GCC with multilib and 32-bit development headers, make, binutils, file, Python 3.10+, Python cryptography and CA certificates. TinyCC needs Clang with a RISC-V target, LLD and llvm-objcopy. On Ubuntu also install `bison flex swig libssl-dev python3-dev python3-setuptools libc6-dev-arm64-cross libfdt-dev device-tree-compiler curl xorriso dosfstools mtools gdisk fdisk rsync cpio zstd kmod ntfs-3g e2fsprogs`.
 
-Run this setup once from the repository root. If reusing an older build environment, prepare a fresh x86 root with the Debug packages. The two Linux roots must start empty. The i586 Rust target keeps SSE2 optional on the i686 desktop.
+Run this setup once from the repository root. If reusing an older build environment, prepare a fresh x86 root with the Debug packages. The two Linux roots must start empty. The i686, x86-64 and Pi 4 desktops use C and assembly.
 
 ```sh
 cd source/native
-rustup target add i586-unknown-linux-gnu
 export LIMINE_DIR="$HOME/.cache/nativeos/limine"
 mkdir -p "$LIMINE_DIR"
 curl -fLSs https://github.com/Limine-Bootloader/Limine/releases/download/v12.12.0/limine-binary.tar.xz \

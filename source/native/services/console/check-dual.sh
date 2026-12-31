@@ -88,7 +88,7 @@ grep -i 'Permission denied' denied
 if client -i good lab@192.0.2.2 'write /workspace/tests/held.txt blocked' 2>busy;then exit 1;fi
 grep -q 'Primary console busy' busy
 if printf 'ls /\nbye\n' | transfer >second.log 2>&1;then exit 1;fi
-printf 'reboot\nstatus\nexit\n' | client -i good lab@192.0.2.2 >observer
+printf 'reboot\nio test\nstatus\nexit\n' | client -i good lab@192.0.2.2 >observer
 grep -q 'Read only' observer
 grep -q 'NativeOS .*UEFI boot services exited' observer
 printf 'get /workspace/tests/held.txt after.txt\nrm /workspace/tests/held.txt\nrm /workspace/tests/traffic.bin\nbye\n' >&9
@@ -198,7 +198,7 @@ rm /workspace/tests/sub/file.bin
 rmdir /workspace/tests/sub
 bye
 BATCH
-timeout 30 sftp -B 98304 -F /dev/null -b batch -i good -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=hosts -P 2222 lab@192.0.2.2 | tee sftp-list
+timeout 30 sftp -B 98304 -o RekeyLimit=64K -F /dev/null -b batch -i good -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=hosts -P 2222 lab@192.0.2.2 | tee sftp-list
 check_list sftp-list
 echo 'PASS bounded SSH and SFTP directory listing, including skipped names'
 cmp one.txt first.txt

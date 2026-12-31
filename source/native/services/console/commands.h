@@ -1,0 +1,12 @@
+#pragma once
+#include <stdint.h>
+enum { PARK,DONE,AGAIN };
+typedef struct {
+    uint64_t counters[13];
+    unsigned state[4],kind,arg,op,started;
+    unsigned io,allowed,provision,power,quit,status,len,files;
+} Command;
+void console_parse(Command *,const char *,unsigned);
+void console_cancel(Command *);
+int console_step(Command *,const uint8_t *,unsigned,uint8_t *);
+int sftp_step(uint8_t *,unsigned,unsigned *,int);

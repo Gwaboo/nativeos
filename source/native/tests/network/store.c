@@ -1,5 +1,5 @@
 // Linux host fixture. Run only from packages/check.sh's empty temporary tree.
-// Use the real Rust Ed25519/SHA-256 routines and the same package and C parsers.
+// Use the production libsodium and BearSSL routines and the same package and C parsers.
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <errno.h>

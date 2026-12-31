@@ -4,7 +4,7 @@ typedef struct {unsigned char *dst;unsigned n,cap;} Report;
 static __attribute__((noinline)) void say(Report *r,const char *s){
     while(*s&&r->n<r->cap)r->dst[r->n++]=*s++;
 }
-static __attribute__((noinline)) void rnumber(Report *r,uint64_t value,unsigned radix,unsigned width){
+static __attribute__((noinline,unused)) void rnumber(Report *r,uint64_t value,unsigned radix,unsigned width){
     char buf[24];unsigned i=sizeof buf;
     buf[--i]=0;
     do{buf[--i]="0123456789abcdef"[value%radix];value/=radix;}while(value||sizeof(buf)-1-i<width);

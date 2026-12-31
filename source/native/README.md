@@ -35,7 +35,7 @@ The [media host](media/debug/init) loads shared Alpine tools plus the selected m
 | [GPU](drivers/gpu/README.md) | Skylake connector sensing, DisplayPort timing trials, QEMU Standard VGA modes, desktop layout and pointer routing |
 | [display](../display) | Shared graphics output, font rasterization, scene recording and strip composition |
 | [network](network) | Ethernet frames, ARP, ICMP, DHCP and the current TCP connection's return address |
-| [services](services) | C board and console interfaces, [hardware and benchmark reports](services/reports), Rust SSH and SFTP service |
+| [services](services) | C board and console interfaces, [hardware and benchmark reports](services/reports), [C command dispatch](services/console/commands.c) and [SFTP](services/console/files.c), [C SSH and TCP transport](services/console) on x86-64 |
 | [filesystem](filesystem) | Volume access and filesystem adapters, including FatFs and NTFS-3G |
 | [ui](ui) | Desktop, applications, shared controls and [adapters for live hardware data](ui/adapters) |
 | [design](design/README.md) | C app and driver contracts, examples, host models and development stages |
@@ -99,7 +99,7 @@ See the [queue tests](tests/timers/timer_test.c), [register access tests](tests/
 
 A scheduled operation saves its state and returns. A later pass checks it when its deadline arrives or its device signals completion. An early wake alone cannot complete the operation. The [engine tests](tests/timers/deadlines_test.c) cover independent probes, cancellation, wraparound and completion at the deadline.
 
-Native 20.24 runs storage startup and local file actions on a reusable 128 KiB stack. The primary [SSH and SFTP session](services/console/src/offload.rs) gets a separate 128 KiB stack on first use. [Pending work](core/ENGINE.md#independent-device-work) can yield at an I/O request and resume after its interrupt, timeout or lock handoff. CPU selection stays explicit.
+Native 20.24 runs storage startup and local file actions on a reusable 128 KiB stack. The primary [SSH and SFTP session](services/console/channel.h) gets a separate 128 KiB stack on first use. [Pending work](core/ENGINE.md#independent-device-work) can yield at an I/O request and resume after its interrupt, timeout or lock handoff. CPU selection stays explicit.
 
 [NVMe](drivers/nvme/storage.h) can overlap two workspace reads. Each group submits up to four 4 KiB pages with one doorbell. The two groups use 32 KiB of data pages in total. The [shared DMA engine](core/ENGINE.md#one-dma-engine-across-the-system) protects buffers until retirement. A failed completion can quarantine a group. Writes and EFI access wait in order for exclusive use.
 
@@ -183,7 +183,7 @@ The driver intersects the firmware and hardware antenna masks before sending PHY
 
 [Passive scanning](drivers/wifi/scan.h) uses the pinned 8265 API 36 command layout, 52 UMAC slots and a single scan plan. The driver requests the current radio profile and intersects it with the NVM channel map. Background scan notifications use MSI with a 20 ms progress deadline. Initialization and calibration retain their calling context while command waits yield to the shared engine. The driver returns receive buffers in groups of eight across ring wrap. Hardware errors and a ten-second scan timeout stop the adapter. The [Wi-Fi panel](ui/apps/settings/wireless.h) reads the bounded result list without touching the radio in the paint path. See [iwlwifi scan setup](https://github.com/torvalds/linux/blob/v6.12/drivers/net/wireless/intel/iwlwifi/mvm/scan.c) and the [OpenBSD iwm driver](https://github.com/openbsd/src/blob/master/sys/dev/pci/if_iwm.c).
 
-The [station driver](drivers/wifi/station.h) binds a single 20 MHz infrastructure station to an explicitly selected visible WPA2 network. It uses queue 5, a session-local MAC and eight owned TX pages. [WPA2](drivers/wifi/wpa.h) uses [RustCrypto](services/console/radio/src/lib.rs) for the SHA1 descriptor-v2 handshake, AES key unwrap and CCMP. The SSH exec request `wifi join` accepts a 65-byte record consisting of a one-byte SSID length, a zero-padded 32-byte SSID field and the 32-byte network-specific PMK. Treat the PMK as a secret. Use binary stdin over the existing authenticated channel only. No persistent profile is created.
+The [station driver](drivers/wifi/station.h) binds a single 20 MHz infrastructure station to an explicitly selected visible WPA2 network. It uses queue 5, a session-local MAC and eight owned TX pages. [WPA2](drivers/wifi/wpa.h) uses [the shared C radio module](drivers/wifi/crypto.c) and BearSSL for the SHA1 descriptor-v2 handshake, AES key unwrap and CCMP. The SSH exec request `wifi join` accepts a 65-byte record consisting of a one-byte SSID length, a zero-padded 32-byte SSID field and the 32-byte network-specific PMK. Treat the PMK as a secret. Use binary stdin over the existing authenticated channel only. No persistent profile is created.
 
 The Wi-Fi lease has independent DHCP state and only answers local ARP and ICMP echo. Ethernet retains SSH and SFTP. There is no automatic reconnect, lease renewal, group rekey, roaming, WPA3 or mandatory protected management frame support yet.
 
@@ -217,7 +217,7 @@ Run `mem copy` to compare the scalar byte loop, SSE2 and the selected Native rou
 
 Use [the report writer](services/board.h) for bounded SSH diagnostics, including [desktop status](services/reports/desktop.h). Use [PCI configuration access](platform/pci_config.h) for segment 0 and [PCI labels](platform/pci_names.h) for both compact and full names. For measured intervals on any core use [ordered_time](core/timers/ordered.h). Ordinary clock reads still use [ticks](core/timers/tsc.h).
 
-Set the release version in [Cargo.toml](services/console/Cargo.toml) and update Cargo.lock. The build and checks call [version.sh](version.sh) to generate the C version strings.
+Set the release version in [VERSION](VERSION). The build and checks call [version.sh](version.sh) to generate the C version strings.
 
 Run [check.sh](check.sh) for host checks including DHCP retries, delayed replies, connection routing and display states. [check-storage.sh](check-storage.sh) runs a test image under QEMU with synthetic media. [check-dual.sh](services/console/check-dual.sh) exercises the console over an isolated network. Keep VM hooks in [tests/vm/boot.h](tests/vm/boot.h) behind NATIVE_VM_TEST. A real cable test also requires observing the physical link drop and a new DHCP ACK on the same boot.
 

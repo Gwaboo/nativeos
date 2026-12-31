@@ -16,7 +16,7 @@ static int wired_receive(UINT8 **out,int tcp){
         session_ended=1;
         return -1;
     }
-    // smoltcp needs a free reply slot paired with each incoming token.
+    // Admit a TCP frame when the driver can also send an ACK.
     if(tcp&&!tx_credit())return 0;
     return receive(out);
 }

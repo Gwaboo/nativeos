@@ -312,7 +312,7 @@ static void vm_parallel(void){
         stop("VM nested wake deferred behind refresh");
     timers.woke=0;
 }
-// The real verifier must yield through Rust on the control stack and
+// The real verifier must yield through C on the control stack and
 // reject this synthetic image before issuing any hardware command.
 static UINT8 *radio_image;
 static void vm_verify_image(void){
