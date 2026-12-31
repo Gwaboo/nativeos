@@ -53,9 +53,9 @@ static void fire(NativeTimer *t){
     uint64_t late=now-t->due;
     t->due=0;t->fire(t,late);
 }
-static struct {int showing,dirty,borrowed;} desk;
+static struct {int showing,dirty,borrowed,frame;} desk;
 static struct {int mx,my,pointer;} panel;
-static int painting,clock_ready,panel_valid;
+static int clock_ready,panel_valid;
 static unsigned reflows,syncs;
 static void display_reflow(void){reflows++;}
 static Damage desktop_primary(void){
@@ -128,7 +128,7 @@ static void cables(void){
     assert(gpu_begin()&&gpu.debouncing);
     HPD=PORT_B|PORT_C;fire(&gpu.confirm);
     assert(gpu_begin()&&!gpu.debouncing&&ui_display_revision()==rev&&outputs.primary==1);
-    HPD=PORT_C;painting=1;ui_detect();painting=0;
+    HPD=PORT_C;desk.frame=1;ui_detect();desk.frame=0;
     assert(gpu.rescan&&gpu_begin()&&gpu.debouncing&&ui_display_revision()==rev);
     fire(&gpu.confirm);
     assert(gpu_begin()&&outputs.count==1&&screen.pixels==ram+SECOND/4);
@@ -240,9 +240,9 @@ static void switch_test(void){
     settle();
     assert(ui_mode_trial()==15&&screen.width==1280&&screen.height==720&&screen.pitch==1920);
     assert(!surface->scratch&&monitor_revision!=rev);
-    fire(&trial.timer);painting=1;gpu_service();
+    fire(&trial.timer);desk.frame=1;gpu_service();
     assert(trial.due&&ui_mode_trial()==1);
-    painting=0;gpu_service();settle();
+    desk.frame=0;gpu_service();settle();
     assert(!ui_mode_trial()&&surface->scratch&&screen.width==1920&&screen.height==1080);
     assert(ui_modes(17,options,&current)==3&&ui_try_mode(17,2,monitor_revision));
     settle();assert(!kept_id&&ui_confirm_mode(1)&&surface->scratch&&!trial.timer.due);

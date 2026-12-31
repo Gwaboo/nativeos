@@ -75,8 +75,12 @@ typedef struct {
 } Client;
 static Client desktop,remote;
 static unsigned changes[FF_VOLUMES];
-// Stable read-only view for the foreground. Writers still update one counter.
-const unsigned *const ws_primary_revision=changes;
+static unsigned char *workspace_notice;
+void ws_watch(unsigned char *notice){workspace_notice=notice;}
+static void volume_changed(unsigned p){
+    changes[p]++;
+    if(!p&&workspace_notice)*workspace_notice=1;
+}
 unsigned ws_revision(unsigned vol){return vol<FF_VOLUMES?changes[vol]:0;}
 static unsigned ready,efi_ready,serial;
 static int mounted(unsigned p){return p>=2?usb_ready[p-2]:p?efi_ready:ready;}
@@ -142,7 +146,7 @@ int ws_mount(void){
 static void usb_detach(unsigned i){
     mount_generation[i+2]++;
     snapshot[i+2]=(SpaceSnapshot){0};
-    if(usb_present[i])changes[i+2]++;
+    if(usb_present[i])volume_changed(i+2);
     if(auditing(i+2))audit->removed=1;
     invalidate(&desktop,i+2);
     invalidate(&remote,i+2);
@@ -215,7 +219,7 @@ static int close_handle(Client *u,unsigned h){
     if(h!=u->fh)return 4;
     u->fh=0;
     unsigned p=u->fp;
-    if(u->access_mode&2)changes[p]++;
+    if(u->access_mode&2)volume_changed(p);
     if(is_nt(p))return nt_close(p-2,0);
     int r=code(f_close(&u->file));
     if(p>=2&&(!slice_sync(p-2)||r))return 4;
@@ -487,7 +491,7 @@ int ws_change(unsigned op,const char *s,const char *to){
     if(readonly(p))return 3;
     if(auditing(p)||(is_nt(p)&&volume_busy(p)))return 4;
     if(op==18&&(resolve(to,dest)||dest[0]!=path[0]||!strcmp(to,volume_name[p])))return 3;
-    changes[p]++;
+    volume_changed(p);
     if(is_nt(p))return nt_change(p-2,op,path+2,op==18?dest+2:NULL);
     if(op==14)return code(f_mkdir(path));
     if(op==18)return code(f_rename(path,dest));

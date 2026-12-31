@@ -92,17 +92,24 @@ static void power_service(void){
     power_active=POWER_CLOSING;
 }
 
-extern const unsigned *const ws_primary_revision;
+static inline int catalogue_ready(void){
+    return web_state==WEB_READY&&!desktop_job.run&&!desk.frame&&!store_busy&&ws_idle()&&!gpu_switching();
+}
+static inline int desktop_runnable(void){
+    if(!desk.pending||gpu_switching())return 0;
+    if(desk.frame)return 1;
+    if(desktop_job.run)return desk.action==ACTION_READY;
+    return desk.action||(desk.media&&ws_idle())||(desk.dirty&&desk.showing&&!gpu.pending);
+}
 static inline void desktop_service(void){
-    if(desktop_job.run){desktop_progress();return;}
-    if(painting){desktop_resume();return;}
-    if(web_state==WEB_READY&&!store_busy&&ws_idle()){
-        if(task_start_pages(&desktop_job,&desktop_job,web_commit,32))return;
-        web_state=WEB_IDLE;
-        web_info("Update cancelled. Insufficient RAM to verify the catalogue.");
+    if(desk.frame){desktop_resume();return;}
+    if(desktop_job.run){
+        // Try the safe prefix once. Leave the rest to the owner without
+        // rechecking the same blocked event on every network interrupt.
+        if(!desktop_progress())desk.action=ACTION_HELD;
+        return;
     }
-    if(desktop_needs_io(*ws_primary_revision)){
-        if(task_start_pages(&desktop_job,&desktop_job,desktop_tick,32))return;
-    }else if(!desktop_needs_tick())return;
+    if((desk.action||desk.media||sound.listening)&&
+       task_start_pages(&desktop_job,&desktop_job,desktop_tick,32))return;
     desktop_tick();
 }

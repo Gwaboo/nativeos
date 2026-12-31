@@ -95,9 +95,12 @@ static inline int usb_idle(void){
 // Only foreground code changes topology. Maintain one invalidation counter
 // instead of summing per-host diagnostics on every network packet.
 static unsigned usb_revision;
+static inline void desktop_media(void);
+static inline void desktop_keys_changed(void);
+static void usb_changed(void){usb_revision++;desktop_media();}
 static void xport_change(XHost *hc,unsigned port,UINT32 st){
     hc->changes++;hc->last_port=port;hc->last_connected=st&1;
-    usb_revision++;
+    usb_changed();
 }
 // No live slot pointer crosses removal. A released key can leave one
 // harmless early alarm, but never a repeated key from a retired device.
@@ -186,6 +189,7 @@ static int xkey(XSlot *s,const UINT8 *data,unsigned n){
     const UINT8 *report=hid_keyboard(&s->key_plan,data,n);
     if(!report)return 0;
     s->keys+=keyboard_report(&s->keyboard,report,ticks(),hz);
+    desktop_keys_changed();
     repeat_hint(s->keyboard.due);
     return 1;
 }
@@ -289,7 +293,7 @@ static void xbind(XHost *hc,unsigned index,unsigned port,unsigned route,unsigned
     s->host=hc;s->output=page;
     hc->slots_used[index]=s;
     if(index==hc->used)hc->used++;
-    hc->attached++;usb_revision++;
+    hc->attached++;usb_changed();
     s->port=port;s->speed=speed;s->route=route;s->tt=tt;
     if(!s->speed||s->speed>5)return;
     s->input=xpage(hc,1);s->data=xpage(hc,1);
@@ -329,7 +333,7 @@ static __attribute__((cold)) void xprobe(XSlot *s){
     if(s->retiring||s->probe_due)return;
     s->storage_probe=0;
     s->ready=ok;
-    usb_revision++;
+    usb_changed();
 #ifdef usb_log
     if(ok&&s->cls==USB_AUDIO)usb_log("USB audio ready\n");
     if(ok&&s->cls==USB_HID){
@@ -378,7 +382,7 @@ static void xdetach(XHost *hc,unsigned index){
     // xHCI 4.6.4: consume outstanding transfer events before Disable Slot.
     int disabled=!id||(xstop_endpoint(s,&s->rx)&&xstop_endpoint(s,&s->tx)&&
                        xstop_endpoint(s,&s->ep0)&&xcmd(hc,10,id,0,NULL));
-    usb_revision++;
+    usb_changed();
     if(s->audio)ua_disconnect(s);
     if(s->mouse){panel.pointer=panel.buttons=0;desktop_mouse(panel.mx,panel.my,0,0);}
     for(unsigned i=0;i<X_MOUNTS;i++)if(s==usb_disk[i]){
@@ -560,7 +564,7 @@ static __attribute__((cold)) void xonline(XHost *hc){
         usb_log("xHCI online\n");
 #endif
         usb_polling|=!hc->mode;
-        usb_revision++;
+        usb_changed();
     }else if(hc->state==5){
         // Keep every page reserved even if a failed start cannot halt.
         xhalt(hc);

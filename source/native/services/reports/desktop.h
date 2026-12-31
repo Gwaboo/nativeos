@@ -1,7 +1,7 @@
 // Desktop status goes directly to the same bounded writer as other reports.
 // Requests are consumed on the next desktop tick.
 static void desktop_report(Report *r,unsigned request){
-    if(request)desk.requested=request;
+    if(request)desktop_request(request);
     SAY("Desktop | ");
     int id=foreground();
     SAY(id<0?"Home":apps[id].name);

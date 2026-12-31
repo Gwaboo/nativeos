@@ -15,7 +15,7 @@ static void queue_input(UiInput e){
         if(!e.key)desk.lost_pointer=1;
         desk.drops++;return;
     }
-    desk.queue[desk.tail]=e;desk.tail=next;
+    desk.queue[desk.tail]=e;desk.tail=next;desk.action=ACTION_READY;
 }
 static void desktop_key(unsigned key,unsigned mods){queue_input((UiInput){.key=key,.mods=mods});}
 static void desktop_mouse(int x,int y,int buttons,int wheel){

@@ -166,7 +166,7 @@ int main(int argc,char **argv){
     key(76,0);assert(browser.mode==FILE_REMOVE);key(41,0);assert(browser.mode==FILE_LIST);
     file_go("/efi");key(17,1);assert(browser.mode==FILE_LIST);
     opened=1;file_list();assert(browser.count==0&&opened==1);opened=0;
-    media++;desktop_tick();assert(same_text(file_path(),"/efi"));
+    media++;desktop_media();desktop_tick();assert(same_text(file_path(),"/efi"));
     key(60,0);key(11,0);key(8,0);key(15,0);key(19,0);key(40,0);
     assert(same_text(term.previous,"help"));snap("Console");
     key(61,0);key(62,0);key(63,0);assert(foreground()==APP_SETTINGS);

@@ -93,7 +93,11 @@ static void pages(void){
     d->obj.sclust=3;assert(!ws_page(1,1,0));d->obj.sclust=0;
     d->obj.id++;assert(!ws_page(1,1,0));d->obj.id--;
     remote.fh=2;remote.access_mode=2;assert(!ws_page(1,1,0));remote.fh=0;
-    changes[0]++;assert(!ws_page(1,1,0)&&!f_closedir(d));
+    unsigned char notice=0;
+    ws_watch(&notice);
+    volume_changed(1);assert(!notice);
+    volume_changed(0);assert(notice&&!ws_page(1,1,0)&&!f_closedir(d));
+    ws_watch(NULL);
 }
 static void driver_entries(void){
     reset_volume(FS_FAT16,10000);

@@ -524,10 +524,22 @@ the driver acknowledges RX only and flushes the posted write with the link
 status read. Interrupt generation and both DMA cursors are checked again
 before waiting. A queued burst keeps the coalesced RX notification.
 
-The desktop processes at most eight input events per turn. Queued events
-keep the foreground runnable. USB topology changes advance a revision,
-so polling for UI changes no longer traverses all hosts. Before drawing or
-resuming a frame, the desktop snapshots the interrupt counters and checks
+The desktop processes at most eight input events per turn. Foreground
+producers signal one pending word. Its four bytes hold redraw requests,
+the current frame stage, input or navigation, and storage changes. An
+empty word skips desktop dispatch. The renderer clears only the work it
+consumes, so a workspace write during a frame survives presentation.
+USB changes and local or remote workspace updates signal the same byte.
+The desktop reads revisions when handling that notice. Revisions still
+protect file operations against stale selections and concurrent edits.
+
+On x86-64, input that cannot run while another task owns the desktop
+remains queued until its owner releases it. The same readiness check
+controls dispatch and idle. Periodic status and chart timers still post
+updates. Only foreground code writes the word, including when handling
+an interrupt notification. Drivers never render from an IRQ handler.
+
+Before drawing or resuming a frame, the desktop snapshots the interrupt counters and checks
 the earliest queued deadline. A deadline that already passed defers the
 slice. The renderer checks for interrupts between construction steps, including
 each icon, window frame and application row or chart. During presentation it checks after
@@ -542,8 +554,6 @@ still run in a single pass. An unfinished desktop frame keeps the dispatcher run
 On i686 and Pi 4, the foreground records the interrupt count before servicing
 devices and checks it again with interrupts masked before idle. An interrupt
 during a turn gets another pass even if its device queue was already serviced.
-On x86-64, an unchanged desktop skips the app update pass after checking
-for input, navigation, storage changes and pending display or settings work.
 
 ## Remaining limits
 

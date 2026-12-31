@@ -35,8 +35,16 @@ static void count_slice(void *owner){
     slices++;
 }
 static void probe_paths(void){
-    desk.tail=1;
+    assert(!desk.pending&&!desktop_runnable());
+    desktop_key(HID_A,0);
     assert(!engine_delay(100,0,0));
+    desktop_job.run=probe_paths;
+    assert(desktop_runnable());
+    desk.action=ACTION_HELD;
+    assert(!desktop_runnable());
+    desktop_job.run=NULL;
+    assert(desktop_runnable());
+    desk.action=ACTION_READY;
     // Input waits for link training. Its timer can fire at the end of
     // dispatch, after the last chance to advance the display this turn.
     trial.timer.fire=mode_wake;
@@ -45,14 +53,14 @@ static void probe_paths(void){
     assert(engine_delay(100,0,0)==50);
     trial.phase=MODE_UNDO;
     assert(engine_delay(100,0,0)==50);
-    desk.tail=0;
+    desk.tail=desk.action=0;
     assert(timer_dispatch(150)&&trial.due);
     assert(!engine_delay(150,0,0));
     trial.phase=MODE_IDLE;
     trial.due=0;
-    desk.requested=1;
+    desktop_request(1);
     assert(!engine_delay(150,0,0));
-    desk.requested=0;
+    desk.requested=desk.action=0;
     desk.showing=desk.dirty=gpu.pending=1;
     assert(engine_delay(150,0,0)>0);
     gpu.pending=0;

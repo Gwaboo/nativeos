@@ -383,7 +383,7 @@ static void vm_mode_geometry(unsigned w,unsigned h,int redraw){
     if(!redraw)return;
     unsigned page=gpu.front,before=gpu.retired;
     desktop_draw();
-    if(!panel_valid||painting||gpu.retired!=before+1||gpu.front==page||d[BGA_Y]!=gpu.front*h)
+    if(!panel_valid||desk.frame||gpu.retired!=before+1||gpu.front==page||d[BGA_Y]!=gpu.front*h)
         stop("VM GPU resized desktop pan");
 }
 // Remount to discard the filesystem cache. Restore through the same
@@ -469,7 +469,7 @@ static void vm_saver(void){
         if(saver.blank)stop("VM early blank");
         saver_sample(saver.deadline);
         desktop_draw();
-        if(!saver.blank||!saver.drawn||!panel_valid||painting)stop("VM missing black frame");
+        if(!saver.blank||!saver.drawn||!panel_valid||desk.frame)stop("VM missing black frame");
         for(unsigned y=0;y<screen.height;y+=17)for(unsigned x=0;x<screen.width;x+=17)
             if(screen.pixels[y*screen.pitch+x])stop("VM visible desktop during blank");
         unsigned before=gpu.retired;
@@ -526,10 +526,10 @@ static void vm_cold_settings(void){
 #endif
 static void vm_elapsed_pump(void){
     UINT64 end=ticks()+4*hz;
-    while(desk.head!=desk.tail||app_ready()||desktop_job.run||painting){
+    while(desk.head!=desk.tail||app_ready()||desktop_job.run||desk.frame){
         if(!tick_before(ticks(),end))stop("VM app turn stalled");
         engine_dispatch();
-        if(desk.head!=desk.tail||app_ready()||desktop_job.run||painting)engine_wait(end,0);
+        if(desk.head!=desk.tail||app_ready()||desktop_job.run||desk.frame)engine_wait(end,0);
     }
 }
 static void vm_elapsed_start(int target){
@@ -1061,7 +1061,7 @@ static void vm_check(void){
     if(mixed<0||io_test.alarm.fire||irq_wait_mode!=IRQ_IDLE||
        desk.presents==draws||desk.errors||!ws_idle())stop("VM mixed storage load");
     // A slice can now defer before its first row if the clock expired.
-    while(painting){timer_dispatch(ticks());desktop_resume();}
+    while(desk.frame){timer_dispatch(ticks());desktop_resume();}
     live_frames=0;
     conceal();desktop_draw();
     unsigned uf=0,ud=0;UINT8 ub[7]={0};

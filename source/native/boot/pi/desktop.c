@@ -65,7 +65,7 @@ static void board_metrics(void){
     foreground_time(seconds/3600,seconds/60%60);
 }
 static BootKeyboard keyboard;
-void pi_hid_changed(void){usb_revision++;}
+void pi_hid_changed(void){usb_changed();}
 void pi_keys(const unsigned char report[8]){
     keyboard_report(&keyboard,report,ticks(),hz);
 }

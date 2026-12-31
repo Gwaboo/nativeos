@@ -38,7 +38,7 @@ static void output_changed(void){
 static void gpu_scan(int immediate);
 #include "modes.h"
 static int ui_arrange(const UiMonitor *out,unsigned n){
-    if(!out||painting||gpu.pending||gpu.debouncing||trial.phase||n<2||!mode_routes_live())return 0;
+    if(!out||desk.frame||gpu.pending||gpu.debouncing||trial.phase||n<2||!mode_routes_live())return 0;
     // When a tile is dropped, keep the pointer on the same physical
     // pixel of the monitor that was under it, even if the origin moved.
     const GpuHead *at=panel.pointer?output_at(panel.mx,panel.my):NULL;
@@ -141,7 +141,7 @@ static void gpu_scan(int immediate){
     gpu_inventory();
 }
 static void ui_detect(void){
-    if(gpu.pending||painting||gpu_switching())gpu_detect_later();
+    if(gpu.pending||desk.frame||gpu_switching())gpu_detect_later();
     else gpu_scan(1);
 }
 static int intel_start(Device *d){

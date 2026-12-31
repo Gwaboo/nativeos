@@ -33,7 +33,7 @@ static void ui_metrics(void){
     volume_space(0,panel.total,panel.available);
 }
 static int ui_pending(void){
-    return ready_ui&&!desktop_job.run&&(refresh||desk.head!=desk.tail||desk.dirty||painting||desk.requested);
+    return (refresh||desk.pending)&&ready_ui&&!desktop_job.run;
 }
 // Called with interrupts masked. A notification during this turn may
 // belong to a queue we have already serviced.

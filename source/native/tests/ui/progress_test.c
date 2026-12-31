@@ -42,29 +42,17 @@ int main(void){
     screen=(Display){pixels,W,H,W,0};canvas_init(arena);
     desktop_start();places_start();desktop_draw();
     assert(panel_valid);
-    unsigned rev=folder.revision;
-    assert(!desktop_needs_io(rev));
-    assert(desktop_needs_io(rev+1));
-    media++;assert(desktop_needs_io(rev)&&desktop_needs_io(rev+1));media--;
-    desk.requested=1;assert(desktop_needs_io(rev));desk.requested=0;
-    desk.tail=1;assert(desktop_needs_io(rev));desk.tail=0;
-    folder.ready=0;assert(desktop_needs_io(rev));folder.ready=1;
-    *pad.path='x';pad.revision=rev-1;assert(desktop_needs_io(rev));
-    *pad.path=0;pad.revision=rev;
-    sound.listening=1;assert(desktop_needs_io(rev));sound.listening=0;
-    assert(!desktop_needs_io(rev));
-    assert(!desktop_needs_tick());
-    desk.key_test=1;assert(desktop_needs_tick());desk.key_test=0;
-    about.next=1;assert(desktop_needs_tick());about.next=0;
-    desk.windows[APP_SETTINGS].visible=1;
-    int section=desk.section;
-    for(int i=0;i<SECTIONS;i++){
-        desk.section=i;
-        assert(desktop_needs_tick()==(i==SEC_DISPLAY||i==SEC_DEVICES));
-    }
-    desk.section=section;
-    desk.windows[APP_SETTINGS].visible=0;
-    desk.dirty=1;assert(desktop_needs_tick());desk.dirty=0;
+    assert(!desk.pending&&workspace_notice==&desk.media);
+    desktop_keys_changed();assert(!desk.pending);
+    desk.key_test=1;desktop_keys_changed();assert(desk.action&&desk.pending);
+    desktop_tick();assert(!desk.pending&&!desk.key_test);
+    // A blocked volume must keep its notice even if a frame finishes first.
+    opened=1;*workspace_notice=1;desktop_media();desk.dirty=1;
+    desktop_tick();assert(desk.pending&&desk.media&&!desk.dirty);
+    opened=0;desktop_tick();assert(!desk.pending);
+    desktop_key(HID_A,KEY_REPEAT);assert(desk.pending&&desk.action);
+    desktop_tick();assert(!desk.pending);
+    puts("PASS event-driven desktop, key reports, coalesced media and delayed workspace refresh");
     writes=0;
     assert(!desktop_progress()&&!writes);
     unsigned initial=desk.presents;
@@ -100,9 +88,9 @@ int main(void){
     assert(desk.drops==1&&desk.lost_pointer&&!desktop_progress()&&desk.queue[desk.head].key==HID_F2);
     head=desk.head;
     desktop_tick();
-    assert(desk.head==(head+INPUT_BATCH)%INPUT_QUEUE&&desk.head!=desk.tail);
+    assert(desk.action==ACTION_READY&&desk.head==(head+INPUT_BATCH)%INPUT_QUEUE&&desk.head!=desk.tail);
     for(unsigned i=INPUT_BATCH;i<INPUT_QUEUE;i+=INPUT_BATCH)desktop_tick();
-    assert(desk.head==desk.tail&&foreground()==APP_FILES&&!desk.buttons&&!desk.drag&&!desk.lost_pointer);
+    assert(!desk.action&&desk.head==desk.tail&&foreground()==APP_FILES&&!desk.buttons&&!desk.drag&&!desk.lost_pointer);
     puts("PASS parked desktop handles Start and chart paint, preserves FIFO order on saturation");
     desktop_key(HID_F7,0);
     for(int i=0;i<9;i++)desktop_key(HID_A,0);

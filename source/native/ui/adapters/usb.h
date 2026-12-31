@@ -18,7 +18,7 @@ static void refresh_devices(void){
         file_devices[k+2]=d;
     }
     // A failed filesystem close can withdraw a mount without an unplug.
-    if(changed&&pages&&revision==(unsigned)ui_media())mount_revision++;
+    if(changed&&pages&&revision==(unsigned)ui_media()){mount_revision++;desktop_media();}
     unsigned current=ui_media();
     // Only the summary needs unmounted devices. Walk the topology once
     // on a change or page turn, never on every status tick or paint.

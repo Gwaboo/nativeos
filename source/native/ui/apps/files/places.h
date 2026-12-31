@@ -19,6 +19,7 @@ static struct {
     unsigned revision;
 } folder;
 extern unsigned ws_revision(unsigned);
+extern void ws_watch(unsigned char *);
 extern int volume_space(unsigned,uint64_t*,uint64_t*);
 static int under_path(const char *s,const char *base){
     if(!begins(s,base))return 0;
@@ -67,6 +68,7 @@ static void refresh_desktop(void){
 }
 // Run once after storage discovery, never from a paint callback.
 static void places_start(void){
+    ws_watch(&desk.media);
     refresh_devices();
     if(!file_devices[0].rw||!ws_idle())return;
     for(int i=0;i<PERSONAL;i++){

@@ -148,39 +148,42 @@ static void render(unsigned w,unsigned h,int output){
         memset(buf,0,stride*h*4);
         panel_valid=0;live_frames=1;pending=1;writes=0;
         desktop_draw();
-        assert(painting==FRAME_BAR&&!writes);
+        assert(desk.pending&&desk.frame==FRAME_BAR&&!writes);
+        desktop_media();
         pending=0;
         unsigned stages=0,turns=0;
-        while(painting){
-            stages|=1u<<painting;
+        while(desk.frame){
+            stages|=1u<<desk.frame;
             assert(++turns<5000&&desk.presents==before);
             desktop_resume();
         }
         assert(stages==(2u<<FRAME_PIXELS)-2);
+        assert(desk.pending&&desk.media);
+        desk.media=0;
         assert(desk.presents==before+1&&writes==(uint64_t)w*h);
         assert(!memcmp(snapshot,buf,stride*h*4));
         // A file action returns after borrowed I/O recorded the Monitor
         // caption. The next queued action moves Console into that slot.
         desk.dispatching=1;paint_charts=1;writes=0;
-        for(int i=0;i<32&&painting!=FRAME_BODY;i++)desktop_progress();
-        assert(painting==FRAME_BODY&&desk.order[frame_item]==APP_MONITOR&&!writes);
+        for(int i=0;i<32&&desk.frame!=FRAME_BODY;i++)desktop_progress();
+        assert(desk.frame==FRAME_BODY&&desk.order[frame_item]==APP_MONITOR&&!writes);
         desktop_key(HID_F3,0);dispatch_input();
-        assert(foreground()==APP_CONSOLE&&!painting&&desk.dirty&&!writes);
+        assert(foreground()==APP_CONSOLE&&!desk.frame&&desk.dirty&&!writes);
         desktop_draw();
-        for(int i=0;i<32&&painting!=FRAME_PIXELS;i++)desktop_progress();
+        for(int i=0;i<32&&desk.frame!=FRAME_PIXELS;i++)desktop_progress();
         // Once even a single strip has been submitted, never discard it.
         desktop_reclaim();
-        assert(painting==FRAME_PIXELS);
+        assert(desk.frame==FRAME_PIXELS);
         desk.dispatching=0;live_frames=0;desktop_resume();
-        assert(!painting&&desk.presents==before+2);
+        assert(!desk.frame&&desk.presents==before+2);
         memcpy(snapshot,buf,stride*h*4);
         panel_valid=0;desktop_draw();
         assert(!memcmp(snapshot,buf,stride*h*4));
         live_frames=1;
         desktop_draw();
-        assert(painting==FRAME_TRAY);
+        assert(desk.frame==FRAME_TRAY);
         desktop_quiesce();
-        assert(!painting&&!desktop_progress());
+        assert(!desk.frame&&!desktop_progress());
         live_frames=0;
     }
     note("Restarting");

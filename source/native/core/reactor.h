@@ -23,7 +23,7 @@ static int io_service(Engine *e,void *owner,unsigned backlog){
     // call. A full input batch keeps the engine runnable.
     uint64_t outer=draw_budget;
     draw_budget=0;
-    int runnable=desktop_progress()||usb_more;
+    int runnable=((desk.pending||paint_charts)&&desktop_progress())||usb_more;
     draw_budget=outer;
     return runnable||trial.due;
 }

@@ -30,11 +30,18 @@ enum { DRAG_NONE,DRAG_MOVE,DRAG_SIZE,DRAG_SCROLL,DRAG_LEVEL,DRAG_MONITOR };
 #include "../apps/catalog.h"
 #include "blank_options.h"
 enum { WIN_MINIMIZE,WIN_MAXIMIZE,WIN_CLOSE };
+enum { ACTION_READY=1, ACTION_HELD };
 static const char sections[SECTIONS][16]={"System","Display","Network","Storage","Processor","USB","Sound","Wi-Fi","Mouse","Device Manager","About"};
 static struct {
     Window windows[APPS];
     int order[APPS],tab,menu,menu_x,menu_y,item,drag,owner,grab_x,grab_y,buttons;
-    int section,last_section,next_section,solid,clock_off,dirty,requested;
+    int section,last_section,next_section,solid,clock_off,requested;
+    // Foreground writers only. Consume each cause separately so a redraw
+    // cannot clear an input or storage notification received mid-frame.
+    union {
+        unsigned pending;
+        struct { uint8_t dirty,frame,action,media; };
+    };
     int last_target,showing;
     int errors,events,drops,full_mask,locks,icon,key_test;
     char held_keys[180];
@@ -47,6 +54,9 @@ static struct {
     unsigned long long last_click;
     int last_win,last_row;
 } desk;
+static inline void desktop_media(void){desk.media=1;}
+static inline void desktop_keys_changed(void){if(desk.key_test)desk.action=ACTION_READY;}
+static inline void desktop_request(int request){desk.requested=request;desk.action=ACTION_READY;}
 
 static int clamp_value(int a,int lo,int hi){return a<lo?lo:a>hi?hi:a;}
 static int hit(int x,int y,int a,int b,int w,int h){return x>=a&&x<a+w&&y>=b&&y<b+h;}

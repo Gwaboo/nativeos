@@ -208,7 +208,7 @@ static int mode_advance(void){
 }
 static int mode_request(unsigned id,unsigned choice,unsigned revision,int restoring){
     int slot=mode_output(id);
-    if(slot<0||!clock_ready||!hz||painting||desk.borrowed||trial.phase||channel_busy(&gpu.flip)||
+    if(slot<0||!clock_ready||!hz||desk.frame||desk.borrowed||trial.phase||channel_busy(&gpu.flip)||
        gpu.debouncing||gpu.restore||!choice||id!=choices.id||choice>=choices.count||
        revision!=monitor_revision||revision!=choices.revision||!mode_routes_live())return 0;
     unsigned idx=connected.index[slot];
@@ -231,7 +231,7 @@ static int ui_try_mode(unsigned id,unsigned choice,unsigned revision){
     return mode_request(id,choice,revision,0);
 }
 static int ui_confirm_mode(int keep){
-    if(trial.phase!=MODE_TEST||painting||desk.borrowed)return 0;
+    if(trial.phase!=MODE_TEST||desk.frame||desk.borrowed)return 0;
     if(!mode_routes_live()||(gpu.kind==GPU_BOCHS&&!bochs_matches(&trial.after,gpu.front))){
         mode_fault();return 0;
     }
@@ -246,7 +246,7 @@ static int ui_confirm_mode(int keep){
     return mode_advance()&&!keep;
 }
 static void gpu_service(void){
-    if(painting||desk.borrowed)return;
+    if(desk.frame||desk.borrowed)return;
     trial.due=0;
     if(trial.phase==MODE_TEST)ui_confirm_mode(0);
     else if(gpu_switching())mode_advance();

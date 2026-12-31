@@ -1,10 +1,9 @@
-static int painting;
 enum { FRAME_BAR=1,FRAME_TRAY,FRAME_ICONS,FRAME_WINDOWS,FRAME_BODY,
        FRAME_OVERLAY,FRAME_DAMAGE,FRAME_PIXELS };
 static int frame_item;
 static void desktop_present(int result){
-    if(result<0){painting=FRAME_PIXELS;return;}
-    painting=0;
+    if(result<0){desk.frame=FRAME_PIXELS;return;}
+    desk.frame=0;
     panel_valid=result;
 #ifdef NATIVE_OUTPUT
     if(panel_valid)gpu_present();
@@ -16,23 +15,23 @@ static void desktop_present(int result){
 static void desktop_resume(void){
     LIFE_SCOPE(tasks+APPS);
     frame_work.cursor.wake=DISPLAY_WAKE();
-    if(painting==FRAME_PIXELS){
+    if(desk.frame==FRAME_PIXELS){
         desktop_present(present_continue(&frame_work,raster_span,live_frames));
         return;
     }
     if(live_frames&&DISPLAY_DUE())return;
     do{
-        switch(painting){
+        switch(desk.frame){
         case FRAME_BAR:
             begin_frame();
             viewport=desktop_view;
             desktop_bar();
-            painting=FRAME_TRAY;
+            desk.frame=FRAME_TRAY;
             break;
         case FRAME_TRAY:
             desktop_tray();
             frame_item=0;
-            painting=FRAME_ICONS;
+            desk.frame=FRAME_ICONS;
             break;
         case FRAME_ICONS:
             if(frame_item<desktop_entries()){
@@ -45,15 +44,15 @@ static void desktop_resume(void){
                 int id=desk.order[j];
                 if(shown(id)&&desk.windows[id].full){frame_item=j;break;}
             }
-            painting=FRAME_WINDOWS;
+            desk.frame=FRAME_WINDOWS;
             break;
         case FRAME_WINDOWS:
             while(frame_item<APPS&&!shown(desk.order[frame_item]))frame_item++;
-            if(frame_item==APPS){painting=FRAME_OVERLAY;break;}
+            if(frame_item==APPS){desk.frame=FRAME_OVERLAY;break;}
             int id=desk.order[frame_item];
             window_frame(id,desk.windows[id].b,foreground()==id);
             body_row=0;
-            painting=FRAME_BODY;
+            desk.frame=FRAME_BODY;
             break;
         case FRAME_BODY:{
             int app=desk.order[frame_item];
@@ -62,12 +61,12 @@ static void desktop_resume(void){
             life_leave(&parent);
             if(!complete)return;
             frame_item++;
-            painting=FRAME_WINDOWS;
+            desk.frame=FRAME_WINDOWS;
             break;
         }
         case FRAME_OVERLAY:
             draw_popup();power_draw();viewport=(Damage){0};draw_pointer(&panel);
-            painting=FRAME_DAMAGE;
+            desk.frame=FRAME_DAMAGE;
             break;
         case FRAME_DAMAGE:
             desktop_present(present_start(&frame_work,!panel_valid,raster_span,live_frames));
@@ -77,7 +76,7 @@ static void desktop_resume(void){
 }
 static void desktop_draw(void){
     if(!desk.showing)return;
-    if(painting){desk.dirty=1;return;}
+    if(desk.frame){desk.dirty=1;return;}
 #ifdef NATIVE_OUTPUT
     if(!gpu_begin()){desk.dirty=1;return;}
 #endif
@@ -101,12 +100,12 @@ static void desktop_draw(void){
         if(surface->valid&&panel_valid)return;
         begin_frame();
         emit_op(0,0,screen.width,screen.height,FILL,0,0);
-        painting=FRAME_DAMAGE;
+        desk.frame=FRAME_DAMAGE;
         desktop_resume();
         return;
     }
 #endif
-    painting=FRAME_BAR;
+    desk.frame=FRAME_BAR;
     desktop_resume();
 }
 
@@ -117,8 +116,8 @@ static inline void desktop_quiesce(void){
 #ifdef NATIVE_OUTPUT
     gpu_shutdown();
 #endif
-    if(painting==FRAME_PIXELS)panel_valid=0;
-    desk.showing=painting=0;
+    if(desk.frame==FRAME_PIXELS)panel_valid=0;
+    desk.showing=desk.frame=0;
     viewport=(Damage){0};
 }
 
@@ -147,8 +146,8 @@ enum { INPUT_BATCH=8 };
 // Discard its unsubmitted commands before another action changes window
 // order or geometry. A pixel pass already owns immutable scenes and must finish.
 static inline void desktop_reclaim(void){
-    if(painting&&painting!=FRAME_PIXELS){
-        painting=0;
+    if(desk.frame&&desk.frame!=FRAME_PIXELS){
+        desk.frame=0;
         viewport=(Damage){0};
         desk.dirty=1;
     }
@@ -172,7 +171,7 @@ static inline int desktop_progress(void){
 #ifdef NATIVE_OUTPUT
     if(gpu_switching())return 0;
 #endif
-    if(painting){desktop_resume();return painting;}
+    if(desk.frame){desktop_resume();return desk.frame;}
     if(desk.head==desk.tail&&!paint_charts&&!about.next)return 0;
     if(!desk.showing||desk.requested||(desk.dispatching&&power_dialog.request))return 0;
     unsigned budget=INPUT_BATCH;
@@ -189,24 +188,28 @@ static inline int desktop_progress(void){
     }
     if(repaint)desk.dirty=1;
     desk.borrowed=0;
-    return painting||(!budget&&desk.head!=desk.tail&&local_input(desk.queue[desk.head]));
+    return desk.frame||(!budget&&desk.head!=desk.tail&&local_input(desk.queue[desk.head]));
 }
 static void desktop_tick(void){
 #ifdef NATIVE_OUTPUT
     if(gpu_switching())return;
 #endif
-    if(painting){
+    if(desk.frame){
         desktop_resume();
-        if(painting)return;
+        if(desk.frame)return;
     }
     desk.dispatching=1;
+    desk.action=0;
     if(desk.requested){
         int r=desk.requested;desk.requested=0;
         if(!power_dialog.request)nav_request(r);
         desktop_reclaim();
         desk.dirty=1;
     }
-    apps_media_changed();
+    if(desk.media&&ws_idle()){
+        desk.media=0;
+        apps_media_changed();
+    }else if(shown(APP_SETTINGS))device_sync();
     desktop_reclaim();
     for(unsigned i=0;i<INPUT_BATCH&&desk.head!=desk.tail;i++){
         dispatch_input();
@@ -214,6 +217,7 @@ static void desktop_tick(void){
         if(gpu_switching())break;
 #endif
     }
+    if(desk.head!=desk.tail)desk.action=ACTION_READY;
     apps_after_input();
     if(sound.listening&&(foreground()!=APP_SETTINGS||desk.section!=SEC_SOUND)){
         sound_action(SOUND_CLOSE,1,0);

@@ -52,9 +52,10 @@ int main(void){
         }
     }
     tick=0;refresh_devices();
-    unavailable=6;refresh_devices();apps_media_changed();
+    assert(!desk.media);
+    unavailable=6;refresh_devices();assert(desk.media);desk.media=0;apps_media_changed();
     assert(browser.count==9&&panel.state[2]==2&&!panel.total[2]);
-    unavailable=0;refresh_devices();apps_media_changed();
+    unavailable=0;refresh_devices();assert(desk.media);desk.media=0;apps_media_changed();
     assert(browser.count==10&&panel.state[2]==3&&panel.total[2]==105);
     tick=24000;refresh_devices();
     assert(panel.state[2]==1&&panel.state[3]==4&&!panel.total[2]&&!panel.total[3]);

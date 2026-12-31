@@ -75,7 +75,7 @@ static int usb_eject(unsigned i){
     s->ejecting=1;
     int ok=ws_usb_eject(i)&&usb_disk[i]==s&&!s->retiring;
     if(ok){
-        s->ejected=1;usb_disk[i]=NULL;usb_revision++;
+        s->ejected=1;usb_disk[i]=NULL;usb_changed();
         // A raw diagnostic read may have bypassed the filesystem gate.
         // Stop admitting new readers before waiting for its final CSW.
         if(io_locked(&s->serial)){io_lock(&s->serial);io_unlock(&s->serial);}
@@ -116,7 +116,7 @@ static void xmount(XSlot *s){
     if(ws_usb_mount(i)){
         if(s->retiring)ws_usb_remove(i);
         else{
-            usb_disk[i]=s;usb_revision++;
+            usb_disk[i]=s;usb_changed();
 #ifdef usb_log
             usb_log("USB storage mounted\n");
 #endif
