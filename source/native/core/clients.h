@@ -19,7 +19,6 @@ void lab_async(void (*call)(void *),void *arg){
     // without sufficient RAM, retain the ordinary foreground bridge.
     if(!task_start_pages(&remote_job,&remote_job,run_remote,32))run_remote();
 }
-int lab_async_busy(void){return remote_job.run!=NULL;}
 int lab_async_done(void){
     if(!remote_call.ready)return 0;
     remote_call.ready=0;
@@ -30,8 +29,7 @@ static int remote_join(void *ctx,Engine *e){
     return remote_job.run?IO_PENDING:IO_DONE;
 }
 void lab_async_drain(void){
-    // Disconnect may cancel a Rust future while a transfer still owns
-    // its buffer. Complete the request before releasing the Rust frame.
+    // Drain a pending transfer before releasing its session stack.
     if(remote_job.run&&io_await(remote_join,NULL,NULL,INT64_MAX)!=IO_DONE)
         stop("Command drain failed");
     remote_call.ready=0;

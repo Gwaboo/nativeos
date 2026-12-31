@@ -19,7 +19,6 @@ uint8_t lab_cpu_count(void){return 32;}
 // Hosted filesystem calls complete inline. Native uses the same ABI and
 // completes the callback from its device queue.
 void lab_async(void (*run)(void *),void *arg){run(arg);}
-int lab_async_busy(void){return 0;}
 int lab_async_done(void){return 1;}
 void lab_async_drain(void){}
 // The isolated SSH harness has no signed catalogue in its synthetic volume.
@@ -300,7 +299,7 @@ typedef size_t UINTN;
 static uint8_t hop[6]={2,0,0,1,2,0};
 static UINT8 rx[1536],tx[1536];
 static int borrowed;
-// Exercise the real cooperative switch with the Rust future still pinned
+// Exercise the real cooperative switch with the C session still parked
 // on the foreground stack. A borrowed transport turn must never idle.
 static _Alignas(16) uint64_t service_mem[IO_STACK_PAGES*4096/sizeof(uint64_t)];
 static uint64_t *saved;

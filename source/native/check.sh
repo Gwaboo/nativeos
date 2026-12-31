@@ -6,7 +6,7 @@ bash version.sh build
 bash apps/build.sh build
 bash dev/check.sh
 bash network/https/build.sh build --test
-rustc --edition 2021 --test tests/timers/offload_test.rs -o build/offload_test
+gcc -std=gnu11 -I. -O2 -Wall -Wextra -Werror tests/console/offload.c boot/stack.S -o build/offload_test
 build/offload_test
 P=${EFI_PREFIX:-/usr}
 I="$P/include/efi"

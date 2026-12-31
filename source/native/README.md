@@ -35,7 +35,7 @@ The [media host](media/debug/init) loads shared Alpine tools plus the selected m
 | [GPU](drivers/gpu/README.md) | Skylake connector sensing, DisplayPort timing trials, QEMU Standard VGA modes, desktop layout and pointer routing |
 | [display](../display) | Shared graphics output, font rasterization, scene recording and strip composition |
 | [network](network) | Ethernet frames, ARP, ICMP, DHCP and the current TCP connection's return address |
-| [services](services) | C board and console interfaces, [hardware and benchmark reports](services/reports), [C command dispatch](services/console/commands.c) and [SFTP](services/console/files.c), Rust SSH and TCP transport on x86-64 |
+| [services](services) | C board and console interfaces, [hardware and benchmark reports](services/reports), [C command dispatch](services/console/commands.c) and [SFTP](services/console/files.c), [C SSH and TCP transport](services/console) on x86-64 |
 | [filesystem](filesystem) | Volume access and filesystem adapters, including FatFs and NTFS-3G |
 | [ui](ui) | Desktop, applications, shared controls and [adapters for live hardware data](ui/adapters) |
 | [design](design/README.md) | C app and driver contracts, examples, host models and development stages |
@@ -99,7 +99,7 @@ See the [queue tests](tests/timers/timer_test.c), [register access tests](tests/
 
 A scheduled operation saves its state and returns. A later pass checks it when its deadline arrives or its device signals completion. An early wake alone cannot complete the operation. The [engine tests](tests/timers/deadlines_test.c) cover independent probes, cancellation, wraparound and completion at the deadline.
 
-Native 20.24 runs storage startup and local file actions on a reusable 128 KiB stack. The primary [SSH and SFTP session](services/console/src/offload.rs) gets a separate 128 KiB stack on first use. [Pending work](core/ENGINE.md#independent-device-work) can yield at an I/O request and resume after its interrupt, timeout or lock handoff. CPU selection stays explicit.
+Native 20.24 runs storage startup and local file actions on a reusable 128 KiB stack. The primary [SSH and SFTP session](services/console/channel.h) gets a separate 128 KiB stack on first use. [Pending work](core/ENGINE.md#independent-device-work) can yield at an I/O request and resume after its interrupt, timeout or lock handoff. CPU selection stays explicit.
 
 [NVMe](drivers/nvme/storage.h) can overlap two workspace reads. Each group submits up to four 4 KiB pages with one doorbell. The two groups use 32 KiB of data pages in total. The [shared DMA engine](core/ENGINE.md#one-dma-engine-across-the-system) protects buffers until retirement. A failed completion can quarantine a group. Writes and EFI access wait in order for exclusive use.
 
@@ -217,7 +217,7 @@ Run `mem copy` to compare the scalar byte loop, SSE2 and the selected Native rou
 
 Use [the report writer](services/board.h) for bounded SSH diagnostics, including [desktop status](services/reports/desktop.h). Use [PCI configuration access](platform/pci_config.h) for segment 0 and [PCI labels](platform/pci_names.h) for both compact and full names. For measured intervals on any core use [ordered_time](core/timers/ordered.h). Ordinary clock reads still use [ticks](core/timers/tsc.h).
 
-Set the release version in [Cargo.toml](services/console/Cargo.toml) and update Cargo.lock. The build and checks call [version.sh](version.sh) to generate the C version strings.
+Set the release version in [VERSION](VERSION). The build and checks call [version.sh](version.sh) to generate the C version strings.
 
 Run [check.sh](check.sh) for host checks including DHCP retries, delayed replies, connection routing and display states. [check-storage.sh](check-storage.sh) runs a test image under QEMU with synthetic media. [check-dual.sh](services/console/check-dual.sh) exercises the console over an isolated network. Keep VM hooks in [tests/vm/boot.h](tests/vm/boot.h) behind NATIVE_VM_TEST. A real cable test also requires observing the physical link drop and a new DHCP ACK on the same boot.
 

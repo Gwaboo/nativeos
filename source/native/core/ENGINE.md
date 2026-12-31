@@ -458,7 +458,7 @@ transfer can still leave a partial file. Verify its contents after reconnect.
 A ready request returns directly. A pending request leaves a small record on
 the caller's stack. Core 0 switches to one 32 KiB stack reserved at startup.
 The switch saves six SysV callee-saved registers and the stack pointer. The
-foreground stack, DMA buffers and pinned console future stay in place. All code
+foreground stack, DMA buffers and parked console session stay in place. All code
 on this path uses the same floating-point control mode. Interrupt handlers do
 not switch tasks. A stack marker is checked before the caller resumes.
 

@@ -35,7 +35,7 @@ static void ether_events(void){
         if((R16(0x3c)&RTL_RX_LINK)!=RTL_RX_LINK&&!ether_irq_stop())stop("Ethernet IRQ shutdown unconfirmed");
     }else if(msi_live)stop("Ethernet IRQ setup unconfirmed");
 }
-// smoltcp must be able to pair RX with a TX token. Enable TxOK / TxErr
+// Reserve TX credit for immediate TCP replies. Enable TxOK / TxErr
 // only when it cannot claim that token. Do not consume or recycle the RX.
 static void tx_resume(void){
     if(msi_live&&!virt.common){R16(0x3c)=RTL_RX_LINK;RTL_INTR_ACK(RTL_TX);}

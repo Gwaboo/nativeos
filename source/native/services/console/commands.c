@@ -32,12 +32,7 @@ static Span token(Span *s){
 #define PREFIX(s,v) ((s).n>=sizeof(v)-1&&!memcmp((s).p,v,sizeof(v)-1))
 enum { UNKNOWN,READ,CLOCK,CPU,ALL,BOARD,STORE,FILES,BOOT,WIFI,JOIN,HELP,
        IDENTIFY,CLEAR,NO_RESET,REBOOT,POWER_OFF,QUIT };
-enum { PARK,DONE,AGAIN };
-typedef struct {
-    uint64_t counters[13];
-    unsigned state[4],kind,arg,op,started;
-    unsigned io,allowed,provision,power,quit,status,len,files;
-} Command;
+#include "commands.h"
 static void core_args(Command *c,Span s){
     c->kind=CPU;c->arg=255;
     token(&s);

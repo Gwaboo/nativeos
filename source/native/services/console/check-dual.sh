@@ -198,7 +198,7 @@ rm /workspace/tests/sub/file.bin
 rmdir /workspace/tests/sub
 bye
 BATCH
-timeout 30 sftp -B 98304 -F /dev/null -b batch -i good -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=hosts -P 2222 lab@192.0.2.2 | tee sftp-list
+timeout 30 sftp -B 98304 -o RekeyLimit=64K -F /dev/null -b batch -i good -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=hosts -P 2222 lab@192.0.2.2 | tee sftp-list
 check_list sftp-list
 echo 'PASS bounded SSH and SFTP directory listing, including skipped names'
 cmp one.txt first.txt
