@@ -148,6 +148,8 @@ The [console](source/native/services/console) uses the account `lab` on TCP port
 
 On the reference workstation, the launchers use `lab_ed25519` and `known_hosts` under `%LOCALAPPDATA%\OptiPlexLab`. Verify the displayed IP address and pinned host key before connecting. Keep the service on a trusted LAN.
 
+On the Dell development build, run `desktop bench` over SSH while the desktop is idle. Core 0 rotates between the inline readiness check, the same check inside a function call and an empty call. Each row reports elapsed TSC ticks for batches of 2,048 iterations and the median time per iteration across 101 batches. Interrupts remain enabled and the engine runs between rounds. These figures measure idle throughput. They exclude input handling, drawing and display latency.
+
 Use `help` to see available commands. Try `status`, `board`, `net` and `irq` to inspect the running machine. The `boot verify` command reads the current firmware boot entries.
 
 SFTP exposes the workspace at `/workspace`, the EFI system partition at `/efi` and supported removable volumes at `/usb`, `/usb2` and so on. **Writes under `/efi` can affect Windows, NativeOS and the private host key.** Keep a recovery copy and verify any replacement before restarting. An interrupted overwrite can leave the machine unbootable. There is no automatic rollback.

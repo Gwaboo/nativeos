@@ -45,6 +45,9 @@ unsigned lab_board_command(const char *s,size_t n,int local){
         {68,0,"driver check"},
         {69,0,"nvme"},
         {70,0,"fs"},
+#if defined(NATIVE_X64_HOST) && !defined(NATIVE_PORTABLE)
+        {71,0,"desktop bench"},
+#endif
     };
     static const char dma[][13]={"dma reads ","dma desktop ","dma remote "};
     if(!n||n>=sizeof reports[0].name)return 0;
