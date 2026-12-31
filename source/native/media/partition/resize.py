@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Release a contiguous tail for NativeOS from an offline Ubuntu Live session."""
+"""Offline disk identity, GPT checks and filesystem shrink operations for the media host."""
 
-import argparse
 from contextlib import contextmanager
 import fcntl
 import hashlib
@@ -9,11 +8,9 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import stat
 import struct
 import subprocess
-import sys
 import uuid
 import zlib
 
@@ -69,12 +66,6 @@ def save(path, body):
         os.close(fd)
 
 
-def backup_location(file):
-    kind = tool("findmnt", "--target", file.parent, "--noheadings", "--output", "FSTYPE").strip()
-    require(kind and kind not in {"overlay", "tmpfs", "ramfs", "squashfs", "iso9660", "aufs"},
-            "Select a writable, persistent backup drive outside the live session.")
-
-
 def disk_path(disk):
     require(isinstance(disk, str) and re.fullmatch(r"/dev/(sd[a-z]+|nvme[0-9]+n[0-9]+)", disk),
             "Choose a whole internal SATA or NVMe disk by its current /dev name.")
@@ -88,18 +79,22 @@ def locked_disk(disk, writing=False):
     disk_path(disk)
     with open(disk, "r+b" if writing else "rb", buffering=0) as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield
+        yield lock
 
 
-def hardware(disk, number):
+def hardware(disk, number=None):
     """Reject any use of the entire disk, including other mounted partitions."""
     disk_path(disk)
     tree = json.loads(tool("lsblk", "-JbT", "-o", COLUMNS, disk))["blockdevices"]
     require(len(tree) == 1, "Cannot uniquely identify this disk.")
     dev = tree[0]
     sector = int(dev["log-sec"])
-    require(dev["type"] == "disk" and dev["path"] == disk and not dev["rm"]
-            and dev["tran"] in ("ata", "sata", "nvme") and sector in SECTORS,
+    if not dev.get("tran"):
+        route = str((Path("/sys/dev/block") / dev["maj:min"]).resolve())
+        dev["tran"] = next((t for t in ("usb", "nvme", "ata") if "/"+t in route), None)
+    internal = not dev["rm"] and dev["tran"] in ("ata", "sata", "nvme")
+    usb = number is None and dev["tran"] == "usb"
+    require(dev["type"] == "disk" and dev["path"] == disk and (internal or usb) and sector in SECTORS,
             "Requires a fixed SATA or NVMe disk with a supported logical sector size.")
     swaps = {os.path.realpath(x.split()[0]) for x in Path("/proc/swaps").read_text().splitlines()[1:]}
     parts = {}
@@ -124,13 +119,13 @@ def hardware(disk, number):
         start = int((sysdev / "start").read_text()) * 512
         require(start % sector == 0 and node["size"] % sector == 0, "Unaligned kernel partition.")
         parts[index] = (start // sector, node["size"] // sector, path)
-    require(number in parts, "Partition number is missing.")
+    require(number is None or number in parts, "Partition number is missing.")
     identity = {k: dev[k] for k in ("path", "size", "serial", "wwn", "maj:min")}
-    identity.update(sector=sector, diskseq=sequence, boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip())
+    identity.update(transport=dev["tran"], sector=sector, diskseq=sequence, boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip())
     return identity, parts
 
 
-def gpt(disk, nbytes, number, sector):
+def gpt(disk, nbytes, number, sector, *, inspect=False):
     """Read and cross-check both standard GPTs independently of the editor."""
     require(sector in SECTORS, "Unsupported logical sector size.")
     tail = 1 + 16384 // sector
@@ -168,7 +163,7 @@ def gpt(disk, nbytes, number, sector):
         parts[i + 1] = (start, end - start + 1)
     require(number in parts, "Missing GPT partition.")
     i = (number - 1) * 128
-    require(not any(raw[i + 48:i + 56]), "Partition has protected or special GPT attributes.")
+    require(inspect or not any(raw[i + 48:i + 56]), "Partition has protected or special GPT attributes.")
     # util-linux may standardise the obsolete end CHS of the protective entry.
     fingerprint = pmbr[:451] + pmbr[454:] + guid + struct.pack("<QQ", lo, hi)
     return parts, raw, fingerprint
@@ -257,16 +252,6 @@ def plan(disk, number, mib):
                 volume=hashlib.sha256(read(node, 0, MIB)).hexdigest())
 
 
-def display(p):
-    unit = MIB // p["sector"]
-    last = p["start"] + p["count"] - 1
-    print(f"Disk {p['path']}   {p['size'] // MIB} MiB   serial {p['serial']!r}   WWN {p['wwn']!r}")
-    print(f"Partition {p['node']}   {p['partuuid']}   {p['fs']}   {p['fsuuid']}")
-    print(f"Start {p['start']} unchanged. Last sector {last} -> {p['start'] + p['new_count'] - 1}.")
-    print(f"Size {p['count'] // unit} -> {p['new_count'] // unit} MiB. "
-          f"Release {p['release_mib']} MiB at the end. Other partitions stay in place.")
-
-
 def shrink(p):
     node, n, sector = p["node"], p["new_count"], p["sector"]
     if p["fs"] == "ext4":
@@ -311,15 +296,11 @@ def commit(p, backup):
     return stamp, raw
 
 
-def apply(p, file):
+def apply(p, file, confirm_action):
     disk, number, mib = p["path"], p["partition"], p["release_mib"]
     with locked_disk(disk):
         require(plan(disk, number, mib) == p, "Plan is stale. Refresh and save a new one.")
-    display(p)
-    print("Back up your data first. Power loss can destroy files. Close all disk tools.")
-    confirm = f"SHRINK {p['node']} {p['partuuid'][:8]} {mib}"
-    if input(f"Type {confirm} to apply, or Enter to cancel\n> ") != confirm:
-        print("Cancelled. No changes made.")
+    if not confirm_action("SHRINK"):
         return
     backup = file.with_name(file.name + ".backup")
     with locked_disk(disk, writing=True):
@@ -338,54 +319,8 @@ def apply(p, file):
     else:
         tool("e2fsck", "-fn", p["node"])
     save(backup / "verified.json", after)
-    print(f"Verified both GPT copies, filesystem and kernel. Proof saved in {backup}.")
-    print("Restart directly into the NativeOS ISO. Select the new unallocated space.")
+    print("Verified both GPT copies, filesystem and kernel.")
+
     if p["fs"] == "ntfs":
         print("Let the scheduled disk check finish the next time Windows starts.")
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="action", required=True)
-    commands.add_parser("list", help="refresh disk and partition information")
-    create = commands.add_parser("plan", help="preflight and save a preview")
-    create.add_argument("disk")
-    create.add_argument("partition", type=int)
-    create.add_argument("release_mib", type=int)
-    create.add_argument("file", type=Path)
-    commands.add_parser("apply", help="rescan, confirm and apply a saved preview").add_argument(
-        "file", type=Path)
-    args = parser.parse_args()
-    if args.action == "list":
-        print(tool("lsblk", "-o", "PATH,SIZE,TYPE,TRAN,FSTYPE,PARTUUID,SERIAL,MOUNTPOINTS"))
-        return
-    require(os.geteuid() == 0 and sys.stdin.isatty(), "Use an interactive root terminal in Ubuntu Live.")
-    require(re.search(r"(^|\s)boot=(casper|live)(\s|$)", Path("/proc/cmdline").read_text()),
-            "Start Ubuntu Live from separate installation media.")
-    os.umask(0o077)
-    file = args.file.absolute()
-    backup_location(file)
-    if args.action == "apply":
-        require(stat.S_ISREG(file.lstat().st_mode) and file.stat().st_size <= 65536, "Invalid plan file.")
-        p = json.loads(file.read_text())
-        disk = p["path"]
-    else:
-        disk = args.disk
-    if args.action == "plan":
-        with locked_disk(disk):
-            p = plan(disk, args.partition, args.release_mib)
-        display(p)
-        save(file, p)
-        print(f"Saved {file}. No changes to the disk.")
-    else:
-        require(shutil.which("udevadm") and shutil.which("sgdisk"), "Install udev and gdisk first.")
-        if p.get("fs") == "ntfs":
-            require(shutil.which("ntfsfix"), "Install ntfs-3g first.")
-        apply(p, file)
-
-
-if __name__ == "__main__":
-    try:
-        main()
-    except (Refused, OSError, KeyError, IndexError, TypeError, ValueError, EOFError, KeyboardInterrupt) as e:
-        sys.exit(f"Stopped. {e} If writes began, keep the backup and inspect both GPT and filesystem before retrying.")
+    return after

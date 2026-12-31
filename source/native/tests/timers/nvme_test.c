@@ -31,7 +31,7 @@ static void fixture(void){
     memset(bar,0,sizeof bar);
     nv_io=nv_peer=(NvGroup){0};
     nv.dma=&pages;nv.mmio=(UINTN)bar;nv.stride=4;nv.stage=20;
-    nv.ns=7;nv.vol.disk.blocks=1024;nv.vol.disk.count=128;
+    nv.ns=7;nv.vol.disk.bytes=512;nv.vol.disk.blocks=1024;nv.vol.disk.count=128;
     nv.cursor[1].phase=1;lab_enabled=esp_enabled=1;
     reg_set(0x1c,1);
     io_park=reject;parks=io_again=0;hz=1000000;

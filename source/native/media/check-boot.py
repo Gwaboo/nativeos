@@ -47,7 +47,7 @@ def exercise(root):
         time.sleep(.6)
         assert initial != g.screen("secure-installer"), "boot animation failed to advance"
         g.key("down", "down", "ret", "ret")
-        g.expect("Attached drives")
+        g.expect("Attached drives",90)
         g.key("1")
         g.expect("Choose space")
         g.screen("secure-layout")

@@ -13,7 +13,7 @@ static const SetupAction media_actions[]={
     {'X',"Exit","Return to firmware"}
 };
 static const SetupAction install_actions[]={
-    {'D',"Install to a drive","Choose a drive and partition space"},
+    {'D',"Install to a drive","Use free space or shrink FAT32, NTFS or ext4"},
     {'I',"Prepared partition","Use an empty NATIVEOS volume"},
     {'P',"Partitions","Resize or delete a partition"},
     {'E',"UEFI boot menu","Register an installed copy of NativeOS"},
@@ -70,7 +70,6 @@ static CHAR16 setup_choice(int menu,int windows,unsigned total){
                    menu?sizeof media_actions/sizeof *media_actions:
                         sizeof installed_actions/sizeof *installed_actions-!windows;
     setup_title(menu==MENU_INSTALL?L"Install and maintenance":menu?L"UEFI x86-64":L"Start");
-    setup->form.title[0]=0;
     for(unsigned i=0;i<count;i++){
         const SetupAction *action=setup_action(menu,windows,i);
         Print(L"   [%c]  %a   %a\r\n",setup_shortcut(action),action->title,action->detail);

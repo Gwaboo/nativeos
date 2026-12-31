@@ -1,5 +1,5 @@
 // GPT disks. All LBAs and caller-visible counts are sectors.
-// The firmware wrapper binds each call to the original disk and MediaId.
+// The media host binds each call to the original locked disk descriptor.
 // Inspect -> select -> confirm in the UI -> apply. Neither inspection nor
 // selection issues writes. A plan is single-use after the first write.
 #ifndef NATIVE_DISK_PLAN_H

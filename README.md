@@ -30,7 +30,7 @@ The [preview ISO](source/native/media/README.md) is unsigned and requires [Secur
 | --- | --- | --- |
 | `l` | Run Live | Run directly on the hardware. The 32 MiB RAM workspace clears at shutdown. |
 | `d` | [Debug](source/native/media/README.md#debug) | Start a temporary Linux host and run the same NativeOS desktop in QEMU with virtual devices. |
-| `i` | Install | Choose a drive or prepared partition, apply an update or roll back. |
+| `i` | Install | Use the same temporary Linux host for local installation and maintenance. Only Debug launches a VM. |
 | `x` or Esc | Exit | Return to UEFI firmware. |
 | `u` | Refresh catalogue | Check for an updated app catalogue through UEFI, then start Live. Offline, use the bundled copy. |
 
@@ -38,9 +38,9 @@ To install to a drive, press `i` then `d` and follow the [illustrated installati
 
 ### Install alongside an existing system
 
-The [installer](source/native/media/README.md#install-to-a-drive) finds attached drives and detects the logical sector size automatically. Choose a blank disk or a gap on a GPT disk. NativeOS creates its own FAT32 EFI partition and shows you exactly which sectors it will use before writing.
+The [installer](source/native/media/README.md#install-to-a-drive) finds attached drives and detects the logical sector size automatically. Choose a blank disk, free space or an eligible partition to shrink. The ISO installs the bare-metal EFI and its workspace. Linux stays on the ISO. NativeOS creates its own FAT32 EFI partition and shows you exactly which sectors it will use before writing.
 
-**Choose where your files live.** NVMe and direct SATA AHCI installations keep the workspace on disk. On USB and other firmware-only drives, the boot files stay on the drive and the workspace clears at shutdown.
+**Choose where your files live.** NVMe and direct SATA AHCI installations keep the workspace on disk. On USB drives, the boot files stay on the drive and the workspace clears at shutdown.
 
 ![NativeOS installation and maintenance menu](docs/assets/boot/maintenance.png)
 
@@ -56,9 +56,7 @@ The [installer](source/native/media/README.md#install-to-a-drive) finds attached
 
 **Back up your files and recovery keys before changing partitions.** The installer verifies the disk layout and files. Adding a UEFI boot entry requires separate confirmation.
 
-**Sharing a drive with Windows?** Use [Shrink Volume in Windows Disk Management](https://learn.microsoft.com/en-us/windows-server/storage/disk-management/shrink-a-basic-volume) on the NTFS volume and leave the new space unallocated. Boot the ISO, press `i` then `d`, and select that gap. Leave the Windows EFI and recovery partitions in place.
-
-The ISO includes an [offline resize helper](source/native/media/partition/README.md) for unencrypted NTFS and ext4 volumes. Run it from Ubuntu Live. Once it verifies the resize, restart directly into the NativeOS ISO and install in the new gap. For NTFS, [`ntfsresize`](https://manpages.ubuntu.com/manpages/tenacious/man8/ntfsresize.8.html) schedules a filesystem check. Let it finish the next time you boot Windows.
+**Sharing a drive with Windows or Linux?** Press `i`, then `d`. Select an existing gap or [shrink an eligible NTFS or ext4 partition](source/native/media/partition/README.md) and install in the space you release. Confirm **SHRINK** and **INSTALL** separately in the same session. The next time Windows starts, let its scheduled filesystem check finish.
 
 Choose NativeOS from firmware to see the two-second startup menu. It can also launch Windows when one Windows Boot Manager is detected on a supported fixed EFI partition. Existing Windows and GRUB entries retain their order.
 

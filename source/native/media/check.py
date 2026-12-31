@@ -143,7 +143,11 @@ def check(root):
         g.expect("Live starts in")
         g.select_install()
         g.key("esc")
-        time.sleep(.4)
+        g.expect("Cancelled.")
+        g.quit()
+    assert digest(disk)==before
+    with Guest(root,disk,"usb") as g:
+        g.expect("Live starts in")
         g.key("u")
         g.expect("HTTPS unavailable")
         g.desktop()
@@ -161,7 +165,7 @@ def check(root):
     if firmware := os.environ.get("NATIVE_QUZ_FIRMWARE"):
         assert run("mtype","-i",vol,"::EFI/NativeOS/iwlwifi-QuZ-a0-jf-b0-77.ucode")==pathlib.Path(firmware).read_bytes()
     assert run("mtype","-i",vol,"::EFI/BOOT/BOOTX64.EFI")==iso.with_name("native.efi").read_bytes()
-    assert b"debug.efi" not in run("mdir","-b","-s","-i",vol,"::EFI").lower()
+    assert b"host.efi" not in run("mdir","-b","-s","-i",vol,"::EFI").lower()
     assert run("mtype","-i",vol,"::workspace/native.cat")==pathlib.Path("packages/seed/native.cat").read_bytes()
     assert len(run("mtype","-i",vol,"::EFI/NativeOS/Volume.bin"))==56
     print("PASS installed EFI, catalogue and partition profile read back",flush=True)
@@ -169,7 +173,7 @@ def check(root):
     with Guest(root,disk,"occupied") as g:
         g.expect("Live starts in")
         g.key("i","i")
-        g.expect("No eligible target")
+        g.expect("No eligible target",90)
         g.quit()
     assert digest(disk)==before
     print("PASS existing installation refused without disk changes",flush=True)

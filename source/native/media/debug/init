@@ -8,10 +8,29 @@ mkdir -p /dev/shm /dev/pts /var/log /var/lib/xkb /run/udev
 mount -t devpts devpts /dev/pts
 mount -t tmpfs tmpfs /dev/shm
 exec </dev/console >/dev/console 2>&1
-echo 'NativeOS Debug starting'
+modprobe efivarfs
+mount -t efivarfs efivarfs /sys/firmware/efi/efivars
+request=/sys/firmware/efi/efivars/NativeHost-a724b9f6-2eaf-43bd-a186-b86076559372
+mode=$(dd if="$request" bs=1 skip=4 count=1 2>/dev/null)
+case "$mode" in
+    G) echo 'NativeOS Debug starting' ;;
+    D|I|P|E|A|R) echo 'NativeOS Install starting' ;;
+    *) echo 'Missing boot selection. No disk changes.'; sleep 10; poweroff -f ;;
+esac
 udevd --daemon
 udevadm trigger --action=add
 udevadm settle --timeout=8
+if [ "$mode" != G ]; then
+    # Install is local only. No X, VM, network configuration or guest disk access.
+    modprobe loop
+    modprobe vfat
+    modprobe nls_cp437
+    modprobe nls_utf8
+    python3 -Bu /install/install.py "$request" </dev/tty1 >/dev/tty1 2>&1
+    sync
+    reboot -f
+    exit 1
+fi
 modprobe af_packet
 ip link set lo up
 for dev in /sys/class/net/*; do

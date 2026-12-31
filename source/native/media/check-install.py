@@ -101,7 +101,7 @@ def check_fat(root, disk, first, count):
 def choose(guest, refresh=False, size=64):
     guest.expect("Live starts in")
     guest.key("i","d")
-    guest.expect("Attached drives")
+    guest.expect("Attached drives",90)
     guest.key("1")
     guest.expect("Choose space")
     if refresh:
@@ -141,7 +141,7 @@ def exercise(root, mode):
             guest.screen(mode+"-review")
             if mode == "cancel":
                 guest.key("esc")
-                expect_again(guest, "Attached drives", 3)
+                guest.expect("Cancelled.")
             else:
                 guest.key(*word)
                 guest.expect("Install verified", timeout=60)
@@ -237,7 +237,9 @@ def maintenance(root):
             if mode=="cancel-delete":
                 time.sleep(.5)
                 g.screen("maintenance")
-            g.key("p","1")
+            g.key("p")
+            g.expect("Attached drives",90)
+            g.key("1")
             g.expect("Select a partition")
             if mode=="cancel-delete":
                 time.sleep(.3)
@@ -251,7 +253,7 @@ def maintenance(root):
             g.expect("Type "+word.upper())
             if mode == "cancel-delete":
                 g.key("esc")
-                g.expect("Live starts in")
+                g.expect("Cancelled.")
             else:
                 g.key(*word)
                 g.expect("Partition changes verified", 45)
@@ -284,7 +286,7 @@ def firmware_disk(root):
     with Guest(root,disk,"repair",usb_target=True) as g:
         g.expect("Live starts in")
         g.key("i","e")
-        g.expect("Select an installation")
+        g.expect("Select an installation",90)
         for attempt in range(2):
             g.key("1")
             g.expect("Type BOOT")
@@ -292,7 +294,7 @@ def firmware_disk(root):
             expect_again(g,"UEFI entry verified",attempt+1)
             if attempt==0:
                 order=variable((root/"repair.fd").read_bytes(),"BootOrder")
-                g.key("ret","i","e")
+                g.key("ret")
                 expect_again(g,"Select an installation",2)
         assert variable((root/"repair.fd").read_bytes(),"BootOrder")==order
         g.quit()
@@ -303,7 +305,59 @@ def firmware_disk(root):
     print("PASS USB target, UEFI registration twice without duplicates, boot and shutdown",flush=True)
 
 
+def alongside(root, kind):
+    disk, fs = root/"shared.img", root/"volume.img"
+    for path, size in ((disk, 200), (fs, 160)):
+        with path.open("xb") as f:
+            f.truncate(size * MiB)
+    run("sgdisk", "-o", "-n", "1:2048:+160M", "-t", "1:"+("0700" if kind=="ntfs" else "8300"),
+        "-n", "2:0:+8M", "-t", "2:0700", disk)
+    proof = root/"proof"
+    proof.write_bytes(CANARY)
+    if kind == "ntfs":
+        run("mkntfs", "-FQ", "-s", "512", fs)
+        run("ntfscp", fs, proof, "/proof")
+    else:
+        run("mkfs.ext4", "-q", "-F", fs)
+        run("debugfs", "-w", "-R", f"write {proof} proof", fs)
+    with disk.open("r+b") as dst, fs.open("rb") as src:
+        dst.seek(MiB)
+        shutil.copyfileobj(src, dst)
+        dst.write(CANARY)
+    before = part_info(disk, 1)
+    with Guest(root, disk, kind) as g:
+        choose(g)
+        g.expect("Type SHRINK", 60)
+        g.screen(kind+"-review")
+        g.key(*"shrink")
+        g.expect("Type INSTALL", 90)
+        g.key(*"install")
+        g.expect("Install verified", 60)
+        g.quit()
+    assert part_info(disk, 1) == (*before[:3], 96*2048)
+    assert part_info(disk, 3)[2:] == (97*2048, 64*2048)
+    assert b"No problems found" in run("sgdisk", "-v", disk)
+    with disk.open("rb") as src, fs.open("wb") as dst:
+        src.seek(MiB)
+        for _ in range(96):
+            dst.write(src.read(MiB))
+        src.seek(161 * MiB)
+        assert src.read(len(CANARY)) == CANARY
+    data = run("ntfscat", "-f", fs, "/proof") if kind=="ntfs" else run("debugfs", "-R", "cat proof", fs)
+    assert data == CANARY
+    vol = check_fat(root, disk, 97*2048, 64*2048)
+    assert run("mtype", "-i", vol, "::workspace/resize/gpt.bin")
+    with Guest(root, disk, "installed") as g:
+        g.expect("NativeOS starts in")
+        g.desktop()
+        g.shutdown()
+    print("PASS", kind, "same-session shrink, install, data, neighbor and bare-metal boot", flush=True)
+
+
 if __name__ == "__main__":
+    for kind in ("ntfs", "ext4"):
+        with tempfile.TemporaryDirectory() as temp:
+            alongside(pathlib.Path(temp), kind)
     for test in (maintenance,firmware_disk):
         with tempfile.TemporaryDirectory() as temp:
             test(pathlib.Path(temp))

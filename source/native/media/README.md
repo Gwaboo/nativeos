@@ -46,24 +46,29 @@ can cause data loss. Keep your [BitLocker recovery key](https://learn.microsoft.
 available before changing how Windows starts. Firmware or boot changes
 can trigger recovery.
 
-1. Press **i**, then **d**, and choose the drive by number. Check the capacity, PCI
-   address and NVMe namespace or SATA port. Match the model and serial
-   number when shown. The installer detects logical sectors of 512, 1024,
+Install and Debug share a temporary Alpine Linux image. The firmware menu
+selects the operation before the host starts. Install uses the local console
+without launching a VM or configuring networking. The host stays on the ISO.
+
+1. Press **i**, then **d**, and choose the drive by number. Check the
+   device path, capacity, partition layout and serial when shown.
+   The installer detects logical sectors of 512, 1024,
    2048 or 4096 bytes. It excludes the boot source and read-only disks.
-   Press **r** to refresh. On targets marked **RAM workspace**, including
-   USB drives, boot files persist but workspace changes clear at shutdown.
+   Press **r** to refresh. On USB targets marked **RAM workspace**,
+   boot files persist but workspace changes clear at shutdown.
 2. Review the partition list and choose where to install. Use unallocated
    space when available. On a blank drive the installer checks every sector
    for zeros before creating a [GPT](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html).
    An existing drive needs matching primary and backup GPTs with 128
    entries of 128 bytes and an unused entry. A supported FAT32 data
    partition can also be shortened from the end if its last clusters
-   are free. Its start and files stay in place. The installer skips
-   protected volumes, inconsistent layouts and resizes that need file moves.
+   are free. Its start and files stay in place. For NTFS and ext4,
+   follow the separate shrink confirmation below.
 3. Enter a whole number of MiB or press Enter for the suggestion.
    The minimum is 64, 65, 130 or 260 MiB respectively for the sector
-   sizes above, so the partition can hold enough FAT32 clusters. Check the disk GUID, new partition number, size, first
-   and last sector (LBA). For a resize also check the original and new
+   sizes above, so the partition can hold enough FAT32 clusters. Check the
+   device path, new partition GUID and number, size, first
+   and last sector (LBA). For NTFS and ext4 check the original and new
    end sectors and the unchanged start. **Esc cancels before saving.**
 4. Type **INSTALL** to use free space or a blank drive, or **RESIZE** to
    shorten FAT32 and install. The last letter confirms the operation.
@@ -95,15 +100,12 @@ default or duplicating an existing matching entry.
 
 ### If you need space from NTFS or ext4
 
-Boot [Try Ubuntu](https://ubuntu.com/desktop/docs/en/latest/tutorial/try-ubuntu-desktop/)
-from separate live media. Use [GParted](https://gparted.org/display-doc.php?name=help-manual)
-or follow the [offline helper instructions](partition/README.md) on
-this ISO to shorten a supported, unmounted, unencrypted partition.
-For encrypted volumes use the owning operating system's supported tools.
-After a verified resize, leave the space unallocated. Restart directly into
-this ISO and press **i**, then **d**, to review the gap. If verification
-fails, stop and inspect the disk. After an offline NTFS resize, let the
-scheduled filesystem check finish the next time Windows starts.
+Press **i**, then **d** on this ISO. Choose a supported NTFS or ext4
+partition and enter the size to release for NativeOS. Review the [resize
+requirements](partition/README.md) before typing **SHRINK**. After verification,
+type **INSTALL** to use the new gap without rebooting. If verification fails,
+stop and inspect the disk. Let the scheduled NTFS check finish the next time
+Windows starts. For encrypted volumes use the original system's tools.
 
 ### If you already prepared an empty partition
 

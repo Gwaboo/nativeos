@@ -8,12 +8,12 @@ Run the [desktop build](README.md#build-and-test) first. Use x86-64 Linux or WSL
 
 ### Build the portable ISO
 
-Use x86-64 Linux or WSL with Python 3.10 or later, Python cryptography, xorriso, dosfstools, mtools, gdisk, GNU-EFI, GCC, binutils, file, Rust and Cargo. The automated boot test also uses QEMU and OVMF. Under Ubuntu the extra packages include `clang lld llvm make ca-certificates python3-cryptography xorriso dosfstools mtools gdisk qemu-system-x86 ovmf rsync cpio zstd kmod curl`.
+Use x86-64 Linux or WSL with Python 3.10 or later, Python cryptography, xorriso, dosfstools, mtools, gdisk, GNU-EFI, GCC, binutils, file, Rust and Cargo. The automated boot test also uses QEMU and OVMF. Under Ubuntu the extra packages include `clang lld llvm make ca-certificates python3-cryptography xorriso dosfstools mtools gdisk qemu-system-x86 ovmf rsync cpio zstd kmod curl ntfs-3g e2fsprogs`.
 
 ```sh
 cd source/native
 export NATIVE_DEBUG_ROOT="$HOME/.cache/nativeos/alpine"
-# Once, on a Linux filesystem with space for the Alpine build root.
+# Use a fresh Alpine root for the shared Debug and Install packages.
 sudo bash media/debug/deps.sh "$NATIVE_DEBUG_ROOT"
 bash build.sh
 bash packages/check.sh
@@ -33,10 +33,10 @@ See [Store signing](source/native/packages/README.md) before making a release. V
 ### Secure Boot repacks
 
 For a signed ISO, the first packaging pass signs both the NativeOS EFI and
-the Linux Debug image. Pass the same signing certificate and key again when
+the shared Linux image. Pass the same signing certificate and key again when
 running `media/pack.sh --pack-only`. The repack verifies the existing NativeOS
-signature and signs the newly generated Debug image. Without these variables
-Debug will be unsigned, even when the supplied NativeOS EFI is signed.
+signature and signs the newly generated Host.efi. Without these variables
+Host.efi will be unsigned, even when the supplied NativeOS EFI is signed.
 
 ### Linux-hosted Debug
 
@@ -50,9 +50,9 @@ builds. To refresh it, prepare a new empty directory. The standalone
 
 ### Install to a drive
 
-Press **I**, then **D**, on the ISO. Check the drive model, serial when available, capacity and partition map. **R** refreshes the list. Select an unallocated gap, a blank drive or an eligible FAT32 partition with unused space at the end. The confirmation screen shows the exact sectors. Read the [installation guide](source/native/media/README.md) before saving. NativeOS uses a separate EFI partition and can coexist with NTFS and Linux partitions on the same physical disk. The existing firmware order is preserved when you opt to append the NativeOS entry.
+Press **I**, then **D**, on the ISO. Check the drive path, serial when available, capacity and partition map. **R** refreshes the list. Select an unallocated gap, a blank drive or an eligible FAT32, NTFS or ext4 partition. The confirmation screen shows the exact sectors. Read the [installation guide](source/native/media/README.md) before saving. NativeOS uses a separate EFI partition and can coexist with NTFS and Linux partitions on the same physical disk. The existing firmware order is preserved when you opt to append the NativeOS entry.
 
-For plain NTFS or ext4, the [Ubuntu Live helper](source/native/media/partition/README.md) on the ISO can create a gap offline. Back up important files and keep recovery keys available. For encrypted disks, use the owning operating system's disk tools. The installer checks both copies of a standard 128-entry GPT and detects 512, 1024, 2048 or 4096-byte logical sectors. NVMe and direct SATA AHCI support a persistent workspace. USB and other firmware-only installations use a temporary workspace. Choose **p** in Install for partition changes or **e** to register an existing installation with UEFI.
+For plain NTFS or ext4, [shrink and install](source/native/media/partition/README.md) in the same ISO session. Back up important files and keep recovery keys available. For encrypted disks, use the owning operating system's disk tools. The installer checks both copies of a standard 128-entry GPT and detects 512, 1024, 2048 or 4096-byte logical sectors. NVMe and direct SATA AHCI support a persistent workspace. USB installations use a temporary workspace. Choose **p** in Install for partition changes or **e** to register an existing installation with UEFI.
 
 ### Secure Boot
 

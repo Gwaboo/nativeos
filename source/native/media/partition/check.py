@@ -68,9 +68,6 @@ def guards():
     for kind in ("BitLocker", "crypto_LUKS", "LVM2_member", "linux_raid_member", "vfat"):
         with patch.object(r, "tool", return_value=f"TYPE={kind}\nUUID=abc\n"):
             rejected(lambda: r.filesystem("simulation"))
-    for kind in ("overlay", "tmpfs", "iso9660"):
-        with patch.object(r, "tool", return_value=kind):
-            rejected(lambda: r.backup_location(Path("/preview.json")))
     print("PASS offline device, mount, swap, holder and filesystem guards")
 
 
@@ -118,37 +115,34 @@ def test(kind, folder):
         before = digest(disk), digest(fs)
         p = r.plan(str(disk), 1, 64)
         r.save(file, p)
-        with patch("builtins.input", return_value="NO"):
-            r.apply(p, file)
+        r.apply(p, file, lambda _: False)
         assert before == (digest(disk), digest(fs))
         assert not file.with_name("preview.json.backup").exists()
         invalid = copy.deepcopy(p)
         invalid["diskseq"] += 1
-        rejected(lambda: r.apply(invalid, file))
+        rejected(lambda: r.apply(invalid, file, bool))
         rejected(lambda: r.plan(str(disk), 1, 159))
         with disk.open("r+b", buffering=0) as f:
             f.seek(-512, os.SEEK_END)
             marker = f.read(1)
             f.seek(-512, os.SEEK_END)
             f.write(b"!")
-            rejected(lambda: r.apply(p, file))
+            rejected(lambda: r.apply(p, file, bool))
             f.seek(-512, os.SEEK_END)
             f.write(marker)
         assert before == (digest(disk), digest(fs))
-        answer = f"SHRINK {fs} {p['partuuid'][:8]} 64"
         if kind == "ntfs":
             def hibernating(*args, **kwargs):
                 return "HIBERFIL.sys\n" if args[0] == "ntfsls" else tools(*args, **kwargs)
             with patch.object(r, "tool", hibernating):
                 rejected(lambda: r.plan(str(disk), 1, 64))
-        with patch("builtins.input", return_value=answer):
-            with patch.object(r, "plan", side_effect=[p, invalid]):
-                rejected(lambda: r.apply(p, file))
-                assert not file.with_name("preview.json.backup").exists()
-            with patch.object(r, "shrink", side_effect=r.Refused("interrupted")):
-                rejected(lambda: r.apply(p, folder / "stalled"))
-                assert before == (digest(disk), digest(fs))
-            r.apply(p, file)
+        with patch.object(r, "plan", side_effect=[p, invalid]):
+            rejected(lambda: r.apply(p, file, bool))
+            assert not file.with_name("preview.json.backup").exists()
+        with patch.object(r, "shrink", side_effect=r.Refused("interrupted")):
+            rejected(lambda: r.apply(p, folder / "stalled", bool))
+            assert before == (digest(disk), digest(fs))
+        r.apply(p, file, bool)
         proof = file.with_name("preview.json.backup")
         assert (proof / "gpt.bin").is_file() and (proof / "verified.json").is_file()
         assert "No problems found" in r.tool("sgdisk", "--verify", disk)
@@ -161,7 +155,7 @@ def test(kind, folder):
             body = r.tool("ntfscat", "-f", fs, "/proof").encode()
         assert body == text.read_bytes()
         assert r.filesystem(fs) == (kind, p["fsuuid"])
-        rejected(lambda: r.apply(p, file))
+        rejected(lambda: r.apply(p, file, bool))
 
 
 if __name__ == "__main__":

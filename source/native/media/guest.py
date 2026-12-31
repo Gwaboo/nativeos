@@ -114,7 +114,7 @@ class Guest:
         return digest(path)
     def select_install(self):
         self.key("i","i")
-        self.expect("Select an empty")
+        self.expect("Select an empty",90)
         self.key("1")
         self.expect("Type INSTALL")
     def desktop(self):

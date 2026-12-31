@@ -4,8 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export NATIVE_DEBUG_ROOT="${NATIVE_DEBUG_ROOT:-$HOME/.cache/nativeos/alpine}"
-if [[ ! -s "$NATIVE_DEBUG_ROOT/packages.txt" ]]; then
-    echo "Prepare the Debug host first with sudo bash media/debug/deps.sh '$NATIVE_DEBUG_ROOT'" >&2
+if [[ ! -s "$NATIVE_DEBUG_ROOT/packages.txt" || ! -x "$NATIVE_DEBUG_ROOT/usr/sbin/ntfsresize" ]]; then
+    echo "Prepare a fresh Install and Debug root with media/debug/deps.sh. Set NATIVE_DEBUG_ROOT to that directory." >&2
     exit 1
 fi
 out=${BUILD_DIR:-build/portable}
@@ -62,13 +62,16 @@ volume(){
     if [[ -f "$wall" ]]; then mcopy -i "$image" "$wall" ::EFI/NativeOS/Alpine.bgrx; fi
 }
 volume "$tmp/guest.img" NATIVEVM "$payload"
-bash media/debug/build.sh "$tmp/guest.img" "$tmp/Debug.efi"
-if [[ -n ${NATIVE_SB_KEY:-} ]]; then
-    sbsign --key "$NATIVE_SB_KEY" --cert "$NATIVE_SB_CERT" --output "$tmp/signed.efi" "$tmp/Debug.efi"
-    mv "$tmp/signed.efi" "$tmp/Debug.efi"
+if [[ -n ${NATIVE_QUZ_FIRMWARE:-} ]]; then
+    mcopy -i "$tmp/guest.img" "$NATIVE_QUZ_FIRMWARE" ::EFI/NativeOS/iwlwifi-QuZ-a0-jf-b0-77.ucode
 fi
-volume "$img" NATIVE21 "$((payload+$(stat -c %s "$tmp/Debug.efi")))"
-mcopy -i "$img" "$tmp/Debug.efi" ::EFI/NativeOS/
+bash media/debug/build.sh "$tmp/guest.img" "$tmp/Host.efi"
+if [[ -n ${NATIVE_SB_KEY:-} ]]; then
+    sbsign --key "$NATIVE_SB_KEY" --cert "$NATIVE_SB_CERT" --output "$tmp/signed.efi" "$tmp/Host.efi"
+    mv "$tmp/signed.efi" "$tmp/Host.efi"
+fi
+volume "$img" NATIVE21 "$((payload+$(stat -c %s "$tmp/Host.efi")))"
+mcopy -i "$img" "$tmp/Host.efi" ::EFI/NativeOS/
 if [[ -n ${NATIVE_UPDATE_MANIFEST:-} ]]; then
     python3 -B media/update.py verify "$out/native.efi" "$NATIVE_UPDATE_MANIFEST"
     mcopy -i "$img" "$NATIVE_UPDATE_MANIFEST" ::EFI/NativeOS/Update.sig
@@ -80,7 +83,7 @@ fsck.fat -n "$img"
 cp media/README.md "$tmp/iso/README.TXT"
 cp media/updates.md "$tmp/iso/updates.md"
 mkdir "$tmp/iso/partition"
-cp media/partition/{README.md,resize.py} "$tmp/iso/partition/"
+cp media/partition/README.md "$tmp/iso/partition/"
 mkdir "$tmp/iso/licenses"
 cp "$NATIVE_DEBUG_ROOT/packages.txt" "$tmp/iso/licenses/alpine-packages.txt"
 cp media/debug/{build.sh,deps.sh,init,wifi,xorg.conf} "$tmp/iso/licenses/"

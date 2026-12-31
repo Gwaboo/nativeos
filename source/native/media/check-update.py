@@ -48,8 +48,10 @@ def check(root):
     with Guest(root, disk, "development", disc) as g:
         g.expect("Live starts in")
         g.key("i","a")
-        g.expect("No valid signed system")
-        g.key("ret")
+        g.expect("No valid signed system",90)
+        g.quit()
+    with Guest(root,disk,"base",disc) as g:
+        g.expect("Live starts in")
         g.select_install()
         g.key(*"install")
         g.expect("Install verified", timeout=45)
@@ -64,7 +66,7 @@ def check(root):
         with Guest(root, disk, name, media) as g:
             g.expect("Live starts in")
             g.key("i","a")
-            g.expect(text)
+            g.expect(text,90)
             if cancel:
                 g.key("1")
                 g.expect("Type UPDATE")
@@ -84,7 +86,7 @@ def check(root):
         with Guest(root, disk, verb, release) as g:
             g.expect("Live starts in")
             g.key("i","r" if verb == "rollback" else "a")
-            g.expect("Select an installation")
+            g.expect("Select an installation",90)
             g.key("1")
             g.expect("Type " + verb.upper())
             g.screen(verb + "-confirm")

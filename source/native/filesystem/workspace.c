@@ -17,8 +17,6 @@ static const char volume_name[FF_VOLUMES][11]={
     "/workspace","/efi","/usb","/usb2","/usb3","/usb4","/usb5","/usb6","/usb7","/usb8"
 };
 #ifdef NATIVE_PORTABLE
-#include "../boot/disk/target.h"
-static InstallSink *format_target;
 extern unsigned workspace_sector_size(void);
 #endif
 DSTATUS disk_initialize(BYTE p){
@@ -30,32 +28,17 @@ DRESULT disk_ioctl(BYTE p,BYTE cmd,void *b){
     if(cmd==GET_SECTOR_SIZE&&p<FF_VOLUMES){
         unsigned bytes=512; // RAM and USB use their own 512-byte block interface.
 #ifdef NATIVE_PORTABLE
-        if(!p)bytes=format_target?format_target->bytes:workspace_sector_size();
+        if(!p)bytes=workspace_sector_size();
 #endif
         if(!disk_sector_ok(bytes))return RES_PARERR;
         *(WORD *)b=bytes;
         return RES_OK;
     }
-#ifdef NATIVE_PORTABLE
-    if(!p&&format_target){
-        if(cmd==CTRL_SYNC)return format_target->sync(format_target->ctx)?RES_OK:RES_ERROR;
-        if(cmd==GET_SECTOR_COUNT){*(LBA_t*)b=format_target->sectors;return RES_OK;}
-        if(cmd==GET_BLOCK_SIZE){*(DWORD*)b=1;return RES_OK;}
-        return RES_PARERR;
-    }
-#endif
     (void)b;
     if(p>=2&&p<FF_VOLUMES&&cmd==CTRL_SYNC)return slice_sync(p-2)?RES_OK:RES_ERROR;
     return p<=1&&cmd==CTRL_SYNC?RES_OK:RES_PARERR; // synchronous FUA writes
 }
 static DRESULT disk_io(BYTE p,int write,BYTE *b,LBA_t s,UINT n){
-#ifdef NATIVE_PORTABLE
-    if(!p&&format_target){
-        InstallSink *t=format_target;
-        if(!n||s>=t->sectors||n>t->sectors-s)return RES_PARERR;
-        return t->transfer(t->ctx,write,s,n,b)?RES_OK:RES_ERROR;
-    }
-#endif
     if(p<2)return (p?esp_blocks(write,s,n,b):lab_blocks(write,s,n,b))?RES_OK:RES_ERROR;
     if(write&&(p>=FF_VOLUMES||!usb_writable(p-2)||media[p-2].nt))return RES_WRPRT;
     return slice_io(p-2,write,s,n,b)?RES_OK:RES_ERROR;
@@ -106,7 +89,6 @@ static int code(FRESULT r){
     }
 }
 #ifdef NATIVE_PORTABLE
-#include "install_fat.h"
 extern int portable_live(void);
 extern unsigned portable_seed(const uint8_t **);
 #endif
@@ -123,7 +105,13 @@ int ws_mount(void){
         if(f_mkdir("/workspace")!=FR_OK)return 0;
         const uint8_t *catalogue;
         unsigned n=portable_seed(&catalogue);
-        if(n&&!install_file(&(InstallFile){"/workspace/native.cat",catalogue,n},0,NULL))return 0;
+        if(n){
+            FIL seed;
+            UINT written=0;
+            if(f_open(&seed,"/workspace/native.cat",FA_CREATE_NEW|FA_WRITE)!=FR_OK)return 0;
+            FRESULT result=f_write(&seed,catalogue,n,&written);
+            if(f_close(&seed)!=FR_OK||result!=FR_OK||written!=n)return 0;
+        }
     }
     ready=f_stat("/workspace",&f)==FR_OK&&(f.fattrib&AM_DIR);
 #else
