@@ -82,7 +82,7 @@ static unsigned task_state_bytes(int id){
     }
 }
 static void task_duration(char *s,uint64_t ticks_spent){
-#ifdef NATIVE_OUTPUT
+#if defined(NATIVE_OUTPUT) || defined(NATIVE_MULTIBOOT)
     uint64_t rate=hz;
 #else
     uint64_t rate=1000;

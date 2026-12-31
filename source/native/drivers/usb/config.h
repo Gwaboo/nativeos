@@ -81,6 +81,9 @@ static int usb_config(UsbConfig *cfg,const uint8_t *a,unsigned n,unsigned speed,
             cfg->hid[cfg->count++]=f;
         }
     }
+#ifdef NATIVE_USB_INPUT_ONLY
+    if(cfg->count){cfg->function.cls=USB_HID;return 1;}
+#endif
     AudioFormat *f=cfg->audio;
     if(ac&&(f[0].alt||f[1].alt)&&!(f[0].alt&&f[1].alt&&f[0].iface==f[1].iface)){
         cfg->function.cls=USB_AUDIO;return 1;

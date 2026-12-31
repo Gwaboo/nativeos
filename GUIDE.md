@@ -6,6 +6,9 @@
 
 Use x86-64 Linux or WSL. Run the commands below from the repository root. The first build downloads locked Rust dependencies. Set `EFI_PREFIX` if GNU-EFI is installed outside `/usr`.
 
+For BIOS, IA32 UEFI or an i686 CPU, see the [universal Live and Install build](source/native/boot/multiboot/README.md).
+The regular release and installed system still target x64 UEFI.
+
 ### Build the portable ISO
 
 Install GNU-EFI, GCC, make, binutils, file, Rust, Cargo, Python 3.10+, Python cryptography and CA certificates. TinyCC needs Clang with a RISC-V target, LLD and llvm-objcopy. The host tests use AddressSanitizer and UBSan. The VM tests use QEMU and OVMF.

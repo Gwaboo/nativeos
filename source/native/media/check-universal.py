@@ -1,0 +1,225 @@
+"""Boot read-only optical and USB media with disposable OVMF variable stores."""
+import concurrent.futures
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from PIL import Image, ImageChops
+
+ISO = Path(sys.argv[1]).resolve()
+CASES = [f"{fw}-{bits}-{medium}" for fw, bits in (
+    ("bios", 32), ("bios", 64), ("efi32", 32), ("efi32", 64), ("efi64", 64)
+) for medium in ("cd", "usb")] + ["bios-32-p3", "efi64-64-ps2", "efi32-32-ps2"] + [
+    f"bios-{n}-{kind}" for n in (32, 64) for kind in ("ps2", "keyboard", "mouse", "hotplug")
+]
+
+
+INSTALL = ["bios-32-sata", "bios-32-nvme", "efi32-32-sata", "efi32-64-nvme", "bios-64-sata"]
+
+
+def boot(name, disk=None, stage="live"):
+    firmware, bits, medium = name.split("-")
+    old = medium == "p3"
+    cpu = "pentium3" if old else "qemu" + bits
+    out = ISO.parent / "test" / name
+    out.mkdir(parents=True, exist_ok=True)
+    log = out / (stage + ".txt" if disk else "boot.txt")
+    log.write_text("")
+    vga = "xres=1024,yres=768" if old else "xres=1920,yres=1080,vgamem_mb=32"
+    # Remove the emulated legacy controller entirely for USB-only tests.
+    machine = "q35,i8042=off" if medium in ("cd", "usb") else "q35"
+    cmd = ["qemu-system-x86_64", "-machine", machine, "-accel", "tcg", "-cpu", cpu,
+           "-smp", "1" if old else "2", "-m", "512M", "-no-reboot", "-display", "none",
+           "-nic", "none", "-debugcon", f"file:{log}", "-qmp", "stdio",
+           "-vga", "none", "-device", "VGA,edid=on," + vga]
+    if not disk and medium not in ("ps2", "p3"):
+        cmd += ["-device", "qemu-xhci,id=hid"]
+        if medium not in ("mouse", "hotplug"):
+            cmd += ["-device", "usb-kbd,bus=hid.0"]
+        if medium not in ("keyboard", "hotplug"):
+            cmd += ["-device", "usb-mouse,bus=hid.0"]
+    if firmware != "bios":
+        prefix = "OVMF32" if firmware == "efi32" else "OVMF"
+        base = os.getenv(prefix, "/usr/share/OVMF/" + prefix)
+        var = out / "vars.fd"
+        if stage in ("live", "install"):
+            shutil.copyfile(base + "_VARS_4M.fd", var)
+        cmd += ["-drive", "if=pflash,format=raw,unit=0,readonly=on,file=" + base + "_CODE_4M.fd",
+                "-drive", f"if=pflash,format=raw,unit=1,file={var}"]
+    if disk:
+        serial = disk.parent / "serial"
+        device = "nvme,serial=sample" if medium == "nvme" else "ide-hd,bus=ide.0"
+        cmd += ["-drive", f"if=none,id=t,format=raw,file={disk}",
+                "-device", device + ",drive=t,bootindex=2", "-serial", f"file:{serial}"]
+        if stage == "install":
+            cmd += ["-drive", f"if=none,id=i,media=cdrom,format=raw,readonly=on,file={ISO}",
+                    "-device", "ide-cd,bus=ide.1,drive=i,bootindex=1"]
+    elif medium == "usb":
+        cmd += ["-device", "qemu-xhci,id=x", "-drive", f"if=none,format=raw,readonly=on,file={ISO},id=iso",
+                "-device", "usb-storage,bus=x.0,drive=iso,bootindex=1"]
+    else:
+        cmd += ["-cdrom", str(ISO), "-boot", "d"]
+
+    with (out / "stderr").open("w") as err, subprocess.Popen(
+            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True) as vm:
+        def call(op, **args):
+            vm.stdin.write(json.dumps(dict(execute=op, arguments=args)) + "\n")
+            vm.stdin.flush()
+            for line in vm.stdout:
+                reply = json.loads(line)
+                if "error" in reply:
+                    raise RuntimeError(reply)
+                if "return" in reply:
+                    return reply["return"]
+            raise RuntimeError("VM stopped")
+
+        def frame(index, action=None):
+            if action:
+                call("human-monitor-command", **{"command-line": action})
+            time.sleep(.8)
+            path = out / f"{index}.png"
+            call("screendump", filename=str(path), format="png")
+            with Image.open(path) as im:
+                return im.convert("RGB")
+
+        def changed(a, b, area=None):
+            d = ImageChops.difference(a, b)
+            if area:
+                d = d.crop(area)
+            return d.width * d.height - d.convert("L").histogram()[0]
+
+        def keys(*sequence):
+            for key in sequence:
+                call("human-monitor-command", **{"command-line": f"sendkey {key} 60"})
+                time.sleep(.2)
+
+        def expect(prompt):
+            for _ in range(450):
+                output = serial.read_text(errors="replace")
+                if prompt in output:
+                    return
+                if vm.poll() is not None or "Stopped." in output or "No eligible" in output:
+                    break
+                time.sleep(.2)
+            frame("failure")
+            raise RuntimeError(prompt + " missing " + output[-500:])
+
+        try:
+            call("qmp_capabilities")
+            if stage == "install":
+                if firmware != "bios":
+                    expect("starting Boot")
+                time.sleep(2)
+                keys("down", "ret")
+                for prompt, answer in (("Attached drives", "1"), ("Choose space", "1"), ("Size in MiB", "ret")):
+                    expect(prompt)
+                    keys(answer)
+                expect("Type INSTALL")
+                if len(frame("review").getcolors(8) or []) in (1, 2):
+                    raise RuntimeError("Blank installation screen")
+                keys(*"install")
+                expect("BIOS installation complete" if firmware == "bios" else "Install verified")
+                frame("installed")
+                return
+            for _ in range(450):
+                output = log.read_text(errors="replace")
+                if "Desktop ready" in output or vm.poll() is not None:
+                    break
+                time.sleep(.1)
+            arch = "i686" if bits == "32" else "x86-64"
+            if "Desktop ready" not in output or f"NativeOS {arch}" not in output:
+                raise RuntimeError("boot failed " + output)
+            time.sleep(2)
+            if disk:
+                keys("f7")
+                time.sleep(.7)
+                if stage == "save":
+                    keys(*"native", "ctrl-s", "ret")
+                else:
+                    # Home contains the catalogue, optional x64 app directory, then Desktop and Documents.
+                    keys("ctrl-o", "home", *(["down"] * (2 if bits == "32" else 3)),
+                         "ret", "home", "ret", "end", "x", "ctrl-s")
+                time.sleep(1)
+                frame(stage)
+                return
+            if medium == "hotplug":
+                for device in ("kbd", "mouse"):
+                    call("device_add", driver="usb-" + device, bus="hid.0", id=device)
+                time.sleep(2)
+            output = log.read_text(errors="replace")
+            for role in ("keyboard", "mouse"):
+                expected = medium in ("cd", "usb", "hotplug", role)
+                if expected != (f"USB {role} ready" in output):
+                    raise RuntimeError(f"unexpected USB {role} binding")
+            desktop = frame(0)
+            tasks = frame(1, "sendkey f4 70")
+            editor = frame(2, "sendkey f7 70")
+            typed = frame(3, "sendkey a 70")
+            moved = frame(4, "mouse_move 60 20")
+            # Sample the edit line and cursor separately from the tray and live metrics.
+            x = min(304, editor.width - 810 - 1)
+            if changed(desktop, tasks) < 50000 or changed(tasks, editor) < 50000:
+                raise RuntimeError("window shortcuts")
+            if changed(editor, typed, (x + 12, 212, x + 58, 258)) < 5:
+                raise RuntimeError("editor text")
+            cx, cy = moved.width // 2, moved.height // 2
+            if changed(typed, moved, (cx-180, cy-100, cx+180, cy+100)) < 15:
+                raise RuntimeError("mouse movement")
+            if disk:
+                keys("f7")
+                time.sleep(.7)
+                if stage == "save":
+                    keys(*"native", "ctrl-s", "ret")
+                else:
+                    # Home contains the catalogue, optional x64 app directory, then Desktop and Documents.
+                    keys("ctrl-o", "home", *(["down"] * (2 if bits == "32" else 3)),
+                         "ret", "home", "ret", "end", "x", "ctrl-s")
+                time.sleep(1)
+                frame(stage)
+                return
+            if medium == "hotplug":
+                for device in ("kbd", "mouse"):
+                    call("device_del", id=device)
+                time.sleep(1)
+                before = frame(5)
+                after = frame(6, "sendkey b 70")
+                pointer = frame(7, "mouse_move -50 -10")
+                if changed(before, after, (x+12, 212, x+68, 258)) < 5:
+                    raise RuntimeError("PS/2 keyboard after USB detach")
+                if changed(after, pointer, (cx-250, cy-150, cx+250, cy+150)) < 15:
+                    raise RuntimeError("PS/2 mouse after USB detach")
+            print(name, "PASS", flush=True)
+        finally:
+            if vm.poll() is None:
+                vm.kill()
+
+
+def check(name):
+    if name not in INSTALL:
+        return boot(name)
+    with tempfile.TemporaryDirectory() as tmp:
+        disk = Path(tmp)/"test.raw"
+        with disk.open("xb") as f:
+            f.truncate(100 * 1024 * 1024)
+        boot(name, disk, "install")
+        for stage, text in (("save", b"native"), ("reopen", b"nativex")):
+            boot(name, disk, stage)
+            data = subprocess.check_output(["mtype", "-i", f"{disk}@@1048576", "::workspace/Documents/Untitled.txt"])
+            if data != text:
+                raise RuntimeError(f"{stage} produced {data!r}")
+    print(name, "PASS", flush=True)
+
+
+with concurrent.futures.ThreadPoolExecutor(3) as pool:
+    runs = {case: pool.submit(check, case) for case in sys.argv[2:] or CASES + INSTALL}
+    failed = False
+    for case, run in runs.items():
+        if run.exception():
+            print(case, "FAIL", run.exception(), flush=True)
+            failed = True
+    sys.exit(failed)

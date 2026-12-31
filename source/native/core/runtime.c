@@ -1,3 +1,22 @@
+#include <stddef.h>
+#if defined(__i386__)
+void *memcpy(void *dest,const void *src,size_t n){
+    unsigned char *d=dest;const unsigned char *s=src;
+    while(n--)*d++=*s++;
+    return dest;
+}
+void *memmove(void *dest,const void *src,size_t n){
+    unsigned char *d=dest;const unsigned char *s=src;
+    if((size_t)d<=(size_t)s)return memcpy(dest,src,n);
+    while(n){--n;d[n]=s[n];}
+    return dest;
+}
+void *memset(void *dest,int ch,size_t n){
+    unsigned char *p=dest;
+    while(n--)*p++=ch;
+    return dest;
+}
+#else
 #include "memory/copy.h"
 #include "cpu/simd.h"
 // Linked library callers run on the BSP. Workers use their own local dispatch.
@@ -13,6 +32,7 @@ void *__wrap_memcpy(void *dst,const void *src,size_t n){
 void *memmove(void *dst,const void *src,size_t n){
     return copy_move(dst,src,n);
 }
+#endif
 int bcmp(const void *x,const void *y,size_t n){
     const unsigned char *a=x,*b=y;
     unsigned diff=0;

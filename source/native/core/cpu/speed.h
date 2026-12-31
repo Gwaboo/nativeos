@@ -22,26 +22,30 @@ static Simd boot_simd;
 static unsigned speed_sequence;
 static volatile UINT32 *local_apic;
 
+static int worker_page(UINT32 addr){
+    UINTN size=(UINTN)speed_end-(UINTN)speed_start;
+    if(size<=AP_ENTRY64||size>AP_CODE_LIMIT||worker_count+1>=cpu_topology.count)return 0;
+    unsigned i=worker_count;
+    UINT8 *page=(UINT8 *)(UINTN)addr;
+    zero(page,4096);cp(page,speed_start,size);
+    cp(page+JOB_CLOCK,(UINT8 *)&hz,8);
+    UINT32 table=addr+AP_GDT,entry=addr+AP_ENTRY32;
+    cp(page+AP_GDTR+2,(UINT8 *)&table,4);
+    cp(page+AP_FAR32,(UINT8 *)&entry,4);
+    page[AP_EXPECTED_ID]=cpu_topology.location[i+1].apic;
+    speed_pages[worker_count++]=(volatile UINT32 *)(UINTN)addr;
+    return 1;
+}
 static void speed_prepare(void){
     EFI_GUID guid=EFI_MP_SERVICES_PROTOCOL_GUID;
     EFI_MP_SERVICES_PROTOCOL *mp=NULL;
     if(EFI_ERROR(BS->LocateProtocol(&guid,NULL,(VOID**)&mp)))mp=NULL;
     processors_read(&cpu_topology,mp,cpu_leaf(1,0).b>>24);
-    UINTN size=(UINTN)speed_end-(UINTN)speed_start;
-    if(size<=AP_ENTRY64||size>AP_CODE_LIMIT)return;
     // A fragmented low-memory map need not prevent other APs starting.
     for(unsigned i=0;i+1<cpu_topology.count;i++){
         EFI_PHYSICAL_ADDRESS pool=0x9ffff;
         if(EFI_ERROR(BS->AllocatePages(AllocateMaxAddress,EfiLoaderCode,1,&pool))||pool<4096)return;
-        UINT32 addr=(UINT32)pool;
-        UINT8 *page=(UINT8 *)(UINTN)addr;
-        zero(page,4096);cp(page,speed_start,size);
-        cp(page+JOB_CLOCK,(UINT8 *)&hz,8);
-        UINT32 table=addr+AP_GDT,entry=addr+AP_ENTRY32;
-        cp(page+AP_GDTR+2,(UINT8 *)&table,4);
-        cp(page+AP_FAR32,(UINT8 *)&entry,4);
-        page[AP_EXPECTED_ID]=cpu_topology.location[i+1].apic;
-        speed_pages[worker_count++]=(volatile UINT32 *)(UINTN)addr;
+        if(!worker_page((UINT32)pool))return;
     }
 }
 static int speed_icr_idle(void){

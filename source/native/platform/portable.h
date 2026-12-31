@@ -12,9 +12,8 @@ typedef struct {
     uint32_t serial,ns,crc; // ns=0 for direct SATA, otherwise NVMe NSID
 } NativeProfile;
 _Static_assert(sizeof(NativeProfile)==56,"on-disk volume binding");
-enum { LIVE_SECTORS=65536 };
+#include "../filesystem/ram.h"
 static NativeProfile binding;
-static uint8_t *live_ram;
 static unsigned live_mode;
 int portable_live(void){return live_mode;}
 static unsigned seed_size;
@@ -82,21 +81,5 @@ static int portable_layout(BootDisk *d,uint32_t *serial){
     if(!p||p[16]!=2||u32le(p+32)!=d->count||!same_bytes(p+71,(const uint8_t*)"NATIVEOS   ",11))return 0;
     *serial=u32le(p+67);
     return 1;
-}
-// Construct an empty 32 MiB FAT16 volume in owner-allocated RAM only.
-// FatFs creates the workspace directory and validates the result.
-static void live_format(uint8_t *p){
-    // The caller has zeroed all pages. 1 reserved sector, two FATs of
-    // 64 sectors each, 512 root entries and four sectors per cluster.
-    p[0]=0xeb;p[1]=0x3c;p[2]=0x90;
-    for(int i=0;i<8;i++)p[3+i]="NATIVEOS"[i];
-    p[12]=2;p[13]=4;p[14]=1;p[16]=2;p[18]=2;p[21]=0xf8;p[22]=64;
-    p[24]=32;p[26]=64;p[34]=1;p[36]=0x80;p[38]=0x29;
-    for(int i=0;i<19;i++)p[43+i]="NATIVE RAM FAT16   "[i];
-    p[510]=0x55;p[511]=0xaa;
-    for(int i=1;i<=65;i+=64){
-        uint8_t *fat=p+i*512;
-        fat[0]=0xf8;fat[1]=fat[2]=fat[3]=0xff;
-    }
 }
 #endif

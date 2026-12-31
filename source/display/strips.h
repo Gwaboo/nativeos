@@ -66,7 +66,7 @@ static inline int compose_slice(Strips *work,const uint32_t *base,
                     if(n>STRIP_WIDTH)n=STRIP_WIDTH;
                     uint64_t pos=(uint64_t)y*screen.width+x;
                     uint32_t *old=work->before;
-#ifdef NATIVE_OUTPUT
+#ifdef NATIVE_BACKGROUND
                     if(base&&outputs.wall_w&&outputs.wall_h&&
                        (outputs.count>1||screen.width!=outputs.wall_w||screen.height!=outputs.wall_h))
                         output_background(base,x,y,n,work->after);

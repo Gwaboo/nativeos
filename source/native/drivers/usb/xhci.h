@@ -218,12 +218,16 @@ static void ui_locks(unsigned locks){
         for(unsigned i=0;i<hc->used;i++)if(hc->slots_used[i]&&hc->slots_used[i]->ready)xled(hc->slots_used[i]);
     }
 }
+#ifndef NATIVE_USB_INPUT_ONLY
 #include "audio.h"
+#endif
 static void xinput_event(XHost *hc,UINT64 ptr,unsigned slot,unsigned ep,unsigned result,unsigned left){
     if(!slot||slot>hc->used||(!ptr&&result!=14&&result!=15))return;
     XSlot *s=hc->slots_used[slot-1];
     if(!s||s->slot!=slot||s->retiring)return;
+#ifndef NATIVE_USB_INPUT_ONLY
     if(s->audio){ua_event(s,ptr,ep,result,left);return;}
+#endif
     if(!ptr)return;
     if(ep==1){
         if(!s->led_pending||(ptr!=s->led_pending&&!xcontrol_fault(&s->ep0,ptr,result)))return;
@@ -255,7 +259,9 @@ static void xinput_event(XHost *hc,UINT64 ptr,unsigned slot,unsigned ep,unsigned
     xinput_post(s);
 }
 #include "bind_hid.h"
+#ifndef NATIVE_USB_INPUT_ONLY
 #include "mass_storage.h"
+#endif
 static int driver_bind_usb(XSlot *,const UsbConfig *,unsigned);
 // Enumeration runs only on attachment. Keep it out of the hot event path.
 static __attribute__((cold)) void xbind(XHost *,unsigned,unsigned,unsigned,unsigned,unsigned);
@@ -325,13 +331,25 @@ static __attribute__((cold)) int xdescribe(XSlot *s){
 // readiness check. Never expose a half-configured or disconnected disk.
 static __attribute__((cold)) void xprobe(XSlot *s){
     s->probe_due=0;
-    int ok=s->cls==USB_STORAGE?xcapacity(s):xdescribe(s);
+    int ok=
+#ifndef NATIVE_USB_INPUT_ONLY
+        s->cls==USB_STORAGE?xcapacity(s):
+#endif
+        xdescribe(s);
     if(s->retiring||s->probe_due)return;
     s->storage_probe=0;
     s->ready=ok;
     usb_revision++;
+#ifdef NATIVE_MULTIBOOT
+    if(ok&&s->cls==USB_HID){
+        if(s->protocol&HID_KEYS)mb_log("USB keyboard ready\n");
+        if(s->protocol&HID_POINTER)mb_log("USB mouse ready\n");
+    }
+#endif
+#ifndef NATIVE_USB_INPUT_ONLY
     if(ok)xmount(s);
-    else if(!s->diag&&s->host->code!=1)s->diag=s->host->code;
+#endif
+    if(!ok&&!s->diag&&s->host->code!=1)s->diag=s->host->code;
 }
 static int root_allowed(const XHost *hc,unsigned port){
     return !hc->address_port||(!hc->address_hub&&hc->address_port==port);
@@ -372,11 +390,15 @@ static void xdetach(XHost *hc,unsigned index){
     int disabled=!id||(xstop_endpoint(s,&s->rx)&&xstop_endpoint(s,&s->tx)&&
                        xstop_endpoint(s,&s->ep0)&&xcmd(hc,10,id,0,NULL));
     usb_revision++;
+#ifndef NATIVE_USB_INPUT_ONLY
     if(s->audio)ua_disconnect(s);
+#endif
     if(s->mouse){panel.pointer=panel.buttons=0;desktop_mouse(panel.mx,panel.my,0,0);}
+#ifndef NATIVE_USB_INPUT_ONLY
     for(unsigned i=0;i<X_MOUNTS;i++)if(s==usb_disk[i]){
         ws_usb_remove(i);usb_disk[i]=NULL;
     }
+#endif
     s->pending=0;
     if(!disabled){
         // A timeout does not prove that the controller stopped bus mastering.
@@ -385,7 +407,9 @@ static void xdetach(XHost *hc,unsigned index){
     }
     xslot_stop(s,1);
     if(id){hc->dcbaa[id]=0;fence();}
+#ifndef NATIVE_USB_INPUT_ONLY
     if(s->audio)for(unsigned in=0;in<2;in++)pages_put((UINTN)s->audio->stream[in].pipe.dma);
+#endif
     pages_put((UINTN)s->input);
     pages_put((UINTN)s->data);pages_put((UINTN)s->ep0.p);
     pages_put((UINTN)s->rx.p);pages_put((UINTN)s->tx.p);
@@ -560,12 +584,14 @@ static void xonline_run(void){
 }
 // Flush while the controller can still complete transfers. A failed eject
 // must reach the power caller before it tears down the desktop or drivers.
+#ifndef NATIVE_USB_INPUT_ONLY
 static int usb_flush_all(void){
     extern void ws_end(void);
     ws_end();
     for(unsigned i=0;i<X_MOUNTS;i++)if(usb_disk[i]&&!usb_eject(i))return 0;
     return 1;
 }
+#endif
 static int usb_halt_probe(void *ctx){
     (void)ctx;
     int result=IO_DONE;

@@ -10,6 +10,7 @@
 #define VECTOR_WORKER 0xe6
 #define VECTOR_QUEUE 0xe7
 #define VECTOR_INTX 0xe8
+#define VECTOR_PS2 0xe9
 #define VECTOR_WIFI 0xe5
 #define VECTOR_AUDIO 0xe4
 #define VECTOR_USB 0xe3
@@ -19,7 +20,7 @@
 #ifdef __ASSEMBLER__
 # The long-mode interrupt frame leaves RSP 8 bytes off a call boundary.
 # Save the nine volatile integer registers. The leaf never uses SIMD.
-.macro pin_dispatch head, target
+.macro irq_save
     push %rax
     push %rcx
     push %rdx
@@ -30,11 +31,8 @@
     push %r10
     push %r11
     cld
-    movq \head(%rip),%rdi
-    sti
-    call \target
-    cli
-    testl %eax,%eax
+.endm
+.macro irq_restore
     pop %r11
     pop %r10
     pop %r9
@@ -44,6 +42,15 @@
     pop %rdx
     pop %rcx
     pop %rax
+.endm
+.macro pin_dispatch head, target
+    irq_save
+    movq \head(%rip),%rdi
+    sti
+    call \target
+    cli
+    testl %eax,%eax
+    irq_restore
 .endm
 // Caller saves RAX, RCX and RDX. Each core uses its own mode flag.
 .macro apic_eoi mode

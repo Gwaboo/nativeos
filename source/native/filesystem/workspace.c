@@ -35,13 +35,19 @@ DRESULT disk_ioctl(BYTE p,BYTE cmd,void *b){
         return RES_OK;
     }
     (void)b;
+#ifndef NATIVE_SINGLE_VOLUME
     if(p>=2&&p<FF_VOLUMES&&cmd==CTRL_SYNC)return slice_sync(p-2)?RES_OK:RES_ERROR;
+#endif
     return p<=1&&cmd==CTRL_SYNC?RES_OK:RES_PARERR; // synchronous FUA writes
 }
 static DRESULT disk_io(BYTE p,int write,BYTE *b,LBA_t s,UINT n){
+#ifdef NATIVE_SINGLE_VOLUME
+    return p==0&&lab_blocks(write,s,n,b)?RES_OK:RES_ERROR;
+#else
     if(p<2)return (p?esp_blocks(write,s,n,b):lab_blocks(write,s,n,b))?RES_OK:RES_ERROR;
     if(write&&(p>=FF_VOLUMES||!usb_writable(p-2)||media[p-2].nt))return RES_WRPRT;
     return slice_io(p-2,write,s,n,b)?RES_OK:RES_ERROR;
+#endif
 }
 DRESULT disk_read(BYTE p,BYTE *b,LBA_t s,UINT n){
     return disk_io(p,0,b,s,n);
@@ -55,7 +61,13 @@ WCHAR ff_uni2oem(DWORD c,WORD cp){(void)cp;return c<128?c:0;}
 DWORD ff_wtoupper(DWORD c){return c>='a'&&c<='z'?c-32:c;}
 static FATFS fs,efi_fs,usb_fs[USB_MOUNTS];
 static int readonly(unsigned p){return p>=2&&!usb_writable(p-2);}
-static int is_nt(unsigned p){return p>=2&&media[p-2].nt;}
+static int is_nt(unsigned p){
+#ifdef NATIVE_SINGLE_VOLUME
+    (void)p;return 0;
+#else
+    return p>=2&&media[p-2].nt;
+#endif
+}
 #include "ownership.h"
 _Static_assert(FF_FS_LOCK>=4,"FatFs must lock both clients' file and directory handles");
 typedef struct {
@@ -206,7 +218,9 @@ static int close_handle(Client *u,unsigned h){
     if(u->access_mode&2)changes[p]++;
     if(is_nt(p))return nt_close(p-2,0);
     int r=code(f_close(&u->file));
+#ifndef NATIVE_SINGLE_VOLUME
     if(p>=2&&(!slice_sync(p-2)||r))return 4;
+#endif
     return r;
 }
 int ws_close(unsigned h){return close_handle(&desktop,h);}

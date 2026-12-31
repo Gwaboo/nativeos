@@ -4,7 +4,7 @@
 // another port's command engine. Reuse the boot storage DMA allocation.
 #ifndef NATIVE_AHCI_STORAGE_H
 #define NATIVE_AHCI_STORAGE_H
-#include "platform/pci.h"
+#include "platform/pci_scan.h"
 #include "core/interrupts/vectors.h"
 static int device_irq_start(Device *,UINT16,unsigned,unsigned *);
 

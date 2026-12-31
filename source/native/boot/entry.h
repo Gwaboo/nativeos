@@ -21,16 +21,6 @@ static int quz_read(EFI_LOADED_IMAGE *src,UINT8 **image){
 #pragma GCC pop_options
 #endif
 #endif
-static void boot_ram(const EFI_MEMORY_DESCRIPTOR *map,UINTN bytes,UINTN stride){
-    if(stride<sizeof *map||bytes%stride)return;
-    for(UINTN off=0;off<bytes;off+=stride){
-        const EFI_MEMORY_DESCRIPTOR *m=(const void *)((const UINT8 *)map+off);
-        if(m->Type!=EfiConventionalMemory||!(m->Attribute&EFI_MEMORY_WB)||
-           (m->Attribute&EFI_MEMORY_RUNTIME)||(m->PhysicalStart&4095)||
-           m->NumberOfPages>((UINT64_MAX-m->PhysicalStart)>>12))continue;
-        cache_add_ram(m->PhysicalStart,m->NumberOfPages);
-    }
-}
 EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
     InitializeLib(image,sys);
     platform_prepare(sys);
@@ -85,14 +75,7 @@ EFI_STATUS efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *sys){
         if(s==EFI_INVALID_PARAMETER)continue;
         if(EFI_ERROR(s))break;
         __asm__ volatile("cli":::"memory");
-        cache_init();
-        boot_ram(map,bytes,ds);
-        iommu_start(map,bytes,ds);
-        pci_discover();
-        display_cache_start();
-        ram_large_start();
-        identity_root=identity_active();
-        run();
+        native_start(map,bytes,ds);
     }
     stop("ExitBootServices failed. Power cycle.");
 fail:

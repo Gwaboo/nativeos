@@ -36,6 +36,12 @@ device wifi
 device audio
 device usb
 device nv
+.globl ps_vector
+ps_vector:
+    irq_save
+    call ps_capture
+    irq_restore
+    jmp .Ldefer
 .globl intx_vector
 intx_vector:
     pin_dispatch intx_bsp, intx_dispatch

@@ -6,7 +6,7 @@ static unsigned mount_generation[FF_VOLUMES];
 typedef struct {uint64_t total,free;} SpaceSnapshot;
 static SpaceSnapshot snapshot[FF_VOLUMES];
 
-// Standalone host fixtures execute filesystem calls on one stack.
+// Single-stack callers cannot switch owners during a filesystem call.
 #if __STDC_HOSTED__ && !defined(NATIVE_TASK_TEST)
 static void host_lock(IoMutex *m){if(m){m->holder=m;m->depth++;}}
 static void host_unlock(IoMutex *m){if(!--m->depth)m->holder=NULL;}

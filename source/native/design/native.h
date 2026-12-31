@@ -42,7 +42,7 @@ typedef int32_t NativeAppStep(const NativeServices *, NativeInstance,
 extern const NativeAppInfo native_app_info;
 extern NativeAppStep native_app_step;
 
-_Static_assert(sizeof(void*)==8 && sizeof(NativeAppInfo)==24,"app info v1");
+_Static_assert((sizeof(void*)==4 || sizeof(void*)==8) && sizeof(NativeAppInfo)==24,"app info v1");
 _Static_assert(sizeof(NativeEvent)==24 && offsetof(NativeEvent,due)==16,"event v1");
-_Static_assert(sizeof(NativeServices)==40 && offsetof(NativeServices,wake_at)==32,"services v1");
+_Static_assert(sizeof(NativeServices)==24+2*sizeof(void*) && offsetof(NativeServices,wake_at)==24+sizeof(void*),"services v1");
 #endif

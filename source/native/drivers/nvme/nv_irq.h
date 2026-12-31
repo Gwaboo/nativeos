@@ -9,8 +9,12 @@ static int storage_irq_stop(void){
     nv_irq_mode=IRQ_NONE;
     return 1;
 }
+#ifdef __i386__
+enum { worker_count=0 };
+#else
 static unsigned nv_setup_attempted;
 static NvWorkerSetup nv_worker_setup[NV_PAIR_WORKERS];
+#endif
 static int nv_doorbell_fits(const Device *d,unsigned core){
     unsigned end=0x1000+(2*(core+1)+1)*nv.stride+4;
     // Only the first two MMIO pages were checked before touching the device.
@@ -36,6 +40,7 @@ static void nvme_events(void){
     if(nv_prepared==IRQ_MSI)reg_set(0x10,1);
     nv_irq_mode=nv_prepared;
 }
+#ifndef __i386__
 // The boot CPU creates pairs once, before publishing any worker requests.
 // Never free a page handed to a controller until queue deletion or reset.
 static __attribute__((cold)) int nv_setup_workers(void){
@@ -74,3 +79,4 @@ static __attribute__((cold)) int nv_setup_workers(void){
     }
     return count;
 }
+#endif

@@ -14,6 +14,15 @@ case "$#:${1:-}" in
     1:--pack-only) ;;
     *) echo "Usage: bash media/pack.sh [--pack-only]" >&2; exit 2 ;;
 esac
+extra=0
+if [[ ${NATIVE_UNIVERSAL:-0} == 1 ]]; then
+    loader=${LIMINE_DIR:?Set LIMINE_DIR to the Limine binary distribution}
+    if [[ -n ${NATIVE_SB_KEY:-}${NATIVE_SB_CERT:-} ]]; then
+        echo "Universal media does not support Secure Boot signing" >&2
+        exit 1
+    fi
+    extra=$(($(stat -c %s "$loader/BOOTIA32.EFI")+$(stat -c %s "$loader/BOOTX64.EFI")))
+fi
 test -f "$out/native.efi"
 test -s packages/seed/native.cat
 python3 -B packages/catalog.py verify packages/seed/native.cat
@@ -70,7 +79,7 @@ if [[ -n ${NATIVE_SB_KEY:-} ]]; then
     sbsign --key "$NATIVE_SB_KEY" --cert "$NATIVE_SB_CERT" --output "$tmp/signed.efi" "$tmp/Host.efi"
     mv "$tmp/signed.efi" "$tmp/Host.efi"
 fi
-volume "$img" NATIVE21 "$((payload+$(stat -c %s "$tmp/Host.efi")))"
+volume "$img" NATIVE21 "$((payload+extra+$(stat -c %s "$tmp/Host.efi")))"
 mcopy -i "$img" "$tmp/Host.efi" ::EFI/NativeOS/
 if [[ -n ${NATIVE_UPDATE_MANIFEST:-} ]]; then
     python3 -B media/update.py verify "$out/native.efi" "$NATIVE_UPDATE_MANIFEST"
@@ -86,7 +95,7 @@ mkdir "$tmp/iso/partition"
 cp media/partition/README.md "$tmp/iso/partition/"
 mkdir "$tmp/iso/licenses"
 cp "$NATIVE_DEBUG_ROOT/packages.txt" "$tmp/iso/licenses/alpine-packages.txt"
-cp media/debug/{build.sh,deps.sh,init,wifi,xorg.conf} "$tmp/iso/licenses/"
+cp media/debug/{build.sh,modules.sh,deps.sh,init,wifi,xorg.conf} "$tmp/iso/licenses/"
 cp drivers/wifi/quz/LICENCE.iwlwifi_firmware "$tmp/iso/licenses/"
 cp network/https/BearSSL-LICENSE.txt "$tmp/iso/licenses/BearSSL.txt"
 cp dev/tiny/vendor/COPYING "$tmp/iso/licenses/TinyCC.txt"
@@ -94,6 +103,10 @@ cp dev/tiny/vendor/COPYING "$tmp/iso/licenses/TinyCC.txt"
 tar --sort=name --mtime=@0 --owner=0 --group=0 -czf "$tmp/iso/TinyCC-source.tar.gz" \
     dev/examples/{window,edu,pch,sata,pci}.c dev/tiny/vendor \
     dev/tiny/{include/native.h,include/driver.h,config.h,guest.c,guest.ld,nxlink.h,runtime.h,build.sh,pack.py,unpack.h,README.md}
+if [[ ${NATIVE_UNIVERSAL:-0} == 1 ]]; then
+    source media/universal.sh
+    exit
+fi
 mv "$img" "$tmp/iso/esp.img"
 xorriso -as mkisofs -quiet -R -J -V NATIVEOS -o "$tmp/NativeOS.iso" \
   -efi-boot-part --efi-boot-image \

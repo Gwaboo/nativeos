@@ -210,6 +210,9 @@ static int xstop_endpoint(XSlot *s,XRing *r){
 }
 static int xstart(XHost *hc){
     Device *d=hc->dev;
+#ifdef NATIVE_USB_INPUT_ONLY
+    if(!d->msi&&!d->msix)return 0;
+#endif
     volatile UINT8 *p=mapped(d,0,0x500);
     if(!p||p[0]<32||(p[0]&3)||(mm32(p,0)>>24)!=1)return 0;
     hc->cap=p;hc->op=p+p[0];
@@ -274,6 +277,9 @@ static int xstart(XHost *hc){
         xwr(hc->intr,4,0); // one event can wake the idle CPU immediately
         xwr(hc->intr,0,3);
     }else if(hc->mode){hc->state=X_HALT_FAILED;return 0;}
+#ifdef NATIVE_USB_INPUT_ONLY
+    if(!hc->mode)return 0;
+#endif
     hc->state=5;xwr(hc->op,0,hc->mode?5:1);
     if(!xwait(hc->op,4,1,0)||!xcmd(hc,23,0,0,NULL))return 0;
     hc->state=6;return 1;

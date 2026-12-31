@@ -14,11 +14,19 @@ static inline uint64_t ticks_for(uint64_t rate,uint64_t amount,uint32_t units){
     if(amount<=INT64_MAX/TSC_MAX_HZ)
         return (rate*amount+units-1)/units;
     // Rare long intervals. Avoid wrapping a large request into a short one.
+#ifndef __SIZEOF_INT128__
+    // Divide first on i686. Split the remainder to keep the product in 64 bits.
+    uint64_t q=amount/units,r=amount%units;
+    uint64_t tail=r*(rate/units)+(r*(rate%units)+units-1)/units;
+    return rate&&q>(INT64_MAX-tail)/rate?UINT64_MAX:q*rate+tail;
+#else
     __uint128_t n=(__uint128_t)rate*amount+units-1;
     if(n>=((__uint128_t)units<<63))return UINT64_MAX;
     return (uint64_t)(n/units);
+#endif
 }
 static inline int tick_before(uint64_t a,uint64_t b){return (int64_t)(a-b)<0;}
+#ifdef __SIZEOF_INT128__
 // APIC initial count is 32 bits. Zero disarms, so round positive waits up.
 // Split a long wait at the hardware limit and recheck the original deadline.
 static inline uint32_t apic_count(uint64_t delay,uint64_t rate,uint32_t apic){
@@ -26,4 +34,5 @@ static inline uint32_t apic_count(uint64_t delay,uint64_t rate,uint32_t apic){
     if(n>=((__uint128_t)rate<<32))return UINT32_MAX;
     return n<=UINT64_MAX?(uint64_t)n/rate:(uint32_t)(n/rate);
 }
+#endif
 #endif

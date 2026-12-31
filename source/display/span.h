@@ -3,14 +3,20 @@
 #ifndef LAB_SPAN_H
 #define LAB_SPAN_H
 #include "frame.h"
+#ifdef __SSE2__
 #include <emmintrin.h>
+#endif
 #ifdef PANEL_TEST
 static uint64_t writes;
 #define COUNT_PIXELS(n) (writes+=(n))
 #else
 #define COUNT_PIXELS(n) ((void)0)
 #endif
-static inline void display_finish(void){_mm_sfence();}
+static inline void display_finish(void){
+#ifdef __SSE2__
+    _mm_sfence();
+#endif
+}
 
 // A null previous span means the producer already knows this span is
 // dirty, as on the first frame. Compare live content here.
@@ -20,6 +26,7 @@ static inline void display_write(const Display *out,unsigned x,unsigned y,const 
     if(n>out->width-x)n=out->width-x;
     uint32_t *dst=out->pixels+(uint64_t)y*out->pitch+x;
     for(unsigned i=0;i<n;){
+#ifdef __SSE2__
         if(n-i>=16&&!((uintptr_t)(dst+i)&63)){
             const __m128i *s=(const __m128i *)(src+i);
             __m128i a=_mm_loadu_si128(s),b=_mm_loadu_si128(s+1);
@@ -44,7 +51,9 @@ static inline void display_write(const Display *out,unsigned x,unsigned y,const 
                 COUNT_PIXELS(1);
             }
             i+=16;
-        }else{
+        }else
+#endif
+        {
             if(!old||old[i]!=src[i]){
                 ((volatile uint32_t *)dst)[i]=src[i];
                 COUNT_PIXELS(1);

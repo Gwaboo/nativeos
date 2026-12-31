@@ -8,8 +8,14 @@
 // OWN/cycle field or doorbell and the access width. Order stores before
 // making work visible, including WC scanout frames. Neither barrier
 // flushes posted MMIO writes or replaces cache maintenance.
+#if defined(__i386__) && !defined(__SSE2__)
+// A locked operation orders DMA on pre-SSE2 systems.
+static inline void dma_release(void){__asm__ volatile("lock; addl $0, (%%esp)":::"memory","cc");}
+static inline void dma_acquire(void){dma_release();}
+#else
 static inline void dma_release(void){__asm__ volatile("sfence":::"memory");}
 static inline void dma_acquire(void){__asm__ volatile("lfence":::"memory");}
+#endif
 static inline void dma_publish32(volatile uint32_t *reg,uint32_t value){
     dma_release();
     *reg=value;

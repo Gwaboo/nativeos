@@ -42,6 +42,7 @@ static __attribute__((cold)) void driver_mount(void){
 // controller independently, even when no Ethernet device is present.
 static void drivers_online(void){
     ether_bind();
+    ps_online();
     usb_online();
     if(!task_start_pages(&desktop_job,&desktop_job,driver_mount,32))driver_mount();
 }

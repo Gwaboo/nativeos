@@ -82,6 +82,7 @@ static struct {
     QueuePages *extra;
 } nv_admin;
 
+#ifndef __i386__
 #include "boot/disk/path.h"
 // Match the PCI controller immediately preceding the boot namespace. Do not
 // probe unrelated controllers or guess an NSID when the path is ambiguous.
@@ -142,13 +143,14 @@ static void storage_prepare(EFI_LOADED_IMAGE *image){
     zero((UINT8 *)nv.dma,sizeof(StoragePages));
     nv.stage=5;
 }
+#endif
 static UINT32 reg_get(unsigned offset){
     return *(volatile UINT32 *)(UINTN)(nv.mmio+offset);
 }
 static void reg_set(unsigned offset,UINT32 value){
     *(volatile UINT32 *)(UINTN)(nv.mmio+offset)=value;
 }
-static void queue_addr(unsigned at,UINTN value){
+static void queue_addr(unsigned at,UINT64 value){
     reg_set(at,(UINT32)value);reg_set(at+4,(UINT32)(value>>32));
 }
 static int nv_ready(void *ctx){
@@ -252,7 +254,7 @@ static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,
         if(src)cp((UINT8 *)buf,src,n*nv.vol.disk.bytes);
     }else{
         sq[0]|=(UINT32)(++c->cid)<<16;
-        sq[6]=(UINT32)buf;sq[7]=buf>>32;
+        sq[6]=(UINT32)buf;sq[7]=(UINT64)buf>>32;
         c->tail=(c->tail+1)%QDEPTH;
     }
     UINT64 now=ticks();
@@ -498,13 +500,7 @@ static int nv_blocks(enum Operation op,uint32_t rel,unsigned count,uint8_t *buf)
 int lab_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
     if(!lab_enabled||!buf||!lab_range(rel,count))return 0;
 #ifdef NATIVE_PORTABLE
-    if(live_mode){
-        if(!live_ram)return 0;
-        UINT8 *memory=live_ram+(UINTN)rel*512;
-        if(wr)cp(memory,buf,count*512);
-        else cp(buf,memory,count*512);
-        return 1;
-    }
+    if(live_mode)return live_blocks(wr,rel,count,buf);
     if(ahci.selected)return ahci_blocks(wr,rel,count,buf);
 #endif
     return nv_blocks(wr?LAB_WRITE:LAB_READ,rel,count,buf);

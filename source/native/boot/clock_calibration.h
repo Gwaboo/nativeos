@@ -42,6 +42,15 @@ static BootSample boot_sample(const BootClock *c){
     UINT64 width=ordered_time()-first;
     return (BootSample){count,first+width/2,width};
 }
+// A VM exit can dominate a single PM read. Keep the shortest bracket.
+static BootSample boot_reference(const BootClock *c){
+    BootSample best=boot_sample(c);
+    if(c->port)for(unsigned i=1;i<8;i++){
+        BootSample s=boot_sample(c);
+        if(s.width<best.width)best=s;
+    }
+    return best;
+}
 static UINT64 boot_rate(BootCounter ref,BootSample a,BootSample b){
     if(a.count>ref.last||b.count>ref.last)return 0;
     UINT64 n=b.count-a.count;
@@ -79,11 +88,11 @@ static void boot_clock_begin(BootClock *c){
         BS->CloseEvent(guard);return;
     }
     c->guard=guard;
-    c->start=boot_sample(c);
+    c->start=boot_reference(c);
 }
 static void boot_clock_mark(BootClock *c,int final){
     if(!c->guard)return;
-    BootSample end=boot_sample(c);
+    BootSample end=boot_reference(c);
     int valid=BS->CheckEvent(c->guard)==EFI_NOT_READY;
     UINT64 rate=valid?boot_rate(c->ref,c->start,end):0;
     if(rate)hz=rate;
@@ -92,7 +101,7 @@ static void boot_clock_mark(BootClock *c,int final){
     if(!final){
         if(valid)return;
         if(!EFI_ERROR(BS->SetTimer(c->guard,TimerRelative,20000000))){
-            c->start=boot_sample(c);return;
+            c->start=boot_reference(c);return;
         }
     }
     BS->CloseEvent(c->guard);

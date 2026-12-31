@@ -20,6 +20,9 @@ static int native_x64_run(const unsigned char *,unsigned,unsigned,int *);
 static const char *nx_reason;
 static char nx_output[NX_OUTPUT_SIZE];
 #include "ui/panel.h"
+#ifdef NATIVE_MULTIBOOT
+#include "boot/multiboot/info.h"
+#endif
 
 static void stop(const char *why) __attribute__((noreturn));
 static void stop(const char *why){
@@ -107,6 +110,7 @@ void native_release(void *p){pages_put((UINTN)p);}
 #include "services/board.h"
 static int module_shutdown(void);
 static const char *drivers_stop(void);
+#include "drivers/input/route.h"
 #include "core/dispatch.h"
 #include "apps/x64/runtime.h"
 static void boot_desktop(void);
@@ -130,6 +134,11 @@ static __attribute__((cold)) void boot_desktop(void){
     places_start();
     ui_begin();
     bench_turn=benchmark_turn;
+#ifdef NATIVE_MULTIBOOT
+    mb_log("Desktop ready\n");
+    if(clock_ready)mb_log("APIC ready\n");
+    if(worker_count&&workers_complete())mb_log("Workers online\n");
+#endif
     boot_loading=0;
 }
 static void run(void) __attribute__((noreturn));
@@ -165,4 +174,9 @@ static void run(void){
         engine_wait(deadline,nic_key&&!net.starting);
     }
 }
+#include "boot/start.h"
+#ifdef NATIVE_MULTIBOOT
+#include "boot/multiboot/live64.h"
+#else
 #include "boot/entry.h"
+#endif

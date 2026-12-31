@@ -6,9 +6,12 @@ cd "$(dirname "$0")"
 profile=()
 case "$#:${1:-}" in
   0:) exec bash media/pack.sh ;;
+  1:--universal)
+    export NATIVE_UNIVERSAL=1 BUILD_DIR="${BUILD_DIR:-build/universal}"
+    exec bash media/pack.sh ;;
   1:--efi-only) D=${BUILD_DIR:-build/portable}; profile=(-DNATIVE_PORTABLE=1) ;;
   1:--dell-debug) D=${BUILD_DIR:-build/dell-debug} ;;
-  *) echo "Usage: bash build.sh [--efi-only | --dell-debug]" >&2; exit 2 ;;
+  *) echo "Usage: bash build.sh [--universal | --efi-only | --dell-debug]" >&2; exit 2 ;;
 esac
 P=${EFI_PREFIX:-/usr}
 I="$P/include/efi"
@@ -42,14 +45,17 @@ for unit in core/cpu/speed core/interrupts/irq boot/stack; do
   gcc -c "$unit.S" -o "$D/${unit##*/}.o"
 done
 name=native
-gcc "${native_flags[@]}" "${profile[@]}" -I. -I"$D" -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -fshort-wchar \
-  -fno-stack-check -maccumulate-outgoing-args -fdata-sections -g -c "$name.c" -o "$D/$name.o"
+platform=("${profile[@]}" -I. -I"$D" -I"$I" -I"$I/x86_64" -DGNU_EFI_USE_MS_ABI -fshort-wchar
+          -fno-stack-check -maccumulate-outgoing-args -fdata-sections)
+gcc "${native_flags[@]}" "${platform[@]}" -g -c "$name.c" -o "$D/$name.o"
 # The ELF is a link intermediate. Nothing imports from the EFI image.
 # Keep local names in the debug file and drop the unused export table.
 echo '{ local: *; };' > "$D/private.map"
+libs=("$D/quz.o" "$D/runtime.o" "$D/stack.o" "$D/speed.o" "$D/worker.o" "$D/simd.o" "$D/irq.o" "$D/ff.o" "$D/workspace.o" "$D/nt.o" "$CARGO_TARGET_DIR/release/liblabconsole.a" "$D/https.o" "$D/libbearssl.a" -L"$L" -lefi -lgnuefi)
 ld --version-script="$D/private.map" -nostdlib -znocombreloc -T "$L/elf_x86_64_efi.lds" -shared -Bsymbolic \
-  --gc-sections --no-undefined --wrap=memcpy "$L/crt0-efi-x86_64.o" "$D/$name.o" "$D/quz.o" "$D/runtime.o" "$D/stack.o" "$D/speed.o" "$D/worker.o" "$D/simd.o" "$D/irq.o" "$D/ff.o" "$D/workspace.o" "$D/nt.o" "$CARGO_TARGET_DIR/release/liblabconsole.a" "$D/https.o" "$D/libbearssl.a" -L"$L" -lefi -lgnuefi -o "$D/$name.so"
+  --gc-sections --no-undefined --wrap=memcpy "$L/crt0-efi-x86_64.o" "$D/$name.o" "${libs[@]}" -o "$D/$name.so"
 # Keep the full symbols in native.so for debugging, outside the boot image.
 objcopy --strip-all -j .text -j .sdata -j .data -j .dynamic -j .dynsym -j .rel -j .rela -j .reloc \
   -j .rodata -j .dynstr --output-target=efi-app-x86_64 "$D/$name.so" "$D/$name.efi"
 file "$D/$name.efi"
+if [[ ${NATIVE_UNIVERSAL:-0} == 1 ]]; then source boot/multiboot/build.sh; fi

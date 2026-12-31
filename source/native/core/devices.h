@@ -88,6 +88,7 @@ static inline int device_streams(unsigned was_awake){
     audio_service();
     if(!was_awake&&timers.woke)return 1;
     usb_service();
+    if(ps_head!=ps_tail)ps_service();
     return !was_awake&&timers.woke;
 }
 static UINT64 device_delay(UINT64 now,UINT64 delay,int reserve){
