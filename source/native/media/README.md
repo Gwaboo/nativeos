@@ -4,13 +4,13 @@ Boot the ISO from USB or optical media in x86-64 UEFI mode.
 
 | Key | Action | Result |
 | --- | --- | --- |
-| Enter or L | Run Live | Exit UEFI boot services and run NativeOS directly in RAM. |
-| D | Debug | Boot a temporary Linux host and open NativeOS in a VM. |
-| I | Install | Open drive, prepared partition, update and rollback choices. |
-| Esc or X | Exit | Return to firmware. |
+| Enter or l | Run Live | Exit UEFI boot services and run NativeOS directly in RAM. |
+| d | Debug | Boot a temporary Linux host and open NativeOS in a VM. |
+| i | Install | Open drive, prepared partition, update and rollback choices. |
+| Esc or x | Exit | Return to firmware. |
 
 Run Live starts automatically after eight seconds. Arrow keys stop the countdown.
-Press U at the first menu to refresh the catalogue through UEFI before going live.
+Press u at the first menu to refresh the catalogue through UEFI before going live.
 
 ## Debug
 
@@ -46,11 +46,11 @@ can cause data loss. Keep your [BitLocker recovery key](https://learn.microsoft.
 available before changing how Windows starts. Firmware or boot changes
 can trigger recovery.
 
-1. Press **I**, then **D**, and choose the drive by number. Check the capacity, PCI
+1. Press **i**, then **d**, and choose the drive by number. Check the capacity, PCI
    address and NVMe namespace or SATA port. Match the model and serial
    number when shown. The installer lists fixed NVMe
    and direct SATA AHCI drives with 512-byte logical sectors. It excludes
-   the drive you booted from and removable media. Press **R** to refresh.
+   the drive you booted from and removable media. Press **r** to refresh.
 2. Review the partition list and choose where to install. Use unallocated
    space when available. On a blank drive the installer checks every sector
    for zeros before creating a [GPT](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html).
@@ -83,11 +83,11 @@ or follow the [offline helper instructions](partition/README.md) on
 this ISO to shorten a supported, unmounted, unencrypted partition.
 For encrypted volumes use the owning operating system's supported tools.
 Leave the space unallocated. Complete any Windows filesystem checks,
-shut down fully, then boot this ISO and press **I**, then **D**, to review the gap.
+shut down fully, then boot this ISO and press **i**, then **d**, to review the gap.
 
 ### If you already prepared an empty partition
 
-Press **I**, then **I**, for an existing dedicated, empty FAT32 EFI System Partition
+Press **i**, then **i**, for an existing dedicated, empty FAT32 EFI System Partition
 labelled `NATIVEOS` with two FATs and at least 64 MiB. Check the drive,
 partition number and GUID, then type **INSTALL**. This path copies files
 without repartitioning or formatting. Never relabel the Windows EFI
@@ -95,11 +95,11 @@ partition. Inspect any incomplete copy before retrying.
 
 ## Start the installed system
 
-After verification, press **B** and type **BOOT** to register NativeOS
+After verification, press **b** and type **BOOT** to register NativeOS
 in the [UEFI boot manager](https://uefi.org/specs/UEFI/2.10/03_Boot_Manager.html),
 or press Esc to skip. A new entry goes **last**. Existing entries keep
 their order. Remove the media and restart. After partition changes,
-press **R** at the restart prompt to refresh firmware's view of the disk.
+press **r** at the restart prompt to refresh firmware's view of the disk.
 Choose NativeOS from the firmware boot menu. If necessary, select
 `\EFI\BOOT\BOOTX64.EFI` on the new partition. To start NativeOS by
 default, make it first in firmware setup.

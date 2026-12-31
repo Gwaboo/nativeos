@@ -155,7 +155,7 @@ static int setup_install(EFI_LOADED_IMAGE *src){
         setup_note(L"   No eligible target. No changes made.\r\n\r\n"
               L"   Prepared volumes need an empty FAT32 ESP labelled NATIVEOS.\r\n");
     }else setup_note(L"\r\n   Select an empty partition by number.\r\n");
-    setup_note(L"   [D] Partition a drive    [Esc] Cancel\r\n");
+    setup_note(L"   [d] Partition a drive    [esc] Cancel\r\n");
     CHAR16 key=setup_key(0);
     if(key=='D')return drive_install(src);
     if(key<'1'||key>'0'+found)return 0;
@@ -208,8 +208,8 @@ static EFI_STATUS setup_menu(EFI_LOADED_IMAGE *src,EFI_HANDLE win){
         if(key=='A'||key=='R')setup_system(src,key=='R');
         if((key=='D'&&drive_install(src))||(key=='I'&&setup_install(src))){
             setup_note(L"\r\n   Remove the installation media before restarting.\r\n\r\n"
-                       L"   [R] Restart\r\n"
-                       L"   [Esc] Return to firmware\r\n");
+                       L"   [r] Restart\r\n"
+                       L"   [esc] Return to firmware\r\n");
             do{key=setup_key(0);}while(key!='R'&&key!=27);
             if(key=='R')RT->ResetSystem(EfiResetCold,EFI_SUCCESS,0,NULL);
             return EFI_ABORTED;

@@ -1,8 +1,8 @@
 # NativeOS
 
-A lightweight desktop that boots through UEFI and runs directly on x86-64 PC hardware. Once the firmware hands over control, NativeOS runs its own drivers, event loop and window system without a host kernel.
+A lightweight desktop that boots through UEFI and runs directly on x86-64 PC hardware. In Live and installed modes, NativeOS runs its own drivers, event loop and window system without a host kernel.
 
-[Desktop tour](https://terrafirma2026.github.io/nativeos/) · [Source map](source/native/README.md) · [Roadmap](source/native/design/README.md)
+[Desktop tour](https://terrafirma2026.github.io/nativeos/) · [Boot modes](#boot-the-nativeos-iso) · [Source map](source/native/README.md) · [Roadmap](source/native/design/README.md)
 
 [![NativeOS desktop showing storage and CPU activity](docs/assets/together.webp)](https://terrafirma2026.github.io/nativeos/#desktop)
 
@@ -16,9 +16,22 @@ The [event engine](source/native/core/ENGINE.md) runs the desktop and device eve
 
 NativeOS discovers devices at boot. The desktop works offline. Current [drivers](source/native/drivers) include xHCI for USB, Realtek RTL8168H Ethernet and portable storage on NVMe and SATA AHCI. The Dell OptiPlex 3050 is the reference PC for hardware measurements.
 
-## Try the 21.7 preview
+## Boot the NativeOS ISO
 
-The [preview ISO](source/native/media/README.md) is unsigned and requires [Secure Boot off](GUIDE.md#secure-boot). Try it in a UEFI virtual machine to keep your PC’s firmware settings unchanged. Press Enter or wait eight seconds for **Run Live**. The desktop works offline in a 32 MiB RAM workspace. Live changes disappear at shutdown. Press **D** for a [Linux-hosted Debug session](source/native/media/README.md#debug) or **I** then **D** to install to a drive. See the [illustrated installation guide](https://terrafirma2026.github.io/nativeos/install.html).
+The [preview ISO](source/native/media/README.md) is unsigned and requires [Secure Boot off](GUIDE.md#secure-boot). Try it in a UEFI virtual machine to keep your PC’s firmware settings unchanged.
+
+![NativeOS 21.19 ISO boot menu showing Run Live, Debug, Install and Exit](docs/assets/boot/installer.png)
+
+**Run Live** starts after eight seconds. Press ↑ or ↓ to stop the countdown and select a mode, then press Enter.
+
+| Key | Mode | What happens |
+| --- | --- | --- |
+| `l` | Run Live | Run directly on the hardware. The 32 MiB RAM workspace clears at shutdown. |
+| `d` | [Debug](source/native/media/README.md#debug) | Start a temporary Linux host and run the same NativeOS desktop in QEMU with virtual devices. |
+| `i` | Install | Choose a drive or prepared partition, apply an update or roll back. |
+| `x` or Esc | Exit | Return to UEFI firmware. |
+
+Press `u` to refresh the app catalogue before starting Live. To install to a drive, press `i` then `d` and follow the [illustrated installation guide](https://terrafirma2026.github.io/nativeos/install.html).
 
 ### Install alongside an existing system
 

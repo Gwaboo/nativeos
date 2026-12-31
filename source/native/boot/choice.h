@@ -96,8 +96,8 @@ static int setup_register(const NativeProfile *m){
 }
 static void setup_complete(const NativeProfile *m){
     setup_note(L"\r\n   Install verified.\r\n\r\n"
-               L"   [B] Add NativeOS last in the UEFI boot order\r\n"
-               L"   [Esc] Skip and leave boot entries unchanged\r\n");
+               L"   [b] Add NativeOS last in the UEFI boot order\r\n"
+               L"   [esc] Skip and leave boot entries unchanged\r\n");
     CHAR16 key;
     do{key=setup_key(0);}while(key!='B'&&key!=27);
     int confirmed=0;

@@ -36,7 +36,7 @@ static int choose_drive(SetupDrive *d){
         }
         if(!count)setup_note(L"   No compatible drives found. Check NVMe or direct SATA AHCI mode.\r\n");
         setup_note(L"\r\n   The source disk, removable media and non-512-byte drives are excluded.\r\n"
-              L"   Select by number. [R] Refresh  [Esc] Cancel");
+              L"   Select by number. [r] Refresh  [esc] Cancel");
         index=drive_pick(&page,count,NULL,0);
     }while(index==DRIVE_REDRAW);
     if(index>=0)index=drive_open(list[index],d)?0:DRIVE_CANCEL;
@@ -78,7 +78,7 @@ static int drive_space(SetupDrive *d,const DiskPlan *p){
                        drive_format(d,e),(e->last-e->first+1)/2048,e->first);
         }
         if(!parts)setup_note(L"   None\r\n");
-        if(parts>DRIVE_PAGE)setup_note(L"   [T] More partitions\r\n");
+        if(parts>DRIVE_PAGE)setup_note(L"   [t] More partitions\r\n");
         setup_note(L"\r\n");
         for(UINTN i=choices;i<p->slots&&i<choices+DRIVE_PAGE;i++){
             const DiskGap *g=&p->slot[i];
@@ -90,7 +90,7 @@ static int drive_space(SetupDrive *d,const DiskPlan *p){
         }
         if(!p->slots)setup_note(L"   No supported space. Free at least 64 MiB using GParted or the\r\n"
                            L"   offline NTFS / ext4 helper on the ISO. Existing EFI stays intact.\r\n");
-        setup_note(L"\r\n   Choose space by number. [R] Refresh drives  [Esc] Cancel");
+        setup_note(L"\r\n   Choose space by number. [r] Refresh drives  [esc] Cancel");
         INTN index=drive_pick(&choices,p->slots,&rows,parts);
         if(index!=DRIVE_REDRAW)return (int)index;
     }
@@ -102,7 +102,7 @@ static int drive_size(const DiskGap *g){
         setup_title(L"Install   /   Allocate space");
         setup_note(L"   NATIVEOS   /   FAT32 EFI + workspace\r\n"
               L"   Available range  64 - %d MiB    Suggested  %d MiB\r\n"
-              L"   [Enter] Preview   [R] Refresh drives   [Esc] Cancel\r\n\r\n"
+              L"   [enter] Preview   [r] Refresh drives   [esc] Cancel\r\n\r\n"
               L"   Size in MiB (blank uses suggested) > ",max,suggested);
         unsigned size=0,digits=0;
         for(;;){

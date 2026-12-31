@@ -3,8 +3,11 @@
 enum { BOOT_FPS=50 };
 enum { MENU_INSTALLED,MENU_LIVE,MENU_INSTALL };
 typedef struct {char key;const char *title,*detail;} SetupAction;
+static char setup_shortcut(const SetupAction *action){
+    return action->key+('a'-'A');
+}
 static const SetupAction media_actions[]={
-    {'L',"Run Live","Direct hardware    /    [U] Refresh catalogue"},
+    {'L',"Run Live","Direct hardware"},
     {'D',"Debug","Linux-hosted virtual machine"},
     {'I',"Install","Install, update or roll back NativeOS"},
     {'X',"Exit","Return to firmware"}
@@ -37,7 +40,7 @@ static void setup_paint(int menu,int windows,unsigned frame,unsigned total,unsig
     int y=SETUP_FIRST+58;
     for(unsigned i=0;i<count;i++,y+=SETUP_STEP){
         const SetupAction *entry=setup_action(menu,windows,i);
-        char key[]="[ ]";key[1]=entry->key;
+        char key[]="[ ]";key[1]=setup_shortcut(entry);
         begin_layer();
         if(i==choice)setup_highlight(y);
         unsigned ink=i==choice?0xf7f9ff:0xc7d5ea;
@@ -46,7 +49,8 @@ static void setup_paint(int menu,int windows,unsigned frame,unsigned total,unsig
         label(600,y,SETUP_END,SETUP_EM,ink,entry->detail);
     }
     begin_layer();
-    setup_line(y+18,menu==MENU_INSTALL?"Up / Down    Select           Enter    Open            Esc    Back":"Up / Down    Select           Enter    Start           Esc    Firmware",0xc7d5ea);
+    setup_line(y+18,menu==MENU_INSTALL?"up / down    Select           enter    Open            esc    Back":"up / down    Select           enter    Start           esc    Firmware",0xc7d5ea);
+    if(menu==MENU_LIVE)label(850,y+18,1200,SETUP_EM,0xc7d5ea,"u    Refresh catalogue");
     if(total){
         begin_layer();
         char text[]="Starting in 0 s";
@@ -67,9 +71,11 @@ static CHAR16 setup_choice(int menu,int windows,unsigned total){
     setup->form.title[0]=0;
     for(unsigned i=0;i<count;i++){
         const SetupAction *action=setup_action(menu,windows,i);
-        Print(L"   [%c]  %a   %a\r\n",action->key,action->title,action->detail);
+        Print(L"   [%c]  %a   %a\r\n",setup_shortcut(action),action->title,action->detail);
     }
-    Print(menu==MENU_INSTALL?L"   [Esc] Back\r\n":L"   [Enter] Start selected    [Esc] Firmware\r\n\r\n");
+    if(menu==MENU_INSTALL)Print(L"   esc  Back\r\n");
+    else Print(L"   enter  Start selected    esc  Firmware%s\r\n\r\n",
+               menu==MENU_LIVE?L"    u  Refresh catalogue":L"");
     if(total)Print(menu?L"   Live starts in %d seconds. Internal disks stay untouched.\r\n":
                         L"   NativeOS starts in %d seconds.\r\n",total);
     void *mem=screen_open(640,360)?AllocatePool(canvas_bytes()):NULL;
