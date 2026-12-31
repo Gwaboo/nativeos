@@ -10,6 +10,7 @@ import uuid
 import zlib
 
 from check import Guest, MiB, run
+from partition.resize import gpt
 
 ESP = uuid.UUID("c12a7328-f81f-11d2-ba4b-00a0c93ec93b").bytes_le
 GLOBAL = uuid.UUID("8be4df61-93ca-11d2-aa0d-00e098032b8c").bytes_le
@@ -33,7 +34,7 @@ def variable(raw, key):
             return raw[data:data+size]
 
 
-def registration(vars_path, before, guid, part, first):
+def registration(vars_path, before, guid, part, first, count):
     raw = vars_path.read_bytes()
     order = variable(raw, "BootOrder")
     assert order[:-2] == before and order[-2:] not in [before[i:i+2] for i in range(0, len(before), 2)]
@@ -43,7 +44,7 @@ def registration(vars_path, before, guid, part, first):
     assert flags == 1 and option[6:6+len(name)] == name
     path = option[6+len(name):]
     assert len(path) == length
-    assert path[:42] == struct.pack("<BBHIQQ16sBB", 4, 1, 42, part, first, 64*2048, guid, 2, 2)
+    assert path[:42] == struct.pack("<BBHIQQ16sBB", 4, 1, 42, part, first, count, guid, 2, 2)
     file = "\\EFI\\BOOT\\BOOTX64.EFI\0".encode("utf-16le")
     assert path[42:] == struct.pack("<BBH", 4, 4, 4+len(file)) + file + b"\x7f\xff\x04\x00"
 
@@ -97,20 +98,20 @@ def check_fat(root, disk, first, count):
     return str(out)
 
 
-def choose(guest, refresh=False):
+def choose(guest, refresh=False, size=64):
     guest.expect("Live starts in")
     guest.key("i","d")
-    guest.expect("Fixed drives")
+    guest.expect("Attached drives")
     guest.key("1")
     guest.expect("Choose space")
     if refresh:
         guest.key("r")
-        expect_again(guest, "Fixed drives", 2)
+        expect_again(guest, "Attached drives", 2)
         guest.key("1")
         expect_again(guest, "Choose space", 2)
     guest.key("1")
     guest.expect("Size in MiB")
-    guest.key("6", "4", "ret")
+    guest.key(*str(size), "ret")
 
 
 def expect_again(guest, text, count):
@@ -140,7 +141,7 @@ def exercise(root, mode):
             guest.screen(mode+"-review")
             if mode == "cancel":
                 guest.key("esc")
-                expect_again(guest, "Fixed drives", 3)
+                expect_again(guest, "Attached drives", 3)
             else:
                 guest.key(*word)
                 guest.expect("Install verified", timeout=60)
@@ -159,7 +160,7 @@ def exercise(root, mode):
     kind, guid, first, count = part_info(disk, part)
     assert kind == ESP and any(guid) and count == 64*2048
     assert first == {"sata": 1, "nvme": 9, "resize": 97}[mode]*2048
-    registration(vars_path, before, guid, part, first)
+    registration(vars_path, before, guid, part, first, count)
     vol = f"{disk}@@{first*512}"
     binding = run("mtype", "-i", vol, "::EFI/NativeOS/Volume.bin")
     with disk.open("rb") as f:
@@ -189,7 +190,126 @@ def exercise(root, mode):
     print("PASS", mode, "install, UEFI boot order, installed writes, shutdown, GPT and FAT", flush=True)
 
 
+def wide_sector(root, sector):
+    # Use a regular file with a logical block size supplied by the virtual NVMe.
+    size = 66560 * sector // MiB
+    disk = root/"wide.img"
+    with disk.open("xb") as f:
+        f.truncate((size+2)*MiB)
+    var = root/"wide.fd"
+    with Guest(root, disk, "wide", sector=sector) as g:
+        choose(g, size=size)
+        g.expect("Type INSTALL", timeout=90)
+        g.key(*"install")
+        g.expect("Install verified", timeout=90)
+        g.key("b")
+        g.expect("Type BOOT")
+        before = variable(var.read_bytes(), "BootOrder")
+        g.key(*"boot")
+        g.expect("UEFI entry verified")
+        g.quit()
+    with disk.open("rb") as f:
+        f.seek(2*sector)
+        kind, guid, first, last = struct.unpack("<16s16sQQ", f.read(48))
+        assert kind == ESP and first == MiB//sector and last-first+1 == 66560
+        f.seek(MiB+11)
+        assert int.from_bytes(f.read(2), "little") == sector
+    registration(var, before, guid, 1, first, last-first+1)
+    assert gpt(disk, disk.stat().st_size, 1, sector)[0] == {1: (first, last-first+1)}
+    shutil.copyfile(var, root/"installed.fd")
+    with Guest(root, disk, "installed", reuse_vars=True, sector=sector) as g:
+        g.expect("NativeOS starts in")
+        g.desktop()
+        g.shutdown()
+    assert b"DESKTOP" in run("mdir", "-i", f"{disk}@@{MiB}", "::workspace").upper()
+    print("PASS", sector, "byte sectors, install, registered boot and workspace writes", flush=True)
+
+
+def maintenance(root):
+    disk = create(root, "resize")
+    saved = root/"before.img"
+    shutil.copyfile(disk, saved)
+    for mode, keys in (("cancel-delete", "d"), ("shrink", "s"), ("grow", "s"), ("delete", "d")):
+        with Guest(root, disk, mode) as g:
+            g.expect("Live starts in")
+            g.key("i")
+            g.expect("Install and maintenance")
+            if mode=="cancel-delete":
+                time.sleep(.5)
+                g.screen("maintenance")
+            g.key("p","1")
+            g.expect("Select a partition")
+            if mode=="cancel-delete":
+                time.sleep(.3)
+                g.screen("partitions")
+            g.key("1",keys)
+            if keys == "s":
+                g.expect("Size in MiB")
+                size=96 if mode=="shrink" else 144
+                g.key(*str(size),"ret")
+            word = "resize" if keys == "s" else "delete"
+            g.expect("Type "+word.upper())
+            if mode == "cancel-delete":
+                g.key("esc")
+                g.expect("Live starts in")
+            else:
+                g.key(*word)
+                g.expect("Partition changes verified", 45)
+            g.quit()
+        if mode == "cancel-delete":
+            assert filecmp.cmp(saved,disk,shallow=False)
+        elif keys == "s":
+            assert part_info(disk,1)[2:] == (2048,size*2048)
+            donor = check_fat(root,disk,2048,size*2048)
+            for name,data in FILES.items():
+                assert run("mtype","-i",donor,"::"+name)==data
+        else:
+            with disk.open("rb") as f:
+                f.seek(1024)
+                assert f.read(128)==bytes(128)
+        assert b"No problems found" in run("sgdisk","-v",str(disk))
+        print("PASS partition",mode,flush=True)
+
+
+def firmware_disk(root):
+    disk = create(root,"sata")
+    with Guest(root,disk,"portable",usb_target=True) as g:
+        choose(g)
+        g.expect("Type INSTALL",45)
+        g.expect("RAM workspace")
+        g.key(*"install")
+        g.expect("Install verified",60)
+        g.key("esc")
+        g.quit()
+    with Guest(root,disk,"repair",usb_target=True) as g:
+        g.expect("Live starts in")
+        g.key("i","e")
+        g.expect("Select an installation")
+        for attempt in range(2):
+            g.key("1")
+            g.expect("Type BOOT")
+            g.key(*"boot")
+            expect_again(g,"UEFI entry verified",attempt+1)
+            if attempt==0:
+                order=variable((root/"repair.fd").read_bytes(),"BootOrder")
+                g.key("ret","i","e")
+                expect_again(g,"Select an installation",2)
+        assert variable((root/"repair.fd").read_bytes(),"BootOrder")==order
+        g.quit()
+    with Guest(root,disk,"installed",usb_target=True) as g:
+        g.expect("NativeOS starts in")
+        g.desktop()
+        g.shutdown()
+    print("PASS USB target, UEFI registration twice without duplicates, boot and shutdown",flush=True)
+
+
 if __name__ == "__main__":
+    for test in (maintenance,firmware_disk):
+        with tempfile.TemporaryDirectory() as temp:
+            test(pathlib.Path(temp))
+    for sector in (1024,2048,4096):
+        with tempfile.TemporaryDirectory() as temp:
+            wide_sector(pathlib.Path(temp), sector)
     for scenario in ("cancel", "hidden", "nvme", "sata", "resize"):
         with tempfile.TemporaryDirectory() as temp:
             exercise(pathlib.Path(temp), scenario)

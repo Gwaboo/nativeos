@@ -48,8 +48,9 @@ static int ahci_done(void *ctx){
 // An uncertain write must never be replayed, even if a late IRQ arrives.
 static int ahci_issue(unsigned op,UINT64 lba,unsigned sectors){
     EngineChannel *lease=&nv_io.lease;
+    unsigned bytes=op==ATA_IDENTIFY?512:nv.vol.disk.bytes;
     if(!ahci.active||nv.err||channel_busy(lease)||io_busy(&ahci)||
-       sectors>sizeof(nv.dma->data)/512)return 0;
+       !bytes||sectors>sizeof(nv.dma->data)/bytes)return 0;
     if(op==ATA_READ_EXT||op==ATA_WRITE_EXT){
         if(!sectors||lba>=nv.vol.disk.blocks||sectors>nv.vol.disk.blocks-lba)return 0;
         if(op==ATA_WRITE_EXT&&(!lab_enabled||nv.stage!=20||lba<binding.first||
@@ -61,7 +62,7 @@ static int ahci_issue(unsigned op,UINT64 lba,unsigned sectors){
         nv.err=0x20001;return 0;
     }
     AhciSlot *slot=&nv.dma->sata;
-    ahci_build(slot,(UINTN)slot,(UINTN)nv.dma->data,op,lba,sectors);
+    ahci_build(slot,(UINTN)slot,(UINTN)nv.dma->data,op,lba,sectors,sectors*bytes);
     UINT32 id=channel_begin(lease,channel_deadline(ticks(),5*hz));
     if(!id)return 0;
     UINT64 before=idle_waits;
@@ -69,7 +70,7 @@ static int ahci_issue(unsigned op,UINT64 lba,unsigned sectors){
     int rc=io_probe(ahci_done,NULL,&ahci,lease->end,nv_irq_mode?ticks_ms(10):ticks_us(50));
     if(nv_irq_mode)nv_waits+=idle_waits-before;
     dma_acquire();
-    if(rc!=IO_DONE||slot->list[1]!=sectors*512){
+    if(rc!=IO_DONE||slot->list[1]!=sectors*bytes){
         ahci_set(PX_IE,0);
         channel_cancel(lease,id);
         nv.err=rc==IO_TIMEOUT?0x20002:0x20003;
@@ -87,13 +88,13 @@ static int ahci_blocks(int wr,uint32_t rel,unsigned count,uint8_t *buf){
     NvWait w={0};
     if(!nv_reserve(&w))return 0;
     UINT64 lba=binding.first+rel;
-    unsigned limit=sizeof(nv.dma->data)/512;
+    unsigned bytes=nv.vol.disk.bytes,limit=sizeof(nv.dma->data)/bytes;
     while(count){
         unsigned n=count>limit?limit:count;
-        if(wr)cp(nv.dma->data,buf,n*512);
+        if(wr)cp(nv.dma->data,buf,n*bytes);
         if(!ahci_issue(wr?ATA_WRITE_EXT:ATA_READ_EXT,lba,n))break;
-        if(!wr){cp(buf,nv.dma->data,n*512);nv_bsp_reads++;}
-        lba+=n;buf+=n*512;count-=n;
+        if(!wr){cp(buf,nv.dma->data,n*bytes);nv_bsp_reads++;}
+        lba+=n;buf+=n*bytes;count-=n;
         if(n>8){if(io_checkpoint)io_checkpoint(&ahci);}
         else io_batch(&ahci,nv_io.lease.generation);
     }
@@ -169,7 +170,7 @@ static int ahci_start(BootDisk *d){
     nv.stage=10;
     if(!ahci_issue(ATA_IDENTIFY,0,1))return 0;
     nv.stage=11;
-    d->blocks=ahci_capacity(nv.dma->data);
+    d->blocks=ahci_capacity(nv.dma->data,d->bytes);
     if(!d->blocks)return 0;
     d->read_one=ahci_sector;
     nv.stage=13;

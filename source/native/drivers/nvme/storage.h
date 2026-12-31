@@ -112,7 +112,7 @@ static void storage_prepare(EFI_LOADED_IMAGE *image){
     if(block->Media->ReadOnly||block->Media->RemovableMedia)return;
 #endif
     d->bytes=block->Media->BlockSize;
-    if(d->bytes!=512&&d->bytes!=4096)return;
+    if(!disk_sector_ok(d->bytes))return;
     nv.stage=3;
     UINTN seg,b,dev,fn;
     UINT32 pci[6];
@@ -121,7 +121,7 @@ static void storage_prepare(EFI_LOADED_IMAGE *image){
 #ifdef NATIVE_PORTABLE
     if(ahci.selected){
         UINT32 abar;
-        if((pci[2]>>8)!=0x010601||d->bytes!=512||
+        if((pci[2]>>8)!=0x010601||
            EFI_ERROR(io->Pci.Read(io,EfiPciIoWidthUint32,0x24,1,&abar))||(abar&7))return;
         nv.mmio=abar&~15u;
         if(nv.mmio&1023)return;
@@ -186,6 +186,7 @@ static inline UINT8 *nv_data(NvGroup *g){
 static int nv_queue_idle(void){
     return !nv.reserved&&!nv.first&&!channel_busy(&nv_io.lease)&&!channel_busy(&nv_peer.lease);
 }
+static inline unsigned nv_per_page(void){return 4096u>>__builtin_ctz(nv.vol.disk.bytes);}
 static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,const UINT8 *src){
     if(!storage_nvme())return 0; // includes raw NVMe diagnostic callers
     if(channel_busy(&g->lease)||(g==&nv_peer&&op!=LAB_READ))return 0;
@@ -225,7 +226,7 @@ static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,
         break;
     }
     case LAB_READ: case LAB_WRITE:
-        if(!lab_enabled||nv.stage!=20||n>(op==LAB_READ?NV_READ_SECTORS:8)||!lab_range(lba,n))return 0;
+        if(!lab_enabled||nv.stage!=20||n>(op==LAB_READ?NV_READ_PAGES:1)*nv_per_page()||!lab_range(lba,n))return 0;
 #ifdef NATIVE_PORTABLE
         lba+=binding.first;
 #else
@@ -237,7 +238,7 @@ static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,
         if(other->pending&&(UINT16)(other->cid-c->cid-1)<2*NV_READ_PAGES-1)c->cid=other->cid;
         break;
     case ESP_READ: case ESP_WRITE:
-        if(!esp_enabled||nv.stage!=20||!n||n>8||
+        if(!esp_enabled||nv.stage!=20||!n||n>nv_per_page()||
            lba>=nv.vol.disk.count||n>nv.vol.disk.count-lba)return 0;
         lba+=nv.vol.disk.first;
         break;
@@ -247,8 +248,8 @@ static UINT32 nv_begin_group(NvGroup *g,enum Operation op,UINT64 lba,unsigned n,
     default:return 0;
     }
     if(q){
-        pending=nv_payload(page->sq,&c->tail,&c->cid,nv.ns,buf,lba,n,src!=NULL);
-        if(src)cp((UINT8 *)buf,src,n*512);
+        pending=nv_payload(page->sq,&c->tail,&c->cid,nv.ns,buf,lba,n,src!=NULL,nv_per_page());
+        if(src)cp((UINT8 *)buf,src,n*nv.vol.disk.bytes);
     }else{
         sq[0]|=(UINT32)(++c->cid)<<16;
         sq[6]=(UINT32)buf;sq[7]=buf>>32;
@@ -465,7 +466,7 @@ static int nv_blocks(enum Operation op,uint32_t rel,unsigned count,uint8_t *buf)
     if(w.core)return nv_release(&w,NV_WORKER_READ(w.core,rel,count,buf));
 #endif
     int wr=op==LAB_WRITE||op==ESP_WRITE;
-    unsigned limit=w.shared?NV_READ_SECTORS:8;
+    unsigned limit=(w.shared?NV_READ_PAGES:1)*nv_per_page();
     NvGroup *g=w.mask==2?&nv_peer:&nv_io;
     while(count){
         unsigned n=count>limit?limit:count;
@@ -482,11 +483,11 @@ static int nv_blocks(enum Operation op,uint32_t rel,unsigned count,uint8_t *buf)
             break;
         }
         if(!wr){
-            cp(buf,nv_data(g),n*512);
+            cp(buf,nv_data(g),n*nv.vol.disk.bytes);
             if(op==LAB_READ)nv_bsp_reads++;
         }
-        buf+=n*512;rel+=n;count-=n;
-        if(n>8){if(io_checkpoint)io_checkpoint(&nv);}
+        buf+=n*nv.vol.disk.bytes;rel+=n;count-=n;
+        if(n>nv_per_page()){if(io_checkpoint)io_checkpoint(&nv);}
         else io_batch(&nv,w.id);
     }
     return nv_release(&w,!count);
@@ -518,6 +519,7 @@ static const uint8_t *storage_sector(uint64_t lba){
     return nv.dma->data;
 }
 #ifdef NATIVE_PORTABLE
+unsigned workspace_sector_size(void){return live_mode?512:nv.vol.disk.bytes;}
 static void portable_mount(BootDisk *d){
     uint32_t serial;
     if(!portable_layout(d,&serial)||serial!=binding.serial){nv.stage=14;return;}
@@ -585,7 +587,7 @@ static __attribute__((cold)) void storage_start(void){
     if(!execute_nv(IDENTIFY_NS,0))return;
     unsigned format=desc[26]&15;
     if(format>desc[25]||(desc[26]&0x70)||u16le(desc+128+4*format)||
-       (desc[29]&7)||desc[130+4*format]!=(d->bytes==512?9:12))return;
+       (desc[29]&7)||desc[130+4*format]!=__builtin_ctz(d->bytes))return;
     d->blocks=u64le(desc);
     if(!d->blocks||d->blocks>0xffffffffffffffffULL/d->bytes)return;
     nv.stage=12;

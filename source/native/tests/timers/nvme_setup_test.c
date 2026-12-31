@@ -96,7 +96,7 @@ static void fixture(void){
     device=(Device){.key=1,.msix=64,.id=2,.length={sizeof bar,0,sizeof table}};
     config[0]=device.id;config[1]=6;config[16]=17|(3<<16);config[17]=2;
     nv_io=nv_peer=(NvGroup){0};
-    nv.id=device.id;nv.pci=device.key;nv.mmio=(UINTN)bar;nv.stride=4;
+    nv.vol.disk.bytes=512;nv.id=device.id;nv.pci=device.key;nv.mmio=(UINTN)bar;nv.stride=4;
     nv.stage=12;nv.started=ticks();nv.ns=7;nv.dma=&pages;nv.cursor[0].phase=1;
     nv_setup_attempted=nv_irq_mode=nv_prepared=allocated=fail_at=bad_tag=commands=0;
     capacity=3;hz=1000000000;io_park=complete_admin;answer=0x30003;

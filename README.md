@@ -1,6 +1,8 @@
 # NativeOS
 
-A lightweight desktop that boots through UEFI and runs directly on x86-64 PC hardware. In Live and installed modes, NativeOS runs its own drivers, event loop and window system without a host kernel.
+NativeOS is a bare-metal desktop for x86-64 PCs. UEFI loads NativeOS, which draws the boot menu. When you start Live or boot an installed copy, NativeOS reads the firmware memory map and calls `ExitBootServices()`. From that point on, its own code manages memory, handles interrupts, drives devices and draws the desktop directly into the framebuffer. No separate operating system or kernel runs underneath it.
+
+**Debug** boots a temporary Linux host and runs the same NativeOS image in a virtual machine.
 
 [Desktop tour](https://terrafirma2026.github.io/nativeos/) · [Boot modes](#boot-the-nativeos-iso) · [Source map](source/native/README.md) · [Roadmap](source/native/design/README.md)
 
@@ -24,20 +26,39 @@ The [preview ISO](source/native/media/README.md) is unsigned and requires [Secur
 
 **Run Live** starts after eight seconds. Press ↑ or ↓ to stop the countdown and select a mode, then press Enter.
 
-| Key | Mode | What happens |
+| Key | Action | What happens |
 | --- | --- | --- |
 | `l` | Run Live | Run directly on the hardware. The 32 MiB RAM workspace clears at shutdown. |
 | `d` | [Debug](source/native/media/README.md#debug) | Start a temporary Linux host and run the same NativeOS desktop in QEMU with virtual devices. |
 | `i` | Install | Choose a drive or prepared partition, apply an update or roll back. |
 | `x` or Esc | Exit | Return to UEFI firmware. |
+| `u` | Refresh catalogue | Check for an updated app catalogue through UEFI, then start Live. Offline, use the bundled copy. |
 
-Press `u` to refresh the app catalogue before starting Live. To install to a drive, press `i` then `d` and follow the [illustrated installation guide](https://terrafirma2026.github.io/nativeos/install.html).
+To install to a drive, press `i` then `d` and follow the [illustrated installation guide](https://terrafirma2026.github.io/nativeos/install.html).
 
 ### Install alongside an existing system
 
-Choose a fixed NVMe or direct SATA AHCI drive with 512-byte logical sectors. The [installer](source/native/media/README.md#install-to-a-drive) lists the partitions on that drive and previews the exact space it would use. A blank drive or an unallocated gap on a standard GPT disk needs no preparation. NativeOS creates its own FAT32 EFI partition. Existing NTFS, Linux and EFI partitions can stay in place.
+The [installer](source/native/media/README.md#install-to-a-drive) finds attached drives and detects the logical sector size automatically. Choose a blank disk or a gap on a GPT disk. NativeOS creates its own FAT32 EFI partition and shows you exactly which sectors it will use before writing.
 
-If you need to make room, the installer can shrink a supported FAT32 data partition with a free tail. For NTFS or ext4 use the [offline helper](source/native/media/partition/README.md) from Ubuntu Live. **Back up your files and recovery keys before changing partitions.** Check the drive identity and size, then type the requested confirmation. The installer reads back the disk layout and files. Adding a UEFI boot entry needs separate approval.
+**Choose where your files live.** NVMe and direct SATA AHCI installations keep the workspace on disk. On USB and other firmware-only drives, the boot files stay on the drive and the workspace clears at shutdown.
+
+![NativeOS installation and maintenance menu](docs/assets/boot/maintenance.png)
+
+| From Install | Action |
+| --- | --- |
+| `d` | Install on a drive or alongside an existing system. |
+| `i` | Use a prepared, empty NativeOS EFI partition. |
+| `p` | Resize an eligible FAT32 data partition or delete a partition. |
+| `e` | Add a missing NativeOS entry to the UEFI boot menu. |
+| `a` | Apply a signed update. |
+| `r` | Roll back to the previous release. |
+| `b` | Return to the start menu. |
+
+**Back up your files and recovery keys before changing partitions.** The installer verifies the disk layout and files. Adding a UEFI boot entry requires separate confirmation.
+
+**Sharing a drive with Windows?** Use [Shrink Volume in Windows Disk Management](https://learn.microsoft.com/en-us/windows-server/storage/disk-management/shrink-a-basic-volume) on the NTFS volume and leave the new space unallocated. Boot the ISO, press `i` then `d`, and select that gap. Leave the Windows EFI and recovery partitions in place.
+
+The ISO includes an [offline resize helper](source/native/media/partition/README.md) for unencrypted NTFS and ext4 volumes. Run it from Ubuntu Live. For NTFS it uses [`ntfsresize`](https://manpages.ubuntu.com/manpages/stonking/man8/ntfsresize.8.html), which deliberately schedules a Windows filesystem check. Boot Windows and let that check finish before installing NativeOS.
 
 Choose NativeOS from firmware to see the two-second startup menu. It can also launch Windows when one Windows Boot Manager is detected on a supported fixed EFI partition. Existing Windows and GRUB entries retain their order.
 

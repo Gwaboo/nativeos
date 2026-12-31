@@ -52,7 +52,7 @@ builds. To refresh it, prepare a new empty directory. The standalone
 
 Press **I**, then **D**, on the ISO. Check the drive model, serial when available, capacity and partition map. **R** refreshes the list. Select an unallocated gap, a blank drive or an eligible FAT32 partition with unused space at the end. The confirmation screen shows the exact sectors. Read the [installation guide](source/native/media/README.md) before saving. NativeOS uses a separate EFI partition and can coexist with NTFS and Linux partitions on the same physical disk. The existing firmware order is preserved when you opt to append the NativeOS entry.
 
-For plain NTFS or ext4, the [Ubuntu Live helper](source/native/media/partition/README.md) on the ISO can create a gap offline. Back up important files and keep recovery keys available. For encrypted disks, use the owning operating system's disk tools. The installer supports standard 128-entry GPT and 512-byte logical sectors on NVMe or direct SATA AHCI. RAID, VMD and 4Kn are outside this preview.
+For plain NTFS or ext4, the [Ubuntu Live helper](source/native/media/partition/README.md) on the ISO can create a gap offline. Back up important files and keep recovery keys available. For encrypted disks, use the owning operating system's disk tools. The installer checks both copies of a standard 128-entry GPT and detects 512, 1024, 2048 or 4096-byte logical sectors. NVMe and direct SATA AHCI support a persistent workspace. USB and other firmware-only installations use a temporary workspace. Choose **p** in Install for partition changes or **e** to register an existing installation with UEFI.
 
 ### Secure Boot
 

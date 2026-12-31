@@ -90,7 +90,7 @@ static void test_gpt(void){
     put(fat+67,SERIAL,4);
     for(fault_at=1;fault_at<=reads;fault_at++)assert(!valid());
     layout();disk.read_one=NULL;assert(!valid());
-    layout();disk.bytes=4096;assert(!valid());
+    layout();disk.bytes=520;assert(!valid());
     layout();disk.blocks=131138;assert(!valid());
     layout();disk.part=0;assert(!valid());
     layout();disk.part=SLOT+1;assert(!valid()&&!calls);

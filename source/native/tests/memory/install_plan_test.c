@@ -5,7 +5,7 @@
 #include <string.h>
 #include "boot/disk/plan.h"
 
-enum { BASE=2048, LENGTH=393216, END=BASE+LENGTH, BLOCKS=END+33, FAT=3072, DATA=32+2*FAT };
+enum { DP_BATCH=128, DP_MIN=131072, DP_TABLE=32, BASE=2048, LENGTH=393216, END=BASE+LENGTH, BLOCKS=END+33, FAT=3072, DATA=32+2*FAT };
 static uint8_t *image;
 static DiskPlan plan,review;
 static const uint8_t did[16]={1},pid[16]={2};
@@ -43,7 +43,7 @@ static int flush_disk(void *ctx){
     assert(ctx==image);flushes++;
     return !trip(FLUSH);
 }
-static DiskIO io={NULL,BLOCKS,read_disk,write_disk,flush_disk};
+static DiskIO io={NULL,BLOCKS,read_disk,write_disk,flush_disk,512};
 static void blank_test(void){
     io.blocks=BASE+DP_MIN+33;
     assert(!disk_scan(&plan,&io)&&plan.blank&&plan.slots==1);
@@ -86,7 +86,7 @@ static void publish(void){
 }
 static void init_map(void){
     memset(&review,0,sizeof review);
-    review.blocks=BLOCKS;
+    review.blocks=BLOCKS;review.bytes=512;
     dp_init(&review,did);
 }
 static void gap_test(void){
@@ -113,7 +113,7 @@ static void gap_test(void){
     plan.first--;assert(disk_apply(&plan,&io)&&!writes);plan.first++;
     sector(END)[32]^=1;assert(disk_apply(&plan,&io)&&!writes);publish();
     assert(!disk_scan(&plan,&io)&&!disk_select(&plan,&io,1,DP_MIN,pid,NULL));
-    assert(plan.first==2*BASE+DP_MIN&&plan.count==DP_MIN&&!plan.shrink);
+    assert(plan.first==2*BASE+DP_MIN&&plan.count==DP_MIN&&!plan.resize);
     assert(!disk_apply(&plan,&io)&&writes==4&&flushes>=5);
     assert(!memcmp(sector(2),review.after.entries,128));
     assert(!memcmp(sector(2)+256,review.after.entries+256,DP_TABLE*512-256));
@@ -201,11 +201,45 @@ static void resize_test(void){
     assert(err&&strstr(err,"uncertain")&&writes==1);
 }
 
+static void edit_test(void){
+    populate();
+    DiskIO changed=io;
+    changed.bytes=520;
+    assert(disk_scan(&plan,&changed));
+    assert(!disk_scan(&plan,&io));
+    assert(!disk_edit(&plan,&io,0,LENGTH-DP_MIN));
+    changed.bytes=4096;
+    assert(disk_apply(&plan,&changed)&&!writes);
+    assert(!disk_apply(&plan,&io)&&writes==8);
+    assert(!disk_scan(&plan,&io));
+    assert(disk_edit(&plan,&io,0,LENGTH+1));
+    // Expansion must reserve GPT space before changing FAT, and a failure
+    // must restore the smaller filesystem and map, including both mirrors.
+    for(unsigned i=1;i<=8;i++){
+        assert(!disk_scan(&plan,&io)&&!disk_edit(&plan,&io,0,LENGTH));
+        writes=0;fail_at=i;fault=FLUSH;
+        assert(disk_apply(&plan,&io)&&fault==OK&&dp_verify(&plan,&io,0));
+        assert(log_lba[0]==END);
+    }
+    writes=0;
+    assert(!disk_scan(&plan,&io)&&!disk_edit(&plan,&io,0,LENGTH));
+    assert(!disk_apply(&plan,&io)&&!disk_restore(&plan,&io));
+    assert(!disk_scan(&plan,&io)&&!disk_edit(&plan,&io,0,0));
+    writes=0;
+    sector(1)[56]^=1;
+    assert(disk_apply(&plan,&io)&&!writes);
+    sector(1)[56]^=1;
+    assert(!disk_scan(&plan,&io)&&!disk_edit(&plan,&io,0,0));
+    assert(!disk_apply(&plan,&io)&&writes==4&&!disk_restore(&plan,&io));
+    assert(!memcmp(sector(BASE+DATA+1),"hello",5));
+    puts("PASS geometry changes, stale delete, FAT growth faults and restoration");
+}
+
 int main(void){
     assert(dp_crc("123456789",9)==0xcbf43926);
     io.ctx=image=calloc(BLOCKS,512);
     assert(image);
-    blank_test();gap_test();resize_test();
+    blank_test();gap_test();resize_test();edit_test();
     free(image);
     puts("PASS GPT and FAT32 plans, stale media, verified saves, 32 I/O faults and guarded recovery");
 }

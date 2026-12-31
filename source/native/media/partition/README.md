@@ -58,11 +58,11 @@ system's own supported partition tools instead.
 
 ## Scope and recovery
 
-Supported targets are fixed SATA or NVMe disks with 512-byte logical sectors,
+Supported targets are fixed SATA or NVMe disks with 512, 1024, 2048 or 4096-byte logical sectors,
 a conventional 128-entry GPT and a MiB-aligned, ordinary Linux filesystem
 or Microsoft Basic Data partition. The filesystem must already fill that
-partition. Both the released space and the remainder must be at least
-64 MiB. Allow additional free space for your files and the installation.
+partition. Keep at least 64 MiB in the original partition. Release at least
+64, 65, 130 or 260 MiB respectively for the logical sector sizes above. Allow additional free space for your files and the installation.
 The helper rejects damaged or conflicting GPTs, special attributes on the
 target, active mounts, swap or stacked devices, and unsupported filesystems.
 It cannot detect every concurrent raw writer. Keep other disk tools closed.

@@ -1,4 +1,4 @@
-// 512-byte GPT disks. All LBAs and caller-visible counts are sectors.
+// GPT disks. All LBAs and caller-visible counts are sectors.
 // The firmware wrapper binds each call to the original disk and MediaId.
 // Inspect -> select -> confirm in the UI -> apply. Neither inspection nor
 // selection issues writes. A plan is single-use after the first write.
@@ -12,6 +12,7 @@ typedef struct {
     int (*read)(void *,uint64_t,unsigned,uint8_t *);
     int (*write)(void *,uint64_t,unsigned,const uint8_t *);
     int (*flush)(void *);
+    unsigned bytes;
 } DiskIO;
 typedef struct {
     uint8_t type[16],guid[16];
@@ -25,28 +26,26 @@ typedef struct {
     unsigned shrink;           // Existing partition number, 0 for a gap.
     uint32_t proof;            // FAT metadata as seen during discovery.
 } DiskGap;
-enum { DP_ALIGN=2048, DP_MIN=131072, DP_ENTRIES=128, DP_TABLE=32, DP_BATCH=128 };
+enum { DP_ENTRIES=128, DP_SCRATCH=65536 };
 typedef struct {
-    uint8_t mbr[512],primary[512];
-    union { uint8_t entries[DP_TABLE*512]; DiskPart part[DP_ENTRIES]; };
-    uint8_t backup[512];
+    uint8_t mbr[DISK_MAX_SECTOR],primary[DISK_MAX_SECTOR];
+    union { uint8_t entries[16384]; DiskPart part[DP_ENTRIES]; };
+    uint8_t backup[DISK_MAX_SECTOR];
 } DiskMap;
-// Each GPT region is contiguous on disk. Both share the same entry array.
-_Static_assert(offsetof(DiskMap,entries)==1024&&sizeof(DiskMap)==(DP_TABLE+3)*512,"GPT regions");
 typedef struct {
-    struct { uint8_t boot[512],info[512]; } record[2];
-    uint32_t data,spc,used,highest,proof;
+    struct { uint8_t boot[DISK_MAX_SECTOR],info[DISK_MAX_SECTOR]; } record[2];
+    uint32_t data,spc,used,highest,proof,capacity;
 } DiskFat;
 typedef struct {
     uint64_t blocks,first,count,old_first,old_count,new_count;
     uint8_t guid[16];
-    unsigned blank,slots,part,shrink;
+    unsigned bytes,blank,slots,part,resize;
     DiskGap slot[2*DP_ENTRIES];
     DiskMap before,after;
-    DiskFat original,reduced;
+    DiskFat original,resized;
     uint32_t seal;
     unsigned phase;
-    _Alignas(4096) uint8_t scratch[DP_BATCH*512];
+    _Alignas(4096) uint8_t scratch[DP_SCRATCH];
 } DiskPlan;
 enum { DP_SCANNED=1, DP_SELECTED, DP_SAVED, DP_STOPPED };
 static const uint8_t dp_esp[16]={0x28,0x73,0x2a,0xc1,0x1f,0xf8,0xd2,0x11,
@@ -62,53 +61,68 @@ static inline void dp_put64(uint8_t *b,uint64_t n){
 static uint32_t dp_crc(const void *p,unsigned n){return ~crc_feed(~0u,p,n);}
 static uint32_t dp_seal(const DiskPlan *p){return dp_crc(p,offsetof(DiskPlan,seal));}
 static int dp_read(const DiskIO *io,uint64_t lba,unsigned n,uint8_t *b){
-    return n&&n<=DP_BATCH&&lba<io->blocks&&n<=io->blocks-lba&&io->read(io->ctx,lba,n,b);
+    return n&&n<=DP_SCRATCH/io->bytes&&lba<io->blocks&&n<=io->blocks-lba&&io->read(io->ctx,lba,n,b);
 }
 static int dp_same(DiskPlan *p,const DiskIO *io,uint64_t lba,unsigned n,const uint8_t *b){
-    return dp_read(io,lba,n,p->scratch)&&same_bytes(p->scratch,b,n*512);
+    return dp_read(io,lba,n,p->scratch)&&same_bytes(p->scratch,b,n*io->bytes);
 }
 // UEFI 2.10 §5.3. A hybrid MBR, orphaned entry data or disagreeing GPT
 // copies require recovery outside this installer. Never guess which wins.
-static int dp_check_headers(const DiskMap *m,uint64_t blocks){
+static int dp_check_headers(const DiskMap *m,uint64_t blocks,unsigned bytes){
     const uint8_t *a=m->mbr+446;
     if(u16le(m->mbr+510)!=0xaa55||a[0]||a[4]!=0xee||u32le(a+8)!=1||
        u32le(a+12)!=(blocks-1<UINT32_MAX?(uint32_t)(blocks-1):UINT32_MAX)||!dp_zero(a+16,48))return 0;
     uint32_t crc=dp_crc(m->entries,sizeof m->entries);
     for(unsigned copy=0;copy<2;copy++){
         const uint8_t *h=copy?m->backup:m->primary;
-        if(!dp_header_valid(h,blocks,copy)||u32le(h+20)||u32le(h+88)!=crc||
-           !dp_zero(h+92,420))return 0;
+        if(!dp_header_valid(h,blocks,bytes,copy)||u32le(h+20)||u32le(h+88)!=crc||
+           !dp_zero(h+92,bytes-92))return 0;
     }
     return same_bytes(m->primary+40,m->backup+40,32);
 }
-static inline uint64_t dp_down(uint64_t a){return a&~(uint64_t)(DP_ALIGN-1);}
-static inline uint64_t dp_up(uint64_t a){return dp_down(a+DP_ALIGN-1);}
+static inline uint64_t dp_down(uint64_t a,unsigned align){return a&~(uint64_t)(align-1);}
 static void dp_add(DiskPlan *p,uint64_t start,uint64_t end,unsigned shrink,uint32_t proof){
-    uint64_t first=dp_up(start),limit=dp_down(end);
-    if(first>=limit||limit-first<DP_MIN)return;
+    unsigned align=disk_mib(p->bytes);
+    uint64_t first=dp_down(start+align-1,align),limit=dp_down(end,align);
+    if(first>=limit||limit-first<disk_min(p->bytes))return;
     uint64_t length=limit-first;
-    if(length>UINT32_MAX)length=dp_down(UINT32_MAX);
+    if(length>UINT32_MAX)length=dp_down(UINT32_MAX,align);
     p->slot[p->slots++]=(DiskGap){first,length,shrink,proof};
 }
 #include "fat_tail.h"
 
+// Read each GPT region once. The array is always 16 KiB, while the MBR
+// and both headers each occupy one logical block.
+static int dp_map(DiskPlan *p,const DiskIO *io,DiskMap *load,const DiskMap *check){
+    unsigned bytes=p->bytes,n=dp_table(bytes);
+    uint8_t *b=p->scratch;
+    if(!dp_read(io,0,n+2,b))return 0;
+    if(load){
+        __builtin_memcpy(load->mbr,b,bytes);
+        __builtin_memcpy(load->primary,b+bytes,bytes);
+        __builtin_memcpy(load->entries,b+2*bytes,16384);
+        check=load;
+    }else if(!same_bytes(check->mbr,b,bytes)||!same_bytes(check->primary,b+bytes,bytes)||
+             !same_bytes(check->entries,b+2*bytes,16384))return 0;
+    if(!dp_read(io,p->blocks-n-1,n+1,b)||!same_bytes(check->entries,b,16384))return 0;
+    if(load)__builtin_memcpy(load->backup,b+16384,bytes);
+    return load||same_bytes(check->backup,b+16384,bytes);
+}
 static const char *disk_scan(DiskPlan *p,const DiskIO *io){
     if(!p)return "No space for a disk plan.";
     __builtin_memset(p,0,sizeof *p);
-    if(!io||!io->read||io->blocks<DP_MIN+DP_ALIGN+33||io->blocks>UINT64_MAX/512)
-        return "Unsupported disk size.";
+    if(!io||!io->read||!disk_sector_ok(io->bytes))return "Unsupported logical sector size.";
+    unsigned bytes=p->bytes=io->bytes,tail=dp_table(bytes)+1;
     uint64_t blocks=p->blocks=io->blocks;
+    if(blocks<disk_min(bytes)+disk_mib(bytes)+tail||blocks>UINT64_MAX/bytes)
+        return "Unsupported disk size.";
     DiskMap *m=&p->before;
-    if(!dp_read(io,0,DP_TABLE+2,(uint8_t *)m)||
-       !dp_read(io,blocks-33,DP_TABLE+1,p->scratch)||
-       !same_bytes(m->entries,p->scratch,sizeof m->entries))
-        return "Cannot read both matching GPT tables.";
-    __builtin_memcpy(m->backup,p->scratch+sizeof m->entries,sizeof m->backup);
+    if(!dp_map(p,io,m,NULL))return "Cannot read both matching GPT tables.";
     if(dp_zero((const uint8_t *)m,sizeof *m)){
         // Only a candidate. Check the ENTIRE medium before offering to save.
-        p->blank=1;p->part=1;dp_add(p,34,blocks-33,0,0);
+        p->blank=1;p->part=1;dp_add(p,tail+1,blocks-tail,0,0);
     }else{
-        if(!dp_check_headers(m,blocks))return "Unsupported or damaged GPT or protective MBR.";
+        if(!dp_check_headers(m,blocks,bytes))return "Unsupported or damaged GPT or protective MBR.";
         uint8_t order[DP_ENTRIES];
         unsigned used=0;
         uint64_t lo=u64le(m->primary+40),hi=u64le(m->primary+48);
@@ -144,10 +158,10 @@ static const char *disk_scan(DiskPlan *p,const DiskIO *io){
                 const DiskPart *e=m->part+order[j];
                 if(!same_bytes(e->type,dp_data,16)||e->attributes)continue;
                 uint64_t first=e->first,end=e->last+1;
-                if(end-first<2*DP_MIN||end-first>UINT32_MAX)continue;
+                if(end-first<2*disk_min(bytes)||end-first>UINT32_MAX)continue;
                 DiskFat f;
                 if(!dp_fat(p,io,first,end-first,&f))continue;
-                dp_add(p,first+dp_minimum(&f),end,order[j]+1,dp_crc(&f,sizeof f));
+                dp_add(p,first+dp_minimum(&f,bytes),end,order[j]+1,dp_crc(&f,sizeof f));
             }
         }
     }

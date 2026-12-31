@@ -46,19 +46,20 @@
 <section class="page"><div>
 <p class="eyebrow">02 &nbsp; / &nbsp; Storage</p><h2>Choose a drive.</h2>
 <p>Press <kbd>i</kbd>, then <kbd>d</kbd> on the ISO menu. Check the model, serial number when available, capacity and partition layout. Press <kbd>r</kbd> to refresh the drive list.</p>
-<p>Choose a blank drive or an unallocated gap. The preview supports fixed NVMe and direct SATA AHCI drives with 512-byte logical sectors. An existing disk needs a standard 128-entry GPT.</p>
+<p>Choose a blank drive or an unallocated gap. NativeOS detects the sector size. NVMe and direct SATA AHCI installations keep your workspace on disk. On USB and other firmware-only targets the workspace clears at shutdown.</p>
+<p>Choose <kbd>i</kbd> then <kbd>p</kbd> to resize an eligible FAT32 data partition or delete a partition. Check the drive and partition before confirming.</p>
 <p>For NTFS or ext4, use the <a href="https://github.com/terrafirma2026/nativeos/blob/main/source/native/media/partition/README.md">offline helper from Ubuntu Live</a> if you need more space. For encrypted disks use the original operating system's tools.</p>
 </div><figure><img src="assets/boot/space.png" width="1280" height="800" alt="A 66 MiB gap after the existing EFI and NTFS partitions"><figcaption>This drive has 66 MiB of unallocated space after partitions 1 and 2. Select option 1 to use that space.</figcaption></figure></section>
 <section class="page"><div>
 <p class="eyebrow">03 &nbsp; / &nbsp; Confirmation</p><h2>Review the changes.</h2>
-<p>Choose a size of at least 64 MiB. Check the drive ID and exact partition boundaries. <kbd>Esc</kbd> cancels before saving.</p>
+<p>Choose a size within the displayed range. The minimum depends on the sector size. Check the drive ID and exact partition boundaries. <kbd>Esc</kbd> cancels before saving.</p>
 <p>Type <kbd>INSTALL</kbd> for free space, or <kbd>RESIZE</kbd> to shrink an eligible FAT32 data partition with unused space at the end. The last letter commits the operation. Keep power connected.</p>
 <p>NativeOS creates its own FAT32 EFI partition for the system and workspace. It reads back both GPT copies and the installed files.</p>
 </div><figure><img src="assets/boot/review.png" width="1280" height="800" loading="lazy" alt="Review screen showing the proposed EFI partition and exact sector range"><figcaption>The preview shows a new 64 MiB partition 3. The existing EFI and NTFS partitions stay in place.</figcaption></figure></section>
 <section class="page"><div>
 <p class="eyebrow">04 &nbsp; / &nbsp; Firmware</p><h2>Choose how to start.</h2>
 <p>After installation, <kbd>b</kbd> opens a second confirmation. Type <kbd>BOOT</kbd> to append NativeOS to the UEFI boot order. Existing Windows and GRUB entries keep their positions.</p>
-<p>Choose <kbd>Esc</kbd> to skip registration. You can use the firmware's file picker if available and select <code>EFI/BOOT/BOOTX64.EFI</code> on the new partition.</p>
+<p>Choose <kbd>Esc</kbd> to skip registration. To add a missing entry later, boot the ISO and press <kbd>i</kbd> then <kbd>e</kbd>. You can use the firmware's file picker if available and select <code>EFI/BOOT/BOOTX64.EFI</code> on the new partition.</p>
 </div><figure><img src="assets/boot/saved.png" width="1280" height="800" loading="lazy" alt="Separate choices for registering NativeOS and leaving boot entries alone"><figcaption>Registering a boot option is a separate decision after file and disk verification.</figcaption></figure></section>
 <section class="page"><div>
 <p class="eyebrow">05 &nbsp; / &nbsp; Restart</p><h2>Remove the ISO.</h2>
@@ -68,9 +69,15 @@
 <section class="page"><div>
 <p class="eyebrow">06 &nbsp; / &nbsp; Installed</p><h2>Boot NativeOS.</h2>
 <p>Press <kbd>Enter</kbd> for NativeOS. If one eligible Windows Boot Manager is available, <kbd>w</kbd> opens it. You can also choose your other operating system from firmware.</p>
-<p>For maintenance, boot the ISO and press <kbd>i</kbd>. Choose <kbd>a</kbd> to apply a signed release or <kbd>r</kbd> to roll back an eligible update.</p>
 <a href="https://github.com/terrafirma2026/nativeos/blob/main/source/native/media/README.md">Full installer and recovery guide</a>
 </div><figure><img src="assets/boot/choice.png" width="1280" height="800" loading="lazy" alt="Installed NativeOS startup menu showing the Windows option"><figcaption>The installed menu starts NativeOS after two seconds. In this VM the Windows option opens a test EFI application.</figcaption></figure></section>
+<section class="page"><div>
+<p class="eyebrow">07 &nbsp; / &nbsp; Maintenance</p><h2>Manage an installation.</h2>
+<p>Boot the ISO and press <kbd>i</kbd>. Use <kbd>e</kbd> to restore a missing NativeOS boot entry. Check the partition GUID before typing <kbd>BOOT</kbd>.</p>
+<p>Choose <kbd>p</kbd> to manage partitions. Select a drive and partition, then press <kbd>s</kbd> to resize an eligible FAT32 volume or <kbd>d</kbd> to delete a GPT entry.</p>
+<p><strong>Deletion makes files inaccessible.</strong> Check the drive, partition and sector range. Press Esc to cancel or type the displayed confirmation to commit the change.</p>
+<p>Choose <kbd>a</kbd> to apply a signed release or <kbd>r</kbd> to roll back an eligible update.</p>
+</div><figure><img src="assets/boot/maintenance.png" width="1280" height="800" loading="lazy" alt="NativeOS Install menu with Partitions, UEFI boot menu, Update and Roll back"><figcaption>Press <kbd>b</kbd> to return to the start menu.</figcaption></figure></section>
 <p class="end"><a href="https://terrafirma2026.github.io/nativeos/">NativeOS desktop tour</a> &nbsp; · &nbsp; <a href="https://github.com/terrafirma2026/nativeos">Source on GitHub</a></p>
 </main>
 </body>

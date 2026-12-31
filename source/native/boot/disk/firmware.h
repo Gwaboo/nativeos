@@ -5,31 +5,31 @@ typedef struct {
     EFI_BLOCK_IO *raw;
     UINT64 blocks;
     UINT64 first,count,progress;
-    unsigned saving,aborted;
+    unsigned bytes,saving,aborted;
 } SetupDrive;
 static int drive_open(EFI_HANDLE handle,SetupDrive *d){
     EFI_BLOCK_IO *b=setup_io(handle,0);
     if(!b||!setup_other_disk(handle))return 0;
     InstallTarget t={.device=handle,.media=b->Media->MediaId};
-    EFI_DEVICE_PATH *end=setup_controller(DevicePathFromHandle(handle),&t);
+    EFI_DEVICE_PATH *end=setup_target_path(DevicePathFromHandle(handle),&t,b->Media->RemovableMedia);
     if(!end||!IsDevicePathEnd(end))return 0;
     if(!d)return 1; // Filtering needs only the controller path, no IDENTIFY command.
-    d->raw=b;d->blocks=b->Media->LastBlock+1;d->identity=t;
+    d->bytes=b->Media->BlockSize;d->raw=b;d->blocks=b->Media->LastBlock+1;d->identity=t;
     setup_disk_name(&t,setup->buffer,d->model,d->serial);
     return 1;
 }
 static int drive_same(SetupDrive *d){
     SetupDrive other={0};
     InstallTarget *a=&d->identity,*b=&other.identity;
-    return drive_open(a->device,&other)&&other.raw==d->raw&&other.blocks==d->blocks&&
+    return drive_open(a->device,&other)&&other.bytes==d->bytes&&other.raw==d->raw&&other.blocks==d->blocks&&
         a->media==b->media&&a->bus==b->bus&&a->slot==b->slot&&a->function==b->function&&
-        a->profile.ns==b->profile.ns&&a->unit==b->unit&&
+        a->profile.ram==b->profile.ram&&a->profile.ns==b->profile.ns&&a->unit==b->unit&&
         same_bytes((UINT8 *)d->model,(UINT8 *)other.model,sizeof d->model)&&
         same_bytes((UINT8 *)d->serial,(UINT8 *)other.serial,sizeof d->serial);
 }
 static int drive_present(const SetupDrive *d){
     EFI_BLOCK_IO_MEDIA *m=d->raw->Media;
-    return setup_present(m,0)&&m->MediaId==d->identity.media&&m->LastBlock==d->blocks-1;
+    return setup_present(m,0)&&m->BlockSize==d->bytes&&m->MediaId==d->identity.media&&m->LastBlock==d->blocks-1;
 }
 static int drive_sync(void *ctx){
     SetupDrive *d=ctx;
@@ -43,8 +43,8 @@ static int drive_io(SetupDrive *d,int wr,UINT64 lba,unsigned n,UINT8 *data){
         // misaligned records need to pass through the shared setup page.
         UINTN align=d->raw->Media->IoAlign;
         int direct=align<=1||!((UINTN)data%align);
-        unsigned batch=direct?DP_BATCH:sizeof setup->buffer/512;
-        unsigned part=n<batch?n:batch,len=part*512;
+        unsigned batch=(direct?DP_SCRATCH:sizeof setup->buffer)/d->bytes;
+        unsigned part=n<batch?n:batch,len=part*d->bytes;
         UINT8 *buf=direct?data:setup->buffer;
         if(wr&&!direct)CopyMem(buf,data,len);
         EFI_STATUS s=wr?d->raw->WriteBlocks(d->raw,d->identity.media,lba,len,buf):
@@ -52,9 +52,9 @@ static int drive_io(SetupDrive *d,int wr,UINT64 lba,unsigned n,UINT8 *data){
         if(s!=EFI_SUCCESS)return 0;
         if(!wr&&!direct)CopyMem(data,buf,len);
         n-=part;data+=len;lba+=part;
-        if(!wr&&part==DP_BATCH&&d->progress&&lba>=d->progress){
-            setup_note(L"\r   Checked %ld / %ld MiB   ",lba/2048,d->blocks/2048);
-            d->progress=lba+524288;
+        if(!wr&&len==DP_SCRATCH&&d->progress&&lba>=d->progress){
+            setup_note(L"\r   Checked %ld / %ld MiB   ",lba/disk_mib(d->bytes),d->blocks/disk_mib(d->bytes));
+            d->progress=lba+256*disk_mib(d->bytes);
             if(!d->saving){
                 EFI_INPUT_KEY key;
                 if(!EFI_ERROR(ST->ConIn->ReadKeyStroke(ST->ConIn,&key))&&key.ScanCode==SCAN_ESC){
@@ -100,22 +100,22 @@ static const char *drive_save(EFI_LOADED_IMAGE *src,SetupDrive *d,DiskPlan *p,co
     if(!store_seed_ok(seed_data,seed_size)||!install_load(src,&media))
         return "Invalid install media or unavailable memory. No writes.";
     if(!drive_same(d))return "Drive changed. No writes.";
-    BootDisk disk={.bytes=512,.part=p->part,.blocks=d->blocks,.first=p->first,
+    BootDisk disk={.bytes=d->bytes,.part=p->part,.blocks=d->blocks,.first=p->first,
                    .count=p->count,.read_one=setup_sector};
     cp(disk.guid,p->guid,16);
-    setup_profile(&m,&disk,d->identity.profile.ns,u32le(p->guid));
+    setup_profile(&m,&disk,d->identity.profile.ns,u32le(p->guid),d->identity.profile.ram);
     if(!profile_matches(&disk,&m))return "Unsupported volume. No writes.";
     setup_note(L"   Rechecking disk and saving changes. Keep power connected.\r\n");
     setup_panel();
     d->saving=1;
-    if(p->blank)d->progress=524288;
+    if(p->blank)d->progress=256*disk_mib(d->bytes);
     const char *err=disk_apply(p,io);
     d->progress=0;
     if(err)return err;
     setup_note(L"\r\n   Primary and backup GPT verified. Creating NATIVEOS...\r\n");
     setup_panel();
     d->first=m.first;d->count=m.count;
-    InstallSink sink={d,drive_partition_io,drive_sync,(UINT32)m.count,m.first<=UINT32_MAX?(UINT32)m.first:0,m.serial};
+    InstallSink sink={d,drive_partition_io,drive_sync,(UINT32)m.count,m.first<=UINT32_MAX?(UINT32)m.first:0,m.serial,d->bytes};
     err=install_publish(&media,&m,NULL,&sink,p->scratch);
     if(!err){
         uint32_t serial=0;
@@ -129,7 +129,7 @@ static const char *drive_save(EFI_LOADED_IMAGE *src,SetupDrive *d,DiskPlan *p,co
         err=undo?undo:"Original partition metadata restored. New data may remain in free space.";
     }else{
         setup_note(L"   Refreshed GPT, FAT32 and all files verified.\r\n"
-              L"   Partition %d   %ld MiB\r\n   %g\r\n",m.part,m.count/2048,m.guid);
+              L"   Partition %d   %ld MiB\r\n   %g\r\n",m.part,m.count/disk_mib(d->bytes),m.guid);
         setup_complete(&m);
     }
     return err;

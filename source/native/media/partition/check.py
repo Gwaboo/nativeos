@@ -54,7 +54,9 @@ def guards():
             patch.object(Path, "iterdir", return_value=[]), \
             patch.object(os, "lstat", fake_stat), patch.object(os.path, "realpath", lambda x: x):
         assert check()[1] == {1: (2048, 160 * 2048, "/dev/sda1")}
-        for obj, attrs in [(disk, {"tran": "usb"}), (disk, {"log-sec": 4096}),
+        with patch.dict(disk, {"log-sec": 4096}):
+            assert check()[1] == {1: (256, 160 * 256, "/dev/sda1")}
+        for obj, attrs in [(disk, {"tran": "usb"}), (disk, {"log-sec": 520}),
                            (disk, {"rm": True}), (disk, {"ro": True}), (part, {"ro": True}),
                            (part, {"mountpoints": ["/"]}), (part, {"mountpoints": ["/cdrom"]}),
                            (part, {"children": [{"type": "crypt"}]}),
@@ -98,10 +100,10 @@ def test(kind, folder):
         # The filesystem file stands in for a partition node. Only the mock
         # creates a shorter view after the real partition editor completes.
         assert path == str(disk) and number == 1
-        table = r.gpt(disk, disk.stat().st_size, 1)[0]
+        table = r.gpt(disk, disk.stat().st_size, 1, 512)[0]
         if table[1][1] == 96 * 2048:
             os.truncate(fs, 96 * r.MIB)
-        return (dict(path=path, size=disk.stat().st_size, serial="dummy", wwn=None, diskseq=19),
+        return (dict(path=path, sector=512, size=disk.stat().st_size, serial="dummy", wwn=None, diskseq=19),
                 {k: (a, n, str(fs if k == 1 else "other")) for k, (a, n) in table.items()})
 
     original_tool = r.tool
@@ -150,7 +152,7 @@ def test(kind, folder):
         proof = file.with_name("preview.json.backup")
         assert (proof / "gpt.bin").is_file() and (proof / "verified.json").is_file()
         assert "No problems found" in r.tool("sgdisk", "--verify", disk)
-        table = r.gpt(disk, disk.stat().st_size, 1)[0]
+        table = r.gpt(disk, disk.stat().st_size, 1, 512)[0]
         assert table == {1: (2048, 96 * 2048), 2: (161 * 2048, 8 * 2048)}
         assert r.read(disk, 161 * r.MIB, len(canary)) == canary
         if kind == "ext4":

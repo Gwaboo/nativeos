@@ -9,7 +9,7 @@ typedef struct {
 typedef struct {
     UINT8 buffer[4096];
     EFI_BLOCK_IO *disk;
-    UINT32 media;
+    UINT32 media,bytes;
     SetupForm form;
 } SetupSession;
 static SetupSession *setup;

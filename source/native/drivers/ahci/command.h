@@ -16,20 +16,20 @@ static int ahci_direct(const uint8_t *node){
     return u16le(node+4)<32&&(u16le(node+6)==0xffff||u16le(node+6)==0x8000)&&
            !u16le(node+8);
 }
-static uint64_t ahci_capacity(const uint8_t *id){
+static uint64_t ahci_capacity(const uint8_t *id,unsigned bytes){
     // ATA IDENTIFY DEVICE words 49, 83, 100-103, 106, 117-118. Require
     // DMA, LBA48 and extended cache flush before authorizing a writable mount.
     uint16_t w106=u16le(id+212);
     if((u16le(id)&0x8000)||(u16le(id+98)&0x300)!=0x300||
        (u16le(id+166)&0xe400)!=0x6400||
-       ((w106&0xd000)==0x5000&&u32le(id+234)!=256))return 0;
+       ((w106&0xd000)==0x5000?u32le(id+234)!=bytes/2:bytes!=512))return 0;
     uint64_t count=u64le(id+200);
     return count<=(UINT64_C(1)<<48)?count:0;
 }
 // The remaining command-list entries, reserved fields and upper address
 // words were zeroed at allocation. Only the HBA writes the received area.
 static void ahci_build(AhciSlot *slot,uint32_t base,uint32_t data,unsigned op,
-                       uint64_t lba,unsigned sectors){
+                       uint64_t lba,unsigned sectors,unsigned length){
     slot->list[0]=5u|(op==ATA_WRITE_EXT?64u:0u)|(sectors?1u<<16:0u);
     slot->list[1]=0;
     slot->list[2]=base+offsetof(AhciSlot,command);
@@ -40,6 +40,6 @@ static void ahci_build(AhciSlot *slot,uint32_t base,uint32_t data,unsigned op,
     f[8]=lba>>24;f[9]=lba>>32;f[10]=lba>>40;
     f[12]=op==ATA_IDENTIFY?0:sectors;f[13]=sectors>>8;
     slot->prd[0]=sectors?data:0;
-    slot->prd[3]=sectors?sectors*512-1:0;
+    slot->prd[3]=length?length-1:0;
 }
 #endif

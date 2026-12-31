@@ -174,7 +174,7 @@ static void nv_fixture(void){
     zero((UINT8 *)&nv,sizeof nv);zero((UINT8 *)&nv_io,sizeof nv_io);
     zero((UINT8 *)&nv_peer,sizeof nv_peer);
     nv.mmio=(UINTN)mmio;nv.dma=&pages;nv.stride=4;
-    nv.stage=20;nv.vol.disk.blocks=8;nv.vol.disk.count=64;nv.cursor[1].phase=1;
+    nv.stage=20;nv.vol.disk.bytes=512;nv.vol.disk.blocks=8;nv.vol.disk.count=64;nv.cursor[1].phase=1;
     nv.ns=7;lab_enabled=esp_enabled=1;
     hz=1000000;
 }

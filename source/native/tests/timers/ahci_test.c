@@ -48,21 +48,21 @@ static int complete(IoRequest *r){
     }else{
         UINT64 lba=(u32le(f+4)&0xffffff)|((UINT64)(u32le(f+8)&0xffffff)<<24);
         unsigned n=u16le(f+12);
-        assert(f[7]==0x40&&lba==expected&&n&&n<=sizeof(nv.dma->data)/512);
-        assert(s->prd[0]==(UINTN)nv.dma->data&&s->prd[3]==n*512-1);
+        assert(f[7]==0x40&&lba==expected&&n&&n<=sizeof(nv.dma->data)/nv.vol.disk.bytes);
+        assert(s->prd[0]==(UINTN)nv.dma->data&&s->prd[3]==n*nv.vol.disk.bytes-1);
         expected+=n;
         if(f[2]==ATA_WRITE_EXT){
             assert(s->list[0]==0x10045&&nv.dma->data[0]==0x5c);
             writes++;
         }else{
             assert(f[2]==ATA_READ_EXT&&s->list[0]==0x10005);
-            memset(nv.dma->data,0x7d,n*512);
+            memset(nv.dma->data,0x7d,n*nv.vol.disk.bytes);
             reads++;
         }
         if(fault==TIMEOUT)return IO_TIMEOUT;
         if(fault==TASK_ERROR)ahci_set(PX_TFD,1);
         if(fault==LOST_LINK)ahci_set(PX_IS,PX_CHANGED);
-        s->list[1]=n*512-(fault==SHORT_DMA);
+        s->list[1]=n*nv.vol.disk.bytes-(fault==SHORT_DMA);
     }
     ahci_set(PX_CI,0);
     Engine e={ticks(),1};
@@ -77,7 +77,7 @@ static void fixture(unsigned cause){
     binding.first=UINT64_C(0x123456789abc);binding.count=UINT32_MAX;
     nv_io=nv_peer=(NvGroup){0};
     nv.dma=&pages;nv.mmio=(UINTN)abar;nv.stage=20;
-    nv.vol.disk.blocks=binding.first+binding.count;
+    nv.vol.disk.bytes=512;nv.vol.disk.blocks=binding.first+binding.count;
     ahci.selected=ahci.active=lab_enabled=1;ahci.index=4;
     ahci_set(PX_SSTS,3);
     io_park=complete;hz=1000000;
@@ -93,12 +93,12 @@ static void identify(void){
     node[7]=128;node[8]=1;assert(!ahci_direct(node));
     uint8_t id[512]={0};
     id[99]=3;id[167]=0x64;id[204]=1;
-    assert(ahci_capacity(id)==UINT64_C(1)<<32);
-    id[167]=0x44;assert(!ahci_capacity(id)); // no extended flush
+    assert(ahci_capacity(id,512)==UINT64_C(1)<<32);
+    id[167]=0x44;assert(!ahci_capacity(id,512)); // no extended flush
     id[167]=0x64;id[213]=0x50;id[235]=8;
-    assert(!ahci_capacity(id)); // 4Kn
-    id[213]=0x60;assert(ahci_capacity(id)); // 512e
-    id[207]=1;assert(!ahci_capacity(id)); // beyond LBA48
+    assert(!ahci_capacity(id,512)&&ahci_capacity(id,4096)); // 4Kn
+    id[213]=0x60;assert(ahci_capacity(id,512)); // 512e
+    id[207]=1;assert(!ahci_capacity(id,512)); // beyond LBA48
 }
 static void shared_controller(void){
     Device d={.length={[5]=4096}};
@@ -137,6 +137,17 @@ int main(void){
     assert(lab_blocks(0,0,sizeof data/512,data)&&reads==2&&flushes==1);
     assert(data[0]==0x7d&&data[sizeof data-1]==0x7d&&nv_power_idle());
     assert(ahci_shutdown()&&!ahci.active);
+    for(unsigned bytes=1024;bytes<=4096;bytes*=2){
+        fixture(OK);
+        nv.vol.disk.bytes=bytes;
+        static uint8_t wide[sizeof(nv.dma->data)+4096];
+        unsigned sectors=sizeof(nv.dma->data)/bytes+1;
+        memset(wide,0x5c,sizeof wide);
+        assert(lab_blocks(1,0,sectors,wide)&&writes==2&&flushes==1);
+        expected=binding.first;
+        assert(lab_blocks(0,0,sectors,wide)&&reads==2&&wide[sectors*bytes-1]==0x7d);
+        assert(ahci_shutdown());
+    }
     for(unsigned error=TIMEOUT;error<=LOST_FLUSH;error++){
         fixture(error);
         data[0]=0x5c;

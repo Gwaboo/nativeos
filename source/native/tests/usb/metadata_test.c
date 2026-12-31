@@ -21,7 +21,7 @@ int usb_flush(unsigned i){return 0;}
 int nt_cursor(unsigned i,NtCursor *c,int save){return 0;}
 
 static void reset_volume(unsigned type,unsigned count){
-    fs=(FATFS){.fs_type=type,.id=7,.csize=1,.n_fatent=count+2,.bitbase=1,
+    fs=(FATFS){.fs_type=type,.ssize=512,.id=7,.csize=1,.n_fatent=count+2,.bitbase=1,
                .fatbase=1,.free_clst=0xffffffff,.winsect=0xffffffff};
     FatFs[0]=&fs;turns=fail_sector=0;
 }

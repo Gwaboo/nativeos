@@ -44,7 +44,8 @@ static unsigned setup_option(UINT8 *out,const NativeProfile *m){
     __builtin_memcpy(out+6,name,sizeof name);
     UINT8 *hd=out+6+sizeof name;
     hd[0]=MEDIA_DEVICE_PATH;hd[1]=MEDIA_HARDDRIVE_DP;hd[2]=42;
-    __builtin_memcpy(hd+4,&m->part,4);__builtin_memcpy(hd+8,&m->first,8);__builtin_memcpy(hd+16,&m->count,8);
+    uint32_t part=m->part;
+    __builtin_memcpy(hd+4,&part,4);__builtin_memcpy(hd+8,&m->first,8);__builtin_memcpy(hd+16,&m->count,8);
     __builtin_memcpy(hd+24,m->guid,16);hd[40]=hd[41]=2;
     hd[42]=MEDIA_DEVICE_PATH;hd[43]=MEDIA_FILEPATH_DP;hd[44]=4+sizeof file;
     __builtin_memcpy(hd+46,file,sizeof file);
@@ -107,7 +108,7 @@ static void setup_complete(const NativeProfile *m){
                    L"   %g\r\n\r\n"
                    L"   Add NativeOS after the existing boot entries.\r\n"
                    L"   Your current default will stay first.\r\n\r\n",
-                   m->part,m->count/2048,m->guid);
+                   m->part,m->count/disk_mib(profile_bytes(m)),m->guid);
         confirmed=setup_confirm(L"BOOT");
     }
     setup_title(L"Install   /   Complete");

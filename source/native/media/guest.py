@@ -25,7 +25,7 @@ def digest(path, pos=0, limit=None):
 
 class Guest:
     def __init__(self, root, disk, medium, boot_media, *, sata=False, reuse_vars=False,
-                 screens=None, accel="tcg", wifi=None, capture="png", log=None, debug=False):
+                 screens=None, accel="tcg", wifi=None, capture="png", log=None, debug=False, sector=512, usb_target=False):
         self.medium = medium
         self.serial = root / (medium + ".log")
         var = root / (medium + ".fd")
@@ -49,6 +49,10 @@ class Guest:
                "-device","nvme,drive=int,serial=NativeTest,addr=7,bootindex=2"]
         if sata:
             cmd[-1] = "ide-hd,bus=ide.0,drive=int,bootindex=2"
+        if usb_target:
+            cmd[-1] = "usb-storage,bus=x.0,port=4,drive=int,bootindex=2"
+        if sector != 512:
+            cmd[-1] += f",logical_block_size={sector},physical_block_size={sector}"
         if wifi:
             cmd += ["-device",f"vfio-pci,host={wifi},id=test-radio,rombar=0"]
         if os.environ.get("NATIVE_TEST_SECURE") == "1":

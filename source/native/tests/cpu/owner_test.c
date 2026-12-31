@@ -19,7 +19,7 @@ static void fixture(void){
     memset(dma,0,sizeof dma);
     memset(&reader,0,sizeof reader);
     status=1;
-    const NvWorkerSetup hw={(uintptr_t)dma,5,3,&tail,&head,&status};
+    const NvWorkerSetup hw={(uintptr_t)dma,5,3,8,&tail,&head,&status};
     now=19;tail=head=0;
     reader_bind(&reader,&hw,0x100000400ULL,64,1000000);
     assert(owner_bind(&reader.owner,(uint32_t *)page));
@@ -42,6 +42,20 @@ static void irq(void){
     worker_step(page);
 }
 int main(void){
+    for(unsigned per=1;per<=4;per*=2){
+        fixture();
+        reader.hw.per_page=per;
+        issue(3*per+1);
+        assert(tail==4&&reader.pending==15);
+        for(unsigned i=0;i<4;i++){
+            const uint32_t *sq=dma+i*16;
+            assert(sq[10]==1028+per*i&&sq[12]==(i==3?0:per-1));
+            cqe(i,i+1,3,0);
+        }
+        irq();
+        assert(!reader.pending&&head==4);
+    }
+    puts("PASS NVMe worker page splits for logical sectors from 1 to 4 KiB");
     fixture();
     *word(JOB_REQUEST)=JOB_PRNG;
     reader.cid=65533;

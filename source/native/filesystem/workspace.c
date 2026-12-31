@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "fatfs/ff.h"
+#include "disk.h"
 #include "fatfs/diskio.h"
 extern int lab_blocks(int,uint32_t,unsigned,uint8_t*);
 extern int esp_blocks(int,uint32_t,unsigned,uint8_t*);
@@ -18,6 +19,7 @@ static const char volume_name[FF_VOLUMES][11]={
 #ifdef NATIVE_PORTABLE
 #include "../boot/disk/target.h"
 static InstallSink *format_target;
+extern unsigned workspace_sector_size(void);
 #endif
 DSTATUS disk_initialize(BYTE p){
     if(p>=2&&p<FF_VOLUMES)return usb_present[p-2]?(media[p-2].rw?0:STA_PROTECT):STA_NOINIT;
@@ -25,6 +27,15 @@ DSTATUS disk_initialize(BYTE p){
 }
 DSTATUS disk_status(BYTE p){return disk_initialize(p);}
 DRESULT disk_ioctl(BYTE p,BYTE cmd,void *b){
+    if(cmd==GET_SECTOR_SIZE&&p<FF_VOLUMES){
+        unsigned bytes=512; // RAM and USB use their own 512-byte block interface.
+#ifdef NATIVE_PORTABLE
+        if(!p)bytes=format_target?format_target->bytes:workspace_sector_size();
+#endif
+        if(!disk_sector_ok(bytes))return RES_PARERR;
+        *(WORD *)b=bytes;
+        return RES_OK;
+    }
 #ifdef NATIVE_PORTABLE
     if(!p&&format_target){
         if(cmd==CTRL_SYNC)return format_target->sync(format_target->ctx)?RES_OK:RES_ERROR;
@@ -304,7 +315,7 @@ static int file_bytes(Client *u,int write,uint64_t pos,uint8_t *b,unsigned n,uns
             // FatFs follows links from the current cluster on a forward seek,
             // or the first cluster after a rewind. End partial seeks at a
             // cluster boundary to avoid loading an unneeded data sector.
-            uint64_t size=(uint64_t)u->file.obj.fs->csize*512,cur=f_tell(&u->file);
+            uint64_t size=(uint64_t)u->file.obj.fs->csize*u->file.obj.fs->ssize,cur=f_tell(&u->file);
             uint64_t start=cur&&cur<pos?(cur-1)&~(size-1):0;
             if(pos-start>size*128)target=start+size*128;
         }
@@ -460,7 +471,7 @@ int ws_page(unsigned h,unsigned page,int save){
         }else{
             if(m->fat.first!=d->obj.sclust||m->fat.mount!=d->obj.id)return 0;
             d->dptr=m->fat.offset;d->clust=m->fat.cluster;d->sect=m->fat.sector;
-            d->dir=d->obj.fs->win+d->dptr%FF_MAX_SS;
+            d->dir=d->obj.fs->win+d->dptr%d->obj.fs->ssize;
         }
     }
     if(save){m->page=page;m->vol=p;m->revision=changes[p];}

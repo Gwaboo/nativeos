@@ -3,7 +3,7 @@ typedef struct {
     void *ctx;
     int (*transfer)(void *,int,uint32_t,unsigned,uint8_t *);
     int (*sync)(void *);
-    uint32_t sectors,hidden,serial;
+    uint32_t sectors,hidden,serial,bytes;
 } InstallSink;
 typedef struct {
     const char *path;

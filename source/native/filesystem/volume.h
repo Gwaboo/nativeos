@@ -26,7 +26,7 @@ static int gpt_target(const BootDisk *d,const uint8_t *p){
            u64le(p+32)==d->first&&u64le(p+40)==d->first+d->count-1;
 }
 static int gpt_boot(const BootDisk *d){
-    if((d->bytes!=512 && d->bytes!=4096)||d->blocks<64||!d->part||!d->count||
+    if(!disk_sector_ok(d->bytes)||d->blocks<64||!d->part||!d->count||
        d->first>=d->blocks||d->count>d->blocks-d->first)return 0;
     const uint8_t *p=d->read_one(1);
     if(!p||!same_bytes(p,(const uint8_t *)"EFI PART",8)||u32le(p+8)!=0x10000||

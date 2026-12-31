@@ -80,7 +80,7 @@ static int lab_dma(unsigned op,uint64_t *v){
 }
 static int reader_post(unsigned i,uint32_t rel,unsigned n,OwnerReply *reply){
     if(i>=NV_PAIR_WORKERS||!lab_enabled||nv.err||nv.stage!=20||
-       !n||n>NV_READ_SECTORS||!lab_range(rel,n))return 0;
+       !n||n>NV_READ_PAGES*nv_per_page()||!lab_range(rel,n))return 0;
     NvReader *r=nv_readers+i;
     if(!r->hw.qid||owner_busy(&r->owner)||owner_word(&r->fault))return 0;
     r->relative=rel;r->count=n;
@@ -89,8 +89,9 @@ static int reader_post(unsigned i,uint32_t rel,unsigned n,OwnerReply *reply){
 static int nv_worker_read(unsigned core,uint32_t rel,unsigned count,uint8_t *dst){
     if(!core||core>NV_PAIR_WORKERS||!lab_range(rel,count))return 0;
     NvReader *r=nv_readers+core-1;
+    unsigned limit=NV_READ_PAGES*nv_per_page();
     while(count){
-        unsigned n=count>NV_READ_SECTORS?NV_READ_SECTORS:count;
+        unsigned n=count>limit?limit:count;
         OwnerReply reply;
         if(!reader_post(core-1,rel,n,&reply))return 0;
         int rc=io_await(owner_join,&reply,&reply,ticks_ms(10));
@@ -101,8 +102,8 @@ static int nv_worker_read(unsigned core,uint32_t rel,unsigned count,uint8_t *dst
                 nv.err=0x10002;
             return 0;
         }
-        cp(dst,reader_data(r),n*512);
-        count-=n;rel+=n;dst+=n*512;
+        cp(dst,reader_data(r),n*nv.vol.disk.bytes);
+        count-=n;rel+=n;dst+=n*nv.vol.disk.bytes;
         if(count&&io_checkpoint)io_checkpoint(&nv);
     }
     return 1;

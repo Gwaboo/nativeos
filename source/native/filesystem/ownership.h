@@ -32,8 +32,8 @@ static void space_refresh(unsigned p){
     if(is_nt(p)){nt_space(p-2,&s->total,&s->free);return;}
     FATFS *f=p>=2?usb_fs+(p-2):p?&efi_fs:&fs;
     if(f->n_fatent<2||f->free_clst>f->n_fatent-2)return;
-    s->total=(uint64_t)(f->n_fatent-2)*f->csize*512;
-    s->free=(uint64_t)f->free_clst*f->csize*512;
+    s->total=(uint64_t)(f->n_fatent-2)*f->csize*f->ssize;
+    s->free=(uint64_t)f->free_clst*f->csize*f->ssize;
 }
 static void space_prime(unsigned p){
     if(!is_nt(p)){

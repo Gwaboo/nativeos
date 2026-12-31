@@ -2,27 +2,24 @@
 // DiskPlan and explicitly requested disk_apply(). The driver must reject a
 // changed media ID on every read, write and flush, including during undo.
 static int dp_blank(DiskPlan *p,const DiskIO *io){
+    unsigned batch=DP_SCRATCH/io->bytes;
     for(uint64_t at=0;at<io->blocks;){
-        unsigned n=io->blocks-at<DP_BATCH?(unsigned)(io->blocks-at):DP_BATCH;
-        if(!dp_read(io,at,n,p->scratch)||!dp_zero(p->scratch,n*512))return 0;
+        unsigned n=io->blocks-at<batch?(unsigned)(io->blocks-at):batch;
+        if(!dp_read(io,at,n,p->scratch)||!dp_zero(p->scratch,n*io->bytes))return 0;
         at+=n;
     }
     return 1;
 }
-static int dp_map_same(DiskPlan *p,const DiskIO *io,const DiskMap *m){
-    const uint8_t *raw=(const uint8_t *)m;
-    return dp_same(p,io,0,DP_TABLE+2,raw)&&
-           dp_same(p,io,p->blocks-33,DP_TABLE+1,raw+offsetof(DiskMap,entries));
-}
 static int dp_verify(DiskPlan *p,const DiskIO *io,int saved){
-    if(!dp_map_same(p,io,saved?&p->after:&p->before))return 0;
-    if(!p->shrink)return 1;
+    if(!dp_map(p,io,NULL,saved?&p->after:&p->before))return 0;
+    if(!p->resize)return 1;
     DiskFat f;
     return dp_fat(p,io,p->old_first,saved?p->new_count:p->old_count,&f)&&
-        same_bytes((const uint8_t *)&f,(const uint8_t *)(saved?&p->reduced:&p->original),sizeof f);
+        same_bytes((const uint8_t *)&f,(const uint8_t *)(saved?&p->resized:&p->original),sizeof f);
 }
 static void dp_init(DiskPlan *p,const uint8_t disk_guid[16]){
     DiskMap *m=&p->after;
+    unsigned tail=dp_table(p->bytes)+1;
     uint8_t *a=m->mbr+446;
     a[2]=2;a[4]=0xee;a[5]=a[6]=a[7]=255; // Protective MBR, start CHS 0:0:2.
     dp_put32(a+8,1);
@@ -33,20 +30,60 @@ static void dp_init(DiskPlan *p,const uint8_t disk_guid[16]){
         __builtin_memcpy(h,"EFI PART",8);
         dp_put32(h+8,0x10000);dp_put32(h+12,92);
         dp_put64(h+24,i?p->blocks-1:1);dp_put64(h+32,i?1:p->blocks-1);
-        dp_put64(h+40,34);dp_put64(h+48,p->blocks-34);
+        dp_put64(h+40,tail+1);dp_put64(h+48,p->blocks-tail-1);
         __builtin_memcpy(h+56,disk_guid,16);
-        dp_put64(h+72,i?p->blocks-33:2);
+        dp_put64(h+72,i?p->blocks-tail:2);
         dp_put32(h+80,DP_ENTRIES);dp_put32(h+84,128);
     }
 }
+static const char *dp_finish(DiskPlan *p){
+    uint32_t crc=dp_crc(p->after.entries,sizeof p->after.entries);
+    for(unsigned i=0;i<2;i++){
+        uint8_t *h=i?p->after.backup:p->after.primary;
+        dp_put32(h+88,crc);dp_put32(h+16,gpt_checksum(h,92));
+    }
+    if(!dp_check_headers(&p->after,p->blocks,p->bytes))return "Invalid proposed GPT.";
+    p->seal=dp_seal(p);p->phase=DP_SELECTED;
+    return NULL;
+}
+
+// Every new choice invalidates the previous approval, including failures.
+static int dp_current(DiskPlan *p,const DiskIO *io){
+    if(p&&p->phase==DP_SELECTED)p->phase=DP_SCANNED;
+    return p&&io&&io->read&&p->bytes==io->bytes&&p->blocks==io->blocks&&
+           p->phase==DP_SCANNED&&p->seal==dp_seal(p)&&dp_map(p,io,NULL,&p->before);
+}
+// Both standalone edits and install-in-tail use the same verified FAT plan.
+static int dp_size(DiskPlan *p,const DiskIO *io,unsigned index,uint64_t keep,const DiskGap *gap){
+    const DiskPart *old=p->before.part+index;
+    uint64_t count=old->last-old->first+1;
+    DiskFat f;
+    if(keep==count||old->attributes||!same_bytes(old->type,dp_data,16)||
+       !dp_fat(p,io,old->first,count,&f)||(gap&&dp_crc(&f,sizeof f)!=gap->proof)||
+       keep<dp_minimum(&f,p->bytes)||keep>dp_maximum(p,old,&f))return 0;
+    p->original=f;p->resize=index+1;
+    p->old_first=old->first;p->old_count=count;p->new_count=keep;
+    dp_resize(p);
+    return 1;
+}
+static void dp_propose(DiskPlan *p){
+    p->after=p->before;
+    if(p->resize)p->after.part[p->resize-1].last=p->old_first+p->new_count-1;
+}
+static const char *disk_edit(DiskPlan *p,const DiskIO *io,unsigned index,uint64_t keep){
+    if(!dp_current(p,io)||p->blank||index>=DP_ENTRIES)return "Disk changed. Refresh and select again.";
+    const DiskPart *old=p->before.part+index;
+    if(dp_zero(old->type,16)||old->attributes)return "Missing or protected partition.";
+    if(keep&&!dp_size(p,io,index,keep,NULL))return "Size exceeds the verified FAT32 range.";
+    if(!keep)p->resize=0;
+    dp_propose(p);
+    if(!keep)p->after.part[index]=(DiskPart){0};
+    return dp_finish(p);
+}
 static const char *disk_select(DiskPlan *p,const DiskIO *io,unsigned index,uint64_t sectors,
                                const uint8_t guid[16],const uint8_t disk_guid[16]){
-    // A failed new choice cannot commit an old one, even on a changed disk.
-    if(p&&p->phase==DP_SELECTED)p->phase=DP_SCANNED;
-    if(!p||!io||!io->read||p->blocks!=io->blocks||
-       p->phase!=DP_SCANNED||p->seal!=dp_seal(p))
-        return "Disk changed. Refresh and select again.";
-    if(index>=p->slots||sectors<DP_MIN||sectors>p->slot[index].count||sectors%DP_ALIGN)
+    if(!dp_current(p,io))return "Disk changed. Refresh and select again.";
+    if(index>=p->slots||sectors<disk_min(p->bytes)||sectors>p->slot[index].count||sectors%disk_mib(p->bytes))
         return "Select a whole MiB within the displayed range.";
     const DiskGap *gap=p->slot+index;
     const uint8_t *id=p->blank?disk_guid:p->before.primary+56;
@@ -54,48 +91,32 @@ static const char *disk_select(DiskPlan *p,const DiskIO *io,unsigned index,uint6
         return "Invalid disk or partition ID.";
     for(unsigned i=0;i<DP_ENTRIES;i++)
         if(same_bytes(p->before.part[i].guid,guid,16))return "Duplicate partition ID.";
-    if(!dp_map_same(p,io,&p->before))return "Partition map changed. Refresh and select again.";
     if(p->blank&&!dp_blank(p,io))return "Disk is unreadable or contains data. No changes made.";
-    DiskFat f;
-    uint64_t start=gap->first,base=0,count=0;
+    uint64_t start=gap->first;
     if(gap->shrink){
-        const DiskPart *e=&p->before.part[gap->shrink-1];
-        base=e->first;count=e->last+1-base;
-        start=dp_down(base+count)-sectors;
-        if(!dp_fat(p,io,base,count,&f)||dp_crc(&f,sizeof f)!=gap->proof||
-           start<base+dp_minimum(&f))return "FAT32 allocation changed. Refresh and select again.";
-    }
-    p->first=start;p->count=sectors;p->shrink=gap->shrink;
-    p->old_first=base;p->old_count=count;p->new_count=gap->shrink?start-base:0;
+        const DiskPart *old=p->before.part+gap->shrink-1;
+        start=dp_down(old->last+1,disk_mib(p->bytes))-sectors;
+        if(!dp_size(p,io,gap->shrink-1,start-old->first,gap))
+            return "FAT32 allocation changed. Refresh and select again.";
+    }else p->resize=0;
+    p->first=start;p->count=sectors;
     __builtin_memcpy(p->guid,guid,16);
-    p->after=p->before;
+    dp_propose(p);
     if(p->blank)dp_init(p,id);
-    if(p->shrink){
-        p->original=f;
-        dp_reduce(p);
-        p->after.part[p->shrink-1].last=start-1;
-    }
     DiskPart *e=&p->after.part[p->part-1];
     *e=(DiskPart){.first=start,.last=start+sectors-1,.name=u"NativeOS"};
     __builtin_memcpy(e->type,dp_esp,16);
     __builtin_memcpy(e->guid,guid,16);
-    uint32_t crc=dp_crc(p->after.entries,sizeof p->after.entries);
-    for(unsigned i=0;i<2;i++){
-        uint8_t *h=i?p->after.backup:p->after.primary;
-        dp_put32(h+88,crc);dp_put32(h+16,gpt_checksum(h,92));
-    }
-    if(!dp_check_headers(&p->after,p->blocks))return "Invalid proposed GPT.";
-    p->seal=dp_seal(p);p->phase=DP_SELECTED;
-    return NULL;
+    return dp_finish(p);
 }
 
 typedef struct {uint64_t lba;unsigned n;const uint8_t *before,*after;} DiskEdit;
 static unsigned dp_edits(DiskPlan *p,DiskEdit *edits){
-    unsigned n=0;
-    const DiskFat *o=&p->original,*v=&p->reduced;
-    // Shrink filesystem first. The original GPT still covers both shapes
-    // until a verified, smaller filesystem is ready.
-    if(p->shrink){
+    // Grow the partition before its filesystem. Shrink in the reverse order.
+    unsigned grow=p->resize&&p->new_count>p->old_count;
+    unsigned n=grow?4:0;
+    const DiskFat *o=&p->original,*v=&p->resized;
+    if(p->resize){
         for(unsigned j=0;j<2;j++){
             unsigned i=1-j;
             uint64_t base=p->old_first+6*i;
@@ -103,15 +124,17 @@ static unsigned dp_edits(DiskPlan *p,DiskEdit *edits){
             edits[n++]=(DiskEdit){base,1,o->record[i].boot,v->record[i].boot};
         }
     }
+    if(grow)n=0;
     // UEFI §5.3.2. Write and verify the backup before touching the primary.
+    unsigned table=dp_table(p->bytes);
     const DiskMap *a=&p->before,*b=&p->after;
     for(unsigned j=0;j<2;j++){
         unsigned i=1-j;
-        edits[n++]=(DiskEdit){i?p->blocks-33:2,DP_TABLE,a->entries,b->entries};
+        edits[n++]=(DiskEdit){i?p->blocks-table-1:2,table,a->entries,b->entries};
         edits[n++]=(DiskEdit){i?p->blocks-1:1,1,i?a->backup:a->primary,i?b->backup:b->primary};
     }
     if(p->blank)edits[n++]=(DiskEdit){0,1,a->mbr,b->mbr};
-    return n;
+    return grow?8:n;
 }
 static int dp_write(DiskPlan *p,const DiskIO *io,const DiskEdit *x,const uint8_t *data){
     return io->write(io->ctx,x->lba,x->n,data)&&io->flush(io->ctx)&&
@@ -119,18 +142,18 @@ static int dp_write(DiskPlan *p,const DiskIO *io,const DiskEdit *x,const uint8_t
 }
 static int dp_revert(DiskPlan *p,const DiskIO *io,const DiskEdit *x){
     if(!dp_read(io,x->lba,x->n,p->scratch))return 0;
-    if(same_bytes(p->scratch,x->before,x->n*512))return 1;
+    if(same_bytes(p->scratch,x->before,x->n*io->bytes))return 1;
     // A partial multi-sector write is recoverable. A torn sector or a
     // change by another writer needs inspection, never overwrite it here.
-    for(unsigned i=0;i<x->n*512;i+=512)
-        if(!same_bytes(p->scratch+i,x->before+i,512)&&
-           !same_bytes(p->scratch+i,x->after+i,512))return 0;
+    for(unsigned i=0;i<x->n*io->bytes;i+=io->bytes)
+        if(!same_bytes(p->scratch+i,x->before+i,io->bytes)&&
+           !same_bytes(p->scratch+i,x->after+i,io->bytes))return 0;
     return dp_write(p,io,x,x->before);
 }
 static int dp_undo(DiskPlan *p,const DiskIO *io,const DiskEdit *edits,unsigned n,int saved){
     if(saved){
-        // A complete map exists. Restore the backup GPT before the primary,
-        // then enlarge the FAT volume inside its original partition bounds.
+        // Undo the two groups in reverse order, backup before primary
+        // within each group. A new blank disk has an extra MBR edit.
         unsigned map=n-4-p->blank;
         for(unsigned i=map;i<n;i++)if(!dp_revert(p,io,edits+i))return 0;
         for(unsigned i=0;i<map;i++)if(!dp_revert(p,io,edits+i))return 0;
@@ -142,7 +165,7 @@ static int dp_undo(DiskPlan *p,const DiskIO *io,const DiskEdit *edits,unsigned n
     return io->flush(io->ctx)&&dp_verify(p,io,0);
 }
 static const char *dp_commit(DiskPlan *p,const DiskIO *io,int restore){
-    if(!p||!io||!io->read||!io->write||!io->flush||io->blocks!=p->blocks||
+    if(!p||!io||!io->read||!io->write||!io->flush||io->blocks!=p->blocks||io->bytes!=p->bytes||
        p->phase!=(restore?DP_SAVED:DP_SELECTED)||p->seal!=dp_seal(p))
         return restore?"Cannot restore this disk plan. Inspect disk before retrying.":
                        "No matching disk plan. Refresh before saving.";

@@ -19,11 +19,11 @@ static int install_file(const InstallFile *v,int verify,BYTE *scratch){
     return f_close(&f)==FR_OK&&ok;
 }
 const char *install_fat(InstallSink *t,const InstallFile *files,BYTE *buf){
-    if(ready||format_target||t->sectors<131072)return "Invalid installation volume";
+    if(ready||format_target||!disk_sector_ok(t->bytes)||t->sectors<disk_min(t->bytes))return "Invalid installation volume";
     format_target=t;
     unsigned spc=1;
-    while(spc<64&&t->sectors/spc>=196608)spc*=2;
-    MKFS_PARM opt={.fmt=FM_FAT32|FM_SFD,.n_fat=2,.au_size=spc*512};
+    while(spc<32768/t->bytes&&t->sectors/spc>=196608)spc*=2;
+    MKFS_PARM opt={.fmt=FM_FAT32|FM_SFD,.n_fat=2,.au_size=spc*t->bytes};
     const char *err="FAT32 format failed";
     if(f_mkfs("0:",&opt,buf,65536)!=FR_OK)goto done;
     // The superfloppy option prevents FatFs from creating a second MBR.

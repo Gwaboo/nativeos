@@ -65,7 +65,7 @@ static __attribute__((cold)) int nv_setup_workers(void){
         unsigned qid=core+1;
         UINT64 db=nv.mmio+0x1000+2*qid*nv.stride;
         nv_worker_setup[core-1]=(NvWorkerSetup){
-            .dma=dma,.ns=nv.ns,.qid=qid,
+            .dma=dma,.ns=nv.ns,.qid=qid,.per_page=nv_per_page(),
             .submit=(volatile uint32_t *)(UINTN)db,
             .complete=(volatile uint32_t *)(UINTN)(db+nv.stride),
             .status=(const volatile uint32_t *)(UINTN)(nv.mmio+0x1c)

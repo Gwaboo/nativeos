@@ -1,6 +1,13 @@
 // Unaligned little-endian fields shared by the installer, boot and USB volumes.
 #pragma once
 #include <stdint.h>
+enum { DISK_MAX_SECTOR=4096 };
+static inline int disk_sector_ok(unsigned bytes){
+    return bytes>=512&&bytes<=DISK_MAX_SECTOR&&!(bytes&(bytes-1));
+}
+static inline unsigned disk_mib(unsigned bytes){return 1048576/bytes;}
+// Keep the 64 MiB floor and enough clusters for FAT32 plus both FATs.
+static inline unsigned disk_min(unsigned bytes){return bytes==512?131072:66560;}
 static inline uint16_t u16le(const uint8_t *s){return (uint16_t)(s[0]|s[1]<<8);}
 static inline uint32_t u32le(const uint8_t *s){return u16le(s)|((uint32_t)u16le(s+2)<<16);}
 static inline uint64_t u64le(const uint8_t *s){return u32le(s)|((uint64_t)u32le(s+4)<<32);}

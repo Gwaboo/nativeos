@@ -15,6 +15,8 @@ static const SetupAction media_actions[]={
 static const SetupAction install_actions[]={
     {'D',"Install to a drive","Choose a drive and partition space"},
     {'I',"Prepared partition","Use an empty NATIVEOS volume"},
+    {'P',"Partitions","Resize or delete a partition"},
+    {'E',"UEFI boot menu","Register an installed copy of NativeOS"},
     {'A',"Update NativeOS","Apply a signed system release"},
     {'R',"Roll back","Return to the previous release"},
     {'B',"Back","Return to the start menu"}

@@ -6,17 +6,17 @@ enum { NV_PAIR_DEPTH=16, NV_PAIR_READS=4, NV_PAIR_PAGES=2+NV_PAIR_READS, NV_PAIR
 typedef struct {
     uint64_t dma; // Contiguous SQ, CQ and four data pages at +0, +4096, +8192 onwards.
     uint32_t ns;
-    uint16_t qid;
+    uint16_t qid,per_page;
     volatile uint32_t *submit,*complete;
     const volatile uint32_t *status;
 } NvWorkerSetup;
 // One 4 KiB PRP per command. The caller validates the entire range and
 // publishes the tail only after all slots and command IDs have been set.
 static inline unsigned nv_payload(uint32_t (*ring)[16],uint16_t *tail,uint16_t *cid,
-                                  uint32_t ns,uint64_t buf,uint64_t lba,unsigned count,int write){
+                                  uint32_t ns,uint64_t buf,uint64_t lba,unsigned count,int write,unsigned per_page){
     unsigned pending=0;
     while(count){
-        unsigned n=count>8?8:count;
+        unsigned n=count>per_page?per_page:count;
         uint32_t *sq=ring[*tail];
         for(unsigned j=0;j<16;j++)sq[j]=0;
         sq[0]=(write?1:2)|((uint32_t)++*cid<<16);

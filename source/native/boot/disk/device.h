@@ -18,6 +18,22 @@ static EFI_DEVICE_PATH *setup_controller(EFI_DEVICE_PATH *path,InstallTarget *t)
     }else return NULL;
     return NextDevicePathNode(path);
 }
+// Other firmware disks can hold the installed EFI image. Once firmware
+// exits, use RAM until NativeOS has a driver for the boot controller.
+static EFI_DEVICE_PATH *setup_target_path(EFI_DEVICE_PATH *path,InstallTarget *t,int removable){
+    if(!path||DevicePathSize(path)>4096)return NULL;
+    if(!removable){
+        EFI_DEVICE_PATH *end=setup_controller(path,t);
+        if(end)return end;
+    }
+    t->profile.ram=1;t->profile.ns=0;
+    t->unit=~crc_feed(~0u,(UINT8*)path,DevicePathSize(path));
+    for(;!IsDevicePathEnd(path);path=NextDevicePathNode(path)){
+        if(path->Type==MEDIA_DEVICE_PATH)return path;
+        if(path->Type==END_DEVICE_PATH_TYPE||DevicePathNodeLength(path)<4)return NULL;
+    }
+    return path;
+}
 static int setup_other_disk(EFI_HANDLE disk){
     EFI_DEVICE_PATH *a=DevicePathFromHandle(disk),*b=DevicePathFromHandle(setup_source);
     if(!a||!b)return 0;
@@ -26,6 +42,7 @@ static int setup_other_disk(EFI_HANDLE disk){
         (DevicePathSize(b)<n||!eq((UINT8*)a,(UINT8*)b,n-4));
 }
 static void setup_identity(const InstallTarget *t){
+    if(t->profile.ram){setup_note(L"UEFI %08x   RAM workspace",t->unit);return;}
     setup_note(L"%s %02x:%02x.%x   %s %d",t->profile.ns?L"NVMe":L"SATA",
         t->bus,t->slot,t->function,t->profile.ns?L"NS":L"port",t->unit);
 }
@@ -72,6 +89,7 @@ static void setup_ascii(char *out,const UINT8 *src,unsigned n,unsigned swap){
 }
 static void setup_disk_name(const InstallTarget *t,UINT8 *data,char *model,char *serial){
     zero((UINT8 *)model,41);zero((UINT8 *)serial,21);zero(data,4096);
+    if(t->profile.ram)return;
     if(t->profile.ns){
         if(!setup_nv_id(t,data))return;
         setup_ascii(model,data+24,40,0);setup_ascii(serial,data+4,20,0);
@@ -86,9 +104,9 @@ static void setup_disk_name(const InstallTarget *t,UINT8 *data,char *model,char 
         setup_ascii(model,data+54,40,1);setup_ascii(serial,data+20,20,1);
     }
 }
-static void setup_profile(NativeProfile *m,const BootDisk *d,UINT32 ns,UINT32 serial){
+static void setup_profile(NativeProfile *m,const BootDisk *d,UINT32 ns,UINT32 serial,unsigned ram){
     *m=(NativeProfile){.magic={'N','A','T','I','V','E','0','1'},.first=d->first,.count=d->count,
-                      .part=d->part,.serial=serial,.ns=ns};
+                      .part=d->part,.ram=ram,.sector=d->bytes==512?0:d->bytes,.serial=serial,.ns=ns};
     cp(m->guid,d->guid,16);
     m->crc=~crc_feed(~0u,(const UINT8*)m,offsetof(NativeProfile,crc));
 }

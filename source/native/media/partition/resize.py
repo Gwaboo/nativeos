@@ -17,7 +17,7 @@ import sys
 import uuid
 import zlib
 
-SECTOR = 512
+SECTORS = (512, 1024, 2048, 4096)
 MIB = 1024 * 1024
 TYPES = {"ext4": "0fc63daf-8483-4772-8e79-3d69d8477de4",
          "ntfs": "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"}
@@ -97,9 +97,10 @@ def hardware(disk, number):
     tree = json.loads(tool("lsblk", "-JbT", "-o", COLUMNS, disk))["blockdevices"]
     require(len(tree) == 1, "Cannot uniquely identify this disk.")
     dev = tree[0]
+    sector = int(dev["log-sec"])
     require(dev["type"] == "disk" and dev["path"] == disk and not dev["rm"]
-            and dev["tran"] in ("ata", "sata", "nvme") and int(dev["log-sec"]) == SECTOR,
-            "Requires a fixed 512-byte logical-sector SATA or NVMe disk.")
+            and dev["tran"] in ("ata", "sata", "nvme") and sector in SECTORS,
+            "Requires a fixed SATA or NVMe disk with a supported logical sector size.")
     swaps = {os.path.realpath(x.split()[0]) for x in Path("/proc/swaps").read_text().splitlines()[1:]}
     parts = {}
     for node in [dev, *dev.get("children", [])]:
@@ -119,32 +120,37 @@ def hardware(disk, number):
                 "This disk contains a stacked block device.")
         index = int((sysdev / "partition").read_text())
         require(index not in parts, "Duplicate kernel partition numbers.")
-        parts[index] = (int((sysdev / "start").read_text()), node["size"] // SECTOR, path)
+        # Linux sysfs reports start in units of 512 bytes even on 4Kn media.
+        start = int((sysdev / "start").read_text()) * 512
+        require(start % sector == 0 and node["size"] % sector == 0, "Unaligned kernel partition.")
+        parts[index] = (start // sector, node["size"] // sector, path)
     require(number in parts, "Partition number is missing.")
     identity = {k: dev[k] for k in ("path", "size", "serial", "wwn", "maj:min")}
-    identity.update(diskseq=sequence, boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip())
+    identity.update(sector=sector, diskseq=sequence, boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip())
     return identity, parts
 
 
-def gpt(disk, nbytes, number):
+def gpt(disk, nbytes, number, sector):
     """Read and cross-check both standard GPTs independently of the editor."""
-    sectors = nbytes // SECTOR
-    require(nbytes % SECTOR == 0 and sectors > 67 and 1 <= number <= 128, "Invalid disk geometry.")
-    pmbr = read(disk, 0, SECTOR)
-    require(pmbr[510:] == b"\x55\xaa" and pmbr[446] == 0 and pmbr[450] == 0xee
+    require(sector in SECTORS, "Unsupported logical sector size.")
+    tail = 1 + 16384 // sector
+    sectors = nbytes // sector
+    require(nbytes % sector == 0 and sectors > 2 * tail + 1 and 1 <= number <= 128, "Invalid disk geometry.")
+    pmbr = read(disk, 0, sector)
+    require(pmbr[510:512] == b"\x55\xaa" and pmbr[446] == 0 and pmbr[450] == 0xee
             and struct.unpack_from("<II", pmbr, 454) == (1, min(0xffffffff, sectors - 1))
             and not any(pmbr[462:510]), "Missing or hybrid protective MBR.")
     copies = []
-    for h, other, pos in [(1, sectors - 1, 2), (sectors - 1, 1, sectors - 33)]:
-        header = read(disk, h * SECTOR, SECTOR)
+    for h, other, pos in [(1, sectors - 1, 2), (sectors - 1, 1, sectors - tail)]:
+        header = read(disk, h * sector, sector)
         sig, ver, size, crc, reserved, here, there, lo, hi, guid, entries, count, width, check = \
             struct.unpack_from("<8sIIIIQQQQ16sQIII", header)
         require((sig, ver, size, reserved, here, there, entries, count, width)
                 == (b"EFI PART", 65536, 92, 0, h, other, pos, 128, 128)
-                and 34 <= lo <= hi < sectors - 33 and any(guid)
+                and tail + 1 <= lo <= hi < sectors - tail and any(guid)
                 and zlib.crc32(header[:16] + bytes(4) + header[20:92]) == crc,
                 "Unsupported or damaged GPT header.")
-        raw = read(disk, pos * SECTOR, 16384)
+        raw = read(disk, pos * sector, 16384)
         require(zlib.crc32(raw) == check, "Damaged GPT partition array.")
         copies.append((lo, hi, guid, raw))
     require(copies[0] == copies[1], "The two GPT copies disagree.")
@@ -170,7 +176,7 @@ def gpt(disk, nbytes, number):
 
 def snapshot(disk, number):
     identity, kernel = hardware(disk, number)
-    table, raw, stamp = gpt(disk, identity["size"], number)
+    table, raw, stamp = gpt(disk, identity["size"], number, identity["sector"])
     require({n: (a, b) for n, (a, b, _) in kernel.items()} == table,
             "Kernel and GPT disagree. Refresh the disk list.")
     node = kernel[number][2]
@@ -202,13 +208,13 @@ def ext4_size(node):
     return block, int(fields["Block count"]) * block
 
 
-def ntfs_fit(node, size):
-    boot = read(node, 0, SECTOR)
+def ntfs_fit(node, size, sector):
+    boot = read(node, 0, sector)
     sectors = struct.unpack_from("<Q", boot, 40)[0]
-    require(boot[3:11] == b"NTFS    " and boot[510:] == b"\x55\xaa"
-            and struct.unpack_from("<H", boot, 11)[0] == SECTOR
-            and 0 < size - sectors * SECTOR <= boot[13] * SECTOR
-            and boot == read(node, size - SECTOR, SECTOR),
+    require(boot[3:11] == b"NTFS    " and boot[510:512] == b"\x55\xaa"
+            and struct.unpack_from("<H", boot, 11)[0] == sector
+            and 0 < size - sectors * sector <= boot[13] * sector
+            and boot == read(node, size - sector, sector),
             "NTFS size or alternate boot sector does not match the intended partition.")
 
 
@@ -226,19 +232,22 @@ def plan(disk, number, mib):
     node = data["node"]
     kind, fsid = filesystem(node)
     require(data["type"] == TYPES[kind], "GPT type disagrees with the filesystem.")
-    count = data["count"] - mib * 2048
-    require(data["start"] % 2048 == 0 and count % 2048 == 0 and count >= 64 * 2048,
+    sector = data["sector"]
+    unit = MIB // sector
+    require(mib >= (64 if sector == 512 else 66560 // unit), "Gap too small for a FAT32 installation.")
+    count = data["count"] - mib * unit
+    require(data["start"] % unit == 0 and count % unit == 0 and count >= 64 * unit,
             "Use MiB-aligned partitions and retain at least 64 MiB.")
-    goal = count * SECTOR
+    goal = count * sector
     if kind == "ext4":
         block, old = ext4_size(node)
-        require(old == data["count"] * SECTOR and goal % block == 0, "ext4 geometry differs.")
+        require(old == data["count"] * sector and goal % block == 0, "ext4 geometry differs.")
         tool("e2fsck", "-fn", node)
         minimum = int(tool("resize2fs", "-P", node).strip().split()[-1])
         require(minimum > 0 and goal >= minimum * block + 16 * MIB,
                 "Leave more headroom above the estimated ext4 minimum.")
     else:
-        ntfs_fit(node, data["count"] * SECTOR)
+        ntfs_fit(node, data["count"] * sector, sector)
         names = tool("ntfsls", "--all", "--system", node).casefold().splitlines()
         require("hiberfil.sys" not in names,
                 "Windows hibernation file found. Disable hibernation and fully shut down first.")
@@ -249,26 +258,27 @@ def plan(disk, number, mib):
 
 
 def display(p):
+    unit = MIB // p["sector"]
     last = p["start"] + p["count"] - 1
     print(f"Disk {p['path']}   {p['size'] // MIB} MiB   serial {p['serial']!r}   WWN {p['wwn']!r}")
     print(f"Partition {p['node']}   {p['partuuid']}   {p['fs']}   {p['fsuuid']}")
     print(f"Start {p['start']} unchanged. Last sector {last} -> {p['start'] + p['new_count'] - 1}.")
-    print(f"Size {p['count'] // 2048} -> {p['new_count'] // 2048} MiB. "
+    print(f"Size {p['count'] // unit} -> {p['new_count'] // unit} MiB. "
           f"Release {p['release_mib']} MiB at the end. Other partitions stay in place.")
 
 
 def shrink(p):
-    node, n = p["node"], p["new_count"]
+    node, n, sector = p["node"], p["new_count"], p["sector"]
     if p["fs"] == "ext4":
         tool("e2fsck", "-pf", node)
-        tool("resize2fs", node, f"{n}s")
+        tool("resize2fs", node, f"{n * sector // 512}s")
         flush(node)
         tool("e2fsck", "-fn", node)
-        require(ext4_size(node)[1] == n * SECTOR, "Unexpected resized ext4 length.")
+        require(ext4_size(node)[1] == n * sector, "Unexpected resized ext4 length.")
     else:
-        tool("ntfsresize", "--size", n * SECTOR, node, stdin="y\n")
+        tool("ntfsresize", "--size", n * sector, node, stdin="y\n")
         flush(node)
-        ntfs_fit(node, n * SECTOR)
+        ntfs_fit(node, n * sector, sector)
     require(filesystem(node) == (p["fs"], p["fsuuid"]), "Filesystem identity changed.")
 
 
@@ -284,8 +294,13 @@ def commit(p, backup):
     require(all(p[k] == v for k, v in before.items())
             and hashlib.sha256(read(p["node"], 0, MIB)).hexdigest() == p["volume"],
             "Disk changed during backup.")
-    expected = read(disk, 0, 2 * SECTOR) + read(disk, p["size"] - SECTOR, SECTOR) + raw
-    require(table.read_bytes() == expected, "The saved GPT differs from the source.")
+    sector = p["sector"]
+    saved = table.read_bytes()
+    # GPT tools may store only the first 512 bytes of each header block.
+    width = (len(saved) - len(raw)) // 3
+    require(width in (512, sector), "Unexpected GPT backup geometry.")
+    expected = b"".join(read(disk, pos, width) for pos in (0, sector, p["size"]-sector)) + raw
+    require(saved == expected, "The saved GPT differs from the source.")
     print(f"GPT saved to {table}. Shrinking {p['node']} first. Do not interrupt.", flush=True)
     shrink(p)
     require(snapshot(disk, number) == (before, stamp, raw),
@@ -318,7 +333,7 @@ def apply(p, file):
             "Partition readback failed. Stop and inspect.")
     require(filesystem(p["node"]) == (p["fs"], p["fsuuid"]), "Volume readback failed.")
     if p["fs"] == "ntfs":
-        ntfs_fit(p["node"], p["new_count"] * SECTOR)
+        ntfs_fit(p["node"], p["new_count"] * p["sector"], p["sector"])
         tool("ntfsfix", "--no-action", p["node"])
     else:
         tool("e2fsck", "-fn", p["node"])

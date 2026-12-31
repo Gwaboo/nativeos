@@ -24,8 +24,8 @@ def run(*parts):
     return subprocess.run(parts, check=True, stdout=subprocess.PIPE).stdout
 
 class Guest(MediaGuest):
-    def __init__(self, root, disk, medium, boot_media=iso, *, sata=False, reuse_vars=False):
-        super().__init__(root,disk,medium,boot_media,sata=sata,reuse_vars=reuse_vars,
+    def __init__(self, root, disk, medium, boot_media=iso, *, sata=False, reuse_vars=False, sector=512, usb_target=False):
+        super().__init__(root,disk,medium,boot_media,sata=sata,reuse_vars=reuse_vars,sector=sector,usb_target=usb_target,
                          screens=args.screens,capture="png" if args.screens else "ppm")
 
     def open_store(self):

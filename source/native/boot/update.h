@@ -230,7 +230,7 @@ static int system_commit(EFI_LOADED_IMAGE *src,const SetupVolume *selected,const
 enum { SETUP_TARGETS=9 };
 // Prepared installs require an empty volume. Updates and rollbacks retain
 // the bank snapshot for a second validation immediately before committing.
-static unsigned setup_targets(SetupVolume *targets,UINT8 *efi,UINT32 generation){
+static unsigned setup_targets(SetupVolume *targets,UINT8 *efi,UINT32 generation,int register_only){
     EFI_HANDLE *volumes=NULL;
     UINTN count=0;
     if(EFI_ERROR(BS->LocateHandleBuffer(ByProtocol,&FileSystemProtocol,NULL,&count,&volumes)))return 0;
@@ -242,7 +242,7 @@ static unsigned setup_targets(SetupVolume *targets,UINT8 *efi,UINT32 generation)
         root->Close(root);
         InstallTarget *t=&targets[found].disk;
         UINT32 from=0,to=generation;
-        if(efi){
+        if(efi&&!register_only){
             const SystemBanks *s=&targets[found].state;
             from=system_current(s);
             if(!to){
@@ -253,19 +253,20 @@ static unsigned setup_targets(SetupVolume *targets,UINT8 *efi,UINT32 generation)
         }
         setup_note(L"   [%d]  ",++found);
         setup_identity(t);
-        if(efi)setup_note(L"   partition %d   %d -> %d\r\n",t->profile.part,from,to);
-        else setup_note(L"   partition %d   %ld MiB\r\n",t->profile.part,t->profile.count/2048);
+        if(efi&&!register_only)setup_note(L"   partition %d   %d -> %d\r\n",t->profile.part,from,to);
+        else setup_note(L"   partition %d   %ld MiB\r\n",t->profile.part,t->profile.count/disk_mib(profile_bytes(&t->profile)));
     }
     FreePool(volumes);
     return found;
 }
-static void setup_system(EFI_LOADED_IMAGE *src,int rollback){
-    setup_title(rollback?L"Roll back":L"Update");
+static void setup_system(EFI_LOADED_IMAGE *src,CHAR16 action){
+    int repair=action=='E',rollback=action=='R';
+    setup_title(repair?L"UEFI boot menu":rollback?L"Roll back":L"Update");
     UINT8 *efi=AllocatePool(SYSTEM_MAX);
     UINTN size;
     SystemRelease update;
     if(!efi){setup_note(L"   Insufficient memory. No changes made.\r\n");goto done;}
-    if(!rollback){
+    if(action=='A'){
         if(!read_local(src,SYSTEM_UPDATE,(UINT8*)&update,sizeof update,&size)||size!=sizeof update||
            !system_signed(&update)||!read_local(src,BOOT_FILE,efi,SYSTEM_MAX,&size)||
            !system_verify(&update.release,efi,size)){
@@ -274,7 +275,7 @@ static void setup_system(EFI_LOADED_IMAGE *src,int rollback){
         setup_note(L"   Verified release generation %d\r\n\r\n",update.release.generation);
     }
     SetupVolume targets[SETUP_TARGETS];
-    unsigned found=setup_targets(targets,efi,rollback?0:update.release.generation);
+    unsigned found=setup_targets(targets,efi,action=='A'?update.release.generation:0,repair);
     if(!found){setup_note(L"   No eligible installed release. No changes made.\r\n");goto done;}
     setup_note(L"\r\n   Select an installation by number. Esc cancels.\r\n");
     CHAR16 key=setup_key(0);
@@ -282,6 +283,16 @@ static void setup_system(EFI_LOADED_IMAGE *src,int rollback){
     SetupVolume *selected=targets+(key-'1');
     setup_note(L"\r\n   NATIVEOS   %g\r\n"
           L"   Your workspace and the original boot file stay in place.\r\n",selected->disk.profile.guid);
+    if(repair){
+        setup_note(L"   Add NativeOS after existing entries. Keep the current default.\r\n");
+        if(!setup_confirm(L"BOOT"))goto cancel;
+        SetupVolume fresh;
+        EFI_FILE_HANDLE root=setup_volume(selected->disk.device,&fresh,efi,selected);
+        if(root)root->Close(root);
+        if(root&&setup_register(&fresh.disk.profile))setup_note(L"   UEFI entry verified.\r\n");
+        else setup_note(L"   Unable to verify the installation or boot entry.\r\n");
+        goto done;
+    }
     if(!setup_confirm(rollback?L"ROLLBACK":L"UPDATE"))goto cancel;
     setup_note(L"\r\n   Checking the selected installation...\r\n");
     setup_panel();

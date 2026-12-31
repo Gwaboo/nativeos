@@ -14,8 +14,8 @@ typedef struct {
 static EFI_HANDLE setup_source;
 #include "disk/device.h"
 static int setup_present(const EFI_BLOCK_IO_MEDIA *m,int partition){
-    return m&&m->MediaPresent&&!m->ReadOnly&&!m->RemovableMedia&&m->LogicalPartition==partition&&
-           m->BlockSize==512&&m->LastBlock!=UINT64_MAX&&m->IoAlign<=sizeof setup->buffer&&
+    return m&&m->MediaPresent&&!m->ReadOnly&&m->LogicalPartition==partition&&
+           disk_sector_ok(m->BlockSize)&&m->LastBlock!=UINT64_MAX&&m->IoAlign<=sizeof setup->buffer&&
            (!m->IoAlign||!((UINTN)setup->buffer%m->IoAlign));
 }
 static EFI_BLOCK_IO *setup_io(EFI_HANDLE device,int partition){
@@ -25,13 +25,13 @@ static EFI_BLOCK_IO *setup_io(EFI_HANDLE device,int partition){
 }
 static const uint8_t *setup_sector(uint64_t lba){
     EFI_BLOCK_IO *io=setup->disk;
-    if(!io||lba>io->Media->LastBlock||
-       EFI_ERROR(io->ReadBlocks(io,setup->media,lba,512,setup->buffer)))return NULL;
+    if(!io||!setup_present(io->Media,0)||io->Media->BlockSize!=setup->bytes||lba>io->Media->LastBlock||
+       EFI_ERROR(io->ReadBlocks(io,setup->media,lba,setup->bytes,setup->buffer)))return NULL;
     return setup->buffer;
 }
 static int setup_layout(EFI_BLOCK_IO *io,UINT32 media,BootDisk *d,uint32_t *serial){
     setup->disk=io;
-    setup->media=media;
+    setup->media=media;setup->bytes=d->bytes;
     int ok=portable_layout(d,serial);
     setup->disk=NULL;
     return ok;
@@ -39,9 +39,10 @@ static int setup_layout(EFI_BLOCK_IO *io,UINT32 media,BootDisk *d,uint32_t *seri
 static int setup_partition(EFI_HANDLE device,InstallTarget *out){
     EFI_BLOCK_IO *part=setup_io(device,1);
     if(!part)return 0;
-    EFI_DEVICE_PATH *path=DevicePathFromHandle(device),*node=setup_controller(path,out);
+    *out=(InstallTarget){0};
+    EFI_DEVICE_PATH *path=DevicePathFromHandle(device),*node=setup_target_path(path,out,part->Media->RemovableMedia);
     EFI_HANDLE disk=NULL;
-    BootDisk d={.bytes=512,.read_one=setup_sector};
+    BootDisk d={.bytes=part->Media->BlockSize,.read_one=setup_sector};
     if(!storage_partition(node,&d)||d.count!=part->Media->LastBlock+1)return 0;
     // Locate the containing namespace, never a controller with a similar name.
     EFI_DEVICE_PATH *copy=DuplicateDevicePath(path);
@@ -53,12 +54,12 @@ static int setup_partition(EFI_HANDLE device,InstallTarget *out){
     FreePool(copy);
     if(!ok||!setup_other_disk(disk))return 0;
     EFI_BLOCK_IO *io=setup_io(disk,0);
-    if(!io)return 0;
+    if(!io||io->Media->BlockSize!=d.bytes)return 0;
     d.blocks=io->Media->LastBlock+1;
     uint32_t serial=0;
     if(!setup_layout(io,io->Media->MediaId,&d,&serial))return 0;
     NativeProfile *m=&out->profile;
-    setup_profile(m,&d,m->ns,serial);
+    setup_profile(m,&d,m->ns,serial,m->ram);
     out->device=device;
     out->media=part->Media->MediaId;
     return profile_matches(&d,m);
@@ -150,14 +151,14 @@ static int setup_install(EFI_LOADED_IMAGE *src){
         return 0;
     }
     SetupVolume targets[SETUP_TARGETS];
-    unsigned found=setup_targets(targets,NULL,0);
+    unsigned found=setup_targets(targets,NULL,0,0);
     if(!found){
         setup_note(L"   No eligible target. No changes made.\r\n\r\n"
               L"   Prepared volumes need an empty FAT32 ESP labelled NATIVEOS.\r\n");
     }else setup_note(L"\r\n   Select an empty partition by number.\r\n");
     setup_note(L"   [d] Partition a drive    [esc] Cancel\r\n");
     CHAR16 key=setup_key(0);
-    if(key=='D')return drive_install(src);
+    if(key=='D')return drive_install(src,0);
     if(key<'1'||key>'0'+found)return 0;
     SetupVolume *t=targets+(key-'1');
     setup_note(L"\r\n   Target %c   NATIVEOS    %g\r\n"
@@ -205,8 +206,8 @@ static EFI_STATUS setup_menu(EFI_LOADED_IMAGE *src,EFI_HANDLE win){
         }
         if(key!='I')continue;
         key=setup_choice(MENU_INSTALL,0,0);
-        if(key=='A'||key=='R')setup_system(src,key=='R');
-        if((key=='D'&&drive_install(src))||(key=='I'&&setup_install(src))){
+        if(key=='A'||key=='R'||key=='E')setup_system(src,key);
+        if(((key=='D'||key=='P')&&drive_install(src,key=='P'))||(key=='I'&&setup_install(src))){
             setup_note(L"\r\n   Remove the installation media before restarting.\r\n\r\n"
                        L"   [r] Restart\r\n"
                        L"   [esc] Return to firmware\r\n");
@@ -228,7 +229,14 @@ static EFI_STATUS portable_select(EFI_HANDLE image,EFI_LOADED_IMAGE *src){
     if(!read_local(src,MEDIA_FLAG,flag,sizeof flag,&n)){
         if(!read_local(src,PROFILE_FILE,(UINT8*)&binding,sizeof binding,&n)||
            n!=sizeof binding||!profile_valid(&binding))return EFI_LOAD_ERROR;
-        if(system_child(src))return EFI_SUCCESS;
+        if(binding.ram){
+            seed_size=read_local(src,L"\\workspace\\native.cat",seed_data,sizeof seed_data,&n)?(unsigned)n:0;
+            if(!store_seed_ok(seed_data,seed_size))seed_size=0;
+        }
+        if(system_child(src)){
+            if(binding.ram)live_mode=LIVE_DIRECT;
+            return EFI_SUCCESS;
+        }
     }else{
         if(n!=sizeof flag)return EFI_LOAD_ERROR;
         int hosted=eq(flag,(const UINT8*)"NATIVEVM",8);
@@ -242,6 +250,9 @@ static EFI_STATUS portable_select(EFI_HANDLE image,EFI_LOADED_IMAGE *src){
     EFI_STATUS choice=setup_menu(src,live_mode?NULL:setup_windows());
     BS->FreePages((UINTN)setup,EFI_SIZE_TO_PAGES(sizeof *setup));
     setup=NULL;
-    if(choice==EFI_SUCCESS&&!live_mode)system_boot(src);
+    if(choice==EFI_SUCCESS&&!live_mode){
+        system_boot(src);
+        if(binding.ram)live_mode=LIVE_DIRECT;
+    }
     return choice;
 }

@@ -23,12 +23,12 @@ static inline uint8_t *reader_data(const NvReader *r){
 }
 static int reader_submit(NvReader *r,Engine *turn){
     unsigned left=r->count;
-    if(!left||left>NV_PAIR_READS*8||r->relative>=r->sectors||
+    if(!left||left>NV_PAIR_READS*r->hw.per_page||r->relative>=r->sectors||
        left>r->sectors-r->relative||!r->hw.qid||!r->rate||r->fault)return IO_FAILED;
     if(!channel_begin(&r->lease,channel_deadline(turn->now,2*r->rate)))return IO_FAILED;
     r->error=0;
     r->pending=nv_payload((void *)(uintptr_t)r->hw.dma,&r->tail,&r->cid,r->hw.ns,
-                          r->hw.dma+8192,r->first+r->relative,left,0);
+                          r->hw.dma+8192,r->first+r->relative,left,0,r->hw.per_page);
     dma_publish32(r->hw.submit,r->tail);
     turn->delay=r->rate/100;
     return IO_PENDING;
