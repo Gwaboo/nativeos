@@ -30,6 +30,8 @@ Pin-only devices require a direct PCI assignment in the firmware MP table. The W
 
 The handler increments the Native Wi-Fi interrupt sequence. Foreground work handles up to eight RX descriptors per batch. QuZ uses no periodic receive timer. Startup has a 45 second cap and separate command and association deadlines. DHCP and lease expiry use the station deadlines.
 
-The ownership latch, INIT_DONE and MAC access do not have a validated ready interrupt here. The driver checks each once and fails closed if the controller needs more time. The 6 ms reset settling interval follows the existing Intel driver. A successful route installation does not prove delivery on hardware.
+The driver checks ownership once and parks for 6 ms after reset, 2.5 ms for clock initialization and 1.5 ms for MAC access. Each readiness check samples the register once.
+
+A matching beacon arms a five-second silence deadline. Further matching beacons or validated data refresh it once per receive batch. A connected station retries on silence or a failed data acknowledgement. When scans cannot find the network, the driver releases DMA and retries after 2, 4, 8, 16 and then 30 seconds between attempts. Disconnect cancels recovery.
 
 The dma report selects the bound adapter. QuZ tracks firmware, command, RX stream and TX channels independently. A data submission has a 750 ms deadline. Expiry takes the link offline and cancels outstanding channels. Only a verified controller halt, bus-master disable and reset permit DMA reuse. An unconfirmed stop quarantines pages until reboot. The shared DMA32 allocator checks the active cache policy. When that policy is unavailable QuZ verifies the inherited write-back mapping. A failed revocation keeps the buffer reserved until reboot.

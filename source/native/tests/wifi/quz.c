@@ -7,6 +7,28 @@ EngineChannel quz_channels[Q_COUNT];
 static unsigned enabled;
 int quz_enable_irq(void){enabled++;return 1;}
 void quz_kick(void){}
+static unsigned beacons;
+void quz_beacon(void){beacons++;}
+static void heartbeat(void){
+    BootResult r={.client=&client,.keysSet=2,.link.bound=true,.peer.channel=6};
+    uint8_t desc[88]={[0]=40,[12]=3,[34]=6,[48]=0x80};
+    receive_ip(desc,sizeof desc,&r);
+    assert(beacons==1);
+    desc[64]=1;
+    receive_ip(desc,sizeof desc,&r);
+    desc[64]=0;desc[34]=1;
+    receive_ip(desc,sizeof desc,&r);
+    desc[34]=6;desc[12]=0;
+    receive_ip(desc,sizeof desc,&r);
+    assert(beacons==1);
+}
+static unsigned elapsed;
+void quz_settle(unsigned us){
+    elapsed+=us;
+    if(us==2500)assert(reg32(control)==4);
+    if(us==1500)assert(reg32(control)==13);
+    write_reg(control,reg32(control)|1);
+}
 uint64_t quz_due(unsigned ms){return ms;}
 void quz_input(uint8_t *p,unsigned n){(void)p;(void)n;}
 static void counts(unsigned live,unsigned draining){
@@ -54,6 +76,11 @@ static void transfers(uint8_t *dma){
     static uint32_t regs[4096];
     uint8_t packet[64]={0};
     base=(uint8_t *)regs;
+    assert(clock_ready(4,0x15,5,2500)&&elapsed==2500);
+    assert(clock_ready(8,0x11,1,1500)&&elapsed==4000);
+    write_reg(control,~0u);
+    assert(!clock_ready(4,0x15,5,2500)&&elapsed==4000);
+    write_reg(control,0);
     rx=(BootResult){.dataQueue=3,.link.bound=true};
     assert(begin(Q_RX,0));
     counts(1,0);
@@ -109,6 +136,7 @@ static void transfers(uint8_t *dma){
 }
 int main(void){
     interrupts();
+    heartbeat();
     uint8_t packet[1514]={0};
     assert(!quz_queue(packet,14));
     rx.link.bound=true;
