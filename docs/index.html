@@ -19,8 +19,8 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/home.webp?v=28" as="image">
-  <link rel="stylesheet" href="style.css?v=30">
-  <script src="app.js?v=28" defer></script>
+  <link rel="stylesheet" href="style.css?v=31">
+  <script src="app.js?v=31" defer></script>
 </head>
 <body id="overview">
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -45,6 +45,7 @@
       <nav id="nav" aria-label="Main">
         <a href="#overview" aria-current="location">Overview</a>
         <a href="#desktop">Desktop</a>
+        <a href="#pi4">Pi 4</a>
         <a href="#why">Why NativeOS</a>
         <a href="#source">Source code</a>
         <a href="#hardware">Hardware</a>
@@ -57,14 +58,17 @@
     <section class="hero" aria-labelledby="headline">
       <div class="wrap hero-inner">
         <div class="intro">
-          <p class="eyebrow version">x86 PCs &nbsp; / &nbsp; Raspberry Pi 4</p>
-          <h1 id="headline">One desktop,<br>on bare metal<span>.</span></h1>
-          <p class="lead">Boot NativeOS on a 32-bit or 64-bit PC without a host operating system. The same ISO includes an experimental build for Raspberry Pi 4.</p>
+          <p class="eyebrow version">Bare metal &nbsp; / &nbsp; x86 + ARM64</p>
+          <h1 id="headline">PC and Pi 4.<br>One desktop<span>.</span></h1>
+          <p class="lead">One ISO boots 32-bit and 64-bit PCs and the Raspberry Pi 4 Model B. NativeOS runs directly on the hardware. Pi 4 support is experimental.</p>
           <div class="actions">
             <a class="button" href="#desktop">Explore the desktop <svg><use href="#arrow"/></svg></a>
             <button id="watch"><svg><use href="#play"/></svg>Watch PC boot</button>
           </div>
-          <a class="guide-link" href="install.html">Install NativeOS <svg><use href="#out"/></svg></a>
+          <div class="platform-links">
+            <a class="guide-link" href="install.html#universal">Install on PC <svg><use href="#out"/></svg></a>
+            <a class="guide-link" href="install.html#pi4">Install on Pi 4 <svg><use href="#out"/></svg></a>
+          </div>
         </div>
         <div class="product">
           <div class="foot" aria-hidden="true"></div><div class="neck" aria-hidden="true"></div>
@@ -76,7 +80,7 @@
       </div>
     </section>
     <section id="desktop" class="section wrap" aria-labelledby="tour-title">
-      <p class="eyebrow">Desktop tour</p>
+      <p class="eyebrow">PC desktop tour</p>
       <h2 id="tour-title">A familiar place to work.</h2>
       <div class="tour">
         <div class="apps" role="group" aria-label="Choose a built-in app">
@@ -97,6 +101,22 @@
       </div>
       <small>NativeOS Live on x86-64 in QEMU at 1920 &times; 1080 and 100% scale. <span>Use the function keys shown to launch each app.</span></small>
     </section>
+    <section id="pi4" class="wrap section split" aria-labelledby="pi-title">
+      <div>
+        <p class="eyebrow">ARM64 &nbsp; / &nbsp; Experimental</p>
+        <h2 id="pi-title">NativeOS on Raspberry Pi 4.</h2>
+        <p>Boot a Pi 4 Model B from microSD or USB. Choose Live to open the same Files, Notepad and Task Manager apps as on a PC. Your Live files stay in RAM until shutdown.</p>
+        <p>To keep your work, install to a second drive. You can boot from microSD and install to a USB SSD, or go from USB to microSD. Installation erases the destination.</p>
+        <a class="guide-link" href="install.html#pi4">Follow the Pi 4 setup guide <svg><use href="#out"/></svg></a>
+      </div>
+      <figure>
+        <button class="snapshot" data-preview="pi4" aria-label="Enlarge the Pi 4 desktop">
+          <img src="assets/boot/pi4-desktop.png" width="640" height="480" loading="lazy" alt="Notepad showing a saved file on the ARM64 NativeOS desktop in QEMU">
+          <span><svg><use href="#expand"/></svg></span>
+        </button>
+        <figcaption>Pi 4 in QEMU. Live, Debug and Install have passed VM tests. Physical board testing is pending.</figcaption>
+      </figure>
+    </section>
     <section id="why" class="wrap section why" aria-labelledby="why-title">
       <div>
         <p class="eyebrow">Bare metal</p>
@@ -114,7 +134,7 @@
       </figure>
     </section>
     <section id="source" class="project" aria-labelledby="project-title">
-      <div class="wrap section project-inner">
+      <div class="wrap section split">
         <div>
           <p class="eyebrow">Source code</p>
           <h2 id="project-title">NativeOS on GitHub.</h2>
@@ -135,7 +155,7 @@
         <h2 id="hardware-title">One ISO, two platforms.</h2>
         <p>Choose <strong>Live</strong> to try the desktop in RAM. <strong>Debug</strong> runs it in a virtual machine. <strong>Install</strong> prepares a drive that boots NativeOS directly. Only Debug and Install start Linux.</p>
         <p>On <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot/multiboot#hardware-and-input">supported PCs</a>, the bootloader selects the desktop for your CPU, even with 32-bit UEFI. SSH, SFTP and TinyCC require x86-64.</p>
-        <p>On Raspberry Pi 4 Model B, the ARM64 port runs the same Files, Notepad and Task Manager apps. All three boot modes have run in QEMU. Testing on a physical board is next.</p>
+        <p>On the <a href="#pi4">Pi 4</a>, U-Boot offers the same three modes. An installed system starts the ARM64 desktop directly from the board firmware.</p>
       </div>
       <div class="specs">
         <h3>PC &nbsp;·&nbsp; i686 and x86-64</h3>

@@ -67,7 +67,7 @@ const apps = {
   console: ['Local console showing available commands', 'Type help to see the local commands. Check network status or inspect attached hardware even when the PC is offline.'],
   devices: ['Device Manager showing the PCI and USB hardware tree', 'Open Device Manager in Settings to see your processor, memory and controllers. Expand the USB tree to find connected devices.']
 };
-const snapshot = document.querySelector('.snapshot');
+const snapshot = document.querySelector('.demo .snapshot');
 const description = document.querySelector('#app-description');
 const appButtons = document.querySelectorAll('[data-app]');
 const camera = snapshot.querySelector('img');
@@ -102,7 +102,7 @@ function setScale(actual) {
   const left = { home: 0, computer: 152, files: 152, performance: 438, devices: 126, console: 330, notepad: 282 };
   const name = frame.dataset.name;
   const top = name === 'home' ? pan.scrollHeight : name === 'performance' ? 225 : 60;
-  pan.scrollTo(actual ? left[name] : 0, actual ? top : 0);
+  pan.scrollTo(actual ? left[name] ?? 0 : 0, actual ? top : 0);
 }
 zoom.addEventListener('click', () => setScale(!pan.classList.contains('zoomed')));
 frame.addEventListener('click', () => setScale(false));
@@ -125,13 +125,15 @@ function preview(button) {
   const name = button.dataset.preview;
   const movie = !name;
   title.textContent = movie ? 'NativeOS.iso · x64 UEFI'
+    : name === 'pi4' ? 'NativeOS · Raspberry Pi 4 in QEMU'
     : name === 'home' ? 'NativeOS desktop' : document.querySelector('.apps [aria-pressed=true] span').textContent;
   video.hidden = replay.hidden = !movie;
   openBoot.hidden = true;
   zoom.hidden = pan.hidden = movie;
   if (!movie) {
-    frame.src = imagePath(name);
-    frame.alt = button.querySelector('img').alt;
+    const image = button.querySelector('img');
+    frame.src = image.src;
+    frame.alt = image.alt;
     frame.dataset.name = name;
   }
   viewer.showModal();
