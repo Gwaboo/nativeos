@@ -61,9 +61,9 @@ window.addEventListener('resize', markSection);
 
 // All tour frames come from the same Native UI renderer.
 const apps = {
-  files: ['Files open at Home with folders and a text file', 'Open your home folder, organise projects and copy files between the workspace and supported USB drives.'],
-  notepad: ['Notepad editing a plain-text document', 'Edit short text files locally. If another window or an SFTP client changes a file while you work, Notepad warns you before saving.'],
-  monitor: ['Monitor with separate charts for four CPU cores and memory', 'Follow each core as it picks up work and returns to idle. See memory use, the active clock and CPU temperature alongside the graphs.'],
+  files: ['Files open at Home with Documents selected', 'Open your home folder, organise projects and copy files between the workspace and supported USB drives.'],
+  notepad: ['Notepad showing the C source for a timer window', 'Edit text or write C in Notepad. Type app c in Console to open this window example, then choose Run \u2192 Run x86-64 to try it.'],
+  performance: ['Task Manager showing four CPU charts and RAM history', 'Press Ctrl+Shift+Esc to see running apps. Choose Performance for CPU and memory charts, or check Services, Drivers and Events.'],
   console: ['Local console showing available commands', 'Type help to see the local commands. Check network status or inspect attached hardware even when the PC is offline.'],
   devices: ['Device Manager showing the PCI and USB hardware tree', 'Open Device Manager in Settings to see your processor, memory and controllers. Expand the USB tree to find connected devices.']
 };
@@ -72,7 +72,7 @@ const description = document.querySelector('#app-description');
 const appButtons = document.querySelectorAll('[data-app]');
 const camera = snapshot.querySelector('img');
 apps.computer = [camera.alt, description.textContent];
-const imagePath = name => 'assets/' + name + '.webp';
+const imagePath = name => 'assets/' + name + '.webp?v=25';
 
 for (const button of appButtons) {
   button.addEventListener('click', () => {
@@ -99,7 +99,7 @@ function setScale(actual) {
   pan.classList.toggle('zoomed', actual);
   zoom.textContent = actual ? 'Fit screen' : 'Zoom in';
   // Keep the left edge of the active app in view on a phone.
-  const left = { home: 0, computer: 110, files: 230, monitor: 270, devices: 200, console: 245, notepad: 260 };
+  const left = { home: 0, computer: 152, files: 152, performance: 118, devices: 126, console: 330, notepad: 282 };
   pan.scrollTo(actual ? left[frame.dataset.name] : 0, actual ? 60 : 0);
 }
 zoom.addEventListener('click', () => setScale(!pan.classList.contains('zoomed')));

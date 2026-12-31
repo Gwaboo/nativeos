@@ -13,14 +13,14 @@
   <meta property="og:title" content="NativeOS — A bare-metal desktop for x86-64 PCs">
   <meta property="og:description" content="A desktop that runs directly on PC hardware. Explore the apps, drivers and portable installer.">
   <meta property="og:url" content="https://terrafirma2026.github.io/nativeos/">
-  <meta property="og:image" content="https://terrafirma2026.github.io/nativeos/assets/together.webp">
-  <meta property="og:image:alt" content="Computer and Monitor windows on the NativeOS desktop">
+  <meta property="og:image" content="https://terrafirma2026.github.io/nativeos/assets/task-manager.webp">
+  <meta property="og:image:alt" content="Task Manager showing open apps on the NativeOS desktop">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="assets/home.webp" as="image">
-  <link rel="stylesheet" href="style.css?v=24">
-  <script src="app.js?v=24" defer></script>
+  <link rel="preload" href="assets/home.webp?v=25" as="image">
+  <link rel="stylesheet" href="style.css?v=25">
+  <script src="app.js?v=25" defer></script>
 </head>
 <body id="overview">
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -59,7 +59,7 @@
         <div class="intro">
           <p class="eyebrow version">x86-64 PCs · UEFI</p>
           <h1 id="headline">Your PC,<br>on bare metal<span>.</span></h1>
-          <p class="lead">NativeOS boots straight into a lightweight desktop. Browse files, edit text and watch each CPU core at work, all without a host operating system.</p>
+          <p class="lead">NativeOS starts through UEFI, then takes control of the hardware. Write C in Notepad, browse drives and follow CPU activity in Task Manager, all without a host operating system.</p>
           <div class="actions">
             <a class="button" href="#desktop">Explore the desktop <svg><use href="#arrow"/></svg></a>
             <button id="watch"><svg><use href="#play"/></svg>Watch boot</button>
@@ -68,7 +68,7 @@
         <div class="product">
           <div class="foot" aria-hidden="true"></div><div class="neck" aria-hidden="true"></div>
           <button class="screen" aria-label="Enlarge the NativeOS desktop preview" data-preview="home">
-            <img src="assets/home.webp" width="1200" height="675" fetchpriority="high" alt="NativeOS desktop with the Start menu open over the Alpine wallpaper">
+            <img src="assets/home.webp?v=25" width="1280" height="800" fetchpriority="high" alt="NativeOS desktop with the Start menu open over the Alpine wallpaper">
             <span class="chin" aria-hidden="true"><i></i></span>
           </button>
         </div>
@@ -82,19 +82,19 @@
           <button data-app="computer" aria-pressed="true"><svg><use href="#computer"/></svg><span>Computer</span><kbd>F8</kbd></button>
           <button data-app="files" aria-pressed="false"><svg><use href="#folder"/></svg><span>Files</span><kbd>F2</kbd></button>
           <button data-app="notepad" aria-pressed="false"><svg><use href="#pencil"/></svg><span>Notepad</span><kbd>F7</kbd></button>
-          <button data-app="monitor" aria-pressed="false"><svg><use href="#pulse"/></svg><span>Monitor</span><kbd>F4</kbd></button>
+          <button data-app="performance" aria-pressed="false"><svg><use href="#pulse"/></svg><span>Task Manager</span><kbd>F4</kbd></button>
           <button data-app="console" aria-pressed="false"><svg><use href="#term"/></svg><span>Console</span><kbd>F3</kbd></button>
           <button data-app="devices" aria-pressed="false"><svg><use href="#settings"/></svg><span>Settings</span><kbd>F5</kbd></button>
         </div>
         <div class="demo">
           <button class="snapshot" data-preview="computer" aria-label="Expand app preview">
-            <img src="assets/computer.webp" width="1200" height="675" loading="lazy" alt="Computer showing the workspace, boot partition and USB drive">
+            <img src="assets/computer.webp?v=25" width="1280" height="800" loading="lazy" alt="Computer showing the Live RAM workspace and a USB drive">
             <span><svg><use href="#expand"/></svg></span>
           </button>
-          <p id="app-description" aria-live="polite">See internal storage and attached USB drives in one window. Check free space and find out which volumes you can write to.</p>
+          <p id="app-description" aria-live="polite">Check free space and write access for each drive. In this Live session the workspace runs in RAM and a USB drive appears alongside it.</p>
         </div>
       </div>
-      <small>Desktop previews use sample data. <span>Use the function keys shown to launch each app.</span></small>
+      <small>Captured from the NativeOS Live ISO in QEMU. <span>Use the function keys shown to launch each app.</span></small>
     </section>
     <section id="why" class="wrap section why" aria-labelledby="why-title">
       <div>
@@ -143,9 +143,9 @@
           <div><dt>Display</dt><dd>UEFI framebuffer</dd></div>
           <div><dt>Input</dt><dd>USB keyboard and mouse via xHCI</dd></div>
           <div><dt>Storage</dt><dd>NVMe, SATA AHCI and USB drives</dd></div>
-          <div><dt>Ethernet</dt><dd>Realtek RTL8168H</dd></div>
+          <div><dt>Ethernet</dt><dd>Realtek RTL8168H · VirtIO in QEMU</dd></div>
         </dl>
-        <p>Choose a blank drive or free space on a GPT disk. The installer detects the sector size. NVMe and direct SATA AHCI keep your workspace on disk. USB installations use a temporary workspace.</p>
+        <p>Choose a blank drive, use free space or shrink an eligible NTFS or ext4 partition. The installer detects the sector size. NVMe and direct SATA AHCI keep your workspace on disk. USB installations use a temporary workspace.</p>
       </div>
     </section>
   </main>
@@ -162,13 +162,13 @@
       <h2 id="preview-title">NativeOS desktop</h2>
       <button id="zoom" hidden>Zoom in</button>
       <button id="replay" hidden>Replay</button>
-      <a id="open-boot" hidden href="assets/run-live.mp4">Open MP4</a>
+      <a id="open-boot" hidden href="assets/run-live.mp4?v=25">Open MP4</a>
       <button class="close" aria-label="Close preview" autofocus><svg><use href="#cross"/></svg></button>
     </div>
-    <div class="pan"><img alt="" width="1200" height="675"></div>
-    <video hidden muted loop controls playsinline preload="none" width="1280" height="800" poster="assets/run-live.webp" aria-label="NativeOS booting from the ISO in QEMU, opening Start and Files. Silent.">
-      <source src="assets/run-live.mp4" type="video/mp4">
-      <source src="assets/run-live.webm" type="video/webm">
+    <div class="pan"><img alt="" width="1280" height="800"></div>
+    <video hidden muted loop controls playsinline preload="none" width="1280" height="800" poster="assets/run-live.webp?v=25" aria-label="NativeOS Live booting in QEMU, then opening Task Manager, Computer and Files. Silent.">
+      <source src="assets/run-live.mp4?v=25" type="video/mp4">
+      <source src="assets/run-live.webm?v=25" type="video/webm">
     </video>
   </dialog>
 </body>
