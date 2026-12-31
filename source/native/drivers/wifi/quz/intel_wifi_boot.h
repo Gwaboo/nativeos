@@ -582,6 +582,7 @@ static inline void receive_key(const uint8_t *desc, unsigned bytes, BootResult *
     receive(r->client, frame + header + 8, size - header - 8 - tail);
 }
 
+extern void quz_beacon(void);
 // QuZ RX_MPDU v1: CCMP header remains, padding follows the IV (mvm/rxmq.c).
 static inline void receive_ip(const uint8_t *desc, unsigned bytes, BootResult *r)
 {
@@ -592,6 +593,11 @@ static inline void receive_ip(const uint8_t *desc, unsigned bytes, BootResult *r
     if (size > bytes - 48 || size < 40 || (desc[3] & 0x40))
         return;
     const uint8_t *frame = desc + 48;
+    if (frame[0] == 0x80 && !(frame[1] & 0x47) && (desc[12] & 3) == 3 &&
+        equal(frame + 10, r->peer.bssid, 6) && equal(frame + 16, r->peer.bssid, 6)) {
+        quz_beacon();
+        return;
+    }
     if ((frame[0] != 8 && frame[0] != 0x88) || (frame[1] & 0xc7) != 0x42 || (frame[22] & 15) ||
         !equal(frame + 10, r->peer.bssid, 6))
         return;
@@ -708,7 +714,7 @@ static inline const char *quz_receive(const uint8_t *mem, BootResult *r)
                 if (len < 52 || p[8] != 1 || (little32(p + 44) & 0xffff) != r->dataQueue || p[52] != r->dataNext)
                     return "DATA_TX_INVALID";
                 if (p[48] != 1 && p[48] != 2)
-                    return "DATA_TX_FAILED";
+                    return quz_no_ack;
                 r->link.pending = false;
             }
             if (p[4] == 0x1c && r->keyPending)
