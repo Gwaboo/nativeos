@@ -24,12 +24,12 @@
 #define TCP_QUEUE_OOSEQ 1
 #define TCP_OOSEQ_MAX_PBUFS 4
 #define TCP_LISTEN_BACKLOG 1
-#define MEMP_NUM_TCP_PCB 6
-#define MEMP_NUM_TCP_PCB_LISTEN 1
-#define MEMP_NUM_TCP_SEG 96
+#define MEMP_NUM_TCP_PCB 64
+#define MEMP_NUM_TCP_PCB_LISTEN 2
+#define MEMP_NUM_TCP_SEG 256
 #define MEMP_NUM_UDP_PCB 3
-#define PBUF_POOL_SIZE 44
-#define MEM_SIZE (112*1024)
+#define PBUF_POOL_SIZE 128
+#define MEM_SIZE (512*1024)
 #define MEM_ALIGNMENT 8
 #define LWIP_HOOK_TCP_ISN(lip,lp,rip,rp) net_random()
 #define SYS_LIGHTWEIGHT_PROT 0

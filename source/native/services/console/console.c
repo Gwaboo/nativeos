@@ -25,6 +25,7 @@ uint8_t *lab_tx(void);
 void lab_send(size_t);
 void lab_listen(void);
 void lab_keep_path(uint32_t,uint16_t);
+void lab_drop_path(uint32_t,uint16_t);
 void lab_display(uint32_t);
 void lab_reboot(void);
 void lab_poweroff(void);
@@ -213,6 +214,150 @@ static void run_peer(Peer *p){
 static int runnable(void){
     return server&&(server->peer[0].again||server->peer[1].again);
 }
+
+// Minimal static HTTP/1.1 server for the single-core comparison.
+static const char http_header[] =
+    "HTTP/1.1 200 OK\r\n"
+    "Content-Type: application/octet-stream\r\n"
+    "Content-Length: 1024\r\n"
+    "Connection: close\r\n"
+    "\r\n";
+static Byte http_body[1024];
+static int http_body_ready;
+#define HTTP_CONNS 24
+typedef struct {
+    struct tcp_pcb *pcb;
+    Byte req[512];
+    unsigned req_len, hdr_sent, body_sent;
+    uint32_t remote_ip;
+    uint16_t remote_port;
+    int responding, active, closing, peer_closed;
+    uint64_t close_end;
+} HttpConn;
+static HttpConn http_conns[HTTP_CONNS];
+static struct tcp_pcb *http_listener;
+static void http_release(HttpConn *c, int abort_pcb){
+    struct tcp_pcb *pcb=c->pcb;
+    uint32_t rip=c->remote_ip;uint16_t rport=c->remote_port;
+    c->pcb=NULL;c->active=0;
+    if(pcb){
+        tcp_arg(pcb,NULL);tcp_recv(pcb,NULL);tcp_err(pcb,NULL);
+        if(abort_pcb)tcp_abort(pcb);
+    }
+    if(rip&&rport)lab_drop_path(rip,rport);
+}
+static void http_err(void *arg,err_t err){
+    (void)err;
+    HttpConn *c=arg;
+    uint32_t rip=c->remote_ip;uint16_t rport=c->remote_port;
+    c->pcb=NULL;c->active=0;
+    if(rip&&rport)lab_drop_path(rip,rport);
+}
+static err_t http_recv(void *arg,struct tcp_pcb *pcb,struct pbuf *p,err_t err){
+    HttpConn *c=arg;
+    if(!p){
+        c->peer_closed=1;
+        return ERR_OK;
+    }
+    if(err!=ERR_OK){pbuf_free(p);return err;}
+    if(!c->closing&&c->req_len<sizeof c->req){
+        unsigned room=sizeof c->req-c->req_len;
+        unsigned n=p->tot_len<room?p->tot_len:room;
+        pbuf_copy_partial(p,c->req+c->req_len,n,0);
+        c->req_len+=n;
+        for(unsigned i=0;i+3<c->req_len;i++){
+            if(c->req[i]=='\r'&&c->req[i+1]=='\n'&&c->req[i+2]=='\r'&&c->req[i+3]=='\n'){
+                c->responding=1;
+                break;
+            }
+        }
+        if(c->req_len==sizeof c->req)c->responding=1;
+    }
+    tcp_recved(pcb,p->tot_len);
+    pbuf_free(p);
+    return ERR_OK;
+}
+static err_t http_accept(void *arg,struct tcp_pcb *pcb,err_t err){
+    (void)arg;
+    if(!pcb||err!=ERR_OK)return ERR_VAL;
+    for(unsigned i=0;i<HTTP_CONNS;i++){
+        HttpConn *c=&http_conns[i];
+        if(c->active)continue;
+        memset(c,0,sizeof *c);
+        c->active=1;c->pcb=pcb;
+        c->remote_ip=lwip_ntohl(pcb->remote_ip.addr);c->remote_port=pcb->remote_port;
+        tcp_arg(pcb,c);tcp_recv(pcb,http_recv);tcp_err(pcb,http_err);
+        tcp_nagle_disable(pcb);
+        tcp_accepted(http_listener);
+        return ERR_OK;
+    }
+    tcp_abort(pcb);
+    return ERR_ABRT;
+}
+static int http_step(void){
+    if(!http_body_ready){memset(http_body,'A',sizeof http_body);http_body_ready=1;}
+    int work=0;
+    for(unsigned i=0;i<HTTP_CONNS;i++){
+        HttpConn *c=&http_conns[i];
+        if(!c->active||!c->pcb)continue;
+        if(c->peer_closed){
+            http_release(c,0);
+            work=1;
+            continue;
+        }
+        if(c->closing){
+            if(lab_time()>=c->close_end){
+                http_release(c,1);
+                work=1;
+            }
+            continue;
+        }
+        if(!c->responding)continue;
+        struct tcp_pcb *pcb=c->pcb;
+        while(c->hdr_sent<sizeof http_header-1){
+            unsigned left=(sizeof http_header-1)-c->hdr_sent;
+            unsigned room=tcp_sndbuf(pcb);
+            if(!room)break;
+            unsigned n=left<room?left:room;
+            err_t e=tcp_write(pcb,http_header+c->hdr_sent,n,TCP_WRITE_FLAG_COPY);
+            if(e==ERR_MEM)break;
+            if(e!=ERR_OK){http_release(c,1);break;}
+            c->hdr_sent+=n;work=1;
+        }
+        if(!c->pcb)continue;
+        while(c->body_sent<sizeof http_body){
+            unsigned left=sizeof http_body-c->body_sent;
+            unsigned room=tcp_sndbuf(pcb);
+            if(!room)break;
+            unsigned n=left<room?left:room;
+            err_t e=tcp_write(pcb,http_body+c->body_sent,n,TCP_WRITE_FLAG_COPY);
+            if(e==ERR_MEM)break;
+            if(e!=ERR_OK){http_release(c,1);break;}
+            c->body_sent+=n;work=1;
+        }
+        if(!c->pcb)continue;
+        tcp_output(pcb);
+        if(c->hdr_sent==sizeof http_header-1&&c->body_sent==sizeof http_body){
+            if(tcp_close(pcb)==ERR_OK){
+                c->closing=1;c->close_end=lab_time()+2000;
+            }else http_release(c,1);
+            work=1;
+        }
+    }
+    return work;
+}
+static void http_start(void){
+    memset(http_conns,0,sizeof http_conns);
+    struct tcp_pcb *pcb=tcp_new();
+    if(!pcb)return;
+    if(tcp_bind(pcb,&nic.ip_addr,80)!=ERR_OK){tcp_close(pcb);return;}
+    struct tcp_pcb *l=tcp_listen_with_backlog(pcb,16);
+    if(!l){tcp_close(pcb);return;}
+    http_listener=l;
+    lab_listen();
+    tcp_accept(http_listener,http_accept);
+}
+
 static void service_loop(void){
     int closing=0;
     while(!link_down){
@@ -229,7 +374,7 @@ static void service_loop(void){
         if(mode<0)continue;
         int wake=closing;
         closing=mode==2;
-        if(!closing)wake|=web_step()||runnable();
+        if(!closing){wake|=web_step();wake|=http_step();wake|=runnable();}
         uint64_t delay=progress(NULL);
         if(!received&&!wake&&!link_down&&delay)lab_wait(delay);
     }
@@ -267,7 +412,9 @@ void console_run(uint32_t ip,const Byte *keys,const Byte *seed){
         initialized=1;
     }else netif_set_addr(&nic,&address,&mask,NULL);
     if(keys&&crypto_core_ed25519_is_valid_point(keys+32))keyed_service(keys);
-    else service_loop();
+    else { http_start(); service_loop(); }
+    if(http_listener){tcp_accept(http_listener,NULL);tcp_close(http_listener);http_listener=NULL;}
+    for(unsigned i=0;i<HTTP_CONNS;i++)if(http_conns[i].active)http_release(&http_conns[i],1);
     detach(&web.stream,1);web.phase=IDLE;
     while(tcp_active_pcbs)tcp_abort(tcp_active_pcbs);
     while(tcp_tw_pcbs)tcp_abort(tcp_tw_pcbs);
