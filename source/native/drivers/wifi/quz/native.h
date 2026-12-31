@@ -67,17 +67,27 @@ extern int quz_queue(const UINT8 *,unsigned);
 extern const UINT8 *quz_local(void);
 static struct {UINT8 ssid[32],pmk[32];unsigned n,start;} request_quz;
 static UINT64 quz_silence;
-static int quz_rejoining;
+static int quz_rejoining,quz_activity;
 extern const char quz_missing[],quz_no_ack[];
 static unsigned quz_retry_ms;
-// Arm only after observing this BSSID's beacons. Some firmware filters them.
-void quz_beacon(void){quz_silence=quz_due(5000);}
+// Only a matching beacon arms the watch. Validated data keeps it alive.
+void quz_beacon(void){quz_activity=1;}
+static int quz_silent(UINT64 now){
+    if(quz_activity){
+        quz_activity=0;
+        quz_silence=channel_deadline(now,ticks_ms(5000));
+    }
+    return quz_silence&&!tick_before(now,quz_silence);
+}
 static int quz_receiving;
 void quz_input(UINT8 *frame,unsigned n){
-    if(sta.phase>=STA_DHCP)sta_input(frame,n);
+    if(sta.phase<STA_DHCP)return;
+    if(quz_silence)quz_activity=1;
+    sta_input(frame,n);
 }
 static void quz_stop(void){
     wifi.scanning=0;
+    quz_activity=0;
     quz_silence=0;
     quz_retry_ms=0;
     if(!quz_rejoining)sta_clear(&request_quz,sizeof request_quz);
@@ -217,11 +227,11 @@ static void quz_service(void){
     wifi.seen=seq;
     quz.kick=0;
     quz_receiving=1;
-    const char *error=quz_dispatch(wifi.dma,irq,ticks());
+    UINT64 now=ticks();
+    const char *error=quz_dispatch(wifi.dma,irq,now);
     quz_receiving=0;
     if(!wifi.scanning){quz_stop();return;}
-    if(sta.phase==STA_UP&&quz_can_retry()&&(error==quz_no_ack||
-       (!error&&quz_silence&&!tick_before(ticks(),quz_silence)))){
+    if(sta.phase==STA_UP&&quz_can_retry()&&(error==quz_no_ack||(!error&&quz_silent(now)))){
         quz_rejoining=1;
         sta_stop("QuZ reconnecting");
         quz_rejoining=0;
@@ -233,7 +243,7 @@ static void quz_service(void){
     if(error||radio_cancel){sta_stop(error?error:"Disconnected");radio_cancel=0;return;}
     sta_tick();
     if(!wifi.scanning)return;
-    UINT64 now=ticks();
+    now=ticks();
     wifi.next=quz.kick?now:station_wake(now,quz_channels+Q_TX);
     if(sta.phase==STA_UP&&quz_silence&&tick_before(quz_silence,wifi.next))
         wifi.next=quz_silence;
