@@ -72,10 +72,9 @@ static void pci_discover(void){
                 }
             }
             if(!d->assigned)zero((UINT8 *)d->length,sizeof d->length);
-            if(pci_read(key,4)&0x100000){
-                PciCaps c=pci_caps(key);
-                d->msi=c.msi;d->msix=c.msix;
-            }
+            PciCaps c=(pci_read(key,4)&0x100000)?pci_caps(key):(PciCaps){0};
+            d->msi=c.complete?c.msi:0;
+            d->msix=c.complete?c.msix:0;
         }
     }
 }

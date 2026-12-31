@@ -181,6 +181,7 @@ static void ha_quiesce(void){
     if(channel_busy(hd.channel+1))ha_stop(1);
     if(channel_busy(hd.channel))ha_stop(0);
     HA32(0x20)=0;
+    if(!irq_stop(hd.dev,&hd.irq,NULL))hd.fault=1;
     ha_state.draining=0;
     ha_state.stopped=1;
 }

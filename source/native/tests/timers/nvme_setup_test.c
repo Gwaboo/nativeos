@@ -47,12 +47,20 @@ static int mock_read(uint32_t rel,unsigned count,uint8_t *buf);
 #define NV_WORKER_SELECTED() selected
 #define NV_WORKER_READ(core,r,n,b) mock_read(r,n,b)
 #include "drivers/nvme/storage.h"
-#include "core/interrupts/device_irq.h"
 #include "core/cpu/page.h"
 static unsigned worker_count=3;
 static int worker_online(unsigned k){return k&&k<=worker_count;}
 static int workers_online=14,clock_ready=1;
 static UINT32 speed[3][1024],*speed_pages[]={speed[0],speed[1],speed[2]};
+#include "core/interrupts/device_irq.h"
+#include "core/interrupts/intx_source.h"
+static int intx_claim(const Device *d,IntxSource *p,unsigned core,volatile UINT64 *events,
+                      volatile UINT32 *status,volatile UINT32 *mask){
+    (void)d;(void)p;(void)core;(void)events;(void)status;(void)mask;assert(0);return 0;
+}
+static int intx_enable(IntxSource *p){(void)p;assert(0);return 0;}
+static int intx_release(IntxSource *p){(void)p;assert(0);return 0;}
+#include "core/interrupts/routes.h"
 static _Alignas(4096) UINT8 pool[3][4096*NV_PAIR_PAGES];
 static unsigned allocated,capacity;
 static UINT64 pages_get(unsigned n,int low){
@@ -113,12 +121,16 @@ static int mock_read(uint32_t rel,unsigned count,uint8_t *buf){
 }
 static void check_routes(void){
     fixture();
-    assert(device_vectors(&device,VECTOR_WIFI,2)==IRQ_MSIX);
+    unsigned mode=irq_prepare(&device,VECTOR_WIFI,2,NULL,NULL,NULL,NULL);
+    assert(mode==IRQ_MSIX);
     for(unsigned i=0;i<2;i++)
         assert(table[i][0]==0xfee00000&&!table[i][1]&&table[i][2]==VECTOR_WIFI&&table[i][3]==1);
     assert(!table[2][0]&&!device_vectors(&device,VECTOR_WIFI,2));
-    assert(device_interrupts(&device,IRQ_MSIX,2,1)&&!table[0][3]&&!table[1][3]);
-    assert(device_interrupts(&device,IRQ_MSIX,0,0)&&config[16]==(17|(3<<16)));
+    assert(irq_arm(&device,&mode,2,NULL)&&!table[0][3]&&!table[1][3]);
+    drop=66;
+    assert(!irq_stop(&device,&mode,NULL)&&mode==IRQ_MSIX);
+    drop=0;
+    assert(irq_stop(&device,&mode,NULL)&&!mode&&config[16]==(17|(3<<16)));
     assert(device_vectors(&device,VECTOR_WIFI,2)==IRQ_MSIX);
     assert(device_interrupts(&device,IRQ_MSIX,0,0));
     fixture();config[16]=17;
@@ -150,7 +162,8 @@ static void check_msi(void){
         assert(config[data]==(0xaaaa0000|VECTOR_NV)&&config[data+1]==UINT32_MAX);
         assert((config[16]>>16)==((c&~0x70u)|1));
         assert(!device_vectors(&device,VECTOR_NV,1));
-        assert(device_irq_enable(&device,IRQ_MSI,1));
+        unsigned mode=IRQ_MSI;
+        assert(irq_arm(&device,&mode,1,NULL));
         assert(config[data+1]==UINT32_MAX-1);
         config[16]=5|(c<<16);config[data+1]=3;
         assert(msi_install(device.key,64,c,3,VECTOR_ETHER)&&msi_unmask(device.key,64,c));
@@ -160,6 +173,16 @@ static void check_msi(void){
 int main(void){
     check_routes();
     check_msi();
+    fixture();begin();
+    assert(!device_queue_vector(&device,0,1)&&!device_queue_vector(&device,1,0));
+    speed[0][AP_ID/4]=10;
+    assert(!device_queue_vector(&device,1,1)&&!table[1][0]);
+    speed[0][AP_ID/4]=speed[0][AP_EXPECTED_ID/4]=255;
+    assert(!device_queue_vector(&device,1,1)&&!table[1][0]);
+    nv_irq_mode=0;
+    assert(storage_irq_stop()&&!nv_prepared&&device_irq_available(&device));
+    assert(!device_queue_vector(&device,1,1));
+    puts("PASS PCI IRQ owner validation, dropped teardown, retry and timer recovery shutdown");
     worker_count=0;fixture();begin();assert(!nv_admin.requested&&!nv_setup_workers());
     worker_count=1;fixture();begin();assert(nv_admin.requested==1&&nv_setup_workers()==1);
     worker_count=3;

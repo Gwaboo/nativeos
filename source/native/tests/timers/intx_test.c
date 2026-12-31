@@ -12,18 +12,24 @@
 #include "core/interrupts/intx_source.h"
 #include "core/cpu/page.h"
 
-typedef struct {UINT32 key,id;} Device;
+typedef struct {UINT32 key,id,msi,msix;} Device;
 typedef struct {int complete,msi,msix;} PciCaps;
 static Device devices[]={{0x80021800,1},{0x80022000,2}};
+static int clock_ready;
+static int device_vectors(Device *d,UINT16 v,unsigned n){
+    assert(d==devices&&v==VECTOR_WIFI&&n==2);return IRQ_NONE;
+}
+static int device_interrupts(Device *d,unsigned mode,unsigned slots,int enable){
+    (void)d;(void)mode;(void)slots;(void)enable;assert(0);return 0;
+}
 static unsigned device_count=2;
 static struct {int allows;} dma_guard;
 static struct {int pci_incomplete;} hardware;
 static UINT32 cfg[2][16],regs[256];
 static _Alignas(8) UINT32 worker[256],*speed_pages[]={worker};
 static int worker_online(unsigned k){return k==1;}
-static int worker_identified(volatile UINT32 *p){return p==worker;}
-static struct {unsigned b;} bsp;
-#define cpu_leaf(a,b) bsp
+static struct {unsigned b;} mock_bsp;
+#define cpu_leaf(a,b) mock_bsp
 static UINT32 pci_read(UINT32 key,unsigned off){return cfg[key==devices[1].key][off/4];}
 static void pci_write16(UINT32 key,unsigned off,UINT16 v){cfg[key==devices[1].key][off/4]=v;}
 static PciCaps pci_caps(UINT32 key){(void)key;return (PciCaps){.complete=1};}
@@ -34,6 +40,7 @@ static int span_type(int m,UINT32 base,unsigned len){
 #define pin_read(io,r) (regs[r])
 #define pin_write(io,r,v) ((regs[r]=(v)),1)
 #include "core/interrupts/intx.h"
+#include "core/interrupts/routes.h"
 
 static void shared(UINT8 *table){
     IntxSource a={0},b={0};
@@ -44,26 +51,37 @@ static void shared(UINT8 *table){
     cfg[0][15]=2<<8;cfg[1][15]=1<<8;
     cfg[0][1]=0x406;cfg[1][1]=6;
     regs[1]=23<<16;regs[50]=regs[52]=PIN_MASK;
-    worker[AP_ID/4]=7;
+    worker[AP_ACK/4]=1;
+    worker[AP_ID/4]=worker[AP_EXPECTED_ID/4]=7;
     assert(!intx_claim(devices,&a,0,&rx,&cause,&mask)); // unmanaged live peer
     cfg[1][1]|=0x400;
-    assert(intx_claim(devices,&a,0,&rx,&cause,&mask)==IRQ_INTX&&intx_enable(&a));
+    assert(!irq_prepare(devices,VECTOR_WIFI,2,&a,&rx,&cause,&mask));
+    clock_ready=1;
+    devices[0].msix=64;
+    assert(!irq_prepare(devices,VECTOR_WIFI,2,&a,&rx,&cause,&mask)&&!a.io);
+    devices[0].msix=0;
+    unsigned wifi=irq_prepare(devices,VECTOR_WIFI,2,&a,&rx,&cause,&mask);
+    assert(wifi==IRQ_INTX&&irq_arm(devices,&wifi,2,&a));
     assert(!intx_claim(devices+1,&b,1,&usb,&iman,&iman)); // different owner
-    assert(intx_claim(devices+1,&b,0,&usb,&iman,&iman)==IRQ_INTX&&intx_enable(&b));
+    unsigned host=irq_prepare(devices+1,VECTOR_USB,1,&b,&usb,&iman,&iman);
+    assert(host==IRQ_INTX&&irq_arm(devices+1,&host,1,&b));
     assert(intx_dispatch(intx_bsp)&&rx==1&&!usb&&!mask&&iman==2);
     assert(!intx_dispatch(intx_bsp)); // already masked
     mask=1;iman=3;
     assert(intx_dispatch(intx_bsp)&&rx==2&&usb==1&&!mask&&!iman);
     cfg[0][0]=~0u;
-    assert(intx_release(&a)&&regs[50]==PIN_LOW);
+    assert(irq_stop(devices,&wifi,&a)&&!wifi&&regs[50]==PIN_LOW);
     mask=1;iman=3;
     assert(intx_dispatch(intx_bsp)&&usb==2&&rx==2&&mask);
-    assert(intx_release(&b)&&regs[50]==PIN_MASK&&!intx_dispatch(intx_bsp));
+    assert(irq_stop(devices+1,&host,&b)&&!host&&regs[50]==PIN_MASK&&!intx_dispatch(intx_bsp));
     assert(intx_claim(devices+1,&b,0,&usb,&iman,&iman)&&intx_enable(&b));
     assert(intx_bsp==&b&&b.next==&a&&!a.next);
     assert(intx_release(&b));
     table[75]=18;cfg[0][0]=1;cfg[0][1]=0x406;
     IntxSource remote={0};
+    worker[AP_ID/4]=worker[AP_EXPECTED_ID/4]=0;
+    assert(!intx_claim(devices,&remote,1,&rx,&cause,&mask)&&regs[50]==PIN_MASK);
+    worker[AP_ID/4]=worker[AP_EXPECTED_ID/4]=7;
     assert(intx_claim(devices,&remote,1,&rx,&cause,&mask)&&intx_enable(&remote));
     assert(regs[51]==7u<<24&&regs[50]==PIN_LOW);
     assert(!intx_dispatch(intx_bsp)&&intx_dispatch(*(IntxSource **)(worker+AP_INTX_HEAD/4)));

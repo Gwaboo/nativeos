@@ -53,4 +53,10 @@
 #define AP_QUEUE_STUB    0x5a0
 #define AP_INTX_STUB     0x600
 #define AP_CODE_LIMIT    0xb00
+#ifndef __ASSEMBLER__
+#include <stdint.h>
+static inline int worker_identified(volatile uint32_t *p){
+    return p[AP_ACK/4]&&p[AP_ID/4]==p[AP_EXPECTED_ID/4];
+}
+#endif
 #endif

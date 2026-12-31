@@ -7,7 +7,7 @@ static unsigned loads[CPU_LIMIT];
 static int worker_snapshot(unsigned k,Worker *out){
     if(!worker_online(k))return 0;
     volatile UINT32 *p=speed_pages[k-1];
-    if(!p[AP_ACK/4]||p[AP_ID/4]!=p[AP_EXPECTED_ID/4])return 0;
+    if(!worker_identified(p))return 0;
     volatile Worker *src=(volatile Worker *)(p+JOB_REPLY/4);
     unsigned v=src->seq;
     if(v&1)return 0;

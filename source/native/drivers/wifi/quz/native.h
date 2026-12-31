@@ -25,14 +25,12 @@ void quz_settle(unsigned us){
 int quz_route(void){
     if(!io_park||radio_cancel||power_pending||wifi.irq)return 0;
     wifi.seen=wifi_irqs;
-    wifi.irq=device_vectors(radio_device,VECTOR_WIFI,2);
-    if(!wifi.irq&&!radio_device->msi&&!radio_device->msix)
-        wifi.irq=intx_claim(radio_device,&radio_pin,0,&wifi_irqs,
-                            (volatile UINT32 *)(wifi.regs+8),(volatile UINT32 *)(wifi.regs+12));
+    wifi.irq=irq_prepare(radio_device,VECTOR_WIFI,2,&radio_pin,&wifi_irqs,
+                         (volatile UINT32 *)(wifi.regs+8),(volatile UINT32 *)(wifi.regs+12));
     return wifi.irq;
 }
 int quz_enable_irq(void){
-    return wifi.irq==IRQ_INTX?intx_enable(&radio_pin):device_irq_enable(radio_device,wifi.irq,2);
+    return irq_arm(radio_device,&wifi.irq,2,&radio_pin);
 }
 static int quz_step(void *ctx,Engine *e){
     if(power_pending||radio_cancel)return IO_FAILED;

@@ -19,9 +19,8 @@ static inline void pci_write32(UINT32 key,unsigned off,UINT32 val){
     __asm__ volatile("outl %0,%w1"::"a"(val),"d"(0xcfc):"memory");
 }
 // Walk conventional capabilities once per inspection. Discovery uses the
-// observed offsets. A driver may only enable MSI after a complete walk
-// with no active MSI-X capability. A cycle is bounded by the slot count.
-typedef struct {UINT8 msi,msix,express,active,complete;} PciCaps;
+// observed offsets only after a complete walk. Reject ambiguous routes.
+typedef struct {UINT8 msi,msix,express,complete;} PciCaps;
 static PciCaps pci_caps(UINT32 key){
     PciCaps c={0};
     unsigned at=pci_read(key,0x34)&255;
@@ -29,9 +28,9 @@ static PciCaps pci_caps(UINT32 key){
         if(at<64||at>252||(at&3))return c;
         UINT32 value=pci_read(key,at);
         switch(value&255){
-        case 5:c.msi=at;break;
+        case 5:if(c.msi)return c;c.msi=at;break;
         case 16:if(!c.express)c.express=at;break;
-        case 17:c.msix=at;c.active|=value>>31;break;
+        case 17:if(c.msix)return c;c.msix=at;break;
         }
         at=(value>>8)&255;
     }

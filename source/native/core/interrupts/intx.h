@@ -1,3 +1,4 @@
+#include "target.h"
 // PCI and I/O APIC configuration are serialized on the BSP. A physical
 // line has one destination. Multiple devices may share it on that CPU.
 enum { PIN_LOW=0xa000|VECTOR_INTX, PIN_MASK=1u<<16 };
@@ -34,16 +35,10 @@ static int intx_claim(const Device *d,IntxSource *s,unsigned core,volatile UINT6
         PciCaps caps=pci_caps(d->key);
         if(!caps.complete||caps.msi||caps.msix)return 0;
     }
-    IntxSource **owner=&intx_bsp;
-    unsigned id=cpu_leaf(1,0).b>>24;
-    if(core){
-        if(!worker_online(core))return 0;
-        volatile UINT32 *page=speed_pages[core-1];
-        if(!page||!worker_identified(page))return 0;
-        id=page[AP_ID/4];
-        owner=(IntxSource **)(page+AP_INTX_HEAD/4);
-    }
-    if(id>=255||(s->owner&&s->owner!=owner))return 0;
+    unsigned id=irq_target(core);
+    if(id>=255)return 0;
+    IntxSource **owner=core?(IntxSource **)(speed_pages[core-1]+AP_INTX_HEAD/4):&intx_bsp;
+    if(s->owner&&s->owner!=owner)return 0;
     unsigned pin=(pci_read(d->key,60)>>8)&255,input=0;
     UINT32 base=pin_target(mp_table,d->key,pin,&input);
     if(!base||(base&4095)||input>119||span_type(mapping_types,base,4096)!=MT_UC)return 0;

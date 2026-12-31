@@ -6,7 +6,7 @@
 #define NATIVE_AHCI_STORAGE_H
 #include "platform/pci.h"
 #include "core/interrupts/vectors.h"
-static int device_irq_start(Device *,UINT16,unsigned);
+static int device_irq_start(Device *,UINT16,unsigned,unsigned *);
 
 enum {
     AHCI_GHC=4, AHCI_IS=8, AHCI_PI=12, AHCI_CAP2=36, AHCI_BOHC=40,
@@ -161,11 +161,10 @@ static int ahci_start(BootDisk *d){
     if(!io_register(ahci_reg(PX_TFD),4,0x88,0,hz,ticks_ms(1)))return 0;
     ahci_set(PX_CMD,ahci_get(PX_CMD)|PX_ST);
     if(allow_irq){
-        nv_irq_mode=device_irq_start(ctl,VECTOR_NV,1);
-        if(nv_irq_mode){
+        if(device_irq_start(ctl,VECTOR_NV,1,&nv_irq_mode)){
             ahci_set(PX_IE,PX_ERRORS|PX_CHANGED|1);
             reg_set(AHCI_GHC,reg_get(AHCI_GHC)|2);
-        }
+        }else if(nv_irq_mode)return 0;
     }
     nv.stage=10;
     if(!ahci_issue(ATA_IDENTIFY,0,1))return 0;

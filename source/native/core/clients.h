@@ -57,8 +57,12 @@ static void power_action(void){
     lab_enabled=esp_enabled=0;
     ws_disable();
     note("Closing storage");
-    if(!power_storage()){
+    if(!power_storage()||!storage_irq_stop()){
         power_failed("Storage shutdown unconfirmed. Reset cancelled.");
+        return;
+    }
+    if(!ether_irq_stop()){
+        power_failed("Ethernet IRQ shutdown unconfirmed. Reset cancelled.");
         return;
     }
     power_active=POWER_POSTED;

@@ -49,12 +49,13 @@ static __attribute__((cold)) int ha_activate(void){
     }
     pci_write16(hd.dev->key,4,pci_read(hd.dev->key,4)|6);
     if((pci_read(hd.dev->key,4)&6)!=6)goto failed;
-    if(clock_ready)hd.irq=device_irq_start(hd.dev,VECTOR_AUDIO,1);
+    if(clock_ready&&!device_irq_start(hd.dev,VECTOR_AUDIO,1,&hd.irq)&&hd.irq)goto failed;
     for(unsigned in=0;in<2;in++)
         for(unsigned j=0;j<hd.codec->ports[in];j++)
             sound_add(in,hd.codec->labels[in][j],NULL,j);
     hd.started=1;
-    sound.status=hd.irq?"48 kHz stereo   /   DMA + MSI":"48 kHz stereo   /   DMA + timer";
+    sound.status=hd.irq==IRQ_MSIX?"48 kHz stereo   /   DMA + MSI-X":
+                 hd.irq?"48 kHz stereo   /   DMA + MSI":"48 kHz stereo   /   DMA + timer";
     return 1;
 failed:
     hd.fault=1;sound.status="HD Audio initialization failed";return 0;

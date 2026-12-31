@@ -545,7 +545,7 @@ static __attribute__((cold)) void xonline(XHost *hc){
     }else if(hc->state==5){
         // Keep every page reserved even if a failed start cannot halt.
         xwr(hc->op,0,0);
-        if(hc->mode==IRQ_INTX)intx_release(&hc->pin);
+        if(!irq_stop(hc->dev,&hc->mode,&hc->pin))hc->state=X_HALT_FAILED;
         if(xwait(hc->op,4,1,1))channel_quiesce(&hc->command.channel);
     }
     usb_starting--;
@@ -622,7 +622,7 @@ static void usb_quiesce(void){
             xslot_stop(s,0);
         }
         xwr(hc->op,0,0);
-        if(hc->mode==IRQ_INTX&&!intx_release(&hc->pin))hc->state=X_HALT_FAILED;
+        if(!irq_stop(hc->dev,&hc->mode,&hc->pin))hc->state=X_HALT_FAILED;
         started++;
     }
     if(!started||io_probe(usb_halt_probe,NULL,NULL,ticks()+hz,ticks_ms(1))==IO_DONE)return;

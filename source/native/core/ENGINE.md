@@ -42,12 +42,17 @@ allocation goes straight back to the allocator.
 
 ## PCI interrupt routing
 
-The [PCI interrupt engine](interrupts/device_irq.h) programs MSI or MSI-X
-while the driver keeps its interrupt sources quiet. Drivers request the
-number of MSI-X slots their hardware uses, or zero for conventional MSI.
-All slots in a request wake the same CPU service. NVMe can target additional
-slots at individual workers. The driver owns the cause registers and
-acknowledges completions before releasing its DMA buffers.
+The [PCI interrupt engine](interrupts/routes.h) owns routing and teardown.
+RTL8168H and Intel 8265 request MSI. HDA, AHCI and xHCI request one
+MSI-X slot with MSI fallback. NVMe prepares its admin route before
+creating queues and arms it afterwards. Additional queue slots use the
+same [CPU identity check](interrupts/target.h) as INTx. A worker's slot
+stays masked until its queue pair exists.
+
+Drivers keep their sources quiet during setup and acknowledge device
+causes before releasing DMA buffers. After stopping a device, use
+`irq_stop` to retire its route. A failed release preserves ownership
+for retry. Switching to timer recovery does not release a route.
 
 [QuZ](../drivers/wifi/quz/README.md) uses two MSI-X slots or a single MSI.
 QuZ and xHCI can also share a level-triggered INTx pin on core 0. The

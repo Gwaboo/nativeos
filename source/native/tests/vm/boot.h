@@ -1225,6 +1225,10 @@ static void vm_check(void){
        executing||io_granted||pending_io||io_busy(&desktop_job))stop("VM power handoff ownership");
     if(desk.showing||lab_enabled||esp_enabled||usb_disk[1])stop("VM power device drain");
     if((reg_get(0x1c)&14)!=8)stop("VM power NVMe acknowledgement");
+    if(nv_irq_mode||nv_prepared||!device_irq_available(pci_device(nv.pci)))
+        stop("VM storage IRQ still enabled");
+    for(unsigned i=0;i<xhost_count;i++)if(xhosts[i].mode)
+        stop("VM USB IRQ still enabled");
     // A separate deadline must run while the detached reset timer is live.
     // Neither another engine turn nor a duplicate command may post it again.
     UINT64 response=power_response.due;

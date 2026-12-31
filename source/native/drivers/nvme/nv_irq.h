@@ -1,48 +1,54 @@
 // The admin and first I/O queue use vector index 0 on the boot CPU.
 // An optional extra pair needs both its own doorbells and an MSI-X slot.
 static unsigned nv_prepared;
+// Timer recovery can clear nv_irq_mode while the NVMe route remains
+// installed. AHCI only uses nv_irq_mode. Release after shutdown completes.
+static int storage_irq_stop(void){
+    unsigned *mode=nv_prepared?&nv_prepared:&nv_irq_mode;
+    if(!irq_stop(pci_device(nv.pci),mode,NULL))return 0;
+    nv_irq_mode=IRQ_NONE;
+    return 1;
+}
 static unsigned nv_setup_attempted;
 static NvWorkerSetup nv_worker_setup[NV_PAIR_WORKERS];
-static int nv_extra_fits(const Device *d,unsigned core){
+static int nv_doorbell_fits(const Device *d,unsigned core){
     unsigned end=0x1000+(2*(core+1)+1)*nv.stride+4;
     // Only the first two MMIO pages were checked before touching the device.
     // A sparse DSTRD may leave room for the BSP pair only.
-    if(!core||core>NV_PAIR_WORKERS||end>8192||end>d->length[0])return 0;
-    return device_msix_slot(d,core)!=NULL;
+    return end<=8192&&end<=d->length[0];
 }
 static void nv_prepare_irq(void){
     Device *d=pci_device(nv.pci);
     if(!d||d->id!=nv.id||pci_base(d,0)!=nv.mmio)return;
     nv_prepared=device_vectors(d,VECTOR_NV,1);
-    if(nv_prepared!=2)reg_set(0x0c,~0u);
+    if(nv_prepared!=IRQ_MSIX)reg_set(0x0c,~0u);
     else if(clock_ready&&worker_count){
-        for(unsigned core=1;core<=worker_count&&core<=NV_PAIR_WORKERS&&nv_extra_fits(d,core);core++)
+        for(unsigned core=1;core<=worker_count&&core<=NV_PAIR_WORKERS;core++){
+            if(!nv_doorbell_fits(d,core)||!device_msix_slot(d,core))break;
             nv_admin.requested=core;
+        }
     }
 }
 static void nvme_events(void){
     if(nv.stage!=13||!clock_ready||!nv_prepared)return;
     Device *d=pci_device(nv.pci);
-    if(!device_irq_enable(d,nv_prepared,1))return;
-    if(nv_prepared==1)reg_set(0x10,1);
+    if(!irq_arm(d,&nv_prepared,1,NULL))return;
+    if(nv_prepared==IRQ_MSI)reg_set(0x10,1);
     nv_irq_mode=nv_prepared;
 }
 // The boot CPU creates pairs once, before publishing any worker requests.
 // Never free a page handed to a controller until queue deletion or reset.
 static __attribute__((cold)) int nv_setup_workers(void){
-    if(!workers_online||nv_irq_mode!=2||nv.stage!=20||nv.err||!lab_enabled||
+    if(!workers_online||nv_irq_mode!=IRQ_MSIX||nv.stage!=20||nv.err||!lab_enabled||
        !nv_admin.granted||!nv_queue_idle()||nv_setup_attempted)return 0;
     Device *d=pci_device(nv.pci);
-    if(!d||d->id!=nv.id||pci_base(d,0)!=nv.mmio||!d->msix||
-       (pci_read(d->key,d->msix)>>30)!=2)return 0;
+    if(!d||d->id!=nv.id||pci_base(d,0)!=nv.mmio)return 0;
     nv_setup_attempted=1; // a rejected SQ may have left an installed CQ
-    unsigned count=0,bsp=cpu_leaf(1,0).b>>24;
+    unsigned count=0;
     for(unsigned core=1;core<=nv_admin.granted&&core<=NV_PAIR_WORKERS;core++){
-        if(!worker_online(core))break;
-        volatile UINT32 *p=speed_pages[core-1];
-        if(!p||!p[AP_ACK/4]||p[AP_ID/4]!=p[AP_EXPECTED_ID/4]||!nv_extra_fits(d,core))break;
-        volatile UINT32 *entry=device_msix_slot(d,core);
-        if(p[AP_ID/4]==bsp||!device_msix_target(entry,p[AP_ID/4],VECTOR_QUEUE))break;
+        if(!nv_doorbell_fits(d,core))break;
+        volatile UINT32 *entry=device_queue_vector(d,core,core);
+        if(!entry)break;
         UINT64 dma=(UINTN)dma_pages(nv.pci,NV_PAIR_PAGES);
         if(!dma)break;
         zero((UINT8 *)(UINTN)dma,NV_PAIR_PAGES*4096);
@@ -55,9 +61,7 @@ static __attribute__((cold)) int nv_setup_workers(void){
             zero((UINT8 *)nv_worker_setup,sizeof nv_worker_setup);
             return 0;
         }
-        if(!ok)break;
-        entry[3]=0;
-        if(entry[3]&1)break;
+        if(!ok||!msix_unmask(entry))break;
         unsigned qid=core+1;
         UINT64 db=nv.mmio+0x1000+2*qid*nv.stride;
         nv_worker_setup[core-1]=(NvWorkerSetup){

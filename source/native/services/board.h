@@ -69,7 +69,7 @@ static void board_report(Report *r){
     ENDL();
     hda_inventory_report(r);
     if(storage_profile()!=STORAGE_LIVE){
-        SAY(storage_name());SAY(nv_irq_mode==2?" MSI-X":nv_irq_mode?" MSI":" poll");
+        SAY(storage_name());SAY(" ");SAY(irq_name(nv_irq_mode));
         SAY(" | IRQ ");DEC(nv_irqs);SAY(" | idle waits ");DEC(nv_waits);
         if(storage_nvme()){SAY(" | timeouts ");DEC(nv_timeouts);}
         ENDL();

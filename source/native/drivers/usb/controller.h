@@ -262,25 +262,18 @@ static int xstart(XHost *hc){
         hc->dcbaa[0]=(UINTN)list;
     }
     erst[0]=(UINTN)hc->events;erst[1]=256;
-    pci_write16(d->key,4,pci_read(d->key,4)|6);
+    pci_write16(d->key,4,pci_read(d->key,4)|0x406);
     if((pci_read(d->key,4)&6)!=6)return 0;
     xwr(hc->op,0x38,hc->slots);xaddr(hc->op,0x30,(UINTN)hc->dcbaa);
     xaddr(hc->op,0x18,(UINTN)hc->command.p|1);
     xwr(hc->intr,8,1);xaddr(hc->intr,24,(UINTN)hc->events);
     fence();xaddr(hc->intr,16,(UINTN)erst);
-    if(clock_ready)hc->mode=device_irq_start(d,VECTOR_USB,1);
-    if(clock_ready&&!hc->mode&&!d->msi&&!d->msix&&mp_table){
-        volatile UINT32 *iman=(volatile UINT32 *)hc->intr;
-        pci_write16(d->key,4,pci_read(d->key,4)|0x400);
-        hc->mode=intx_claim(d,&hc->pin,0,&usb_irqs,iman,iman);
-        if(hc->mode&&!intx_enable(&hc->pin)){
-            intx_release(&hc->pin);hc->mode=0;
-        }
-    }
-    if(hc->mode){
+    volatile UINT32 *iman=(volatile UINT32 *)hc->intr;
+    hc->mode=irq_prepare(d,VECTOR_USB,1,&hc->pin,&usb_irqs,iman,iman);
+    if(irq_arm(d,&hc->mode,1,&hc->pin)){
         xwr(hc->intr,4,0); // one event can wake the idle CPU immediately
         xwr(hc->intr,0,3);
-    }
+    }else if(hc->mode){hc->state=X_HALT_FAILED;return 0;}
     hc->state=5;xwr(hc->op,0,hc->mode?5:1);
     if(!xwait(hc->op,4,1,0)||!xcmd(hc,23,0,0,NULL))return 0;
     hc->state=6;return 1;

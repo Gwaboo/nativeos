@@ -16,9 +16,6 @@ static inline int worker_post(volatile uint32_t *p,unsigned offset,uint32_t word
     worker_publish(p,offset,word,kick);
     return 1;
 }
-static inline int worker_identified(volatile uint32_t *p){
-    return p[AP_ACK/4]&&p[AP_ID/4]==p[AP_EXPECTED_ID/4];
-}
 static inline int worker_ack(volatile uint32_t *p){
     return worker_identified(p)&&p[AP_ACK/4]==p[AP_SPEED/4];
 }

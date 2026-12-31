@@ -118,7 +118,7 @@ static __attribute__((cold)) int iwl_ready(unsigned phy){
     if(wifi.owned||wifi.dma||!wifi.regs||!policy.root||!clock_ready)return 0;
     if(!iwl_radio_on())return 0;
     Device *d=radio_device;
-    if(!d->msi||(d->msix&&(pci_read(d->key,d->msix)>>31))||(pci_read(d->key,d->msi)&0x10000)){
+    if(!d->msi||!device_irq_available(d)){
         wifi.status="MSI unavailable";return 0;
     }
     if(IW(12)){wifi.status="Controller busy";return 0;}
@@ -153,8 +153,7 @@ static __attribute__((cold)) int iwl_ready(unsigned phy){
     IW(0x1c00)=0;IW(0x1c08)=0;IW(0x1c10)=0;IW(0x1bcc)=0;IW(0x1bc8)=0;
     IW(0x1bc4)=base>>8;IW(0x1bc0)=(base+1024)>>4;
     pci_write16(d->key,4,pci_read(d->key,4)|6);
-    wifi.irq=device_vectors(d,VECTOR_WIFI,0);
-    if(!device_irq_enable(d,wifi.irq,0)){wifi.status="MSI setup failed";return 0;}
+    if(!device_irq_start(d,VECTOR_WIFI,0,&wifi.irq)){wifi.status="MSI setup failed";return 0;}
     IW(0x1c00)=0x80001114|(IWL_RX_LOG<<20);
     wifi.regs[4]=0x40; // RX interrupt coalescing, byte access only
     if(!iwl_rx_start()){wifi.status="RX queue busy";return 0;}

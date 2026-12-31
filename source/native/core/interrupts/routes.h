@@ -1,0 +1,28 @@
+// Pin-capable drivers keep the device masked until its cause registers
+// are ready. Never switch a failed or already active message route to INTx.
+static unsigned irq_prepare(Device *d,UINT16 vector,unsigned slots,IntxSource *pin,
+                            volatile UINT64 *events,volatile UINT32 *status,volatile UINT32 *mask){
+    if(!clock_ready||!d)return IRQ_NONE;
+    if(d->msi||d->msix)return device_vectors(d,vector,slots);
+    return intx_claim(d,pin,0,events,status,mask);
+}
+// Clear the published mode only after a confirmed teardown. A busy
+// worker may still be using the pin record and its device registers.
+static int irq_stop(Device *d,unsigned *mode,IntxSource *pin){
+    if(!*mode)return 1;
+    if(*mode==IRQ_INTX){
+        if(!pin||!intx_release(pin))return 0;
+    }else if(!device_interrupts(d,*mode,0,0))return 0;
+    *mode=IRQ_NONE;
+    return 1;
+}
+static int irq_arm(Device *d,unsigned *mode,unsigned slots,IntxSource *pin){
+    if(!*mode)return 0;
+    if(*mode==IRQ_INTX?(pin&&intx_enable(pin)):device_interrupts(d,*mode,slots,1))return 1;
+    irq_stop(d,mode,pin);
+    return 0;
+}
+static int device_irq_start(Device *d,UINT16 vector,unsigned slots,unsigned *mode){
+    *mode=device_vectors(d,vector,slots);
+    return irq_arm(d,mode,slots,NULL);
+}
