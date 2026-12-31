@@ -287,13 +287,12 @@ small { font-size: .82rem; color: var(--mid) }
 .guide-link:hover, .hardware p a:hover { color: #b43810 }
 .hardware p a { text-decoration: underline; text-underline-offset: 3px }
 .hardware dt { flex-shrink: 0; max-width: 47% }
-.hardware .button { margin-top: 34px }
+.specs .guide-link + h3 { margin-top: 36px }
 .specs { padding-top: 5px }
 dl { margin-top: 18px; border-top: 1px solid var(--line) }
 dl div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding-block: 14px; letter-spacing: -.018em }
 dt { color: var(--mid) }
 dd { text-align: right; font-weight: 500 }
-.hardware .specs p { font-size: .92rem }
 .specs a { text-decoration: underline; text-underline-offset: 3px; color: var(--ink) }
 footer { border-top: 1px solid var(--line); background: var(--paper) }
 footer .bar { padding-block: 36px; gap: 32px; font-size: .88rem }
@@ -387,9 +386,8 @@ video { aspect-ratio: 16 / 10 }
   small { display: block; font-size: .8rem }
   .why, .project-inner, .hardware { gap: 40px }
   .why p:last-child, .distinction, .project p:not(.eyebrow), .hardware p:not(.eyebrow) { margin-top: 18px }
-  .timing figcaption, .hardware .specs p { font-size: .875rem }
+  .timing figcaption { font-size: .875rem }
   .project .repo { margin-top: 24px }
-  .hardware .button { margin-top: 24px }
   footer .bar { display: grid; grid-template-columns: auto auto; gap: 23px 12px }
   footer a:nth-child(even) { justify-self: end }
   .viewer-title h2 { font-size: .92rem }

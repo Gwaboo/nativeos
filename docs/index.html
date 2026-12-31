@@ -6,12 +6,12 @@
   <meta name="theme-color" content="#f8f8f6">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>NativeOS — A bare-metal desktop for 32-bit and 64-bit PCs</title>
-  <meta name="description" content="Run NativeOS directly on x86 hardware. Choose a BIOS or UEFI boot path, explore the desktop and install to SATA or NVMe for persistent storage.">
+  <title>NativeOS — A bare-metal desktop for PCs and Raspberry Pi 4</title>
+  <meta name="description" content="Explore the NativeOS desktop and install from one ISO for 32-bit and 64-bit PCs and the experimental Raspberry Pi 4 port.">
   <link rel="canonical" href="https://terrafirma2026.github.io/nativeos/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="NativeOS — A bare-metal desktop for 32-bit and 64-bit PCs">
-  <meta property="og:description" content="Explore the NativeOS desktop and choose a Live or installed system for BIOS, 32-bit UEFI or 64-bit UEFI.">
+  <meta property="og:title" content="NativeOS — A bare-metal desktop for PCs and Raspberry Pi 4">
+  <meta property="og:description" content="Try Live, Debug or Install on x86 PCs and Raspberry Pi 4 Model B. Pi support is experimental.">
   <meta property="og:url" content="https://terrafirma2026.github.io/nativeos/">
   <meta property="og:image" content="https://terrafirma2026.github.io/nativeos/assets/task-manager.webp">
   <meta property="og:image:alt" content="Task Manager showing open apps on the NativeOS desktop">
@@ -19,7 +19,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/home.webp?v=28" as="image">
-  <link rel="stylesheet" href="style.css?v=28">
+  <link rel="stylesheet" href="style.css?v=30">
   <script src="app.js?v=28" defer></script>
 </head>
 <body id="overview">
@@ -57,12 +57,12 @@
     <section class="hero" aria-labelledby="headline">
       <div class="wrap hero-inner">
         <div class="intro">
-          <p class="eyebrow version">x86 · BIOS &amp; UEFI</p>
-          <h1 id="headline">Your PC,<br>on bare metal<span>.</span></h1>
-          <p class="lead">Boot a 32-bit or 64-bit desktop straight from the ISO. NativeOS takes over the display, memory and devices, then runs your apps without a host operating system.</p>
+          <p class="eyebrow version">x86 PCs &nbsp; / &nbsp; Raspberry Pi 4</p>
+          <h1 id="headline">One desktop,<br>on bare metal<span>.</span></h1>
+          <p class="lead">Boot NativeOS on a 32-bit or 64-bit PC without a host operating system. The same ISO includes an experimental build for Raspberry Pi 4.</p>
           <div class="actions">
             <a class="button" href="#desktop">Explore the desktop <svg><use href="#arrow"/></svg></a>
-            <button id="watch"><svg><use href="#play"/></svg>Watch boot</button>
+            <button id="watch"><svg><use href="#play"/></svg>Watch PC boot</button>
           </div>
           <a class="guide-link" href="install.html">Install NativeOS <svg><use href="#out"/></svg></a>
         </div>
@@ -118,11 +118,11 @@
         <div>
           <p class="eyebrow">Source code</p>
           <h2 id="project-title">NativeOS on GitHub.</h2>
-          <p>Follow the code from BIOS or UEFI startup to the first desktop frame, or see how a device interrupt wakes the event loop.</p>
+          <p>Follow the code from PC or Pi startup to the first desktop frame, or see how a device interrupt wakes the event loop.</p>
           <a class="button repo" href="https://github.com/terrafirma2026/nativeos"><svg><use href="#github"/></svg>terrafirma2026/nativeos <svg><use href="#out"/></svg></a>
         </div>
         <div class="paths">
-          <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot">BIOS and UEFI <span>source/native/boot</span><svg><use href="#out"/></svg></a>
+          <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot">PC and Pi boot <span>source/native/boot</span><svg><use href="#out"/></svg></a>
           <a href="https://github.com/terrafirma2026/nativeos/blob/main/source/native/core/ENGINE.md">Event engine <span>source/native/core</span><svg><use href="#out"/></svg></a>
           <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/ui">Desktop and apps <span>source/native/ui</span><svg><use href="#out"/></svg></a>
           <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/drivers">Device drivers <span>source/native/drivers</span><svg><use href="#out"/></svg></a>
@@ -132,21 +132,26 @@
     <section class="wrap section hardware" id="hardware" aria-labelledby="hardware-title">
       <div>
         <p class="eyebrow">Hardware</p>
-        <h2 id="hardware-title">Will it run on my PC?</h2>
-        <p>One <strong>NativeOS.iso</strong> boots through BIOS, 32-bit UEFI and 64-bit UEFI. Limine selects the desktop for your CPU. A 64-bit processor can run the 64-bit desktop even with 32-bit firmware.</p>
-        <p>The <a href="install.html">same installer</a> supports GPT on all three paths and primary MBR partitions on BIOS. Linux-hosted Debug runs the desktop for your CPU, including 32-bit-only PCs. The unsigned ISO requires Secure Boot off.</p>
-        <a class="button" href="install.html">Read the installation guide <svg><use href="#out"/></svg></a>
+        <h2 id="hardware-title">One ISO, two platforms.</h2>
+        <p>Choose <strong>Live</strong> to try the desktop in RAM. <strong>Debug</strong> runs it in a virtual machine. <strong>Install</strong> prepares a drive that boots NativeOS directly. Only Debug and Install start Linux.</p>
+        <p>On <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot/multiboot#hardware-and-input">supported PCs</a>, the bootloader selects the desktop for your CPU, even with 32-bit UEFI. SSH, SFTP and TinyCC require x86-64.</p>
+        <p>On Raspberry Pi 4 Model B, the ARM64 port runs the same Files, Notepad and Task Manager apps. All three boot modes have run in QEMU. Testing on a physical board is next.</p>
       </div>
       <div class="specs">
-        <h3>What works on both CPU types</h3>
+        <h3>PC &nbsp;·&nbsp; i686 and x86-64</h3>
         <dl>
-          <div><dt>Processor</dt><dd>i686 or x86-64</dd></div>
-          <div><dt>Display</dt><dd>Boot framebuffer at 100% scale</dd></div>
+          <div><dt>Boot</dt><dd>BIOS or UEFI with Secure Boot off</dd></div>
           <div><dt>Keyboard and mouse</dt><dd>PS/2 or USB via xHCI</dd></div>
-          <div><dt>Live workspace</dt><dd>32 MiB in RAM</dd></div>
           <div><dt>Persistent storage</dt><dd>NVMe or direct SATA AHCI</dd></div>
         </dl>
-        <p>The i686 desktop runs on one core. Both builds share USB storage, audio and network drivers. SSH, SFTP, TinyCC and loadable x64 drivers require x86-64. Check the <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot/multiboot#hardware-and-input">hardware requirements</a> before installing.</p>
+        <a class="guide-link" href="install.html#universal">Install on a PC <svg><use href="#out"/></svg></a>
+        <h3>Raspberry Pi 4 &nbsp;·&nbsp; Experimental</h3>
+        <dl>
+          <div><dt>Board</dt><dd>Model B, ARM64</dd></div>
+          <div><dt>Boot</dt><dd>Raw image on microSD or USB</dd></div>
+          <div><dt>Install target</dt><dd>Separate microSD or USB drive</dd></div>
+        </dl>
+        <a class="guide-link" href="install.html#pi4">Install on a Raspberry Pi 4 <svg><use href="#out"/></svg></a>
       </div>
     </section>
   </main>

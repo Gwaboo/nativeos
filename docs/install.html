@@ -3,44 +3,72 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Install NativeOS · BIOS and UEFI</title>
-<meta name="description" content="Install NativeOS from one ISO on BIOS, 32-bit UEFI or 64-bit UEFI. Follow the screen-by-screen guide to try Live or install to a drive.">
+<title>Install NativeOS · PCs and Raspberry Pi 4</title>
+<meta name="description" content="Illustrated instructions for one NativeOS ISO on BIOS and UEFI PCs or a Raspberry Pi 4 Model B. Try Live, launch Debug or install to a drive.">
 <link rel="icon" href="favicon.svg">
-<link rel="stylesheet" href="style.css?v=28">
+<link rel="stylesheet" href="style.css?v=30">
 <style>
 .manual{max-width:1160px;width:90%;margin:auto}
-.manual .intro{text-align:left;padding:clamp(45px,7vw,96px) 0 50px}
+.manual .intro{text-align:left;padding:clamp(34px,5vw,72px) 0 26px}
+.platforms{display:flex;gap:clamp(20px,4vw,44px)}
+.manual .platforms a{padding:14px 0 12px;border-bottom:3px solid transparent;text-decoration:none;color:var(--mid);font-weight:550}
+#pi4:target .arm,#pi4:not(:target) .pc{border-color:var(--accent);color:var(--ink)}
+.manual .platforms a:hover{color:var(--ink);border-color:var(--accent)}
+#pi4:target .pc-steps,#pi4:not(:target) .pi-steps{display:none}
+.pi-steps .terminal{aspect-ratio:3/1;object-fit:cover;object-position:left top}
 .manual h1{font-size:clamp(42px,6vw,74px);line-height:1.05;letter-spacing:-.06em;margin:18px 0 22px}
 .manual .summary{max-width:735px;font-size:1.19rem;color:var(--mid)}
-.manual .notice{max-width:830px;padding-left:18px;border-left:3px solid var(--accent);margin-top:30px}
+.manual .notice{max-width:830px;padding-left:18px;border-left:3px solid var(--accent);margin:24px 0 32px}
 .manual .page{padding:55px 0;display:grid;grid-template-columns:34% 61%;gap:5%;border-top:1px solid var(--line);align-items:start;break-inside:avoid}
 .manual h2{font-size:clamp(27px,3vw,38px);letter-spacing:-.045em;line-height:1.12;margin:14px 0 19px}
 .manual .page p:not(.eyebrow){color:var(--mid);margin:1em 0}
-.manual a:not(.brand){text-decoration:underline;text-underline-offset:3px;color:var(--ink)}
+.manual a:not(.brand,.pc,.arm){text-decoration:underline;text-underline-offset:3px;color:var(--ink)}
 .manual figure{margin:0;min-width:0}
 .manual figure img{border-radius:12px;width:100%;height:auto}
 .manual figcaption{font-size:.86rem;color:var(--mid);margin-top:12px}
 .manual kbd{display:inline-block;font:500 .86em var(--mono);color:var(--ink);padding:1px 5px;border-radius:4px;border:1px solid #d4d4cf;background:white}
 .manual code{overflow-wrap:anywhere}
-.manual figure a{display:block}
+.manual figure > a{display:block}
 .manual .end{padding:34px 0 65px;border-top:1px solid var(--line)}
 @media(max-width:850px){.manual .intro{padding:34px 0 24px}.manual .summary{font-size:1rem}.manual .page{grid-template-columns:100%;gap:14px;padding:35px 0}}
 </style>
 </head>
 <body>
 <header><div class="bar manual"><a class="brand" href="./"><img src="favicon.svg" width="34" height="34" alt="">NativeOS</a><a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md">Build guide</a></div></header>
-<main class="manual">
+<main class="manual" id="pi4">
+<div id="universal"><span id="x64"></span>
 <div class="intro" id="choose">
 <p class="eyebrow">Installation guide</p>
 <h1>Install NativeOS.</h1>
-<p class="summary">Use one <a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md#build-nativeosiso">NativeOS.iso</a> for every supported PC. The bootloader picks the desktop for your CPU. The installer uses the same steps on BIOS, 32-bit UEFI and 64-bit UEFI.</p>
-<p>Try <strong>Live</strong> first. Its 32 MiB workspace clears at shutdown. The unsigned ISO requires Secure Boot off. You can <a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md#try-the-desktop-in-qemu">try NativeOS in QEMU</a> without changing your PC’s firmware settings.</p>
-<p class="notice"><strong>Before you write to a drive</strong><br>Back up your files to a separate drive and keep recovery keys available. Keep power connected during installation. Linux runs the installer from the ISO. The installed desktop boots directly on the hardware.</p>
+<p class="summary"><a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md#build-nativeosiso">Build NativeOS.iso</a> once for PCs and Raspberry Pi 4. Try Live in RAM or install to a drive. Only Debug and Install use Linux.</p>
 </div>
-<div id="universal"><span id="x64"></span>
+<div class="platforms" role="navigation" aria-label="Installation platform">
+<a class="pc" href="#universal">PC · BIOS or UEFI</a>
+<a class="arm" href="#pi4">Raspberry Pi 4</a>
+</div>
+<div class="pi-steps">
+<p class="notice"><strong>Experimental · Pi 4 Model B</strong><br>Live, Debug and Install have run in QEMU. Physical boot and USB input still need a board test. Keep a <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot/pi#board-bring-up">serial console</a> available for first boot.</p>
+<section class="page"><div>
+<p class="eyebrow">01 &nbsp; / &nbsp; Startup</p><h2>Prepare the boot drive.</h2>
+<p>Back up both drives. Write the ISO as a <strong>raw image</strong> to a spare microSD card or USB drive. This erases the boot drive. Copying the ISO as a file won’t boot the Pi.</p>
+<p>For USB, check the Pi’s <a href="https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#usb-mass-storage-boot">USB boot order</a>. Start the Pi and press an arrow key within five seconds. Select <strong>Install</strong> and press <kbd>Enter</kbd>.</p>
+</div><figure><a href="assets/boot/pi4-menu.png"><img class="terminal" src="assets/boot/pi4-menu.png" width="640" height="480" alt="Pi U-Boot menu with NativeOS Live highlighted above Debug, Install and Exit"></a><figcaption>U-Boot in QEMU. Live starts automatically. Debug opens the ARM64 desktop in a virtual machine.</figcaption></figure></section>
+<section class="page"><div>
+<p class="eyebrow">02 &nbsp; / &nbsp; Storage</p><h2>Choose a second drive.</h2>
+<p>Booted from microSD? Connect a USB stick or SSD. If you booted from USB, you can install to microSD. Press <kbd>r</kbd> to rescan, then select the destination by number.</p>
+<p><strong>Installation erases the entire selected drive.</strong> Check its name, size and connection before typing <kbd>ERASE</kbd>. The last letter starts the write. Press <kbd>Esc</kbd> to cancel before confirming.</p>
+</div><figure><a href="assets/boot/pi4-install.png"><img class="terminal" src="assets/boot/pi4-install.png" width="800" height="480" alt="Pi installer in QEMU showing the USB erase warning and completed installation"></a><figcaption>The destination needs at least 256 MiB and 512-byte logical sectors. USB drives must be under 2 TiB and support <a href="https://github.com/terrafirma2026/nativeos/tree/main/source/native/boot/pi#use-the-universal-iso">bulk-only transport</a> on xHCI.</figcaption></figure></section>
+<section class="page"><div>
+<p class="eyebrow">03 &nbsp; / &nbsp; First boot</p><h2>Save your first file.</h2>
+<p>Wait for “Pi installation complete”. Remove the Live drive, leave the destination connected and press <kbd>r</kbd> to restart.</p>
+<p>Open Notepad, type a line and press <kbd>Ctrl</kbd> + <kbd>S</kbd> to save. The Pi layout reserves 64 MiB for boot files and 128 MiB for your workspace. The rest stays unallocated.</p>
+</div><figure><a href="assets/boot/pi4-desktop.png"><img src="assets/boot/pi4-desktop.png" width="640" height="480" loading="lazy" alt="NativeOS on the emulated Pi 4 showing Saved in the Notepad status bar"></a><figcaption>NativeOS on an emulated Pi 4 with a writable workspace.</figcaption></figure></section>
+</div>
+<div class="pc-steps">
+<p class="notice"><strong>Before you start</strong><br>Back up your files and recovery keys. Keep power connected. UEFI requires Secure Boot off. You can also <a href="https://github.com/terrafirma2026/nativeos/blob/main/GUIDE.md#try-the-desktop-in-qemu">try NativeOS in QEMU</a> without changing firmware settings.</p>
 <section class="page"><div>
 <p class="eyebrow">01 &nbsp; / &nbsp; Startup</p><h2>Choose a boot mode.</h2>
-<p>Boot <strong>NativeOS.iso</strong>. Press <kbd>Enter</kbd> to try <strong>NativeOS Live</strong> or wait five seconds. To install, use the arrow keys to select <strong>Install and maintenance</strong> and press <kbd>Enter</kbd>.</p>
+<p>Boot <strong>NativeOS.iso</strong> from BIOS, 32-bit UEFI or 64-bit UEFI. Press <kbd>Enter</kbd> to try <strong>NativeOS Live</strong> or wait five seconds. The 32 MiB Live workspace clears at shutdown. To install, use the arrow keys to select <strong>Install and maintenance</strong> and press <kbd>Enter</kbd>.</p>
 <p>Debug runs the 32-bit or 64-bit desktop in a virtual machine on a temporary Linux host. It needs at least 2 GiB of RAM. A 64-bit processor runs the 64-bit desktop even with 32-bit UEFI.</p>
 </div><figure><img src="assets/boot/installer.png?v=28" width="1280" height="800" alt="NativeOS Live, Debug and Install and maintenance on x64 UEFI"><figcaption>NativeOS.iso on 64-bit UEFI. Press an arrow key to stop the countdown.</figcaption></figure></section>
 <section class="page"><div>
@@ -86,7 +114,8 @@
 <p>For the Limine layout, <kbd>a</kbd> updates both desktops from a signed release. Use <kbd>r</kbd> to roll back. The old EFI-only layout needs a separate installation.</p>
 </div><figure><img src="assets/boot/maintenance.png?v=29" width="1280" height="800" loading="lazy" alt="NativeOS Install menu with Partitions, UEFI boot menu, Update and Roll back"><figcaption>Press <kbd>Esc</kbd> to cancel before confirming.</figcaption></figure></section>
 </div>
-<p class="end"><a href="#choose">Back to top</a> &nbsp; · &nbsp; <a href="./">NativeOS desktop tour</a> &nbsp; · &nbsp; <a href="https://github.com/terrafirma2026/nativeos">Source on GitHub</a></p>
+</div>
+<p class="end"><a href="#choose" class="pc-steps">Back to top</a><a href="#pi4" class="pi-steps">Back to top</a> &nbsp; · &nbsp; <a href="./">NativeOS desktop tour</a> &nbsp; · &nbsp; <a href="https://github.com/terrafirma2026/nativeos">Source on GitHub</a></p>
 </main>
 </body>
 </html>

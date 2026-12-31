@@ -12,7 +12,7 @@ NativeOS is a bare-metal desktop for **32-bit and 64-bit x86 PCs** with experime
 
 [Build NativeOS.iso](GUIDE.md#build-nativeosiso) once for PCs and Pi 4 Model B.
 
-**Pi 4** offers Live, Debug and Install on the same image. [Pi installation](source/native/boot/pi/) uses a second microSD card or USB drive and **erases that destination**. Physical boot still needs a board test.
+**Pi 4** offers Live, Debug and Install on the same image. [Pi installation](https://terrafirma2026.github.io/nativeos/install.html#pi4) uses a second microSD card or USB drive and **erases that destination**. Physical boot still needs a board test.
 
 **On PCs** the bootloader selects the desktop for your CPU. Even a PC with 32-bit UEFI can run the 64-bit desktop.
 
