@@ -1,3 +1,4 @@
+#pragma once
 #include "../filesystem/disk.h"
 // One motherboard table walk, before the final memory map. Consumers
 // read the snapshot rather than walking the XSDT from each driver.

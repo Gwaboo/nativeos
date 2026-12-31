@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline disk identity, GPT checks and filesystem shrink operations for the media host."""
+"""Offline disk identity, GPT and MBR checks and filesystem shrink operations for the media host."""
 
 from contextlib import contextmanager
 import fcntl
@@ -18,7 +18,7 @@ SECTORS = (512, 1024, 2048, 4096)
 MIB = 1024 * 1024
 TYPES = {"ext4": "0fc63daf-8483-4772-8e79-3d69d8477de4",
          "ntfs": "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"}
-COLUMNS = "NAME,PATH,TYPE,MAJ:MIN,SIZE,RO,RM,LOG-SEC,TRAN,SERIAL,WWN,MOUNTPOINTS"
+COLUMNS = "NAME,PATH,TYPE,MAJ:MIN,SIZE,RO,RM,LOG-SEC,TRAN,SERIAL,WWN,MOUNTPOINTS,PTTYPE"
 
 
 class Refused(Exception):
@@ -121,7 +121,7 @@ def hardware(disk, number=None):
         parts[index] = (start // sector, node["size"] // sector, path)
     require(number is None or number in parts, "Partition number is missing.")
     identity = {k: dev[k] for k in ("path", "size", "serial", "wwn", "maj:min")}
-    identity.update(transport=dev["tran"], sector=sector, diskseq=sequence, boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip())
+    identity.update(mbr=dev.get("pttype") == "dos", transport=dev["tran"], sector=sector, diskseq=sequence, boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip())
     return identity, parts
 
 
@@ -169,17 +169,56 @@ def gpt(disk, nbytes, number, sector, *, inspect=False):
     return parts, raw, fingerprint
 
 
+def table(info, number, inspect=False):
+    disk, size, sector = info["path"], info["size"], info["sector"]
+    if not info.get("mbr"):
+        return gpt(disk, size, number, sector, inspect=inspect)
+    require(sector == 512 and size // sector <= 0xffffffff, "BIOS MBR requires 512-byte sectors and 32-bit LBAs.")
+    b = read(disk, 0, sector)
+    require(b[510:] == b"\x55\xaa" and all(read(disk, a, 8) != b"EFI PART"
+            for a in (sector, size-sector)), "Missing MBR or conflicting GPT.")
+    parts = {}
+    active = 0
+    for i in range(1, 5):
+        e = b[430+i*16:446+i*16]
+        if not any(e):
+            continue
+        start, count = struct.unpack_from("<II", e, 8)
+        require(e[0] in (0,128) and e[4] not in (0,5,15,0x85,0xee,0x42,0xfd)
+                and start >= 63 and count and start+count <= size//sector
+                and all(start+count <= a or start >= a+n for a,n in parts.values()),
+                "Unsupported or overlapping primary MBR partitions.")
+        active += e[0] == 128
+        parts[i] = (start, count)
+    require(active <= 1 and number in parts, "Ambiguous MBR layout.")
+    return parts, b[446:510], b[:446]
+
+
+def mbr_identity(sector, i, first):
+    return b"MBR1" + sector[440:444] + struct.pack("<II", i, first)
+
+
+def entry(raw, stamp, i):
+    if len(raw) != 64:
+        return raw[(i-1)*128:i*128]
+    # Same type and identity fields used by the filesystem planner and volume binding.
+    e = raw[(i-1)*16:i*16]
+    kind = {7:TYPES["ntfs"], 0x83:TYPES["ext4"], 0xef:"c12a7328-f81f-11d2-ba4b-00a0c93ec93b"}.get(e[4])
+    ident = mbr_identity(stamp, i, struct.unpack_from("<I", e, 8)[0])
+    return (uuid.UUID(kind).bytes_le if kind else bytes(16)) + ident + bytes(96)
+
+
 def snapshot(disk, number):
     identity, kernel = hardware(disk, number)
-    table, raw, stamp = gpt(disk, identity["size"], number, identity["sector"])
-    require({n: (a, b) for n, (a, b, _) in kernel.items()} == table,
-            "Kernel and GPT disagree. Refresh the disk list.")
+    parts, raw, stamp = table(identity, number)
+    require({n: (a, b) for n, (a, b, _) in kernel.items()} == parts,
+            "Kernel and partition table disagree. Refresh the disk list.")
     node = kernel[number][2]
-    start, count = table[number]
-    i = (number - 1) * 128
+    start, count = parts[number]
+    row = entry(raw, stamp, number)
     identity.update(partition=number, node=node, start=start, count=count,
-                    type=str(uuid.UUID(bytes_le=raw[i:i + 16])),
-                    partuuid=str(uuid.UUID(bytes_le=raw[i + 16:i + 32])),
+                    type=str(uuid.UUID(bytes_le=row[:16])),
+                    partuuid=str(uuid.UUID(bytes_le=row[16:32])),
                     layout=hashlib.sha256(stamp + raw).hexdigest())
     return identity, stamp, raw
 
@@ -226,7 +265,7 @@ def plan(disk, number, mib):
     data, _, _ = snapshot(disk, number)
     node = data["node"]
     kind, fsid = filesystem(node)
-    require(data["type"] == TYPES[kind], "GPT type disagrees with the filesystem.")
+    require(data["type"] == TYPES[kind], "Partition type disagrees with the filesystem.")
     sector = data["sector"]
     unit = MIB // sector
     require(mib >= (64 if sector == 512 else 66560 // unit), "Gap too small for a FAT32 installation.")
@@ -271,8 +310,11 @@ def commit(p, backup, report):
     disk, number, mib = p["path"], p["partition"], p["release_mib"]
     require(plan(disk, number, mib) == p, "Disk changed during confirmation. Nothing applied.")
     backup.mkdir(mode=0o700)
-    table = backup / "gpt.bin"
-    tool("sgdisk", "--backup=" + str(table), disk)
+    table = backup / ("mbr.bin" if p.get("mbr") else "gpt.bin")
+    if p.get("mbr"):
+        table.write_bytes(read(disk, 0, 512))
+    else:
+        tool("sgdisk", "--backup=" + str(table), disk)
     flush(table)
     save(backup / "before.json", p)
     before, stamp, raw = snapshot(disk, number)
@@ -281,12 +323,15 @@ def commit(p, backup, report):
             "Disk changed during backup.")
     sector = p["sector"]
     saved = table.read_bytes()
-    # GPT tools may store only the first 512 bytes of each header block.
-    width = (len(saved) - len(raw)) // 3
-    require(width in (512, sector), "Unexpected GPT backup geometry.")
-    expected = b"".join(read(disk, pos, width) for pos in (0, sector, p["size"]-sector)) + raw
-    require(saved == expected, "The saved GPT differs from the source.")
-    report(f"GPT saved to {table}. Shrinking {p['node']} first. Do not interrupt.")
+    if p.get("mbr"):
+        expected = read(disk, 0, 512)
+    else:
+        # GPT tools may store only the first 512 bytes of each header block.
+        width = (len(saved) - len(raw)) // 3
+        require(width in (512, sector), "Unexpected GPT backup geometry.")
+        expected = b"".join(read(disk, pos, width) for pos in (0, sector, p["size"]-sector)) + raw
+    require(saved == expected, "The saved partition map differs from the source.")
+    report(f"Map saved to {table}. Shrinking {p['node']} first. Do not interrupt.")
     shrink(p)
     require(snapshot(disk, number) == (before, stamp, raw),
             "Disk changed after filesystem resize. Keeping the original partition end.")
@@ -308,7 +353,12 @@ def apply(p, file, confirm_action, report=print):
     tool("udevadm", "settle", "--timeout=20")
     after, new_stamp, new_raw = snapshot(disk, number)
     expected = bytearray(raw)
-    struct.pack_into("<Q", expected, (number - 1) * 128 + 40, p["start"] + p["new_count"] - 1)
+    if p.get("mbr"):
+        pos = (number-1)*16
+        expected[pos+5:pos+8] = new_raw[pos+5:pos+8]  # sfdisk updates the end CHS.
+        struct.pack_into("<I", expected, pos+12, p["new_count"])
+    else:
+        struct.pack_into("<Q", expected, (number - 1) * 128 + 40, p["start"] + p["new_count"] - 1)
     require(new_stamp == stamp and new_raw == expected and after["count"] == p["new_count"]
             and all(v == p[k] for k, v in after.items() if k not in {"count", "layout"}),
             "Partition readback failed. Stop and inspect.")
@@ -319,7 +369,7 @@ def apply(p, file, confirm_action, report=print):
     else:
         tool("e2fsck", "-fn", p["node"])
     save(backup / "verified.json", after)
-    report("Verified both GPT copies, filesystem and kernel.")
+    report("Verified partition map, filesystem and kernel.")
 
     if p["fs"] == "ntfs":
         report("Let the scheduled disk check finish the next time Windows starts.")

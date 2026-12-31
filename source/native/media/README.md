@@ -1,7 +1,7 @@
 # Install NativeOS
 
 BIOS, IA32 UEFI and x64 UEFI use one [Limine boot layout](../boot/multiboot/README.md)
-and the same partition planner. Only x64 UEFI offers Debug.
+and the same partition planner. Debug requires a 64-bit CPU on any of these firmware paths.
 
 Use the arrow keys and Enter. NativeOS Live starts after five seconds.
 
@@ -59,10 +59,11 @@ console without launching a VM or configuring networking. The host stays on the 
 2. Review the partition list and choose where to install. Use unallocated
    space when available. On a blank drive the installer checks every sector
    for zeros before creating a [GPT](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html).
-   An existing drive needs matching primary and backup GPTs with 128
+   An existing GPT disk needs matching primary and backup tables with 128
    entries of 128 bytes and an unused entry. BIOS needs a second free
    entry, an unused alignment gap before the first MiB, and no existing
-   MBR boot code. The installer refuses to overwrite another bootloader. A supported FAT32 data
+   MBR boot code. On an existing MBR disk see the BIOS instructions below.
+   A supported FAT32 data
    partition can also be shortened from the end if its last clusters
    are free. Its start and files stay in place. For NTFS and ext4,
    follow the separate shrink confirmation below.
@@ -91,7 +92,7 @@ Use **s** to shrink or grow an eligible FAT32 Basic Data partition.
 The allowed range respects allocated clusters, the existing FAT capacity
 and the start of the next partition. The filesystem stays at the same
 starting sector. Type **RESIZE** to confirm. To delete an unprotected
-GPT entry, press **d** and check the partition GUID. Typing **DELETE**
+partition entry, press **d** and check the partition GUID. Typing **DELETE**
 makes its files inaccessible and may prevent an installed system from
 booting. Esc cancels before the change. Restart after a confirmed edit.
 
@@ -119,8 +120,14 @@ partition. Inspect any incomplete copy before retrying.
 
 ## Start the installed system
 
-BIOS writes Limine to the MBR and its own GPT boot partition. Remove
-the ISO and restart. On UEFI, after verification, press **b** and type **BOOT** to register NativeOS
+On GPT, BIOS writes Limine to unused MBR boot space and a new BIOS boot partition.
+On an existing MBR disk, **BOOT** authorizes replacing the bootstrap. Keep
+one free primary slot and sectors 1–62 empty. Only 512-byte sectors are
+supported for MBR. The installer saves the previous sector in `/boot/original.mbr`.
+It contains the **old partition table**. Never write it back over a resized disk.
+Limine can start the previously active partition if it has a boot sector.
+A boot manager that depends on the original MBR code may require recovery.
+Remove the ISO and restart. On UEFI, after verification, press **b** and type **BOOT** to register NativeOS
 in the [UEFI boot manager](https://uefi.org/specs/UEFI/2.10/03_Boot_Manager.html),
 or press Esc to skip. A new entry goes **last**. Existing entries keep
 their order. Remove the media and restart. After partition changes,

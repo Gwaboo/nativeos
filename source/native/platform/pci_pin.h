@@ -10,28 +10,6 @@ static int pin_write(volatile UINT32 *io,unsigned reg,UINT32 value){
     io[4]=value;
     return io[4]==value;
 }
-static void pin_inventory(EFI_SYSTEM_TABLE *sys){
-    EFI_GUID guid=MPS_TABLE_GUID;
-    for(UINTN i=0;i<sys->NumberOfTableEntries;i++){
-        EFI_CONFIGURATION_TABLE *t=sys->ConfigurationTable+i;
-        if(!eq((const UINT8 *)&t->VendorGuid,(const UINT8 *)&guid,16))continue;
-        const UINT8 *p=t->VendorTable;
-        if(!p||!eq(p,(const UINT8 *)"_MP_",4)||p[8]!=1||p[11]||!u32le(p+4))return;
-        UINT8 sum=0;
-        for(unsigned k=0;k<16;k++)sum+=p[k];
-        if(sum)return;
-        p=(const UINT8 *)(UINTN)u32le(p+4);
-        unsigned n=u16le(p+4);
-        if(eq(p,(const UINT8 *)"PCMP",4)&&n>=44&&(p[6]==1||p[6]==4)&&acpi_valid(p,n)){
-            void *copy=NULL;
-            if(!EFI_ERROR(BS->AllocatePool(EfiLoaderData,n,&copy))){
-                cp(copy,p,n);
-                mp_table=copy;
-            }
-        }
-        return;
-    }
-}
 static int pci_pin_entry(const UINT8 *p){
     unsigned flags=u16le(p+2);
     return !p[1]&&p[6]!=255&&p[5]<128&&

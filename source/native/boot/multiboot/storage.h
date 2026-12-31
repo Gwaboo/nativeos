@@ -1,19 +1,18 @@
 // Only the installed menu supplies a volume. Bind the exact PCI function,
-// then let storage_start recheck both GPTs, FAT and the volume serial.
+// then let storage_start recheck the partition map, FAT and the volume serial.
 static void mb_storage(void){
     const uint8_t *p=info.disk;
     quz_firmware=info.radio;
 #ifdef __x86_64__
     if(p&&info.keys){
-        UINT8 empty[32]={0};
         __builtin_memcpy(console_keys,info.keys,sizeof console_keys);
         zero(info.keys,sizeof console_keys);
-        provisioned=!eq(console_keys,empty,32)&&!eq(console_keys+32,empty,32);
+        provisioned=keys_present();
     }
 #endif
     if(!p){live_mode=info.hosted?LIVE_HOSTED:LIVE_DIRECT;return;}
     __builtin_memcpy(&binding,p,sizeof binding);
-    if(!profile_valid(&binding)||binding.ram||mb32(p+68)!=~crc_feed(~0u,p,68))
+    if(!profile_valid(&binding)||mb32(p+68)!=~crc_feed(~0u,p,68))
         mb_fail("Invalid installed volume");
     nv.pci=mb32(p+56);nv.id=mb32(p+60);nv.ns=binding.ns;
     ahci.selected=!nv.ns;ahci.index=mb32(p+64);

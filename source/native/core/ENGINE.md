@@ -271,13 +271,9 @@ are FIFO. Periodic users skip missed periods or explicitly choose a new interval
 
 Native uses the [CPUID.15H clock ratio](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=497)
 when the CPU also reports a valid crystal frequency. Otherwise [calibration](../boot/clock_calibration.h)
-samples the ACPI PM timer or EFI timestamp protocol around the existing
-framebuffer, wallpaper, key and device setup. A two-second firmware event
-rejects long windows that might hide a counter wrap. Native never waits for
-that event. With a valid clock ratio and an invariant TSC, Intel's nominal
-base frequency can supply a last resort. Without a usable rate Native returns
-an error before leaving boot services. After handoff the first local alarm
-or APIC calibration overlaps device discovery and the first frame.
+uses the ACPI PM timer on the x64 Limine path. The Dell development build
+can also use EFI timestamps and a firmware timeout while loading resources.
+After handoff, APIC calibration overlaps device discovery and the first frame.
 Core 0 verifies interrupt delivery before storage startup, independently of
 worker availability. It enables NVMe notifications after queue creation,
 before reading the volumes. The APs start work while core 0 verifies delivery

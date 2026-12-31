@@ -1,12 +1,14 @@
 // Snapshot only active linear modes. Never keep firmware handles, EDID
 // pointers or GOP callbacks after the boot services handoff.
-#include "edid.h"
+#include "timing.h"
 typedef struct {Display mode;uint64_t bytes;char name[32];unsigned hz;} GpuSurface;
 static GpuSurface gpu_fb[DISPLAY_MAX];
 static GpuTimings gpu_timings[DISPLAY_MAX];
 static uint64_t gpu_sink_id[DISPLAY_MAX];
 static unsigned gpu_count;
 
+#ifndef NATIVE_MULTIBOOT
+#include "edid.h"
 // A layout lookup key, independent of addresses, connector order and
 // advertised resolutions. Only called after validation of every EDID block.
 // EDID 1.x bytes 8..15 are PNP manufacturer, product and numeric serial.
@@ -121,3 +123,4 @@ static __attribute__((cold)) void gpu_firmware(void){
             ambiguous|=(1u<<i)|(1u<<j);
     for(unsigned i=0;i<gpu_count;i++)if(ambiguous&(1u<<i))gpu_sink_id[i]=0;
 }
+#endif

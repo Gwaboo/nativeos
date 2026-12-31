@@ -3,11 +3,11 @@
 #ifndef NATIVE_PORTABLE_H
 #define NATIVE_PORTABLE_H
 #include "../packages/source.h"
-#include "../boot/disk/gpt.h"
+#include "../boot/disk/mbr.h"
 typedef struct {
     uint8_t magic[8],guid[16];
     uint64_t first,count;
-    uint8_t part,ram;
+    uint8_t part,mode; // 0 GPT, 1 removable RAM workspace, 2 primary MBR
     uint16_t sector; // Zero in existing 512-byte profiles.
     uint32_t serial,ns,crc; // ns=0 for direct SATA, otherwise NVMe NSID
 } NativeProfile;
@@ -23,7 +23,7 @@ static unsigned profile_bytes(const NativeProfile *m){return m->sector?m->sector
 static int profile_valid(const NativeProfile *m){
     unsigned bytes=profile_bytes(m);
     return same_bytes(m->magic,(const uint8_t*)"NATIVE01",8)&&
-        !dp_zero(m->guid,16)&&m->part&&m->part<=128&&m->ram<=1&&(!m->ram||!m->ns)&&m->ns!=UINT32_MAX&&
+        !dp_zero(m->guid,16)&&m->part&&m->part<=128&&(m->mode==0||(m->mode==2&&m->part<=4&&bytes==512))&&m->ns!=UINT32_MAX&&
         disk_sector_ok(bytes)&&m->first>=dp_table(bytes)+2&&m->count>=disk_min(bytes)&&m->count<=UINT32_MAX&&m->first<=UINT64_MAX-m->count&&
         m->crc==~crc_feed(~0u,(const uint8_t*)m,offsetof(NativeProfile,crc));
 }
@@ -44,7 +44,7 @@ static int lab_range(uint64_t rel,unsigned n){
 }
 // Verify both GPT tables and reject aliases, overlaps and read-only targets.
 // Recheck the partition label, volume serial and FAT bounds on every boot.
-static int portable_layout(BootDisk *d,uint32_t *serial){
+static int portable_gpt(BootDisk *d){
     if(!disk_sector_ok(d->bytes)||d->blocks<disk_min(d->bytes)+2*dp_table(d->bytes)+3||
        d->count<disk_min(d->bytes)||d->count>UINT32_MAX||
        !d->read_one||!d->part||d->part>128||d->first>=d->blocks||d->count>d->blocks-d->first)return 0;
@@ -76,6 +76,19 @@ static int portable_layout(BootDisk *d,uint32_t *serial){
         }
         if(~crc!=want)return 0;
     }
+    return 1;
+}
+static int portable_mbr(BootDisk *d){
+    if(d->bytes!=512||!d->read_one||!d->part||d->part>4)return 0;
+    const uint8_t *b=d->read_one(0);
+    if(!mbr_valid(b,d->blocks))return 0;
+    const uint8_t *e=b+446+16*(d->part-1);
+    return e[4]==0xef&&u32le(e+8)==d->first&&u32le(e+12)==d->count&&
+        same_bytes(d->guid,(const uint8_t*)"MBR1",4)&&u32le(d->guid+4)==u32le(b+440)&&
+        u32le(d->guid+8)==d->part&&u32le(d->guid+12)==d->first;
+}
+static int portable_layout(BootDisk *d,uint32_t *serial){
+    if(!(binding.mode==2?portable_mbr(d):portable_gpt(d)))return 0;
     Volume v={.disk=*d,.next_budget=1};
     const uint8_t *p=fat_open(&v);
     if(!p||p[16]!=2||u32le(p+32)!=d->count||!same_bytes(p+71,(const uint8_t*)"NATIVEOS   ",11))return 0;

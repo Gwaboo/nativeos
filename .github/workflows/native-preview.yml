@@ -38,7 +38,7 @@ jobs:
           bash build.sh
           python3 -B -m unittest discover -s media/partition -p test_slots.py
           bash media/check-boot.sh
-          python3 media/check-universal.py build/NativeOS.iso bios-32-cd bios-64-usb efi64-64-cd bios-32-devices bios-64-devices bios-32-sata bios-64-shared efi64-64-wide
+          python3 media/check-universal.py build/NativeOS.iso bios-32-cd bios-64-usb efi64-64-cd bios-32-devices bios-64-devices bios-32-sata bios-64-shared efi64-64-wide bios-32-mbr bios-64-mbr
           python3 media/check.py build/NativeOS.iso
           python3 media/check-install.py build/NativeOS.iso
           python3 -B media/partition/check.py

@@ -18,10 +18,10 @@ static int save(void *ctx,uint64_t lba,unsigned n,const uint8_t *in){
     return pwrite(fd,in,len,lba*io.bytes)==(ssize_t)len;
 }
 static int flush(void *ctx){(void)ctx;return !fsync(fd);}
-const char *scan(int file,uint64_t bytes,unsigned sector){
+const char *scan(int file,uint64_t bytes,unsigned sector,int dos){
     fd=file;
     io=(DiskIO){NULL,bytes/sector,load,save,flush,sector};
-    return disk_scan(&p,&io);
+    return disk_scan_map(&p,&io,dos);
 }
 int gap(unsigned i,uint64_t *row){
     if(i>=p.slots)return 0;
@@ -36,6 +36,7 @@ const char *select_gap(unsigned i,uint64_t sectors,const uint8_t *ids,uint64_t *
 // BIOS stage two must fit wholly in an unused alignment gap. Never take
 // another loader's partition, MBR bootstrap, or unpartitioned boot data.
 const char *boot_gap(const uint8_t *guid,uint64_t *slot){
+    if(p.dos)return "MBR has no GPT boot partition.";
     int preview=guid==NULL;
     if(p.phase!=(preview?DP_SCANNED:DP_SELECTED))return "Select a partition first.";
     DiskMap *m=preview?&p.before:&p.after;

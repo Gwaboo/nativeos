@@ -58,14 +58,14 @@ bash media/debug/build.sh "$iso" "$system"
 host_entry(){
     cat >>"$conf" <<EOF
 /$1
-    if_loader_arch: $2
+    ${5:-if_loader_arch}: $2
     protocol: linux
     path: boot():/boot/$3.kernel
     module_path: boot():/boot/$3.img
     cmdline: quiet console=tty0 console=ttyS0,115200 fbcon=nodefer native_fw=\${FW_TYPE} native_mode=$4
 EOF
 }
-host_entry Debug x86-64 host debug
+host_entry Debug x86-64 host debug if_arch
 host_entry "Install and maintenance" ia-32 install install
 host_entry "Install and maintenance" x86-64 host install
 xorriso -as mkisofs -quiet -R -J -V NATIVEOS -o "$tmp/NativeOS.iso" \

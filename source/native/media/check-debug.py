@@ -8,13 +8,13 @@ import time
 from guest import Guest, MiB, digest
 
 
-def check(root, iso, screens):
+def check(root, iso, screens, firmware):
     disk=root/"canary.img"
     with disk.open("xb") as f:
         f.write(b"NativeOS Debug must leave this disk unchanged")
         f.truncate(96*MiB)
     before=digest(disk)
-    with Guest(root,disk,"debug",iso,debug=True,screens=screens) as g:
+    with Guest(root,disk,"debug",iso,debug=True,screens=screens,firmware=firmware) as g:
         g.menu()
         g.screen("menu")
         g.key("down","ret")
@@ -46,8 +46,9 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("iso",type=Path)
     parser.add_argument("--screens",type=Path)
+    parser.add_argument("--firmware",choices=("bios","efi32","efi64"),default="efi64")
     args=parser.parse_args()
     if args.screens:
         args.screens.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
-        check(Path(tmp),args.iso.resolve(strict=True),args.screens)
+        check(Path(tmp),args.iso.resolve(strict=True),args.screens,args.firmware)

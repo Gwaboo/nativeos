@@ -66,7 +66,7 @@ void multiboot_main(uint8_t *mb){
     mb_log("NativeOS x86-64\n");
     mb_parse(mb);
     acpi_root(info.root);
-    reset_prepare();
+    acpi_power_prepare();
     if(cpu_leaf(0x80000000,0).a>=0x80000004)cpu_brand((uint8_t*)hardware.processor);
     mb_clock();
     PcTime t;
@@ -74,8 +74,7 @@ void multiboot_main(uint8_t *mb){
         wall_seed((EFI_TIME){.Year=t.year,.Month=t.month,.Day=t.day,.Hour=t.hour,
             .Minute=t.minute,.Second=t.second},ticks());
     mb_processors();
-    screen_aperture_size=(uint64_t)screen.pitch*screen.height*4;
-    gpu_fb[gpu_count++]=(GpuSurface){.mode=screen,.bytes=screen_aperture_size};
+    gpu_fb[gpu_count++]=(GpuSurface){.mode=screen,.bytes=(uint64_t)screen.pitch*screen.height*4};
     canvas_init((uint32_t*)&mb_canvas);
     if(info.wall){
         outputs.wall_w=1920;outputs.wall_h=1080;canvas_background(info.wall);

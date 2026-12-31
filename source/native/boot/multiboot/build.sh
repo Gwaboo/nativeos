@@ -2,7 +2,7 @@
 mb=boot/multiboot
 common=(-DNATIVE_MULTIBOOT -ffreestanding -fno-pie -fno-stack-protector -ffunction-sections -fdata-sections)
 gcc -m64 -c "$mb/entry.S" -o "$D/start64.o"
-gcc "${native_flags[@]}" "${platform[@]}" "${common[@]}" -Wno-unused-function -Wno-unused-variable \
+gcc "${native_flags[@]}" "${platform[@]}" "${common[@]}" \
     -c native.c -o "$D/native64.o"
 ld -m elf_x86_64 -T "$mb/link.ld" -o "$D/native-x86-64.elf" --gc-sections --wrap=memcpy \
     "$D/start64.o" "$D/native64.o" "${libs[@]}" "$(gcc -print-libgcc-file-name)"

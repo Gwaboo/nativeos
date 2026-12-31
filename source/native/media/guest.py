@@ -25,15 +25,19 @@ def digest(path, pos=0, limit=None):
 
 class Guest:
     def __init__(self, root, disk, medium, boot_media, *, sata=False, reuse_vars=False,
-                 screens=None, accel="tcg", wifi=None, capture="png", log=None, debug=False, sector=512, usb_target=False):
+                 screens=None, accel="tcg", wifi=None, capture="png", log=None, debug=False, sector=512, usb_target=False, firmware="efi64"):
+        self.firmware=firmware
         self.medium = medium
         self.serial = root / (medium + ".log")
         self.debugcon = root / (medium + ".debug")
         var = root / (medium + ".fd")
-        if not reuse_vars:
-            shutil.copyfile(variables,var)
-        else:
-            assert var.is_file()
+        if firmware != "bios":
+            prefix = os.environ.get("OVMF32","/usr/share/OVMF/OVMF32")
+            code, template = (prefix+"_CODE_4M.fd",prefix+"_VARS_4M.fd") if firmware=="efi32" else (ovmf,variables)
+            if not reuse_vars:
+                shutil.copyfile(template,var)
+            else:
+                assert var.is_file()
         self.screens = screens or root
         self.capture = capture
         # TCG can expose emulated SVM. Avoid launching nested KVM on it.
@@ -42,8 +46,6 @@ class Guest:
                "-cpu",cpu,"-smp","4","-rtc","base=2027-01-01T00:00:00","-m","2048" if debug else "512",
                "-nic","user,model=e1000" if debug else "none","-display","none",
                "-no-reboot","-debugcon","file:"+str(self.debugcon),"-serial","file:"+str(self.serial),"-qmp","stdio",
-               "-drive",f"if=pflash,unit=0,format=raw,readonly=on,file={ovmf}",
-               "-drive",f"if=pflash,unit=1,format=raw,file={var}",
                "-device","qemu-xhci,id=x,addr=5","-device","usb-kbd,bus=x.0,port=1",
                "-device","usb-mouse,bus=x.0,port=2",
                "-drive",f"if=none,format=raw,id=int,file={disk}",
@@ -54,6 +56,9 @@ class Guest:
             cmd[-1] = "usb-storage,bus=x.0,port=4,drive=int,bootindex=2"
         if sector != 512:
             cmd[-1] += f",logical_block_size={sector},physical_block_size={sector}"
+        if firmware != "bios":
+            cmd += ["-drive",f"if=pflash,unit=0,format=raw,readonly=on,file={code}",
+                    "-drive",f"if=pflash,unit=1,format=raw,file={var}"]
         if wifi:
             cmd += ["-device",f"vfio-pci,host={wifi},id=test-radio,rombar=0"]
         if os.environ.get("NATIVE_TEST_SECURE") == "1":
@@ -102,7 +107,8 @@ class Guest:
             time.sleep(.22)
     def menu(self):
         # OVMF announces the loader over UART. Limine paints its menu on GOP.
-        self.expect("starting Boot",45)
+        if self.firmware != "bios":
+            self.expect("starting Boot",45)
         time.sleep(2)
     def maintenance(self):
         self.menu()

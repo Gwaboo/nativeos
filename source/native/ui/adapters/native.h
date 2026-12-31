@@ -88,21 +88,3 @@ static void ui_metrics(void){
     desk.rx=frames;desk.tx=sent;desk.acks=acks;
     if(panel.freq_limit&&shown(APP_SETTINGS)&&desk.section==SEC_CPU)ui_frequency(0);
 }
-// Keep one immutable source across resolution and topology changes.
-static unsigned desktop_wallpaper(EFI_LOADED_IMAGE *loaded){
-    EFI_TIME t={0};
-    if(RT&&RT->GetTime&&!EFI_ERROR(RT->GetTime(&t,NULL)))wall_seed(t,ticks());
-    enum { W=1920,H=1080,BYTES=W*H*4,PAGES=(BYTES+4095)/4096 };
-    UINTN size=0;
-    EFI_PHYSICAL_ADDRESS mem=0;
-    if(EFI_ERROR(BS->AllocatePages(AllocateAnyPages,EfiLoaderData,PAGES,&mem)))return 0;
-    UINT32 *pixels=(void *)(UINTN)mem;
-    if(!read_local(loaded,PLATFORM_WALLPAPER,(UINT8*)pixels,BYTES,&size)||size!=BYTES){
-        BS->FreePages(mem,PAGES);
-        return 0;
-    }
-    if(screen.red_first)for(unsigned i=0;i<W*H;i++)pixels[i]=display_color(pixels[i]&0xffffff);
-    outputs.wall_w=W;outputs.wall_h=H;
-    canvas_background(pixels);
-    return PAGES;
-}

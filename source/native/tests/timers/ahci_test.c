@@ -9,7 +9,6 @@
 #include "core/io.h"
 
 #define NATIVE_PORTABLE 1
-#define LAB_PCI_H
 #define NATIVE_PCI_CONFIG_H
 typedef struct {UINT32 id,bar[6],assigned;UINT64 length[6];} Device;
 static Device *pci_device(UINT32 key){(void)key;return NULL;}
@@ -85,12 +84,6 @@ static void fixture(unsigned cause){
     expected=binding.first;
 }
 static void identify(void){
-    uint8_t node[]={3,0x12,10,0,31,0,255,255,0,0};
-    assert(ahci_direct(node));
-    node[6]=0;node[7]=128;assert(ahci_direct(node));
-    node[4]=32;assert(!ahci_direct(node));
-    node[4]=3;node[7]=0;assert(!ahci_direct(node));
-    node[7]=128;node[8]=1;assert(!ahci_direct(node));
     uint8_t id[512]={0};
     id[99]=3;id[167]=0x64;id[204]=1;
     assert(ahci_capacity(id,512)==UINT64_C(1)<<32);
@@ -159,5 +152,5 @@ int main(void){
     fixture(OK);
     ahci_set(PX_IS,PX_CHANGED);
     assert(!lab_blocks(1,0,1,data)&&!writes&&nv.err);
-    puts("PASS AHCI direct path, LBA48, DMA bounds, cache flush, link and timeout isolation");
+    puts("PASS AHCI LBA48, DMA bounds, cache flush, link and timeout isolation");
 }

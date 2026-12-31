@@ -109,15 +109,6 @@ static void quz_stop(void){
     if(radio_release())quz_idle_channels();
 }
 static UINT8 *quz_firmware;
-// Use the firmware inventory before ExitBootServices, without claiming a BAR.
-static int quz_present(void){
-    for(unsigned i=0;i<device_count;i++){
-        Device *d=devices+i;
-        if(d->assigned&&d->id==QUZ_PCI&&d->length[0]>=16384&&quz_identity(d,pci_read(d->key,8))&&
-           !(pci_read(d->key,4)&5))return 1;
-    }
-    return 0;
-}
 static int quz_valid(UINT8 *image,UINTN n){
     static const UINT8 digest[32]={
         0x9b,0xce,0xf1,0x3f,0x87,0x8c,0x4d,0x33,0x10,0x28,0x1f,0xb1,0x55,0xc4,0x09,0xa8,

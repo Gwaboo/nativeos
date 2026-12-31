@@ -79,27 +79,27 @@ static void reset_gate(void){
     EFI_CONFIGURATION_TABLE table={.VendorGuid=ACPI_20_TABLE_GUID,.VendorTable=rsdp};
     EFI_SYSTEM_TABLE sys={.NumberOfTableEntries=1,.ConfigurationTable=&table};
     fadt[113]=4;fadt[116]=1;fadt[117]=8;fadt[119]=1;fadt[120]=0xb2;fadt[128]=0x73;
-    const unsigned offsets[]={113,116,117,118,119,120,127,128};
+    const unsigned offsets[]={113,116,117,118,127};
     for(unsigned i=0;i<sizeof offsets/sizeof offsets[0];i++){
         fadt[offsets[i]]^=i?1:4;
         checksum_table(fadt,sizeof fadt,9);
-        acpi_scan(&sys);reset_prepare();
+        acpi_scan(&sys);acpi_power_prepare();
         assert(boot_fadt==fadt&&!lab_can_reboot());
         fadt[offsets[i]]^=i?1:4;
     }
-    acpi_scan(&sys);reset_prepare();
+    acpi_scan(&sys);acpi_power_prepare();
     assert(!lab_can_reboot()); // stale checksum
     checksum_table(fadt,sizeof fadt,9);
-    acpi_scan(&sys);reset_prepare();
-    assert(lab_can_reboot()&&reset_value==0x73);
+    acpi_scan(&sys);acpi_power_prepare();
+    assert(lab_can_reboot()&&restart_port==0xb2&&restart_byte==0x73);
     // An IOMMU record must be discovered even on a board without a reset port.
     UINT8 table1[48]="DMAR",table2[48]="IVRS",both[52]="XSDT";
     table1[4]=table2[4]=48;both[4]=sizeof both;
     UINT64 root=(UINTN)both,unit=(UINTN)table1;
     memcpy(rsdp+24,&root,8);checksum_table(rsdp,36,32);
     memcpy(both+36,&unit,8);checksum_table(both,sizeof both,9);
-    acpi_scan(&sys);reset_prepare();
-    assert(boot_acpi==1&&!boot_fadt&&!reset_value&&boot_iommu==table1);
+    acpi_scan(&sys);acpi_power_prepare();
+    assert(boot_acpi==1&&!boot_fadt&&!restart_port&&boot_iommu==table1);
     unit=(UINTN)table2;memcpy(both+44,&unit,8);checksum_table(both,sizeof both,9);
     acpi_scan(&sys);assert(boot_acpi<0);
     both[9]++;acpi_scan(&sys);assert(!boot_acpi&&!boot_iommu);
@@ -110,5 +110,5 @@ int main(void){
     returned_shutdown(0);returned_shutdown(1);
     puts("PASS foreground-only shutdown, single firmware call, interrupt state and terminal failure");
     reset_gate();
-    puts("PASS FADT checksum and exact reset support flag, I/O register, width, address and value");
+    puts("PASS FADT checksum and reset support flag, I/O register width and range");
 }

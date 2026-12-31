@@ -42,16 +42,16 @@ See [Store signing](source/native/packages/README.md) before making a release. V
 
 ### Linux-hosted Debug
 
-On x64 UEFI choose **Debug** from the boot menu. The [Debug guide](source/native/media/README.md#debug) describes
+On a 64-bit CPU choose **Debug** from the boot menu. The [Debug guide](source/native/media/README.md#debug) describes
 the virtual devices, Wi-Fi setup and RAM workspace. Use `NATIVE_DEBUG_ROOT` and `NATIVE_INSTALL32_ROOT` to override the default build roots. Reuse both directories for subsequent builds. To refresh either one, prepare a new empty directory. The default build produces both ELF desktops. Only the Dell lab profile builds a standalone Native EFI application.
 
 ### Install to a drive
 
-Boot the same ISO on BIOS or UEFI. BIOS needs two free GPT entries, an unused MBR bootstrap and a free alignment gap before the first MiB. [Check the layout](source/native/boot/multiboot/README.md#installed-layout) before installing.
+Boot the same ISO on BIOS or UEFI. On GPT, BIOS needs two free entries, unused boot code and an empty alignment gap before the first MiB. Existing MBR disks need 512-byte sectors, a free primary slot and unused sectors 1–62. [Check the layout](source/native/boot/multiboot/README.md#installed-layout) before installing.
 
 On all three paths, select **Install and maintenance**, then press **d**. Check the drive path, serial when available, capacity and partition map. **R** refreshes the list. Select an unallocated gap, a blank drive or an eligible FAT32, NTFS or ext4 partition. The confirmation screen shows the exact sectors. Read the [installation guide](source/native/media/README.md) before saving. NativeOS uses a separate EFI partition and can coexist with NTFS and Linux partitions on the same physical disk. The existing firmware order is preserved when you opt to append the NativeOS entry.
 
-For plain NTFS or ext4, [shrink and install](source/native/media/partition/README.md) in the same ISO session. Back up important files and keep recovery keys available. For encrypted disks, use the owning operating system's disk tools. The installer checks both copies of a standard 128-entry GPT and detects 512, 1024, 2048 or 4096-byte logical sectors. NVMe and direct SATA AHCI support a persistent workspace. USB installations use a temporary workspace. Choose **p** in Install for partition changes or, on UEFI, **e** to register an existing installation with UEFI.
+For plain NTFS or ext4, [shrink and install](source/native/media/partition/README.md) in the same ISO session. Back up important files and keep recovery keys available. For encrypted disks, use the owning operating system's disk tools. On GPT, the installer checks both copies of the 128-entry table and detects 512, 1024, 2048 or 4096-byte logical sectors. NVMe and direct SATA AHCI support a persistent workspace. USB installations use a temporary workspace. Choose **p** in Install for partition changes or, on UEFI, **e** to register an existing installation with UEFI.
 
 ### Secure Boot
 

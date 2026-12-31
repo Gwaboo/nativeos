@@ -1,4 +1,11 @@
 #include <stddef.h>
+#if defined(__i386__) || defined(NATIVE_PORTABLE)
+void *memset(void *dest,int ch,size_t n){
+    unsigned char *p=dest;
+    while(n--)*p++=ch;
+    return dest;
+}
+#endif
 #if defined(__i386__)
 void *memcpy(void *dest,const void *src,size_t n){
     unsigned char *d=dest;const unsigned char *s=src;
@@ -9,11 +16,6 @@ void *memmove(void *dest,const void *src,size_t n){
     unsigned char *d=dest;const unsigned char *s=src;
     if((size_t)d<=(size_t)s)return memcpy(dest,src,n);
     while(n){--n;d[n]=s[n];}
-    return dest;
-}
-void *memset(void *dest,int ch,size_t n){
-    unsigned char *p=dest;
-    while(n--)*p++=ch;
     return dest;
 }
 #else

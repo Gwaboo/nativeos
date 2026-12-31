@@ -4,16 +4,16 @@
 
 Both CPU targets compile the same [storage, USB, audio and network drivers](boot/multiboot/README.md#shared-drivers). The [build script](drivers/build.sh) keeps their object files separate. The [driver engine](drivers/bind.h) probes devices, connects drivers and reports ownership to [Device Manager](ui/adapters/hardware.h).
 
-## x64 UEFI installation and Debug
+## Installation and Debug
 
 Limine starts Live and installed desktops directly. Install and Debug load Linux from the ISO. Both installer hosts run [the same installer](media/partition/install.py). The [Store client](network/https/README.md) downloads catalogue updates after handoff. The original Dell EFI build remains a hardware development target only.
 
-The [media host](media/debug/init) runs Debug or [Install](media/partition/install.py) from one Alpine image. Only Debug starts networking and QEMU. Install runs the [C partition planner](boot/disk/plan.h) through a [locked Linux disk adapter](media/partition/plan.c) and uses Linux tools for offline NTFS and ext4 shrinking, FAT32 creation and file verification. The [startup menu](../display/chooser.h) stays in UEFI. Installed and Live desktops independently exit firmware boot services.
+The [media host](media/debug/init) runs Debug or [Install](media/partition/install.py) from one Alpine image. Only Debug starts networking and QEMU. Install runs the [C partition planner](boot/disk/plan.h) through a [locked Linux disk adapter](media/partition/plan.c) and uses Linux tools for offline NTFS and ext4 shrinking, FAT32 creation and file verification. Limine handles the boot menu and exits UEFI boot services before starting the desktop.
 
-## x64 UEFI startup
+## x64 startup
 
-1. [Boot](boot/entry.h) prepares the framebuffer, memory, processor information and console credentials while firmware services are available.
-2. After leaving UEFI boot services, [run](native.c) paints the first desktop frame, starts storage, sets up the CPUs and enters the network loop.
+1. [Multiboot2](boot/multiboot/live64.h) takes the framebuffer, memory map and modules from Limine. Only the [Dell development build](boot/efi/entry.h) opens UEFI protocols and provides the console `boot` command.
+2. [The desktop loop](native.c) paints the first desktop frame, starts storage, sets up the CPUs and enters the network loop.
 3. [Driver startup](drivers/engine.h) brings up USB independently of [Ethernet link detection and DHCP](network/dhcp.h). With no supported NIC, the desktop and local USB service continue offline. With a NIC but no cable, Native waits for a link. Ethernet and Wi-Fi share [DHCP transitions](network/wire.h). Each holds its own address, route and retry deadline.
 4. A matching ACK enables the IP services. The [console bridge](services/console.h) supports one full session and a concurrent read-only SSH connection for `status`, `net`, `irq`, `help` and `exit`. Each connection authenticates separately. After a link loss, reconnect with the same key once the desktop shows an address and port again. Check the file after an interrupted transfer.
 
@@ -51,7 +51,7 @@ The boot processor owns packet processing and display updates. Device interrupts
 
 The [execution design](core/ENGINE.md) defines ownership, work limits, wakeups and the shared wait path for post-boot drivers.
 
-[Core 0](core/timers/clock.h) keeps the Native interrupt table active after verifying the local timer. [Device vectors](core/interrupts/vectors.h) use APIC priority class E and the local timer uses class F. The [assembly handlers](core/interrupts/irq.S) allow a timer to preempt a device handler before its end-of-interrupt acknowledgement. Their only application state is counters and a pending-work flag. Drivers retain ownership of their rings. Core 0 keeps this interrupt table and the caller's interrupt state during [UEFI runtime calls](https://uefi.org/specs/UEFI/2.11/02_Overview.html#x64-platforms). A service may temporarily mask interrupts. Native restores the incoming interrupt flag on return.
+[Core 0](core/timers/clock.h) keeps the Native interrupt table active after verifying the local timer. [Device vectors](core/interrupts/vectors.h) use APIC priority class E and the local timer uses class F. The [assembly handlers](core/interrupts/irq.S) allow a timer to preempt a device handler before its end-of-interrupt acknowledgement. Their only application state is counters and a pending-work flag. Drivers retain ownership of their rings. In the Dell development build, core 0 keeps this interrupt table and the caller's interrupt state during [UEFI runtime calls](https://uefi.org/specs/UEFI/2.11/02_Overview.html#x64-platforms). A service may temporarily mask interrupts. Native restores the incoming interrupt flag on return.
 
 The [VM harness](tests/vm/boot.h) reads the live OVMF boot order and then injects a slow variable service. It checks that a timer can interrupt the Ethernet handler during this service, the caller's interrupt flag is restored on return and pending work prevents an idle wait. Only the instrumented VM handler extends the test window. The VM has no physical Realtek controller.
 

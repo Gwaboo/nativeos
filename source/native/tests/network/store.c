@@ -118,16 +118,15 @@ int main(void){
         assert(store_validate(i,shipped.m.app+i,store_blob(&shipped,i)));
     assert(!store_download(NULL,0)&&!store_download((const uint8_t *)&shipped,STORE_LIMIT+1));
     assert(!store_download((const uint8_t *)&shipped,count)); // Test root differs.
-    unsigned saved=checkpoints;
     count=store_read("/workspace/absent",&shipped,sizeof shipped);
-    assert(!count&&!store_seed_ok(NULL,count));
+    assert(!count&&!store_bundle_ok(&shipped,count));
     select_file("v2.cat","usb/native.cat");
     count=store_read("/usb/native.cat",&shipped,sizeof shipped);
-    assert(count>416&&store_seed_ok((const uint8_t *)&shipped,count));
-    assert(!store_seed_ok((const uint8_t *)&shipped,count-1));
+    assert(count>416&&store_bundle_ok(&shipped,count));
+    assert(!store_bundle_ok(&shipped,count-1));
     shipped.bytes[0]^=1;
-    assert(!store_seed_ok((const uint8_t *)&shipped,count)&&checkpoints==saved);
-    puts("PASS installer validates all signed rows and payloads without entering the device loop");
+    assert(!store_bundle_ok(&shipped,count));
+    puts("PASS catalogue reader rejects missing, truncated and changed payloads");
     assert(!unlink("usb/native.cat"));
     select_file("v1.cat","workspace/native.cat");
     store_init();

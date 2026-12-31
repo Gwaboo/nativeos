@@ -5,7 +5,6 @@
 enum { LIVE_DIRECT=1, LIVE_HOSTED=2 };
 #ifdef NATIVE_PORTABLE
 #define PLATFORM_MODEL "NativeOS"
-#define PLATFORM_WALLPAPER L"\\EFI\\NativeOS\\Alpine.bgrx"
 #else
 #define PLATFORM_MODEL "Dell OptiPlex 3050"
 #define PLATFORM_WALLPAPER L"\\EFI\\OptiPlexLab\\Alpine.bgrx"

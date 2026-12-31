@@ -235,11 +235,46 @@ static void edit_test(void){
     puts("PASS geometry changes, stale delete, FAT growth faults and restoration");
 }
 
+static void mbr_test(void){
+    populate();
+    uint8_t *a=image+446;
+    memset(image,0,BASE*512);
+    image[510]=0x55;image[511]=0xaa;
+    dp_put32(image+440,1234);
+    a[0]=128;dp_put32(a+8,BASE);dp_put32(a+12,LENGTH);
+    const uint8_t excluded[]={5,15,0x85,0xee,0x42,0xfd};
+    for(unsigned i=0;i<sizeof excluded;i++){
+        a[4]=excluded[i];
+        assert(disk_scan_map(&plan,&io,1));
+    }
+    a[4]=12;
+    memcpy(a+16,a,16);a[16]=0;
+    assert(disk_scan_map(&plan,&io,1)); // overlap
+    memset(a+16,0,16);
+    uint8_t original[512];memcpy(original,image,512);
+    for(unsigned step=0;step<=5;step++){
+        writes=0;fault=OK;
+        assert(!disk_scan_map(&plan,&io,1)&&plan.slots==1&&plan.slot[0].shrink==1);
+        assert(!disk_select(&plan,&io,0,DP_MIN,pid,NULL));
+        if(step){
+            fault=FLUSH;fail_at=step;
+            assert(disk_apply(&plan,&io));
+        }else{
+            assert(!disk_apply(&plan,&io)&&writes==5&&log_lba[4]==0);
+            assert(!memcmp(image,original,451)&&u32le(a+12)==LENGTH-DP_MIN);
+            assert(a[20]==0xef&&u32le(a+24)==END-DP_MIN&&u32le(a+28)==DP_MIN);
+            assert(!disk_restore(&plan,&io));
+        }
+        assert(!memcmp(original,image,512)&&u32le(sector(BASE)+32)==LENGTH);
+    }
+    puts("PASS MBR primary slots, overlap and hybrid refusal, FAT32 shrink and rollback");
+}
+
 int main(void){
     assert(dp_crc("123456789",9)==0xcbf43926);
     io.ctx=image=calloc(BLOCKS,512);
     assert(image);
-    blank_test();gap_test();resize_test();edit_test();
+    blank_test();gap_test();resize_test();edit_test();mbr_test();
     free(image);
     puts("PASS GPT and FAT32 plans, stale media, verified saves, 32 I/O faults and guarded recovery");
 }

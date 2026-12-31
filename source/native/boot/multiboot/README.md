@@ -2,7 +2,8 @@
 
 One Limine menu supports BIOS, IA32 UEFI and x64 UEFI. Use the arrow keys
 and Enter. **NativeOS Live** starts after five seconds. A 64-bit CPU runs
-the x86-64 desktop even with 32-bit firmware. Secure Boot must be off.
+the x86-64 desktop even with 32-bit firmware. The same CPU check enables
+Debug on all three firmware paths. Secure Boot must be off.
 
 ## Installed layout
 
@@ -14,19 +15,23 @@ space or to shrink an eligible partition, **p** for partition changes,
 
 | Firmware | Bootstrap | Additional options |
 | --- | --- | --- |
-| BIOS | Limine MBR and BIOS boot partition | Requires unused boot code and alignment space |
+| BIOS | Limine in the MBR | GPT boot partition or free space immediately after the MBR |
 | IA32 UEFI | `EFI/BOOT/BOOTIA32.EFI` | Prepared partition, firmware registration |
-| x64 UEFI | `EFI/BOOT/BOOTX64.EFI` | Same UEFI options plus Debug on the ISO |
+| x64 UEFI | `EFI/BOOT/BOOTX64.EFI` | Prepared partition, firmware registration |
 
 Existing standard GPT disks can be shared. On an unpartitioned disk the
-installer checks for data before initializing GPT. BIOS needs two free GPT
-entries and an empty boot gap before the first MiB. It preserves existing
-boot code by refusing to replace it. MBR-only partition maps are unsupported.
-Sector sizes come from the drive. The firmware also has to boot that geometry.
+installer checks for data before initializing GPT. BIOS on GPT needs two
+free entries, unused boot code and an empty gap before the first MiB.
+
+BIOS can also share an existing primary MBR disk with 512-byte sectors.
+Leave one free primary entry and sectors 1–62 empty. The installer preserves
+the disk ID and partition flags. **BOOT** authorizes replacing the previous
+bootstrap. The menu can chainload the existing active partition by number.
+Extended, logical, hybrid and Windows dynamic disks are unsupported.
 
 The FAT32 partition contains both ELFs under `/boot`, a Limine menu,
 the controller and partition binding, and `/workspace`. Keep the drive on
-its original controller and port. NativeOS checks the binding, both GPTs,
+its original controller and port. NativeOS checks the binding, partition map,
 partition range and FAT serial before mounting the workspace. UEFI USB
 installations use a temporary RAM workspace. [Update and recovery](../../media/updates.md)
 use the same two desktop slots on all three boot paths.
@@ -79,7 +84,7 @@ bash build.sh
 python3 media/check-universal.py build/NativeOS.iso
 ~~~
 
-The tests require QEMU x86 system emulation, Pillow, dosfstools, mtools, ntfs-3g and OVMF for each
+The tests require QEMU x86 system emulation, Pillow, dosfstools, mtools, sfdisk, e2fsprogs, ntfs-3g and OVMF for each
 firmware width. Set OVMF32 and OVMF to the prefixes preceding
 _CODE_4M.fd and _VARS_4M.fd if they differ from the defaults in /usr/share/OVMF.
 Live tests use read-only boot media. Device tests attach disposable USB images and an isolated QEMU network. Installer tests use disposable raw disks,

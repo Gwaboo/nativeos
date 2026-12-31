@@ -37,6 +37,23 @@ static void dp_init(DiskPlan *p,const uint8_t disk_guid[16]){
     }
 }
 static const char *dp_finish(DiskPlan *p){
+    if(p->dos){
+        for(unsigned i=0;i<4;i++){
+            DiskPart *e=p->after.part+i;
+            uint8_t *r=p->after.mbr+446+16*i;
+            if(!e->first){__builtin_memset(r,0,16);continue;}
+            if(!r[4]){
+                r[4]=0xef;
+                r[1]=254;r[2]=r[3]=255;
+                dp_put32(r+8,e->first);
+            }else if(e->last==p->before.part[i].last)continue;
+            r[5]=254;r[6]=r[7]=255;
+            dp_put32(r+12,e->last-e->first+1);
+        }
+        if(!mbr_valid(p->after.mbr,p->blocks))return "Invalid proposed MBR.";
+        p->seal=dp_seal(p);p->phase=DP_SELECTED;
+        return NULL;
+    }
     uint32_t crc=dp_crc(p->after.entries,sizeof p->after.entries);
     for(unsigned i=0;i<2;i++){
         uint8_t *h=i?p->after.backup:p->after.primary;
@@ -114,7 +131,7 @@ typedef struct {uint64_t lba;unsigned n;const uint8_t *before,*after;} DiskEdit;
 static unsigned dp_edits(DiskPlan *p,DiskEdit *edits){
     // Grow the partition before its filesystem. Shrink in the reverse order.
     unsigned grow=p->resize&&p->new_count>p->old_count;
-    unsigned n=grow?4:0;
+    unsigned n=grow?(p->dos?1:4):0;
     const DiskFat *o=&p->original,*v=&p->resized;
     if(p->resize){
         for(unsigned j=0;j<2;j++){
@@ -128,6 +145,10 @@ static unsigned dp_edits(DiskPlan *p,DiskEdit *edits){
     // UEFI §5.3.2. Write and verify the backup before touching the primary.
     unsigned table=dp_table(p->bytes);
     const DiskMap *a=&p->before,*b=&p->after;
+    if(p->dos){
+        edits[n++]=(DiskEdit){0,1,a->mbr,b->mbr};
+        return grow?5:n;
+    }
     for(unsigned j=0;j<2;j++){
         unsigned i=1-j;
         edits[n++]=(DiskEdit){i?p->blocks-table-1:2,table,a->entries,b->entries};
@@ -151,7 +172,7 @@ static int dp_revert(DiskPlan *p,const DiskIO *io,const DiskEdit *x){
     return dp_write(p,io,x,x->before);
 }
 static int dp_undo(DiskPlan *p,const DiskIO *io,const DiskEdit *edits,unsigned n,int saved){
-    if(saved){
+    if(saved&&!p->dos){
         // Undo the two groups in reverse order, backup before primary
         // within each group. A new blank disk has an extra MBR edit.
         unsigned map=n-4-p->blank;

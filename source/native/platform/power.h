@@ -26,6 +26,7 @@ static int s5_package(const UINT8 *p,const UINT8 *end){
     return *p++>=2&&s5_integer(&p,end,pm_sleep)&&s5_integer(&p,end,pm_sleep+1);
 }
 static void acpi_power_prepare(void){
+    restart_port=pm_control[0]=pm_control[1]=0;
     const UINT8 *f=boot_fadt;
     if(boot_acpi!=1||!f)return;
     unsigned len=u32le(f+4),flags=u32le(f+112);

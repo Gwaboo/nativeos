@@ -1,10 +1,10 @@
-// GPT disks. All LBAs and caller-visible counts are sectors.
+// GPT and BIOS primary MBR disks. All LBAs and caller-visible counts are sectors.
 // The media host binds each call to the original locked disk descriptor.
 // Inspect -> select -> confirm in the UI -> apply. Neither inspection nor
 // selection issues writes. A plan is single-use after the first write.
 #ifndef NATIVE_DISK_PLAN_H
 #define NATIVE_DISK_PLAN_H
-#include "gpt.h"
+#include "mbr.h"
 
 typedef struct {
     void *ctx;
@@ -39,7 +39,7 @@ typedef struct {
 typedef struct {
     uint64_t blocks,first,count,old_first,old_count,new_count;
     uint8_t guid[16];
-    unsigned bytes,blank,slots,part,resize;
+    unsigned bytes,blank,slots,part,resize,dos;
     DiskGap slot[2*DP_ENTRIES];
     DiskMap before,after;
     DiskFat original,resized;
@@ -96,6 +96,25 @@ static void dp_add(DiskPlan *p,uint64_t start,uint64_t end,unsigned shrink,uint3
 static int dp_map(DiskPlan *p,const DiskIO *io,DiskMap *load,const DiskMap *check){
     unsigned bytes=p->bytes,n=dp_table(bytes);
     uint8_t *b=p->scratch;
+    if(p->dos){
+        if(bytes!=512||!dp_read(io,0,1,b)||!mbr_valid(b,p->blocks))return 0;
+        if(!load)return same_bytes(check->mbr,b,512);
+        // Present the four primary slots to the existing extent and FAT planner.
+        __builtin_memcpy(load->mbr,b,512);
+        dp_put64(load->primary+40,63);
+        dp_put64(load->primary+48,p->blocks-1);
+        load->primary[56]=1;
+        for(unsigned i=0;i<4;i++){
+            const uint8_t *r=b+446+16*i;
+            if(!r[4])continue;
+            DiskPart *e=load->part+i;
+            e->first=u32le(r+8);e->last=e->first+u32le(r+12)-1;
+            e->guid[1]=i+1;
+            if(r[4]==11||r[4]==12)__builtin_memcpy(e->type,dp_data,16);
+            else e->type[0]=r[4];
+        }
+        return 1;
+    }
     if(!dp_read(io,0,n+2,b))return 0;
     if(load){
         __builtin_memcpy(load->mbr,b,bytes);
@@ -108,25 +127,26 @@ static int dp_map(DiskPlan *p,const DiskIO *io,DiskMap *load,const DiskMap *chec
     if(load)__builtin_memcpy(load->backup,b+16384,bytes);
     return load||same_bytes(check->backup,b+16384,bytes);
 }
-static const char *disk_scan(DiskPlan *p,const DiskIO *io){
+static const char *disk_scan_map(DiskPlan *p,const DiskIO *io,unsigned dos){
     if(!p)return "No space for a disk plan.";
     __builtin_memset(p,0,sizeof *p);
     if(!io||!io->read||!disk_sector_ok(io->bytes))return "Unsupported logical sector size.";
+    p->dos=dos;
     unsigned bytes=p->bytes=io->bytes,tail=dp_table(bytes)+1;
     uint64_t blocks=p->blocks=io->blocks;
     if(blocks<disk_min(bytes)+disk_mib(bytes)+tail||blocks>UINT64_MAX/bytes)
         return "Unsupported disk size.";
     DiskMap *m=&p->before;
-    if(!dp_map(p,io,m,NULL))return "Cannot read both matching GPT tables.";
+    if(!dp_map(p,io,m,NULL))return dos?"Invalid primary MBR layout.":"Cannot read both matching GPT tables.";
     if(dp_zero((const uint8_t *)m,sizeof *m)){
         // Only a candidate. Check the ENTIRE medium before offering to save.
         p->blank=1;p->part=1;dp_add(p,tail+1,blocks-tail,0,0);
     }else{
-        if(!dp_check_headers(m,blocks,bytes))return "Unsupported or damaged GPT or protective MBR.";
+        if(!dos&&!dp_check_headers(m,blocks,bytes))return "Unsupported or damaged GPT or protective MBR.";
         uint8_t order[DP_ENTRIES];
         unsigned used=0;
         uint64_t lo=u64le(m->primary+40),hi=u64le(m->primary+48);
-        for(unsigned i=0;i<DP_ENTRIES;i++){
+        for(unsigned i=0;i<(dos?4:DP_ENTRIES);i++){
             const DiskPart *e=m->part+i;
             if(dp_zero(e->type,16)){
                 if(!dp_zero((const uint8_t *)e,sizeof *e))return "Unallocated GPT entry contains metadata.";
@@ -168,5 +188,6 @@ static const char *disk_scan(DiskPlan *p,const DiskIO *io){
     p->seal=dp_seal(p);p->phase=DP_SCANNED;
     return NULL;
 }
+static inline const char *disk_scan(DiskPlan *p,const DiskIO *io){return disk_scan_map(p,io,0);}
 #include "commit.h"
 #endif

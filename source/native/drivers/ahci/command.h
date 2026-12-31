@@ -10,12 +10,6 @@ typedef struct {
 _Static_assert(offsetof(AhciSlot,received)==1024&&offsetof(AhciSlot,command)==1280&&
                offsetof(AhciSlot,prd)==1408,"AHCI slot alignment");
 
-// Accept a direct drive only. UEFI uses FFFF and older paths use 8000.
-// A zero multiplier denotes downstream device zero, not a direct port.
-static int ahci_direct(const uint8_t *node){
-    return u16le(node+4)<32&&(u16le(node+6)==0xffff||u16le(node+6)==0x8000)&&
-           !u16le(node+8);
-}
 static uint64_t ahci_capacity(const uint8_t *id,unsigned bytes){
     // ATA IDENTIFY DEVICE words 49, 83, 100-103, 106, 117-118. Require
     // DMA, LBA48 and extended cache flush before authorizing a writable mount.

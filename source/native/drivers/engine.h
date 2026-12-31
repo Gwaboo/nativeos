@@ -4,12 +4,6 @@
 #include "modules/installed.h"
 #include "modules/check.h"
 
-// Firmware-only resources are copied before ExitBootServices.
-static void drivers_prepare(EFI_LOADED_IMAGE *installed){
-    if(installed)storage_prepare(installed);
-    visit_pci(pci_firmware);
-}
-
 // After PCI discovery and display cache setup, before the first frame.
 static void drivers_detect(void){
     gpu_start();

@@ -14,7 +14,7 @@ with a hibernation file, even if Windows appears shut down.
 2. Select **Shrink ntfs** or **Shrink ext4** on the intended data partition.
    Enter the number of MiB to **release for NativeOS**. Leave enough space
    for files and future updates on the original system.
-3. Review the filesystem, partition GUID and the proposed size. Type
+3. On MBR disks, review the boot warning and type **BOOT** to allow Limine to replace the previous bootstrap. Review the filesystem, partition identity and proposed size. Type
    **SHRINK** only if the details match. The last letter starts the resize.
 4. After verification, check the new partition and type **INSTALL**.
    Esc at this point leaves the verified shrink in place and the gap unused.
@@ -29,19 +29,19 @@ You can start the installed NativeOS first.
 ## What the installer checks
 
 Shrinking requires a clean, unmounted, unencrypted, MiB-aligned NTFS or
-ext4 partition on a fixed SATA or NVMe disk with matching standard GPTs
-and a spare entry. Mounted, held, read-only and swap devices are excluded.
+ext4 partition on a fixed SATA or NVMe disk with a spare entry. BIOS also
+accepts primary MBR partitions with 512-byte sectors and empty sectors 1–62. Mounted, held, read-only and swap devices are excluded.
 Use the original system's tools for encrypted volumes. Leave Windows EFI,
 reserved and recovery partitions untouched.
 
 The installer runs a filesystem preflight and checks the partition editor's
 preview. It rechecks the disk identity and layout at confirmation, saves
-the GPT in RAM, shrinks the filesystem first and verifies the new size.
-Only then does it shorten the partition. It checks both GPT copies, the
+the partition map in RAM, shrinks the filesystem first and verifies the new size.
+Only then does it shorten the partition. It checks the partition table, the
 kernel partition map and the filesystem before offering the exact gap.
 
-After installation, /workspace/resize contains gpt.bin, before.json and
+After installation, /workspace/resize contains gpt.bin or mbr.bin, before.json and
 verified.json. These are metadata records, not file backups. Until the copy
-succeeds they exist only in RAM. Never blindly restore the pre-shrink GPT
+succeeds they exist only in RAM. Never blindly restore the pre-shrink partition table
 over an installation. If a write or verification fails, stop and inspect
 the disk before retrying.

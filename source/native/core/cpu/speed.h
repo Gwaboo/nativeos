@@ -1,12 +1,10 @@
-// Get firmware CPU identities and reserve separate, page-aligned SIPI vectors
-// before ExitBootServices. Each worker runs its own queue and bounded
-// jobs. Package frequency control is optional and separately gated.
+// Each worker has a separate page-aligned SIPI vector and job queue.
 #include "worker.h"
 #include "simd.h"
 #ifndef LAB_SPEED_H
 #define LAB_SPEED_H
 extern const UINT8 speed_start[],speed_end[];
-#include "boot/processors.h"
+#include "topology.h"
 static CpuTopology cpu_topology;
 static unsigned worker_count;
 static volatile UINT32 *speed_pages[CPU_LIMIT-1];
@@ -35,18 +33,6 @@ static int worker_page(UINT32 addr){
     page[AP_EXPECTED_ID]=cpu_topology.location[i+1].apic;
     speed_pages[worker_count++]=(volatile UINT32 *)(UINTN)addr;
     return 1;
-}
-static void speed_prepare(void){
-    EFI_GUID guid=EFI_MP_SERVICES_PROTOCOL_GUID;
-    EFI_MP_SERVICES_PROTOCOL *mp=NULL;
-    if(EFI_ERROR(BS->LocateProtocol(&guid,NULL,(VOID**)&mp)))mp=NULL;
-    processors_read(&cpu_topology,mp,cpu_leaf(1,0).b>>24);
-    // A fragmented low-memory map need not prevent other APs starting.
-    for(unsigned i=0;i+1<cpu_topology.count;i++){
-        EFI_PHYSICAL_ADDRESS pool=0x9ffff;
-        if(EFI_ERROR(BS->AllocatePages(AllocateMaxAddress,EfiLoaderCode,1,&pool))||pool<4096)return;
-        if(!worker_page((UINT32)pool))return;
-    }
 }
 static int speed_icr_idle(void){
     if(wide_apic)return 1;

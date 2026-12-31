@@ -1,5 +1,4 @@
-// Pre-EBS only. The clock samples bracket existing firmware work. A UEFI
-// event rejects excessively long windows, never supplies elapsed time.
+// Shared TSC reference measurements. Only the EFI development profile has boot services.
 #include "core/timers/units.h"
 typedef struct {UINT64 frequency,last;} BootCounter;
 // UEFI EFI_TIMESTAMP_PROTOCOL. Both callbacks take no protocol instance.
@@ -16,7 +15,7 @@ typedef struct {
     UINT16 port;
 } BootClock;
 
-// ACPI 6.5 sections 4.8.3.3 and 5.2.9. reset_prepare verified the checksum.
+// ACPI 6.5 sections 4.8.3.3 and 5.2.9. ACPI discovery verified the checksum.
 // Accept only a complete 32-bit system I/O register. No speculative MMIO.
 static UINT16 boot_pm_port(const UINT8 *f,BootCounter *out){
     if(!f||u32le(f+4)<116||f[91]!=4)return 0;
@@ -61,6 +60,7 @@ static UINT64 boot_rate(BootCounter ref,BootSample a,BootSample b){
     __uint128_t rate=((__uint128_t)dt*ref.frequency+n/2)/n;
     return rate>=1000000&&rate<=TSC_MAX_HZ?(UINT64)rate:0;
 }
+#ifndef NATIVE_MULTIBOOT
 static void boot_clock_begin(BootClock *c){
     CpuId vendor=cpu_leaf(0,0);
     if(vendor.a>=0x15){
@@ -107,3 +107,4 @@ static void boot_clock_mark(BootClock *c,int final){
     BS->CloseEvent(c->guard);
     c->guard=NULL;
 }
+#endif

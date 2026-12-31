@@ -1,22 +1,11 @@
-// The Dell lab build retains its own firmware reset path.
-extern void ws_disable(void);
-#ifdef NATIVE_MULTIBOOT
 #include "power.h"
-static void reset_prepare(void){acpi_power_prepare();}
 int lab_can_reboot(void){return restart_port!=0;}
-static int can_shutdown(void){return pm_control[0]!=0;}
-#else
-static int can_shutdown(void){return RT&&RT->ResetSystem;}
-static UINT8 reset_value;
-static void reset_prepare(void){
-    const UINT8 *f=boot_fadt;
-    reset_value=0;
-    if(f&&u32le(f+4)>=129&&(u32le(f+112)&(1u<<10))&&
-       f[116]==1&&f[117]==8&&!f[118]&&f[119]==1&&
-       u64le(f+120)==0xb2&&f[128]==0x73)reset_value=f[128];
-}
-int lab_can_reboot(void){return reset_value!=0;}
+static int can_shutdown(void){
+#ifndef NATIVE_MULTIBOOT
+    if(RT&&RT->ResetSystem)return 1;
 #endif
+    return pm_control[0]!=0;
+}
 // The first accepted request owns the transition. Once the desktop closes,
 // every subsequent phase keeps new requests fenced, including on failure.
 enum { POWER_CLOSING=1,POWER_POSTED,POWER_WAITING,POWER_EXPIRED,POWER_FAILED };
@@ -73,15 +62,14 @@ static void power_handoff(void){
     ring_cancel();
     if(power_pending==2){
         note("Powering off");
-#ifdef NATIVE_MULTIBOOT
-        acpi_power_off();
-#else
-        if(RT&&RT->ResetSystem){
+#ifndef NATIVE_MULTIBOOT
+        if(!pm_control[0]&&RT&&RT->ResetSystem){
             int irq=firmware_enter();
             RT->ResetSystem(EfiResetShutdown,EFI_SUCCESS,0,NULL);
             firmware_leave(irq);
-        }
+        }else
 #endif
+        acpi_power_off();
         power_failed("Shutdown failed. Power cycle.");
         return;
     }
@@ -90,11 +78,7 @@ static void power_handoff(void){
         return;
     }
     note("Restarting   /   ACPI reset");
-#ifdef NATIVE_MULTIBOOT
     acpi_restart();
-#else
-    __asm__ volatile("outb %0,%w1"::"a"(reset_value),"d"(0xb2):"memory");
-#endif
 #endif
     if(!timer_after_ms(500,&power_response))power_failed("Reset failed. Power cycle.");
 }

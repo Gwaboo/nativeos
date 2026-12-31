@@ -41,13 +41,14 @@
 <section class="page"><div>
 <p class="eyebrow">01 &nbsp; / &nbsp; Startup</p><h2>Choose a boot mode.</h2>
 <p>Boot <strong>NativeOS.iso</strong>. Press <kbd>Enter</kbd> to try <strong>NativeOS Live</strong> or wait five seconds. To install, use the arrow keys to select <strong>Install and maintenance</strong> and press <kbd>Enter</kbd>.</p>
-<p>Only 64-bit UEFI offers Debug. This runs the desktop in a VM on a temporary Linux host and needs at least 2 GiB of RAM.</p>
+<p>Debug requires a 64-bit CPU and works on BIOS or either UEFI width. This runs the desktop in a VM on a temporary Linux host and needs at least 2 GiB of RAM.</p>
 </div><figure><img src="assets/boot/installer.png?v=28" width="1280" height="800" alt="NativeOS Live, Debug and Install and maintenance on x64 UEFI"><figcaption>NativeOS.iso on 64-bit UEFI. Press an arrow key to stop the countdown.</figcaption></figure></section>
 <section class="page"><div>
 <p class="eyebrow">02 &nbsp; / &nbsp; Storage</p><h2>Choose a drive.</h2>
 <p>In the installation menu, press <kbd>d</kbd>. Check the device path, serial number when available, capacity and partition layout. Press <kbd>r</kbd> to refresh the drive list.</p>
-<p>Choose unallocated space on a GPT disk or a blank disk. NativeOS detects the sector size. A disk without a partition map must be empty. NVMe and direct SATA AHCI installations keep your workspace on disk. UEFI USB targets use a temporary workspace.</p>
-<p><strong>BIOS</strong> needs unused MBR boot code, two spare GPT entries and an empty gap before the first MiB. The installer refuses to replace an existing BIOS loader.</p>
+<p>Choose unallocated space, shrink a supported volume or select an empty disk. NativeOS detects the sector size. A disk without a partition map must be empty. NVMe and direct SATA AHCI installations keep your workspace on disk. UEFI USB targets use a temporary workspace.</p>
+<p><strong>BIOS with GPT</strong> needs unused boot code, two spare GPT entries and an empty gap before the first MiB.</p>
+<p><strong>BIOS with MBR</strong> keeps the existing partition table. You need a spare primary slot, 512-byte sectors and empty sectors 1–62. Extended, logical and hybrid layouts are unsupported.</p>
 <p>For plain NTFS or ext4, follow the <a href="https://github.com/terrafirma2026/nativeos/blob/main/source/native/media/partition/README.md">integrated resize guide</a>. Type <kbd>SHRINK</kbd> to release space and <kbd>INSTALL</kbd> to use it in the same session. For encrypted disks use the original operating system's tools.</p>
 </div><figure><img src="assets/boot/space.png?v=29" width="1280" height="800" alt="A 94 MiB gap after the existing EFI partition"><figcaption>This test drive has 94 MiB of free space after partition 1. Select option 1 to use that space.</figcaption></figure></section>
 <section class="page"><div>
@@ -60,11 +61,11 @@
 <p class="eyebrow">03 &nbsp; / &nbsp; Confirmation</p><h2>Review the changes.</h2>
 <p>Choose a size within the displayed range. The minimum depends on the sector size. Check the drive ID and exact partition boundaries. <kbd>Esc</kbd> cancels before saving.</p>
 <p>Type <kbd>INSTALL</kbd> for free space, or <kbd>RESIZE</kbd> to shrink an eligible FAT32 data partition with unused space at the end. The last letter commits the operation. Keep power connected.</p>
-<p>NativeOS creates its own FAT32 EFI partition for the system and workspace. It checks both GPT copies and reads back the partition binding and boot menu.</p>
+<p>NativeOS creates its own FAT32 EFI partition for the system and workspace. It reads back the partition map, volume binding and boot menu.</p>
 </div><figure><img src="assets/boot/review.png?v=29" width="1280" height="800" loading="lazy" alt="Review screen showing the proposed EFI partition and exact sector range"><figcaption>The preview shows a new 64 MiB partition 2. Partition 1 stays in place.</figcaption></figure></section>
 <section class="page"><div>
 <p class="eyebrow">04 &nbsp; / &nbsp; Firmware</p><h2>Choose how to start.</h2>
-<p>On BIOS the installer writes Limine into the MBR and its own boot partition. On UEFI, <kbd>b</kbd> opens a second confirmation. Type <kbd>BOOT</kbd> to append NativeOS to the UEFI boot order. Existing Windows and GRUB entries keep their positions.</p>
+<p>On an MBR disk, type <kbd>BOOT</kbd> to approve replacing the existing boot code with Limine. A bootable active partition gets its own menu entry. This can displace an existing boot manager. Back up the disk first. On GPT, BIOS uses a separate boot partition. On UEFI, <kbd>b</kbd> opens a second confirmation. Type <kbd>BOOT</kbd> to append NativeOS to the UEFI boot order. Existing Windows and GRUB entries keep their positions.</p>
 <p>Choose <kbd>Esc</kbd> to skip UEFI registration. To add a missing entry later, open the installation menu and press <kbd>e</kbd>. You can use the firmware's file picker if available and select <code>EFI/BOOT/BOOTX64.EFI</code> or <code>EFI/BOOT/BOOTIA32.EFI</code> for 32-bit firmware.</p>
 </div><figure><img src="assets/boot/saved.png?v=29" width="1280" height="800" loading="lazy" alt="Separate choices for registering NativeOS and leaving boot entries alone"><figcaption>Registering a boot option is a separate decision after file and disk verification.</figcaption></figure></section>
 <section class="page"><div>
@@ -80,7 +81,7 @@
 <section class="page"><div>
 <p class="eyebrow">07 &nbsp; / &nbsp; Maintenance</p><h2>Manage an installation.</h2>
 <p>Open the installation menu. On UEFI, use <kbd>e</kbd> to restore a missing NativeOS boot entry. Check the partition GUID before typing <kbd>BOOT</kbd>.</p>
-<p>Choose <kbd>p</kbd> to manage partitions. Select a drive and partition, then press <kbd>s</kbd> to resize an eligible FAT32 volume or <kbd>d</kbd> to delete a GPT entry.</p>
+<p>Choose <kbd>p</kbd> to manage partitions. Select a drive and partition, then press <kbd>s</kbd> to resize an eligible FAT32 volume or <kbd>d</kbd> to delete a partition entry.</p>
 <p><strong>Deletion makes files inaccessible.</strong> Check the drive, partition and sector range. Press Esc to cancel or type the displayed confirmation to commit the change.</p>
 <p>For the Limine layout, <kbd>a</kbd> updates both desktops from a signed release. Use <kbd>r</kbd> to roll back. The old EFI-only layout needs a separate installation.</p>
 </div><figure><img src="assets/boot/maintenance.png?v=29" width="1280" height="800" loading="lazy" alt="NativeOS Install menu with Partitions, UEFI boot menu, Update and Roll back"><figcaption>Press <kbd>Esc</kbd> to cancel before confirming.</figcaption></figure></section>

@@ -21,7 +21,7 @@ CASES = [f"{fw}-{bits}-{medium}" for fw, bits in (
 
 INSTALL = ["bios-32-sata", "bios-32-nvme", "efi32-32-sata", "efi32-64-nvme", "bios-64-sata", "efi64-64-nvme", "efi64-64-sata",
            "bios-64-shared", "efi32-64-shared", "efi64-64-shared",
-           "bios-64-wide", "efi32-64-wide", "efi64-64-wide"]
+           "bios-64-wide", "efi32-64-wide", "efi64-64-wide", "bios-64-mbr", "bios-32-mbr"]
 
 
 def boot(name, disk=None, stage="live", stick=None):
@@ -130,13 +130,20 @@ def boot(name, disk=None, stage="live", stick=None):
                 if firmware != "bios":
                     expect("starting Boot")
                 time.sleep(2)
-                keys("down", *(["down"] if firmware == "efi64" else []), "ret")
+                keys("down", *(["down"] if bits == "64" else []), "ret")
                 expect("Install and maintenance")
                 frame("maintenance")
                 keys("d")
                 for prompt, answer in (("Attached drives", "1"), ("Choose space", "1"), ("Size in MiB", "ret")):
                     expect(prompt)
+                    if medium == "mbr" and answer == "ret":
+                        keys("6", "4")
                     keys(answer)
+                if medium == "mbr":
+                    expect("Type BOOT")
+                    keys(*"boot")
+                    expect("Type SHRINK")
+                    keys(*"shrink")
                 expect("Type INSTALL")
                 if len(frame("review").getcolors(8) or []) in (1, 2):
                     raise RuntimeError("Blank installation screen")
@@ -159,8 +166,9 @@ def boot(name, disk=None, stage="live", stick=None):
                 if stage == "save":
                     keys(*"native", "ctrl-s", "ret")
                 else:
-                    # Home contains the catalogue, optional x64 app directory, then Desktop and Documents.
-                    keys("ctrl-o", "home", *(["down"] * (2 if bits == "32" else 3)),
+                    # Home also contains the resize backup after shrinking a volume.
+                    documents = 2 + (bits == "64") + (medium == "mbr")
+                    keys("ctrl-o", "home", *(["down"] * documents),
                          "ret", "home", "ret", "end", "x", "ctrl-s")
                 time.sleep(1)
                 frame(stage)
@@ -191,18 +199,6 @@ def boot(name, disk=None, stage="live", stick=None):
             cx, cy = moved.width // 2, moved.height // 2
             if changed(typed, moved, (cx-180, cy-100, cx+180, cy+100)) < 15:
                 raise RuntimeError("mouse movement")
-            if disk:
-                keys("f7")
-                time.sleep(.7)
-                if stage == "save":
-                    keys(*"native", "ctrl-s", "ret")
-                else:
-                    # Home contains the catalogue, optional x64 app directory, then Desktop and Documents.
-                    keys("ctrl-o", "home", *(["down"] * (2 if bits == "32" else 3)),
-                         "ret", "home", "ret", "end", "x", "ctrl-s")
-                time.sleep(1)
-                frame(stage)
-                return
             if medium == "hotplug":
                 for device in ("kbd", "mouse"):
                     call("device_del", id=device)
@@ -218,6 +214,55 @@ def boot(name, disk=None, stage="live", stick=None):
         finally:
             if vm.poll() is None:
                 vm.kill()
+
+
+def mbr_fixture(disk, ntfs):
+    mib = 1024*1024
+    fs, proof = disk.parent/"volume", disk.parent/"proof"
+    proof.write_bytes(b"keep existing data")
+    with fs.open("xb") as f:
+        f.truncate(160*mib)
+    if ntfs:
+        subprocess.run(["mkntfs","-FQ","-s","512",fs], check=True, capture_output=True)
+        subprocess.run(["ntfscp",fs,proof,"/proof"],check=True)
+    else:
+        subprocess.run(["mkfs.ext4","-q","-F",fs],check=True)
+        subprocess.run(["debugfs","-w","-R",f"write {proof} proof",fs],check=True,capture_output=True)
+    with disk.open("w+b") as f:
+        f.truncate(169*mib)
+        f.seek(mib)
+        with fs.open("rb") as src:
+            shutil.copyfileobj(src,f)
+        f.write(b"preserve me")
+    script = f"label: dos\nlabel-id: 0x12ed34ab\nstart=2048,size=327680,type={7 if ntfs else 83},bootable\nstart=329728,size=16384,type=7\n"
+    subprocess.run(["sfdisk","--wipe","never","--wipe-partitions","never",disk],input=script,text=True,
+                   check=True,capture_output=True)
+    with disk.open("r+b") as f:
+        f.write(b"previous boot code")
+        f.seek(0)
+        return f.read(512)
+
+
+def check_mbr(disk, before, ntfs):
+    mib = 1024*1024
+    fs = disk.parent/"shorter"
+    with disk.open("rb") as f:
+        b = f.read(512)
+        assert b[440:451] == before[440:451] and b[454:458] == before[454:458]
+        assert b[458:462] == (96*2048).to_bytes(4,"little") and b[462:478] == before[462:478]
+        assert b[482] == 0xef and b[486:490] == (97*2048).to_bytes(4,"little")
+        f.seek(mib)
+        with fs.open("wb") as dst:
+            for _ in range(96):
+                dst.write(f.read(mib))
+        f.seek(161*mib)
+        assert f.read(11) == b"preserve me"
+    read = ["ntfscat","-f",fs,"/proof"] if ntfs else ["debugfs","-R","cat proof",fs]
+    assert subprocess.check_output(read) == b"keep existing data"
+    vol = f"{disk}@@{97*mib}"
+    assert subprocess.check_output(["mtype","-i",vol,"::boot/original.mbr"]) == before
+    if ntfs:
+        assert b"partition: 1" in subprocess.check_output(["mtype","-i",vol,"::boot/limine.conf"])
 
 
 def check(name):
@@ -247,7 +292,13 @@ def check(name):
                 f.seek(offset)
                 f.write(b"preserve me")
             offset *= 9
+        mbr = name.endswith("-mbr")
+        if mbr:
+            before = mbr_fixture(disk, "64" in name)
+            offset *= 97
         boot(name, disk, "install")
+        if mbr:
+            check_mbr(disk, before, "64" in name)
         for stage, text in (("save", b"native"), ("reopen", b"nativex")):
             boot(name, disk, stage)
             data = subprocess.check_output(["mtype", "-i", f"{disk}@@{offset}", "::workspace/Documents/Untitled.txt"])
@@ -265,6 +316,8 @@ with concurrent.futures.ThreadPoolExecutor(3) as pool:
     failed = False
     for case, run in runs.items():
         if run.exception():
-            print(case, "FAIL", run.exception(), flush=True)
+            import traceback
+            print(case, "FAIL", flush=True)
+            traceback.print_exception(run.exception())
             failed = True
     sys.exit(failed)

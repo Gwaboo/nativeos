@@ -181,8 +181,7 @@ static void store_expand(uint8_t *data,unsigned size,unsigned prefix){
     __builtin_memmove(data+full,data+prefix,size-prefix);
     zero(data+prefix,full-prefix);
 }
-typedef int StoreCheck(unsigned,const StoreEntry *,const uint8_t *);
-static int store_bundle_verify(StoreBundle *b,unsigned size,StoreCheck *validate){
+static int store_bundle_ok(StoreBundle *b,unsigned size){
     if(size<=336||size>sizeof *b)return 0;
     if(b->m.count==3){
         if(size>6512)return 0;
@@ -193,31 +192,11 @@ static int store_bundle_verify(StoreBundle *b,unsigned size,StoreCheck *validate
     unsigned offset=0,available=size-sizeof b->m;
     for(unsigned i=0;i<b->m.count;i++){
         const StoreEntry *entry=b->m.app+i;
-        if(entry->bytes>available-offset||!validate(i,entry,b->bytes+offset))return 0;
+        if(entry->bytes>available-offset||!store_validate(i,entry,b->bytes+offset))return 0;
         offset+=entry->bytes;
     }
     return offset==available;
 }
-static inline int store_bundle_ok(StoreBundle *b,unsigned size){
-    return store_bundle_verify(b,size,store_validate);
-}
-#if defined(NATIVE_PORTABLE)||defined(NATIVE_STORE_TEST)
-// The installer runs before the device loop and wall clock. Reuse the same
-// manifest and payload rules with the boot hasher. Runtime activation still
-// checks the date, existing receipts and generation before any package runs.
-extern void boot_image_sha256(const uint8_t *,uintptr_t,uint8_t *);
-static int store_boot_validate(unsigned i,const StoreEntry *a,const uint8_t *data){
-    uint8_t digest[32];
-    boot_image_sha256(data,a->bytes,digest);
-    return eq(digest,a->digest,sizeof digest)&&store_schema(i,a,data);
-}
-static int store_seed_ok(const uint8_t *bytes,unsigned size){
-    if(!bytes||size>STORE_LIMIT)return 0;
-    StoreBundle candidate;
-    cp((uint8_t *)&candidate,bytes,size);
-    return store_bundle_verify(&candidate,size,store_boot_validate);
-}
-#endif
 static int store_forward(const StoreManifest *from,const StoreManifest *to){
     if(!from->generation)return 1;
     if(to->generation<from->generation)return 0;

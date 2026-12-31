@@ -14,7 +14,7 @@ static struct {
 static char manufacturer[48],model_name[64];
 // SMBIOS DSP0134 section 7.18, type 17. Do not infer capacity from the
 // page allocator. Empty slots, unknown sizes and truncated records differ.
-static MemoryModule *memory_record(const uint8_t *p,unsigned length){
+static inline MemoryModule *memory_record(const uint8_t *p,unsigned length){
     if(length<14||p[0]!=17)return NULL;
     unsigned size=p[12]|(unsigned)p[13]<<8;
     if(!size)return NULL;

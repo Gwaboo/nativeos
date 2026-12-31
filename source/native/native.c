@@ -1,8 +1,12 @@
-// Native composition and post-UEFI startup. Hardware brokers remain in the host.
+// x64 desktop composition. Both loaders enter native_start with a memory map.
 #include <efi.h>
 #include <efilib.h>
 #include "network/wire.h"
+#ifdef NATIVE_MULTIBOOT
+#include "../display/frame.h"
+#else
 #include "../display/gop.h"
+#endif
 #include "core/engine.h"
 #include "core/timers/tsc.h"
 #include "core/timers/ordered.h"
@@ -49,9 +53,8 @@ static int nv_worker_read(unsigned core,uint32_t rel,unsigned count,uint8_t *dst
 #define NV_WORKER_IDLE nv_workers_idle
 #define NV_WORKER_SELECTED nv_selected_reader
 #define NV_WORKER_READ nv_worker_read
+#include "platform/pci_scan.h"
 #include "drivers/nvme/storage.h"
-#include "platform/discover.h"
-#include "platform/pci.h"
 #include "drivers/gpu/firmware.h"
 #include "ui/adapters/displays.h"
 #include "drivers/gpu/layout.h"
@@ -68,15 +71,22 @@ static void save_sound(void);
 static int recall_display(MonitorList *list);
 static void restore_display(void);
 static const char *settings_warning;
-#include "platform/acpi.h"
+#include "platform/acpi_tables.h"
 #include "platform/reset.h"
+#ifndef NATIVE_MULTIBOOT
+#include "boot/efi/bootvars.h"
+#endif
 #include "platform/iommu.h"
 #include "platform/remap.h"
-#include "boot/bootvars.h"
 #include "core/cpu/cores.h"
 #include "core/cpu/port.h"
 #include "ui/adapters/telemetry.h"
-#include "boot/provision.h"
+static UINT8 console_keys[64];
+static int provisioned;
+static int keys_present(void){
+    const UINT8 empty[32]={0};
+    return !eq(console_keys,empty,32)&&!eq(console_keys+32,empty,32);
+}
 #include "core/interrupts/device_irq.h"
 #include "platform/pci_pin.h"
 #include "core/interrupts/intx.h"
@@ -172,5 +182,5 @@ static void run(void){
 #ifdef NATIVE_MULTIBOOT
 #include "boot/multiboot/live64.h"
 #else
-#include "boot/entry.h"
+#include "boot/efi/entry.h"
 #endif

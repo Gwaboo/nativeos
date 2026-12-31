@@ -127,16 +127,17 @@ def checked(err):
 
 
 def layout(info, parts):
-    sector = info["sector"]
     if not parts:
         return {}
-    table, raw, _ = r.gpt(info["path"], info["size"], next(iter(parts)), sector, inspect=True)
-    require(table == {i: v[:2] for i, v in parts.items()}, "Kernel and GPT differ.")
-    return {i: raw[(i-1)*128:i*128] for i in table}
+    table, raw, stamp = r.table(info, next(iter(parts)), inspect=True)
+    require(table == {i: v[:2] for i, v in parts.items()}, "Kernel and partition table differ.")
+    return {i: r.entry(raw, stamp, i) for i in table}
 
 
 def drive_label(info):
     label = f"{info['path']}   {info['size']//MIB} MiB   {info['transport'].upper()}"
+    if info.get("mbr"):
+        label += "   MBR"
     serial = (info["serial"] or "").strip()
     return label + (f"   Serial {serial!r}" if serial else "")
 
@@ -164,7 +165,7 @@ def disks():
         path = "/dev/" + dev.name
         try:
             info, parts = r.hardware(path)
-            if BIOS and info["transport"] == "usb":
+            if (BIOS and info["transport"] == "usb") or (info["mbr"] and not BIOS):
                 continue
             rows = layout(info, parts)
             # Skip hybrid ISO and multiboot USB media, including virtual CD sources.
@@ -190,7 +191,7 @@ def recheck(target):
 
 
 def scan(f, info):
-    checked(lib.scan(f.fileno(), c.c_uint64(info["size"]), info["sector"]))
+    checked(lib.scan(f.fileno(), c.c_uint64(info["size"]), info["sector"], int(info["mbr"])))
 
 
 def refresh(f):
@@ -201,7 +202,9 @@ def spaces(target, f):
     info, parts, rows, _ = target
     scan(f, info)
     unit = MIB // info["sector"]
-    if BIOS:
+    if info["mbr"]:
+        require(len(parts) < 4, "MBR needs a free primary partition slot.")
+    elif BIOS:
         checked(lib.boot_gap(None, None))
     choices = []
     while lib.gap(len(choices), row):
@@ -214,7 +217,8 @@ def spaces(target, f):
                 kind, _ = r.filesystem(node)
             except Refused:
                 continue
-            if rows[i][:16] == uuid.UUID(r.TYPES[kind]).bytes_le and not any(rows[i][48:56]):
+            if (count//unit >= 64 + (64 if unit == 2048 else 66560//unit)
+                    and rows[i][:16] == uuid.UUID(r.TYPES[kind]).bytes_le and not any(rows[i][48:56])):
                 choices.append((f"Shrink {kind}   {node}   {count//unit} MiB",
                                 (None, i, count//unit-64)))
     return choose(choices, "Choose space")
@@ -240,12 +244,57 @@ def partition(target, f):
     say("Partition changes verified")
 
 
+def mbr_menu(target):
+    b = r.read(target[0]["path"], 0, 512)
+    for i, (_, _, node) in target[1].items():
+        if b[430+16*i] == 128 and b[434+16*i] != 0xef:
+            vbr = r.read(node, 0, 512)
+            if vbr[510:] == b"\x55\xaa":
+                return f"/Existing system (partition {i})\n    protocol: bios\n    partition: {i}\n"
+    return ""
+
+
+def mbr_plan(info, temp):
+    # Let Limine prepare its own sector images off disk. Publish only its
+    # bootstrap and stage two, leaving the disk ID and every partition flag intact.
+    before = r.read(info["path"], 0, 63*512)
+    require(not any(before[512:]), "Post-MBR area contains data. Existing loader left intact.")
+    image = temp/"mbr.img"
+    with image.open("xb") as f:
+        f.write(before)
+        f.truncate(info["size"])
+    tool("limine", "bios-install", image)
+    staged = r.read(image, 0, len(before))
+    return before, staged
+
+
+def mbr_publish(f, plan):
+    before, staged = plan
+    previous = os.pread(f.fileno(), len(before), 0)
+    require(previous[:446] == before[:446] and previous[510:] == before[510:],
+            "Boot area changed. Stop and inspect.")
+
+    def write(start, data):
+        require(os.pwrite(f.fileno(), data, start) == len(data), "Short boot write.")
+        os.fsync(f.fileno())
+        require(os.pread(f.fileno(), len(data), start) == data, "Boot readback failed.")
+
+    try:
+        write(512, staged[512:])
+        write(0, staged[:440])
+    except Exception:
+        write(0, previous[:440])
+        write(512, previous[512:])
+        raise
+
+
 def install(target, temp):
     info, parts, rows, ns = target
     path, sector = info["path"], info["sector"]
     unit = MIB // sector
     with r.locked_disk(path) as f:
         recheck(target)
+        boot = mbr_plan(info, temp) if info["mbr"] else None
         index, shrink, maximum = spaces(target, f)
         minimum = 64 if sector == 512 else 66560//unit
         size = number(f"\nSize in MiB   {minimum} to {maximum}", default=min(maximum, 1024))
@@ -254,6 +303,11 @@ def install(target, temp):
         if index is None:
             plan = r.plan(path, shrink, size)
             recheck(target)
+    if boot:
+        say(f"Replace BIOS boot code on {path} with Limine. Keep the MBR table and disk ID.")
+        say("Keep the active partition in the menu." if mbr_menu(target) else
+            "No chainloadable active partition found. A previous boot manager will stop running.")
+        confirm("BOOT")
     backup = None
     if index is None:
         heading("Review   /   Shrink filesystem")
@@ -280,12 +334,15 @@ def install(target, temp):
                 index += 1
             require(lib.gap(index, row) and row[1] >= size*unit, "Released gap not found.")
         checked(lib.select_gap(index, c.c_uint64(size*unit), guid.bytes_le+uuid.uuid4().bytes_le, row))
-        if BIOS:
+        if BIOS and not boot:
             slot = c.c_uint64()
             checked(lib.boot_gap(uuid.uuid4().bytes_le, c.byref(slot)))
         first, count, part = row
         heading("Review   /   Install NativeOS")
-        if BIOS:
+        if boot:
+            guid = uuid.UUID(bytes_le=r.mbr_identity(boot[0], part, first))
+            say("Install Limine in the MBR and save the original sector in /boot/original.mbr.")
+        elif BIOS:
             say("Create a BIOS boot partition in the alignment gap and install Limine in the MBR.")
         if backup:
             say("Shrink verified. The new partition fits inside the space you released.")
@@ -314,13 +371,16 @@ def install(target, temp):
             tool("mkfs.fat", "-F", "32", "-g", "1/1", "-s", spc,
                  "-h", first if first <= 0xffffffff else 0, "-n", "NATIVEOS", node)
             fresh = new, current, entries, ns
-            publish(fresh, part, backup)
+            publish(fresh, part, backup, boot)
+            if boot:
+                recheck(fresh)
+                mbr_publish(f, boot)
         except Exception:
             if r.hardware(path)[0] == info:
                 checked(lib.commit_plan(1))
                 refresh(f)
             raise
-        if BIOS:
+        if BIOS and not boot:
             recheck(fresh)
             tool("limine", "bios-install", path, slot.value)
             os.sync()
@@ -350,7 +410,7 @@ def profile(target, i):
             and int.from_bytes(b[11:13], "little") == sector
             and int.from_bytes(b[32:36], "little") == count, "Invalid NATIVEOS FAT32.")
     data = struct.pack("<8s16sQQBBH4sI", b"NATIVE01", entry[16:32], start, count, i,
-                       info["transport"] == "usb", sector if sector != 512 else 0, b[67:71], ns)
+                       2 if info["mbr"] else info["transport"] == "usb", sector if sector != 512 else 0, b[67:71], ns)
     return data + struct.pack("<I", zlib.crc32(data))
 
 
@@ -367,7 +427,9 @@ def binding(target, i):
     return data + struct.pack("<I", zlib.crc32(data))
 
 
-def windows_entry():
+def other_system(target):
+    if target[0]["mbr"]:
+        return mbr_menu(target)
     if BIOS:
         return ""
     matches = []
@@ -407,13 +469,13 @@ def menu(record, windows, slots, active):
                     continue
                 if tag == "keys" and arch != "x86-64":
                     continue
-                if tag in ("disk","keys") and record[41]:  # USB installations have a RAM workspace.
+                if tag in ("disk","keys") and record[41] == 1:  # USB installations have a RAM workspace.
                     continue
                 text += f"    module_path: boot():/boot/{filename}\n    module_string: {tag}\n"
     return (text+windows).encode()
 
 
-def publish(target, i, backup=None):
+def publish(target, i, backup=None, boot=None):
     node = target[1][i][2]
     record = binding(target, i)
     files = {ROOT/p.relative_to(SYSTEM): p.read_bytes() for p in SYSTEM.rglob("*") if p.is_file()}
@@ -421,10 +483,12 @@ def publish(target, i, backup=None):
     files[BOOT/"generation"] = struct.pack("<I", incoming[0])
     files[BOOT/"Console.key"] = bytes(64)  # Unprovisioned. Updates never touch this file.
     files[WORK/"native.cat"] = files[BOOT/"native.cat"]
+    if boot:
+        files[BOOT/"original.mbr"] = boot[0][:512]
     if backup:
         for entry in backup.iterdir():
             files[WORK/"resize"/entry.name] = entry.read_bytes()
-    windows = windows_entry()
+    windows = other_system(target)
     tool("fsck.fat", "-n", node)
     with volume(target, i, True):
         require(not any(ROOT.iterdir()), "Expected empty NATIVEOS partition.")
@@ -600,7 +664,7 @@ def existing(action):
     say("Active generation " + (str(current[0]) if current else "unavailable"))
     say(f"Install generation {incoming[0]}" if update else "Restore the previous available release.")
     confirm(word)
-    windows = windows_entry()
+    windows = other_system(target)
     with r.locked_disk(target[0]["path"]):
         require(binding(target, i) == record, "Partition changed.")
         with volume(target, i, True):
