@@ -50,11 +50,11 @@ system's own supported partition tools instead.
    whole-disk lock after confirmation. Changes to disk identity, boot
    session, GPT, volume identity or sampled header invalidate the preview.
    Save a new plan under a new name to make changes.
-6. Wait for verification. Run `python3 resize.py list` again. For NTFS,
-   boot Windows and allow the scheduled filesystem check to finish,
-   then shut down fully. Boot NativeOS installation media, refresh the
-   drive list, review the newly available space and confirm installation
-   separately.
+6. Wait for verification. If it fails, stop and inspect the disk.
+   After success, restart directly into the NativeOS ISO. Press **i**
+   then **d**, check the drive and the newly available space, and confirm
+   installation in that gap. You can skip the intermediate Windows boot.
+   Let the scheduled NTFS check finish the next time Windows starts.
 
 ## Scope and recovery
 

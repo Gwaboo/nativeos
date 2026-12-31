@@ -100,8 +100,10 @@ from separate live media. Use [GParted](https://gparted.org/display-doc.php?name
 or follow the [offline helper instructions](partition/README.md) on
 this ISO to shorten a supported, unmounted, unencrypted partition.
 For encrypted volumes use the owning operating system's supported tools.
-Leave the space unallocated. Complete any Windows filesystem checks,
-shut down fully, then boot this ISO and press **i**, then **d**, to review the gap.
+After a verified resize, leave the space unallocated. Restart directly into
+this ISO and press **i**, then **d**, to review the gap. If verification
+fails, stop and inspect the disk. After an offline NTFS resize, let the
+scheduled filesystem check finish the next time Windows starts.
 
 ### If you already prepared an empty partition
 

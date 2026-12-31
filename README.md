@@ -58,7 +58,7 @@ The [installer](source/native/media/README.md#install-to-a-drive) finds attached
 
 **Sharing a drive with Windows?** Use [Shrink Volume in Windows Disk Management](https://learn.microsoft.com/en-us/windows-server/storage/disk-management/shrink-a-basic-volume) on the NTFS volume and leave the new space unallocated. Boot the ISO, press `i` then `d`, and select that gap. Leave the Windows EFI and recovery partitions in place.
 
-The ISO includes an [offline resize helper](source/native/media/partition/README.md) for unencrypted NTFS and ext4 volumes. Run it from Ubuntu Live. For NTFS it uses [`ntfsresize`](https://manpages.ubuntu.com/manpages/stonking/man8/ntfsresize.8.html), which deliberately schedules a Windows filesystem check. Boot Windows and let that check finish before installing NativeOS.
+The ISO includes an [offline resize helper](source/native/media/partition/README.md) for unencrypted NTFS and ext4 volumes. Run it from Ubuntu Live. Once it verifies the resize, restart directly into the NativeOS ISO and install in the new gap. For NTFS, [`ntfsresize`](https://manpages.ubuntu.com/manpages/tenacious/man8/ntfsresize.8.html) schedules a filesystem check. Let it finish the next time you boot Windows.
 
 Choose NativeOS from firmware to see the two-second startup menu. It can also launch Windows when one Windows Boot Manager is detected on a supported fixed EFI partition. Existing Windows and GRUB entries retain their order.
 

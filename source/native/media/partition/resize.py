@@ -339,9 +339,9 @@ def apply(p, file):
         tool("e2fsck", "-fn", p["node"])
     save(backup / "verified.json", after)
     print(f"Verified both GPT copies, filesystem and kernel. Proof saved in {backup}.")
+    print("Restart directly into the NativeOS ISO. Select the new unallocated space.")
     if p["fs"] == "ntfs":
-        print("Boot Windows and let its scheduled disk check complete before continuing.")
-    print("Boot NativeOS installation media. Refresh and select the unallocated space.")
+        print("Let the scheduled disk check finish the next time Windows starts.")
 
 
 def main():
