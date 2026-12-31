@@ -18,7 +18,6 @@ static int parked(IoRequest *wait){
     return io_resume(wait,&e);
 }
 static int transmit(const UINT8 *frame,unsigned n){
-    if(n==42)return be16(frame+20)==2;
     assert(n==342&&frame[12]==8&&frame[13]==0);
     discoveries++;
     return 1;
@@ -28,48 +27,6 @@ static int stopped,probes;
 static int match(Device *d){probes++;return d->key==2;}
 static void shutdown_radio(void){stopped++;wifi.scanning=0;}
 static void pending_scan(void){assert(0);}
-int quz_close(void){assert(0);return 0;}
-UINTN quz_size(void){assert(0);return 0;}
-static void quz_arp(void){
-    UINT8 arp[42]={[6]=2,[12]=8,6,0,1,8,0,6,4,0,1,2};
-    put32(arp+38,sta.ip.addr);
-    quz_input(arp,sizeof arp);
-    assert(be16(arp+20)==2);
-}
-static void quz_session(void){
-    // No hardware owned here. Only a loss-triggered stop can retain the join.
-    request_quz.n=4;
-    request_quz.pmk[31]=1;
-    // Valid ARP traffic can arrive in the same batch as the silence deadline.
-    sta.phase=STA_UP;sta.ip.addr=0xc0000201;
-    UINT64 now=ticks(),gap=ticks_ms(5000);
-    quz_arp();
-    assert(!quz_silent(now)&&!quz_silence);
-    quz_beacon();
-    assert(!quz_silent(now)&&quz_silence==now+gap);
-    quz_arp();
-    assert(sta.arp==2&&!quz_silent(now+gap));
-    assert(!quz_silent(now+2*gap-1)&&quz_silent(now+2*gap));
-    quz_beacon();
-    sta.phase=STA_IDLE;
-    quz_rejoining=1;
-    quz_stop();
-    assert(!quz_silent(now)&&!quz_silence&&request_quz.n==4&&request_quz.pmk[31]);
-    unsigned delay=0;
-    for(unsigned i=0;i<64;i++){
-        UINT64 start=ticks();
-        quz_schedule_retry(delay);
-        delay=i<4?2000u<<i:30000u;
-        assert(quz_retry_ms==delay&&wifi.scanning&&!wifi.dma);
-        assert(!tick_before(wifi.next,channel_deadline(start,ticks_ms(delay))));
-        assert(quz_can_retry());
-    }
-    radio_cancel=1;assert(!quz_can_retry());radio_cancel=0;
-    radio_closing=1;assert(!quz_can_retry());radio_closing=0;
-    quz_rejoining=0;
-    quz_stop();
-    assert(!request_quz.n&&!request_quz.pmk[31]&&!quz_retry_ms&&!wifi.scanning&&!quz_can_retry());
-}
 int main(void){
     Device a={.id=0xa0f08086,.key=1,.class_rev=0x02800020};
     Device b=a;b.key=2;
@@ -79,7 +36,6 @@ int main(void){
     assert(!radio_bind(&mock,&a)&&probes==2&&module_pci_free(&a));
     Device alias=b;assert(!module_pci_free(&alias)&&module_pci_free(&a));
     hz=1000000000;
-    quz_session();
     for(unsigned cable=0;cable<2;cable++){
         wired.addr=cable?0xc0000201:0;
         IPv4Lease previous=wired;

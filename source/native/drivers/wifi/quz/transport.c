@@ -11,14 +11,12 @@ int quz_event(uint64_t end);
 int quz_continue(uint64_t end);
 int quz_route(void);
 int quz_enable_irq(void);
-void quz_settle(unsigned us);
+void quz_reset_delay(void);
 void quz_kick(void);
 static const uint8_t snap[]={0xaa,0xaa,3,0,0,0};
 void quz_found(const uint8_t *,unsigned,unsigned,int,int);
 void quz_input(uint8_t *,unsigned);
 static void quz_packet(const uint8_t *,const uint8_t *,unsigned);
-const char quz_missing[]="TARGET_NOT_FOUND";
-const char quz_no_ack[]="DATA_TX_FAILED";
 #include "intel_wifi_boot.h"
 
 static volatile uint8_t *base;
@@ -37,12 +35,6 @@ static bool update(unsigned off,uint32_t set,uint32_t clear){
 static bool ready(unsigned off,uint32_t mask,uint32_t expected){
     uint32_t v=reg32(off);
     return v!=~0u&&(v&mask)==expected;
-}
-// No IRQ signals the clock transition. Park once before sampling GP_CNTRL.
-static bool clock_ready(unsigned request,unsigned mask,unsigned expected,unsigned us){
-    if(!update(control,request,0))return false;
-    quz_settle(us);
-    return ready(control,mask,expected);
 }
 static bool claim(void){
     return update(0,0x400000,0)&&ready(0,0x400000,0x400000)&&update(0x88,32,0);
@@ -219,7 +211,7 @@ static const char *scan(uint8_t *mem, uint64_t bus, BootResult *r)
             if (!r->targetSize)
                 return "SCAN_COMPLETE";
             if (!r->selected)
-                return r->seen ? "TARGET_INCOMPATIBLE" : quz_missing;
+                return r->seen ? "TARGET_INCOMPATIBLE" : "TARGET_NOT_FOUND";
             if (!local_address(r->local))
                 return "NO_LOCAL_ADDRESS";
         }
@@ -280,14 +272,14 @@ static const char *scan(uint8_t *mem, uint64_t bus, BootResult *r)
 }
 static const char *start(uint8_t *mem,uint64_t bus,BootResult *r){
     if(!update(0x20,0x80,0))return "RESET_FAILED";
-    quz_settle(6000);
+    quz_reset_delay();
     // No validated readiness interrupt for ownership or MAC access.
     // Reject an unready device without repeating a register read.
     if(!claim()||!write_reg(12,0)||!write_reg(8,~0u)||!write_reg(0x5c,6)||
        !update(0x100,0x800000,0)||!update(0x240,0xffff0000,0)||!update(0,0x80000,0)||
-       !clock_ready(4,0x15,5,2500))return "INIT_NOT_READY";
+       !update(control,4,0)||!ready(control,0x15,5))return "INIT_NOT_READY";
     if(!ready(control,0x08000000,0x08000000))return "RF_KILL";
-    if(!update(0xa8,0x800fffff,0)||!clock_ready(8,0x11,1,1500))
+    if(!update(0xa8,0x800fffff,0)||!update(control,8,0)||!ready(control,0x11,1))
         return "MAC_ACCESS_UNAVAILABLE";
     if(!quz_bus(1)||!(irq_mode=quz_route()))return "IRQ_UNAVAILABLE";
     uint64_t end=quz_due(2000);
@@ -324,7 +316,7 @@ static bool stop(void){
     bool halted=update(0x20,0x200,0)&&ready(0x20,0x100,0x100);
     bool disabled=quz_bus(0)&&!(quz_command()&4);
     bool reset=update(0x20,0x80,0);
-    quz_settle(6000);
+    quz_reset_delay();
     return halted&&disabled&&reset&&update(control,0,12);
 }
 size_t quz_size(void){return dmaBytes;}
