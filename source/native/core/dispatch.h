@@ -145,7 +145,7 @@ uint32_t lab_irqs(uint64_t *v){
     v[15]=clock_irqs;
     for(unsigned k=1;k<cpu_topology.count;k++)
         v[15+k]=worker_online(k)?speed_pages[k-1][AP_TIMER_COUNT/4]:0;
-    v[2]=ether_irqs;v[3]=other_irqs;v[4]=irq_stage;
+    v[2]=ether_irqs;v[3]=other_irqs;v[4]=msi_live;
     v[5]=idle_waits;v[6]=idle_ticks/(hz/1000);v[7]=probe_waits;v[8]=usb_irqs;
     v[9]=clock_ready&&interrupts_enabled();v[10]=foreground_irqs;
     v[11]=timers.fired;v[12]=timers.last_late;v[13]=timers.worst_late;v[14]=worker_irqs;

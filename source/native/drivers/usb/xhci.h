@@ -525,6 +525,10 @@ static void usb_service(void){
     }
     if(repeat_due)usb_repeats(ticks());
 }
+static void xhalt(XHost *hc){
+    xwr(hc->op,0,0);
+    if(!irq_stop(hc->dev,&hc->mode,&hc->pin))hc->state=X_HALT_FAILED;
+}
 // The startup task alone touches a controller until its DMA rings and
 // vector are live and the first command completes. Other hosts can run
 // during ownership handoff, reset and the command wait.
@@ -544,8 +548,7 @@ static __attribute__((cold)) void xonline(XHost *hc){
         usb_revision++;
     }else if(hc->state==5){
         // Keep every page reserved even if a failed start cannot halt.
-        xwr(hc->op,0,0);
-        if(!irq_stop(hc->dev,&hc->mode,&hc->pin))hc->state=X_HALT_FAILED;
+        xhalt(hc);
         if(xwait(hc->op,4,1,1))channel_quiesce(&hc->command.channel);
     }
     usb_starting--;
@@ -621,8 +624,7 @@ static void usb_quiesce(void){
             if(!s->retiring)s->retiring=1;
             xslot_stop(s,0);
         }
-        xwr(hc->op,0,0);
-        if(!irq_stop(hc->dev,&hc->mode,&hc->pin))hc->state=X_HALT_FAILED;
+        xhalt(hc);
         started++;
     }
     if(!started||io_probe(usb_halt_probe,NULL,NULL,ticks()+hz,ticks_ms(1))==IO_DONE)return;

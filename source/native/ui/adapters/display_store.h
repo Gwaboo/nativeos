@@ -1,11 +1,3 @@
-// The old geometry-only file remains read-only. Conversion never grants
-// permission to change the physical mode of a monitor.
-typedef struct {
-    uint32_t magic,count,scale,main;
-    struct {uint32_t id,w,h;int32_t x,y;} entries[DISPLAY_MAX];
-    uint32_t crc;
-} LegacyDisplay;
-
 static unsigned display_adapter(void){return gpu.device?gpu.device->id:0;}
 static uint64_t monitor_sink(const MonitorList *list,unsigned i){
     unsigned k=list->index[i];
@@ -52,22 +44,6 @@ static int recall_display(MonitorList *list){
     if(!apply_layout(list,request,list->count))return 0;
     displays.scale=p->scale;
     return 1;
-}
-static void read_legacy_display(void){
-    LegacyDisplay old;
-    if(!connected.count||settings_read("/workspace/.native-display",&old,sizeof old)!=1||
-       old.magic!=0x314c5044||old.count!=connected.count||!valid_scale(old.scale)||
-       settings_crc(&old,offsetof(LegacyDisplay,crc))!=old.crc)return;
-    DisplayProfile p={.adapter=display_adapter(),.count=old.count,.scale=old.scale,.main=old.main};
-    for(unsigned i=0;i<old.count;i++){
-        const UiMonitor *m=connected.monitors+i;
-        unsigned j=0;
-        while(j<old.count&&old.entries[j].id!=m->id)j++;
-        if(j==old.count||m->width!=old.entries[j].w||m->height!=old.entries[j].h)return;
-        p.entry[i]=(SavedMonitor){.id=m->id,.w=m->width,.h=m->height,.sink=monitor_sink(&connected,i),
-            .x=old.entries[j].x,.y=old.entries[j].y};
-    }
-    if(valid_profile(&p))preferences.profile[0]=p;
 }
 // Called only for explicit layout/scale edits or after Keep. Sound, clock
 // and CPU saves never snapshot an unconfirmed display trial.

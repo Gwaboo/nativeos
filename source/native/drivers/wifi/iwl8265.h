@@ -118,7 +118,7 @@ static __attribute__((cold)) int iwl_ready(unsigned phy){
     if(wifi.owned||wifi.dma||!wifi.regs||!policy.root||!clock_ready)return 0;
     if(!iwl_radio_on())return 0;
     Device *d=radio_device;
-    if(!d->msi||!device_irq_available(d)){
+    if(!d->msi||!device_irq_available(d,NULL)){
         wifi.status="MSI unavailable";return 0;
     }
     if(IW(12)){wifi.status="Controller busy";return 0;}

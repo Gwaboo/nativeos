@@ -22,8 +22,8 @@ static void report_irq(Report *r){
     SAY(v[0]==2?"TSC deadline":v[0]==1?"APIC countdown":"unavailable");ENDL();
     SAY("Timer IRQs");
     for(unsigned i=0;i<lab_cpu_count();i++){SAY(" | core ");DEC(i);SAY(" ");DEC(v[15+i]);}
-    ENDL();SAY("RTL8168H ");SAY(v[4]==4?"MSI":"polling");SAY(" | network IRQs ");DEC(v[2]);
-    SAY(" | other ");DEC(v[3]);SAY(" | setup ");DEC(v[4]);SAY("/4");ENDL();
+    ENDL();SAY("RTL8168H ");SAY(v[4]?"MSI":"polling");SAY(" | network IRQs ");DEC(v[2]);
+    SAY(" | other ");DEC(v[3]);ENDL();
     SAY("xHCI USB IRQs ");DEC(v[8]);SAY(" | worker reply IRQs ");DEC(v[14]);ENDL();
     if(v[1]){
         SAY("Timer callbacks ");DEC(v[11]);SAY(" | late last ");report_interval(r,v[12],v[1]);

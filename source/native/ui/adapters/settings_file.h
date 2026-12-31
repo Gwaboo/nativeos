@@ -61,19 +61,20 @@ static int settings_valid(const SettingsRecord *s){
 }
 // 0 missing, 1 complete, -1 unavailable or unrelated. Never truncate a
 // file because its path happens to match a reserved settings slot.
-static int settings_read(const char *path,void *dst,unsigned bytes){
+static int settings_read(unsigned slot,SettingsRecord *dst){
+    const char *path=settings_path[slot];
     unsigned a[3],h,n=0;
     int r=ws_stat(path,0,a);
     if(r==2)return 0;
-    if(r||a[2]||a[0]!=bytes||(a[1]&0170000)!=0100000||ws_open(path,1,&h))return -1;
-    r=ws_io(h,0,0,dst,bytes,&n);
-    return ws_close(h)||r||n!=bytes?-1:1;
+    if(r||a[2]||a[0]!=sizeof *dst||(a[1]&0170000)!=0100000||ws_open(path,1,&h))return -1;
+    r=ws_io(h,0,0,(uint8_t *)dst,sizeof *dst,&n);
+    return ws_close(h)||r||n!=sizeof *dst?-1:1;
 }
 static int settings_latest(SettingsRecord records[2],int state[2]){
     int newest=-1;
     for(int i=0;i<2;i++){
         SettingsRecord *r=records+i;
-        state[i]=settings_read(settings_path[i],r,sizeof *r);
+        state[i]=settings_read(i,r);
         if(state[i]!=1)continue;
         if(r->magic!=SETTINGS_V2||r->bytes!=sizeof *r){state[i]=-1;continue;}
         if(!settings_valid(r)){state[i]=-2;continue;}
@@ -113,7 +114,7 @@ static int settings_commit(const Preferences *snapshot){
         if(!state[next])ws_change(13,settings_path[next],NULL);
         return 0;
     }
-    if(settings_read(settings_path[next],check,sizeof *r)!=1||
+    if(settings_read(next,check)!=1||
        !eq((const uint8_t *)r,(const uint8_t *)check,sizeof *r))return 0;
     settings_accept(r);
     return 1;

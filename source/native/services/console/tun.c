@@ -288,7 +288,7 @@ int lab_board(unsigned code,unsigned char *out,unsigned cap){
  if(code>=12)return -snprintf((char*)out,cap,"Unavailable\r\n");
  return 0;
 }
-uint32_t lab_irqs(uint64_t *a){a[0]=2;a[1]=2500000000ULL;a[2]=256;a[4]=4;a[9]=1;a[10]=73;a[11]=91;a[12]=25;a[13]=1250;a[14]=16;a[15]=12;a[16]=1;a[17]=3;a[18]=7;return 3;}
+uint32_t lab_irqs(uint64_t *a){a[0]=2;a[1]=2500000000ULL;a[2]=256;a[4]=1;a[9]=1;a[10]=73;a[11]=91;a[12]=25;a[13]=1250;a[14]=16;a[15]=12;a[16]=1;a[17]=3;a[18]=7;return 3;}
 // Exercise the production Ethernet return path with a distinct link
 // address per peer port. The network namespace transports IP via TUN.
 typedef uint8_t UINT8;

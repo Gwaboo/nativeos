@@ -18,7 +18,6 @@ volatile UINT64 foreground_irqs;
 static UINT64 idle_waits,idle_ticks,probe_waits;
 extern void worker_vector(void),wifi_vector(void),audio_vector(void),usb_vector(void),nv_vector(void),clock_vector(void),ether_vector(void),other_vector(void),spurious_vector(void);
 volatile UINT64 worker_irqs,wifi_irqs,audio_irqs,usb_irqs,nv_irqs,clock_irqs,ether_irqs,other_irqs;
-int irq_x2;
 static int clock_ready,tsc_mode;
 static UINT32 lapic_hz;
 static UINT32 apic_read(unsigned reg){
@@ -134,7 +133,6 @@ static void clock_begin(void){
     bsp_gate(VECTOR_ETHER,cs,ether_vector);
     bsp_gate(VECTOR_SPURIOUS,cs,spurious_vector);
     native_table=(TablePtr){sizeof(bsp_vectors)-1,(UINTN)bsp_vectors};
-    irq_x2=wide_apic;
     // Keep legacy IRQs below this CPU's task priority. The only programmed
     // sources above it are the local timer, NIC, NVMe, Wi-Fi, HD Audio and xHCI.
     apic_write(0x80,0xd0);

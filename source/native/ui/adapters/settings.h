@@ -50,15 +50,15 @@ static void settings_load(void){
     SettingsRecord records[2];int state[2];
     ws_save_begin();
     int latest=settings_latest(records,state);
-    if(latest>=0){
-        settings_accept(records+latest);
-        preferences=records[latest].value;
-    }else read_legacy_display();
     ws_save_end();
-    if(latest==-2||(latest<0&&(state[0]<0||state[1]<0)))
-        settings_warning="No usable settings file. Using startup defaults.";
+    if(latest<0){
+        if(latest==-2||state[0]<0||state[1]<0)
+            settings_warning="No usable settings file. Using startup defaults.";
+        return;
+    }
+    settings_accept(records+latest);
+    preferences=records[latest].value;
     if(preferences.profile[0].count)gpu.restore=1;
-    if(latest<0)return;
     desk.clock_off=preferences.clock_off;
     panel.pointer_step=preferences.pointer_step;
     desk.blank_minutes=preferences.blank_minutes;

@@ -80,7 +80,7 @@ ether_vector:
     push %rdx
     push %rcx
 .Lack:
-    apic_eoi irq_x2
+    apic_eoi wide_apic
     pop %rcx
     pop %rdx
     pop %rax

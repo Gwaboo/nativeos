@@ -2,7 +2,7 @@
 // processing stay on the boot CPU. The ISR records work even during rendering.
 #ifndef LAB_EVENTS_H
 #define LAB_EVENTS_H
-static unsigned msi_live,irq_stage,tx_blocked;
+static unsigned msi_live,tx_blocked;
 static UINT64 quiet_until,quiet_irq,phy_due;
 static int ether_irq_stop(void){
     if(!msi_live)return 1;
@@ -12,18 +12,14 @@ static int ether_irq_stop(void){
 }
 static void ether_events(void){
     if(!clock_ready||pci_read(nic_key,0)!=RTL_ID||!(pci_read(nic_key,4)&(1u<<20)))return;
-    irq_stage=1;
     Device *d=pci_device(nic_key);
     if(!d||!d->msi)return;
-    irq_stage=2;
     R16(0x3c)=0;
     if(device_irq_start(d,VECTOR_ETHER,0,&msi_live)){
-        irq_stage=3;
         // RX OK, RX error and link change stay enabled while core 0 works.
         // link_changed() acknowledges the device status before receive().
         R16(0x3c)=RTL_RX_LINK;
-        if((R16(0x3c)&RTL_RX_LINK)==RTL_RX_LINK)irq_stage=4;
-        else if(!ether_irq_stop())stop("Ethernet IRQ shutdown unconfirmed");
+        if((R16(0x3c)&RTL_RX_LINK)!=RTL_RX_LINK&&!ether_irq_stop())stop("Ethernet IRQ shutdown unconfirmed");
     }else if(msi_live)stop("Ethernet IRQ setup unconfirmed");
 }
 // smoltcp must be able to pair RX with a TX token. Enable TxOK / TxErr

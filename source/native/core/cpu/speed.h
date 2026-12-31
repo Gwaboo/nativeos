@@ -17,7 +17,7 @@ static int worker_online(unsigned k){
 static int workers_complete(void){
     return worker_count+1==cpu_topology.count&&workers_online==(((1ULL<<worker_count)-1)<<1);
 }
-static int wide_apic;
+int wide_apic; // Also read by the boot CPU's assembly EOI path.
 static Simd boot_simd;
 static unsigned speed_sequence;
 static volatile UINT32 *local_apic;

@@ -15,7 +15,7 @@ typedef struct { UINT32 b; } CpuId;
 static CpuId cpu_leaf(unsigned leaf,unsigned sub){(void)leaf;(void)sub;return (CpuId){0};}
 static Device device;
 static UINT32 config[64],bar[2048],table[4][4];
-static unsigned drop;
+static unsigned drop,table_reads;
 static UINT64 pci_base(const Device *d,unsigned n){
     assert(d==&device&&n<6);
     return n==0?(UINTN)bar:n==2?(UINTN)table:0;
@@ -23,6 +23,7 @@ static UINT64 pci_base(const Device *d,unsigned n){
 static Device *pci_device(UINT32 key){return key==device.key?&device:NULL;}
 static UINT32 pci_read(UINT32 key,unsigned off){
     assert(key==device.key&&off<256);
+    table_reads+=off==68;
     return config[off/4];
 }
 static void pci_write16(UINT32 key,unsigned off,UINT16 val){
@@ -121,17 +122,21 @@ static int mock_read(uint32_t rel,unsigned count,uint8_t *buf){
 }
 static void check_routes(void){
     fixture();
+    table_reads=0;
     unsigned mode=irq_prepare(&device,VECTOR_WIFI,2,NULL,NULL,NULL,NULL);
-    assert(mode==IRQ_MSIX);
+    assert(mode==IRQ_MSIX&&table_reads==1);
     for(unsigned i=0;i<2;i++)
         assert(table[i][0]==0xfee00000&&!table[i][1]&&table[i][2]==VECTOR_WIFI&&table[i][3]==1);
     assert(!table[2][0]&&!device_vectors(&device,VECTOR_WIFI,2));
     assert(irq_arm(&device,&mode,2,NULL)&&!table[0][3]&&!table[1][3]);
+    assert(table_reads==2);
     drop=66;
     assert(!irq_stop(&device,&mode,NULL)&&mode==IRQ_MSIX);
     drop=0;
     assert(irq_stop(&device,&mode,NULL)&&!mode&&config[16]==(17|(3<<16)));
     assert(device_vectors(&device,VECTOR_WIFI,2)==IRQ_MSIX);
+    device.length[2]=31;
+    assert(!device_interrupts(&device,IRQ_MSIX,2,1)&&table[0][3]&&table[1][3]);
     assert(device_interrupts(&device,IRQ_MSIX,0,0));
     fixture();config[16]=17;
     assert(!device_vectors(&device,VECTOR_WIFI,2));
@@ -180,7 +185,7 @@ int main(void){
     speed[0][AP_ID/4]=speed[0][AP_EXPECTED_ID/4]=255;
     assert(!device_queue_vector(&device,1,1)&&!table[1][0]);
     nv_irq_mode=0;
-    assert(storage_irq_stop()&&!nv_prepared&&device_irq_available(&device));
+    assert(storage_irq_stop()&&!nv_prepared&&device_irq_available(&device,NULL));
     assert(!device_queue_vector(&device,1,1));
     puts("PASS PCI IRQ owner validation, dropped teardown, retry and timer recovery shutdown");
     worker_count=0;fixture();begin();assert(!nv_admin.requested&&!nv_setup_workers());
@@ -220,8 +225,8 @@ int main(void){
     fixture();device.msix=0;device.msi=80;config[20]=5;
     nv_prepare_irq();assert(nv_prepared==1&&!nv_admin.requested&&config[22]==VECTOR_NV);
     fixture();nv.stride=1024;begin();assert(!nv_admin.requested);
-    fixture();config[17]=6;assert(!device_msix_slot(&device,0));
-    fixture();config[17]=0xfffffffau;assert(!device_msix_slot(&device,3));
+    fixture();config[16]|=1u<<31;config[17]=6;assert(!device_msix_slot(&device,0));
+    config[17]=0xfffffffau;assert(!device_msix_slot(&device,3));
     fixture();fail_at=1;begin();assert(!nv.err&&!nv_admin.granted&&!nv_setup_workers());
     fixture();fail_at=5;begin();
     assert(!nv_setup_workers()&&!nv.err&&table[1][3]==1&&!nv_setup_workers()&&commands==5);

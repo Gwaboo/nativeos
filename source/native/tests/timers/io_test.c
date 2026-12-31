@@ -446,6 +446,8 @@ static void other_timer(NativeTimer *t,uint64_t late){(void)t;(void)late;}
 static void callback_ids(void){
     uint64_t a[15+CPU_LIMIT];
     hz=1000000;
+    msi_live=IRQ_MSI;lab_irqs(a);assert(a[4]==IRQ_MSI);
+    msi_live=IRQ_NONE;lab_irqs(a);assert(!a[4]);
     TimerCallback cb[]={NULL,sample_load,sample_status,io_test_alarm,other_timer};
     for(unsigned i=0;i<sizeof cb/sizeof *cb;i++){
         worst_callback=cb[i];

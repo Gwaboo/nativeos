@@ -25,8 +25,8 @@ static int intx_release(IntxSource *s){
     s->io=NULL;
     return 1;
 }
-static int intx_claim(const Device *d,IntxSource *s,unsigned core,volatile UINT64 *events,
-                      volatile UINT32 *status,volatile UINT32 *mask){
+static __attribute__((cold)) int intx_claim(const Device *d,IntxSource *s,unsigned core,
+    volatile UINT64 *events,volatile UINT32 *status,volatile UINT32 *mask){
     if(!d||!s||!events||!status||!mask||s->io||!mp_table||dma_guard.allows||
        hardware.pci_incomplete||pci_read(d->key,0)!=d->id)return 0;
     UINT32 cmd=pci_read(d->key,4);

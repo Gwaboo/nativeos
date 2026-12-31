@@ -8,7 +8,7 @@ static unsigned irq_prepare(Device *d,UINT16 vector,unsigned slots,IntxSource *p
 }
 // Clear the published mode only after a confirmed teardown. A busy
 // worker may still be using the pin record and its device registers.
-static int irq_stop(Device *d,unsigned *mode,IntxSource *pin){
+static __attribute__((cold)) int irq_stop(Device *d,unsigned *mode,IntxSource *pin){
     if(!*mode)return 1;
     if(*mode==IRQ_INTX){
         if(!pin||!intx_release(pin))return 0;
@@ -16,7 +16,7 @@ static int irq_stop(Device *d,unsigned *mode,IntxSource *pin){
     *mode=IRQ_NONE;
     return 1;
 }
-static int irq_arm(Device *d,unsigned *mode,unsigned slots,IntxSource *pin){
+static __attribute__((cold)) int irq_arm(Device *d,unsigned *mode,unsigned slots,IntxSource *pin){
     if(!*mode)return 0;
     if(*mode==IRQ_INTX?(pin&&intx_enable(pin)):device_interrupts(d,*mode,slots,1))return 1;
     irq_stop(d,mode,pin);

@@ -36,16 +36,14 @@ static int mode_request(unsigned id,unsigned index,unsigned revision,int restori
     return 1;
 }
 
-// 0/1 are alternating records, 2 is the old read-only geometry file.
 typedef struct {uint8_t data[2048];unsigned size;} File;
-static File files[3];
+static File files[2];
 static unsigned locked,opened,writable,writes,short_write;
 static void (*on_write)(void);
 static unsigned slot(const char *path){
     if(!strcmp(path,"/workspace/.native-settings.0"))return 0;
-    if(!strcmp(path,"/workspace/.native-settings.1"))return 1;
-    assert(!strcmp(path,"/workspace/.native-display"));
-    return 2;
+    assert(!strcmp(path,"/workspace/.native-settings.1"));
+    return 1;
 }
 static int ws_stat(const char *path,unsigned h,unsigned *a){
     assert(!h);
@@ -56,7 +54,7 @@ static int ws_open(const char *path,unsigned flags,unsigned *h){
     unsigned i=slot(path);
     assert(locked&&!opened);
     if(flags==1)assert(files[i].size);
-    else assert(i!=2&&flags==(files[i].size?2u:42u));
+    else assert(flags==(files[i].size?2u:42u));
     writable=flags!=1;
     *h=opened=i+1;
     return 0;
@@ -173,6 +171,8 @@ static void pair(void){
 }
 static void layout_test(void){
     reset();pair();displays.scale=125;
+    reload();
+    assert(!gpu.restore&&!settings_sequence&&!settings_warning&&!writes&&!requests);
     save_display();
     assert(flush()&&writes==1&&settings_sequence==1);
     save_display();
@@ -245,29 +245,6 @@ static void modes_test(void){
     single(1920,1080);gpu.restore=0;restore_display();
     assert(requests==1&&choice==1);
     puts("PASS confirmed exact modes only, rate and sink changes, replug, current mode and DISPI");
-}
-
-static void legacy_test(void){
-    reset();pair();
-    LegacyDisplay old={.magic=0x314c5044,.count=2,.scale=150,.main=18,
-        .entries={{18,1280,720,0,0},{17,1920,1080,-1920,-100}}};
-    old.crc=settings_crc(&old,offsetof(LegacyDisplay,crc));
-    memcpy(files[2].data,&old,sizeof old);files[2].size=sizeof old;
-    files[2].data[offsetof(LegacyDisplay,crc)]^=1;
-    reload();assert(!gpu.restore&&!preferences.profile[0].count);
-    files[2].data[offsetof(LegacyDisplay,crc)]^=1;
-    File before=files[2];
-    reload();assert(gpu.restore&&!settings_sequence&&!writes);
-    restore_display();
-    assert(displays.scale==150&&outputs.primary==1&&connected.monitors[0].y==-100);
-    const DisplayProfile *p=preferences.profile;
-    assert(p->count==2&&profile_entry(p,17)->sink==gpu_sink_id[0]);
-    assert(!p->entry[0].rate&&!p->entry[1].rate&&!requests);
-    desk.clock_off=1;save_desktop();assert(flush());
-    assert(!memcmp(files+2,&before,sizeof before));
-    files[2]=(File){0};reload();restore_display();
-    assert(settings_sequence==1&&p->count==2&&displays.scale==150&&desk.clock_off);
-    puts("PASS read-only v1 migration, reordered connectors and no implicit mode permission");
 }
 
 static SettingsRecord record(unsigned i){
@@ -408,7 +385,7 @@ static void global_test(void){
     puts("PASS exhausted power-save retries cancel the timer and permit the next save");
 }
 int main(void){
-    layout_test();modes_test();legacy_test();recovery_test();protection_test();global_test();
+    layout_test();modes_test();recovery_test();protection_test();global_test();
     assert(!locked&&!opened);
     return 0;
 }
