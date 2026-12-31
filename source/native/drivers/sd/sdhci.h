@@ -4,7 +4,6 @@ static uintptr_t sd;
 static volatile uint32_t sd_events;
 void pi_sd_irq(uint32_t flags){
     sd_events|=flags;
-    wake=1;
 }
 static int sd_result(void *ctx){
     unsigned flags=sd_events;

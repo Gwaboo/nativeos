@@ -9,7 +9,6 @@ static void bsc_stop(int status){
     write32(hw.i2c,BSC_CLEAR);
     write32(hw.i2c+4,BSC_ERROR|BSC_DONE);
     bsc.result=status;
-    pi_io_wake();
 }
 static void bsc_start(unsigned address,unsigned bytes,int read){
     uintptr_t base=hw.i2c;

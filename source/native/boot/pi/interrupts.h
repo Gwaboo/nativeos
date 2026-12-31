@@ -28,6 +28,7 @@ int pi_intx(int on){
 void pi_irq(void){
     unsigned ack=read32(hw.cpu+12),id=ack&1023;
     if(id>=1020)return;
+    foreground_irqs++;
     if(id==30)__asm__ volatile("msr cntp_ctl_el0,xzr; isb":::"memory");
     else if(id==pi_host.irq)pi_xirq();
     else if(id==hw.genet_irq)genet_irq();

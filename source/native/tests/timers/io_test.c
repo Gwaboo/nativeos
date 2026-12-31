@@ -50,6 +50,9 @@ static void probe_paths(void){
     assert(!engine_delay(150,0,0));
     trial.phase=MODE_IDLE;
     trial.due=0;
+    desk.requested=1;
+    assert(!engine_delay(150,0,0));
+    desk.requested=0;
     desk.showing=desk.dirty=gpu.pending=1;
     assert(engine_delay(150,0,0)>0);
     gpu.pending=0;

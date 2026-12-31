@@ -196,6 +196,12 @@ The controller, memory bus and caches are still shared.
 
 ## One foreground turn
 
+Native schedules callbacks and resumable tasks. Desktop apps have no dedicated
+OS threads. A task that parks on I/O saves its stack pointer and resumes on the
+same core. Interrupt handlers can signal new work while a callback runs.
+The next foreground callback waits for the current one to yield or return.
+Separate online cores can run in parallel.
+
 1. Observe pending work and sample the local TSC. Take the earliest due timers in
    stable order, up to eight. A callback may cancel a peer or rearm itself. Work
    submitted during dispatch is eligible on the next turn. An overdue head keeps
@@ -532,6 +538,12 @@ When a suspended UI action resumes, it can discard unsubmitted preparation
 before modifying window order. A frame already submitting pixels must finish.
 The front list changes only after the last row. The menu and initial boot frames
 still run in a single pass. An unfinished desktop frame keeps the dispatcher runnable.
+
+On i686 and Pi 4, the foreground records the interrupt count before servicing
+devices and checks it again with interrupts masked before idle. An interrupt
+during a turn gets another pass even if its device queue was already serviced.
+On x86-64, an unchanged desktop skips the app update pass after checking
+for input, navigation, storage changes and pending display or settings work.
 
 ## Remaining limits
 

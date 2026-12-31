@@ -42,6 +42,12 @@ int main(void){
     screen=(Display){pixels,W,H,W,0};canvas_init(arena);
     desktop_start();places_start();desktop_draw();
     assert(panel_valid);
+    assert(!desktop_needs_tick());
+    desk.key_test=1;assert(desktop_needs_tick());desk.key_test=0;
+    about.next=1;assert(desktop_needs_tick());about.next=0;
+    desk.windows[APP_SETTINGS].visible=1;assert(desktop_needs_tick());
+    desk.windows[APP_SETTINGS].visible=0;
+    desk.dirty=1;assert(desktop_needs_tick());desk.dirty=0;
     writes=0;
     assert(!desktop_progress()&&!writes);
     unsigned initial=desk.presents;

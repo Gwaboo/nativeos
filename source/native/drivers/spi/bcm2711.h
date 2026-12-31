@@ -8,7 +8,6 @@ static void spi_stop(int status){
     write32(hw.spi,0x30);
     gpio_write(8,1);
     spi0.result=status;
-    pi_io_wake();
 }
 static void spi_start(const uint8_t *data,unsigned bytes){
     if(!bytes||bytes>sizeof spi0.data){spi_stop(-1);return;}

@@ -24,8 +24,6 @@ static volatile UINT64 usb_irqs;
 #include "filesystem/disk.h"
 #include "drivers/gpu/pointer.h"
 static volatile uint32_t *iman;
-static volatile unsigned wake;
-void pi_io_wake(void){wake=1;}
 static volatile uint8_t *mapped(Device *d,unsigned index,unsigned bytes){
     return !index&&bytes<=d->length[0]?(volatile uint8_t *)pi_host.mmio:NULL;
 }
@@ -52,7 +50,7 @@ static int usb_irq_stop(Device *d,unsigned *mode,IntxSource *pin){
     return 1;
 }
 void pi_xirq(void){
-    if(iman&&(*iman&1)){*iman=3;usb_irqs++;wake=1;}
+    if(iman&&(*iman&1)){*iman=3;usb_irqs++;}
 }
 #define usb_log pi_log
 #define USB_AUDIO_ONLY

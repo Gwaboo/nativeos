@@ -72,7 +72,7 @@ static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
         if(painting||refresh_status||paint_charts||(app_ready()&&app_can_run(now)))return 0;
         if(web_state==WEB_PENDING||(web_state==WEB_READY&&!desktop_job.run&&!store_busy&&ws_idle()))return 0;
         if(!desktop_job.run&&!gpu_switching()&&
-           (desk.head!=desk.tail||(desk.dirty&&desk.showing&&!gpu.pending)))return 0;
+           (desk.head!=desk.tail||desk.requested||(desk.dirty&&desk.showing&&!gpu.pending)))return 0;
     }
     Engine e={now,timer_delay(now,hz)};
     engine_due(&e,until);

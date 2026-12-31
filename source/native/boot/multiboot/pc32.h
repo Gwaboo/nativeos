@@ -12,6 +12,7 @@ static void irq_gate(unsigned vector,void (*fn)(void)){
     idt[vector]=(pc&65535)|0x8e0000080000ULL|((uint64_t)(pc>>16)<<48);
 }
 void pc_irq(unsigned line){
+    foreground_irqs++;
     if(line>=16){
         if(line==16)usb_irqs++;
         else if(line==17)nv_irqs++;

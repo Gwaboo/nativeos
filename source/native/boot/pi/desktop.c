@@ -1,6 +1,6 @@
 // The shell owns the foreground. Board callbacks only enqueue input.
 #include <string.h>
-#include "ui/panel.h"
+#include "ui/adapters/live.h"
 #include "drivers/wifi/networks.h"
 #include "filesystem/ram.h"
 #include "board.h"
@@ -87,7 +87,7 @@ static void sample_due(NativeTimer *timer,uint64_t late){
     timer_set(now,now+hz-late%hz,timer);
 }
 uint64_t pi_io_deadline(uint64_t now){
-    if(wake||ui_pending())return 0;
+    if(foreground_pending())return 0;
     uint64_t delay=foreground_delay(now,remaining(now,INT64_MAX,keyboard.due));
     return delay?now+delay:0;
 }
@@ -119,7 +119,6 @@ void pi_desktop(const PiBoard *board){
     uint64_t last=ticks(),idle=0;
     timer_set(last,last+hz,&sample_timer);
     for(;;){
-        wake=0;
         foreground_events();
         foreground_io();
         device_turn();

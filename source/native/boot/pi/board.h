@@ -21,7 +21,7 @@ void pi_activity(int);
 unsigned pi_clock(unsigned);
 int pi_header_start(void);
 int pi_header_done(int);
-void pi_io_wake(void);
+extern volatile unsigned foreground_irqs;
 extern unsigned pi_count,pi_controller;
 void pi_desktop(const PiBoard *);
 void pi_key(unsigned,unsigned);

@@ -9,11 +9,16 @@ void *native_pages(unsigned n){return (void *)(UINTN)pages_get(n,0);}
 void native_release(void *p){pages_put((UINTN)p);}
 void directory_turn(void){device_turn();}
 static unsigned ready_ui;
+volatile unsigned foreground_irqs;
+static unsigned turn_irqs;
+static inline int foreground_due(void){
+    return timers.head&&timer_near(ticks());
+}
 static void foreground_open(void){
     places_start();
     desktop_start();
     desktop_draw();
-    ready_ui=1;
+    live_frames=ready_ui=1;
 }
 static void foreground_time(unsigned h,unsigned m){
     desk.time[0]='0'+h/10;desk.time[1]='0'+h%10;desk.time[2]=':';
@@ -29,6 +34,11 @@ static void ui_metrics(void){
 }
 static int ui_pending(void){
     return ready_ui&&!desktop_job.run&&(refresh||desk.head!=desk.tail||desk.dirty||painting||desk.requested);
+}
+// Called with interrupts masked. A notification during this turn may
+// belong to a queue we have already serviced.
+static inline int foreground_pending(void){
+    return turn_irqs!=foreground_irqs||ui_pending();
 }
 static void foreground_sample(uint64_t *last,uint64_t *idle){
     uint64_t now=ticks(),elapsed=now-*last;
@@ -48,6 +58,7 @@ static void foreground_sample(uint64_t *last,uint64_t *idle){
     if(charts||desk.time[4]!=previous||shown(APP_SETTINGS))desk.dirty=1;
 }
 static inline void foreground_events(void){
+    turn_irqs=foreground_irqs;
     if(timers.head)timer_dispatch(ticks());
     usb_service();
     audio_service();

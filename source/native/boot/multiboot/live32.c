@@ -6,7 +6,7 @@
 #include "core/memory/pages.h"
 #include "drivers/gpu/pointer.h"
 #include "core/interrupts/vectors.h"
-#include "ui/panel.h"
+#include "ui/adapters/live.h"
 #include "drivers/wifi/networks.h"
 #include "drivers/usb/keys.h"
 #include "filesystem/ram.h"
@@ -152,7 +152,7 @@ void multiboot_main(uint8_t *mb){
         device_turn();
         foreground_desktop(&last,&idle);
         __asm__ volatile("cli":::"memory");
-        if(ps_head!=ps_tail||ui_pending())continue;
+        if(ps_head!=ps_tail||foreground_pending())continue;
         uint64_t start=ticks();
         uint64_t delay=foreground_delay(start,INT64_MAX);
         delay=radio_window(start,delay);

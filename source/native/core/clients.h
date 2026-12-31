@@ -107,7 +107,8 @@ static inline void desktop_service(void){
         web_state=WEB_IDLE;
         web_info("Update cancelled. Insufficient RAM to verify the catalogue.");
     }
-    if(desktop_needs_io()&&
-       task_start_pages(&desktop_job,&desktop_job,desktop_tick,32))return;
+    if(desktop_needs_io()){
+        if(task_start_pages(&desktop_job,&desktop_job,desktop_tick,32))return;
+    }else if(!desktop_needs_tick())return;
     desktop_tick();
 }

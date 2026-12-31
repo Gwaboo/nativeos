@@ -191,6 +191,11 @@ static inline int desktop_progress(void){
     desk.borrowed=0;
     return painting||(!budget&&desk.head!=desk.tail&&local_input(desk.queue[desk.head]));
 }
+// Call only after ruling out input, navigation, media changes and a
+// pending sound close. Settings can change without a desktop input event.
+static inline int desktop_needs_tick(void){
+    return desk.dirty||desk.key_test||about.next||shown(APP_SETTINGS);
+}
 static void desktop_tick(void){
 #ifdef NATIVE_OUTPUT
     if(gpu_switching())return;
