@@ -22,7 +22,7 @@ static int ha_streams_idle(unsigned cap){
 }
 static __attribute__((cold)) int ha_activate(void){
     hd.regs=device_mapping(hd.dev,0,4096,1);
-    if(!hd.regs||!policy.root){sound.status="Audio registers unavailable";return 0;}
+    if(!hd.regs||!device_dma_ready()){sound.status="Audio registers unavailable";return 0;}
     unsigned cap=HA16(0);
     if(cap==65535||!(cap&0xf000)){sound.status="No playback streams";return 0;}
     hd.stream[0]=(cap>>8)&15;

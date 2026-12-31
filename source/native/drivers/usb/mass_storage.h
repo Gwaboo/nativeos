@@ -109,7 +109,12 @@ static void xmount(XSlot *s){
     usb_mounting[i]=s;
     if(ws_usb_mount(i)){
         if(s->retiring)ws_usb_remove(i);
-        else{usb_disk[i]=s;usb_revision++;}
+        else{
+            usb_disk[i]=s;usb_revision++;
+#ifdef NATIVE_MULTIBOOT
+            mb_log("USB storage mounted\n");
+#endif
+        }
     }
     usb_mounting[i]=NULL;
 }

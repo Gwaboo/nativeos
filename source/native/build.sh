@@ -28,15 +28,9 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/build/cargo}"
 export RUSTFLAGS="-Cno-redzone=y -Crelocation-model=pic -Cforce-frame-pointers=y"
 cargo build --manifest-path services/console/Cargo.toml --locked --release
 freestanding=(-mno-red-zone -fpic -ffreestanding)
-gcc -std=gnu11 -O2 "${freestanding[@]}" -fno-stack-protector -Wall -Wextra -Werror \
-    -c drivers/wifi/quz/transport.c -o "$D/quz.o"
+source drivers/build.sh
+build_drivers x86_64 "$D/drivers64" "${profile[@]}" "${freestanding[@]}" -O2
 gcc "${freestanding[@]}" -O2 -c core/runtime.c -o "$D/runtime.o"
-bash filesystem/ntfs/build.sh "$D/nt.o"
-for unit in filesystem/fatfs/ff filesystem/workspace; do
-  # Only the linked file operations are needed in this standalone image.
-  gcc "${profile[@]}" "${freestanding[@]}" -fno-stack-protector -O2 \
-    -ffunction-sections -fvisibility=hidden -c "$unit.c" -o "$D/${unit##*/}.o"
-done
 native_flags=("${freestanding[@]}" -fno-stack-protector -O3 -Wall -Wextra -Werror)
 for unit in worker simd; do
   gcc "${native_flags[@]}" -c "core/cpu/$unit.c" -o "$D/$unit.o"
@@ -51,7 +45,7 @@ gcc "${native_flags[@]}" "${platform[@]}" -g -c "$name.c" -o "$D/$name.o"
 # The ELF is a link intermediate. Nothing imports from the EFI image.
 # Keep local names in the debug file and drop the unused export table.
 echo '{ local: *; };' > "$D/private.map"
-libs=("$D/quz.o" "$D/runtime.o" "$D/stack.o" "$D/speed.o" "$D/worker.o" "$D/simd.o" "$D/irq.o" "$D/ff.o" "$D/workspace.o" "$D/nt.o" "$CARGO_TARGET_DIR/release/liblabconsole.a" "$D/https.o" "$D/libbearssl.a" -L"$L" -lefi -lgnuefi)
+libs=("${driver_objects[@]}" "$D/runtime.o" "$D/stack.o" "$D/speed.o" "$D/worker.o" "$D/simd.o" "$D/irq.o" "$CARGO_TARGET_DIR/release/liblabconsole.a" "$D/https.o" "$D/libbearssl.a" -L"$L" -lefi -lgnuefi)
 ld --version-script="$D/private.map" -nostdlib -znocombreloc -T "$L/elf_x86_64_efi.lds" -shared -Bsymbolic \
   --gc-sections --no-undefined --wrap=memcpy "$L/crt0-efi-x86_64.o" "$D/$name.o" "${libs[@]}" -o "$D/$name.so"
 # Keep the full symbols in native.so for debugging, outside the boot image.

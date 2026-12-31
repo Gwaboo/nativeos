@@ -2,9 +2,9 @@
 #include "drivers/rtc/cmos.h"
 static volatile uint8_t calibrated,refresh;
 static volatile uint32_t *local_apic;
-static volatile uint64_t usb_irqs,nv_irqs;
+static volatile UINTN usb_irqs,wifi_irqs,nv_irqs,audio_irqs,ether_irqs;
 static uint64_t idle_waits;
-extern void disk_irq(void),usb_irq(void),pc_spurious(void);
+extern void wifi_irq(void),ether_irq(void),audio_irq(void),disk_irq(void),usb_irq(void),pc_spurious(void);
 static uint64_t idt[256] __attribute__((aligned(8)));
 extern void mouse_irq(void),keyboard_irq(void),timer_irq(void),rtc_irq(void);
 static void irq_gate(unsigned vector,void (*fn)(void)){
@@ -13,7 +13,11 @@ static void irq_gate(unsigned vector,void (*fn)(void)){
 }
 void pc_irq(unsigned line){
     if(line>=16){
-        if(line==16)usb_irqs++;else nv_irqs++;
+        if(line==16)usb_irqs++;
+        else if(line==17)nv_irqs++;
+        else if(line==18)audio_irqs++;
+        else if(line==19)ether_irqs++;
+        else wifi_irqs++;
         local_apic[0xb0/4]=0;
         return;
     }
@@ -24,6 +28,9 @@ void pc_irq(unsigned line){
     out8(0x20,32);
 }
 static void pc_input(void){
+    irq_gate(VECTOR_WIFI,wifi_irq);
+    irq_gate(VECTOR_ETHER,ether_irq);
+    irq_gate(VECTOR_AUDIO,audio_irq);
     irq_gate(VECTOR_NV,disk_irq);
     irq_gate(VECTOR_USB,usb_irq);irq_gate(VECTOR_SPURIOUS,pc_spurious);
     irq_gate(32,timer_irq);irq_gate(33,keyboard_irq);irq_gate(44,mouse_irq);irq_gate(40,rtc_irq);

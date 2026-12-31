@@ -2,8 +2,6 @@
 // PCI rescans or filesystem calls that perform I/O in the paint path.
 _Static_assert((int)MAX_DEVICES<=HW_PCI_LIMIT,"Device Manager capacity");
 static unsigned hw_pci_count(void){return device_count;}
-static const CpuTopology *hw_topology(void){return &cpu_topology;}
-static unsigned hw_load(unsigned index){return loads[index];}
 #ifdef NATIVE_X64_HOST
 static int module_inventory(unsigned index,PciInfo *p);
 #endif
@@ -44,11 +42,13 @@ static PciInfo hw_pci(unsigned i){
                 }else if(ha_state.stopped)p.status=DEVICE_STOPPED;
                 else{
                     p.status=hd.started?DEVICE_READY:DEVICE_DETECTED;
+#ifdef NATIVE_X64_HOST
                     // Offer the package without touching registers. A PCI
                     // candidate is provisional until Sound probes the codec.
                     if(d->id==0xa2f08086&&(!hd.started||(hd.codec&&
                        ha_profile_target(d->id,d->class_rev,hd.codec->id,hd.codec->combo))))
                         p.store_row=STORE_FILTER+1;
+#endif
                     if(ha_filter_bound())p.driver="Intel HD Audio + HDA Filter";
                 }
             }

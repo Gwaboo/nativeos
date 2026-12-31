@@ -51,6 +51,10 @@ static unsigned range_type(const MemoryTypes *m,uint64_t a,uint64_t *end){
 // Read the existing four-level UEFI mapping. Require writable identity
 // mappings at every target. PAT is bit 7 for 4 KiB and bit 12 for large pages.
 static unsigned mapping_type(const MemoryTypes *m,uint64_t a,uint64_t *end){
+#ifdef __i386__
+    // Flat protected mode. Only the platform can supply an enabled MTRR snapshot.
+    return m&&a<=UINT32_MAX&&*end<=0x100000000ULL?range_type(m,a,end):MT_UNKNOWN;
+#else
     uint64_t table=m->root;
     if(!table||a<0x100000||a>=(1ULL<<47))return MT_UNKNOWN;
     for(int shift=39;shift>=12;shift-=9){
@@ -68,6 +72,7 @@ static unsigned mapping_type(const MemoryTypes *m,uint64_t a,uint64_t *end){
         if(!table||table>=(1ULL<<47))return MT_UNKNOWN;
     }
     return MT_UNKNOWN;
+#endif
 }
 static unsigned span_type(const MemoryTypes *m,uint64_t a,uint64_t bytes){
     if(!bytes||a<0x100000||a>=(1ULL<<47)||bytes>(1ULL<<47)-a)return MT_UNKNOWN;

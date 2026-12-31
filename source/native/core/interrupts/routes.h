@@ -1,7 +1,7 @@
 // Pin-capable drivers keep the device masked until its cause registers
 // are ready. Never switch a failed or already active message route to INTx.
 static unsigned irq_prepare(Device *d,UINT16 vector,unsigned slots,IntxSource *pin,
-                            volatile UINT64 *events,volatile UINT32 *status,volatile UINT32 *mask){
+                            volatile UINTN *events,volatile UINT32 *status,volatile UINT32 *mask){
     if(!clock_ready||!d)return IRQ_NONE;
     if(d->msi||d->msix)return device_vectors(d,vector,slots);
 #ifdef __i386__
@@ -15,7 +15,9 @@ static unsigned irq_prepare(Device *d,UINT16 vector,unsigned slots,IntxSource *p
 // worker may still be using the pin record and its device registers.
 static __attribute__((cold)) int irq_stop(Device *d,unsigned *mode,IntxSource *pin){
     if(!*mode)return 1;
-#ifndef __i386__
+#ifdef __i386__
+    (void)pin;
+#else
     if(*mode==IRQ_INTX){
         if(!pin||!intx_release(pin))return 0;
     }else

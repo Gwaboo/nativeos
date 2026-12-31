@@ -5,6 +5,7 @@
 static unsigned msi_live,tx_blocked;
 static UINT64 quiet_until,quiet_irq,phy_due;
 #include "virtio.h"
+#include "select.h"
 static void ether_bind(void){
     Device *d=pci_network();
     if(d&&dma_access(d->key,ring,sizeof *ring)){

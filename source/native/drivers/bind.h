@@ -1,11 +1,27 @@
 #include "usb/bind.h"
+// The platform sets up memory and interrupt routing before these phases.
+static void drivers_probe(void){
+    wifi_probe();
+    audio_probe();
+}
+static void drivers_attach(void){
+    ether_bind();
+    usb_online();
+}
+static void drivers_quiesce(void){
+    radio_stop();
+    audio_quiesce();
+    usb_quiesce();
+}
 // Shared by the local PCI loader and Device Manager. Inspect live owners
 // without touching the bus or re-running a probe during a paint.
 enum { DRIVER_FREE,DRIVER_GPU,DRIVER_NET,DRIVER_DISK,DRIVER_USB,DRIVER_WIFI,DRIVER_HDA };
 typedef struct {unsigned kind;const char *name;XHost *usb;} DriverBinding;
 static DriverBinding driver_builtin(const Device *d){
+#ifdef NATIVE_OUTPUT
     const char *gpu=gpu_name(d);
     if(gpu)return (DriverBinding){DRIVER_GPU,gpu,NULL};
+#endif
     if(nic_key&&d->key==nic_key)return (DriverBinding){DRIVER_NET,virt.common?"VirtIO net":"RTL8168H",NULL};
     if(d->key==nv.pci&&d->id==nv.id){
 #ifdef NATIVE_PORTABLE

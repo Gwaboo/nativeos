@@ -115,7 +115,7 @@ static int iwl_rx_start(void){
     return 1;
 }
 static __attribute__((cold)) int iwl_ready(unsigned phy){
-    if(wifi.owned||wifi.dma||!wifi.regs||!policy.root||!clock_ready)return 0;
+    if(wifi.owned||wifi.dma||!wifi.regs||!device_dma_ready()||!clock_ready)return 0;
     if(!iwl_radio_on())return 0;
     Device *d=radio_device;
     if(!d->msi||!device_irq_available(d,NULL)){

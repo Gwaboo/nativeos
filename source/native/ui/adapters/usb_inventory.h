@@ -1,6 +1,4 @@
-#ifndef NATIVE_USB_INPUT_ONLY
-static const char *usb_format(unsigned);
-#endif
+#include "filesystem/usb_format.h"
 static unsigned hw_usb_count(void){
     unsigned n=0;
     for(unsigned i=0;i<xhost_count;i++)n+=xhosts[i].used;
@@ -22,10 +20,8 @@ static UsbInfo hw_usb(unsigned i){
         if(s->mouse&&!s->mouse->layout.count)u.boot|=HID_POINTER;
     }
     if(s->mouse){u.interval_us=s->mouse->interval_us;u.report_rate=s->mouse->rate;}
-#ifndef NATIVE_USB_INPUT_ONLY
     for(unsigned k=0;k<X_MOUNTS;k++)if(usb_disk[k]==s){
         u.mount=k+1;u.writable=usb_writable(k);u.format=usb_format(k);break;
     }
-#endif
     return u;
 }

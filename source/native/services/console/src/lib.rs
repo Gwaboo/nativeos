@@ -10,7 +10,7 @@ mod web;
 use offload::offload;
 mod telemetry;
 use telemetry::Reading;
-mod wifi;
+use native_radio as wifi;
 
 /// Hash before the timer engine and device dispatcher start.
 ///
@@ -21,23 +21,6 @@ pub unsafe extern "C" fn boot_image_sha256(data: *const u8, size: usize, out: *m
     use sha2::{Digest, Sha256};
     let image = unsafe { core::slice::from_raw_parts(data, size) };
     unsafe { *out = Sha256::digest(image).into() };
-}
-
-// The driver retains the private, immutable image until this call returns.
-// Yield between groups of four SHA-256 blocks, even on CPUs without SHA-NI.
-#[no_mangle]
-pub unsafe extern "C" fn firmware_sha256(data: *const u8, size: usize, expected: *const u8) -> i32 {
-    use sha2::{Digest, Sha256};
-    let mut image = unsafe { core::slice::from_raw_parts(data, size) };
-    let digest = unsafe { core::slice::from_raw_parts(expected, 32) };
-    let mut hash = Sha256::new();
-    while image.len() > 256 {
-        hash.update(&image[..256]);
-        image = &image[256..];
-        unsafe { device_turn() };
-    }
-    hash.update(image);
-    (hash.finalize().as_slice() == digest) as i32
 }
 
 // The C poller retains ownership of Ethernet,
@@ -64,7 +47,6 @@ use zssh::{
 };
 
 unsafe extern "C" {
-    fn device_turn();
     fn lab_time() -> u64;
     // -1 means the lease or link ended. Each poll consumes at most one packet.
     fn lab_wait(tcp_us: u64);
@@ -84,11 +66,6 @@ unsafe extern "C" {
     fn lab_poweroff();
     fn lab_reboot();
     fn lab_can_reboot() -> i32;
-    fn lab_fault() -> !;
-}
-#[panic_handler]
-fn panic(_: &core::panic::PanicInfo) -> ! {
-    unsafe { lab_fault() }
 }
 fn now() -> Instant {
     Instant::from_millis(unsafe { lab_time() } as i64)

@@ -1,6 +1,8 @@
 # NativeOS source map
 
-The [Universal ISO](boot/multiboot/README.md) uses Limine on BIOS and UEFI. Its [Multiboot2 entry](boot/multiboot/entry.S) starts the [i686 desktop](boot/multiboot/live32.c) or the [x86-64 desktop](boot/multiboot/live64.h). Both use the [installed volume binding](boot/multiboot/storage.h) and shared AHCI and NVMe drivers. On BIOS and IA32 UEFI, the [32-bit installer host](media/partition/build32.sh) uses the same disk planner as Portable.
+The [Universal ISO](boot/multiboot/README.md) uses Limine on BIOS and UEFI. Its [Multiboot2 entry](boot/multiboot/entry.S) starts the [i686 desktop](boot/multiboot/live32.c) or the [x86-64 desktop](boot/multiboot/live64.h). Both use the same [installed volume binding](boot/multiboot/storage.h). On BIOS and IA32 UEFI, the [32-bit installer host](media/partition/build32.sh) uses the same disk planner as Portable.
+
+Both CPU targets compile the same [storage, USB, audio and network drivers](boot/multiboot/README.md#shared-drivers). The [build script](drivers/build.sh) keeps their object files separate. The [driver engine](drivers/bind.h) probes devices, connects drivers and reports ownership to [Device Manager](ui/adapters/hardware.h).
 
 The **Portable ISO** boots through x64 UEFI. Its installed menu can also launch an existing Windows Boot Manager. See the [setup guide](../../GUIDE.md) for builds, VM tests, remote access and recovery.
 
@@ -14,7 +16,7 @@ The [media host](media/debug/init) runs Debug or [Install](media/partition/insta
 
 1. [Boot](boot/entry.h) prepares the framebuffer, memory, processor information and console credentials while firmware services are available.
 2. After leaving UEFI boot services, [run](native.c) paints the first desktop frame, starts storage, sets up the CPUs and enters the network loop.
-3. [Network startup](network/dhcp.h) starts USB while the Realtek PHY settles. With no supported NIC, the desktop and local USB service continue offline. With a NIC but no cable, Native waits for a link. Ethernet and Wi-Fi share [DHCP transitions](network/wire.h). Each holds its own address, route and retry deadline.
+3. [Driver startup](drivers/engine.h) brings up USB independently of [Ethernet link detection and DHCP](network/dhcp.h). With no supported NIC, the desktop and local USB service continue offline. With a NIC but no cable, Native waits for a link. Ethernet and Wi-Fi share [DHCP transitions](network/wire.h). Each holds its own address, route and retry deadline.
 4. A matching ACK enables the IP services. The [console bridge](services/console.h) supports one full session and a concurrent read-only SSH connection for `status`, `net`, `irq`, `help` and `exit`. Each connection authenticates separately. After a link loss, reconnect with the same key once the desktop shows an address and port again. Check the file after an interrupted transfer.
 
 ## Source map
@@ -175,7 +177,7 @@ The driver intersects the firmware and hardware antenna masks before sending PHY
 
 [Passive scanning](drivers/wifi/scan.h) uses the pinned 8265 API 36 command layout, 52 UMAC slots and a single scan plan. The driver requests the current radio profile and intersects it with the NVM channel map. Background scan notifications use MSI with a 20 ms progress deadline. Initialization and calibration retain their calling context while command waits yield to the shared engine. The driver returns receive buffers in groups of eight across ring wrap. Hardware errors and a ten-second scan timeout stop the adapter. The [Wi-Fi panel](ui/apps/settings/wireless.h) reads the bounded result list without touching the radio in the paint path. See [iwlwifi scan setup](https://github.com/torvalds/linux/blob/v6.12/drivers/net/wireless/intel/iwlwifi/mvm/scan.c) and the [OpenBSD iwm driver](https://github.com/openbsd/src/blob/master/sys/dev/pci/if_iwm.c).
 
-The [station driver](drivers/wifi/station.h) binds a single 20 MHz infrastructure station to an explicitly selected visible WPA2 network. It uses queue 5, a session-local MAC and eight owned TX pages. [WPA2](drivers/wifi/wpa.h) uses [RustCrypto](services/console/src/wifi.rs) for the SHA1 descriptor-v2 handshake, AES key unwrap and CCMP. The SSH exec request `wifi join` accepts a 65-byte record consisting of a one-byte SSID length, a zero-padded 32-byte SSID field and the 32-byte network-specific PMK. Treat the PMK as a secret. Use binary stdin over the existing authenticated channel only. No persistent profile is created.
+The [station driver](drivers/wifi/station.h) binds a single 20 MHz infrastructure station to an explicitly selected visible WPA2 network. It uses queue 5, a session-local MAC and eight owned TX pages. [WPA2](drivers/wifi/wpa.h) uses [RustCrypto](services/console/radio/src/lib.rs) for the SHA1 descriptor-v2 handshake, AES key unwrap and CCMP. The SSH exec request `wifi join` accepts a 65-byte record consisting of a one-byte SSID length, a zero-padded 32-byte SSID field and the 32-byte network-specific PMK. Treat the PMK as a secret. Use binary stdin over the existing authenticated channel only. No persistent profile is created.
 
 The Wi-Fi lease has independent DHCP state and only answers local ARP and ICMP echo. Ethernet retains SSH and SFTP. There is no automatic reconnect, lease renewal, group rekey, roaming, WPA3 or mandatory protected management frame support yet.
 

@@ -24,9 +24,7 @@ static UINT64 wired_step(WiredService *s){
         s->starting=0;
     }
     if(wired.phase==NET_ONLINE){
-        // Before boot finishes, or without TCP, still answer ARP and ping.
-        if(!boot_loading&&!power_active&&!transport_tried)online_transport();
-        else lab_read(NULL);
+        online_service();
         if(session_ended){
             online_end();
             if(session_ended){forget_lease();ui_network(NET_LINK,0);}
@@ -43,7 +41,12 @@ static UINT64 wired_step(WiredService *s){
     if(n)release_rx();
     if(wired.phase==NET_ONLINE){
         acks++;
-        online_start();
+        session_ended=0;
+        lease_due=renewal_tick(ticks(),wired.lease);
+        ui_network(NET_ONLINE,link_mbps());
+#ifdef NATIVE_MULTIBOOT
+        mb_log("Ethernet online\n");
+#endif
         return ticks();
     }
     ui_network(wired.phase,speed);

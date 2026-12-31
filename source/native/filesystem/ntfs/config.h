@@ -1,4 +1,4 @@
-// NTFS-3G 2026.12.17, freestanding x86-64. Only the selected library
+// NTFS-3G 2026.12.17, freestanding x86. Only the selected library
 // sources and adapter use this configuration. Native supplies the device,
 // allocator and clock. No FUSE front end or dynamically loaded plugins.
 #pragma once

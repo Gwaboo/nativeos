@@ -45,21 +45,37 @@ The driver uses USB interrupts for input. PS/2 uses the PIC on i686 and
 MADT routes through the I/O APIC on x64. USB works without an i8042.
 Only xHCI is implemented for USB. EHCI, OHCI and UHCI require other drivers.
 
-The i686 profile runs on the boot CPU with a TSC, PIT and PIC. USB also
-requires a local APIC, MSI or MSI-X, assigned low MMIO and direct DMA.
-It skips USB DMA on machines advertising DMAR or IVRS.
-Installed i686 also requires ACPI, a local APIC and direct DMA. It uses the
-shared AHCI and NVMe drivers for its boot volume. USB supports hubs and input.
-External volumes, networking, audio, TinyCC and x64 packages remain unavailable
-on i686.
-The x64 build retains the Native driver engine. Hardware coverage beyond
-the virtual machines remains unverified.
+### Shared drivers
+
+Both targets compile the same storage, xHCI, audio and network controllers.
+[Driver binding](../../drivers/bind.h) handles probe, attachment and shutdown.
+[The build](../../drivers/build.sh) compiles separate object files for each CPU.
+Device Manager reads the same binding state on both.
+
+| Subsystem | Shared support |
+| --- | --- |
+| Storage | AHCI and NVMe boot volumes, USB mass storage with FAT, exFAT or NTFS |
+| Audio | Intel HDA and compatible USB audio devices |
+| Wired | RTL8168H and modern VirtIO net, DHCP, ARP and ICMP |
+| Wireless | Intel 8265 and supported QuZ variants, with matching firmware and CPU entropy support |
+
+The i686 desktop runs on the boot CPU with a TSC, PIT and PIC. PCI drivers
+need ACPI, a local APIC, addressable BARs below 4 GiB and direct DMA. xHCI
+needs MSI or MSI-X. Devices requiring write-back DMA also need a usable
+MTRR map. i686 skips PCI DMA when firmware advertises DMAR or IVRS.
+SSH, SFTP, TinyCC and loadable x64 drivers still require the x86-64 desktop.
+
+QEMU exercises VirtIO DHCP, USB input, FAT and NTFS mounts and USB audio
+registration on both targets. Physical NICs, Wi-Fi association and sound
+playback require hardware testing.
 
 ## Reproduce
 
 Prepare the standard [ISO build environment](../../../../GUIDE.md#build-the-portable-iso)
 and Linux host root. Install GCC multilib including the 32-bit development
-headers and libgcc. Extract the [Limine 12.12.0 binary distribution](https://github.com/Limine-Bootloader/Limine/releases/tag/v12.12.0)
+headers and libgcc. Install the Rust target for the shared radio library with
+`rustup target add i586-unknown-linux-gnu` or provide equivalent target libraries.
+This target keeps SSE2 optional. Extract the [Limine 12.12.0 binary distribution](https://github.com/Limine-Bootloader/Limine/releases/tag/v12.12.0)
 to a Linux directory and build its host tool with make. Use a Linux host with
 IA32 execution support. As root, prepare a separate x86 builder once in an
 empty directory on the Linux filesystem. From source/native run
@@ -80,10 +96,10 @@ LIMINE_DIR=/absolute/path/to/limine bash build.sh --universal
 python3 media/check-universal.py build/universal/NativeOS.iso
 ~~~
 
-The test requires QEMU x86 system emulation, Pillow and OVMF for each
+The tests require QEMU x86 system emulation, Pillow, dosfstools, mtools, ntfs-3g and OVMF for each
 firmware width. Set OVMF32 and OVMF to the prefixes preceding
 _CODE_4M.fd and _VARS_4M.fd if they differ from the defaults in /usr/share/OVMF.
-Live tests attach read-only media. Installer tests use disposable raw disks,
+Live tests use read-only boot media. Device tests attach disposable USB images and an isolated QEMU network. Installer tests use disposable raw disks,
 save a Notepad document, boot again without the ISO and edit the saved file.
 Each guest gets a private variable store. Screenshots and logs go to
 build/universal/test. No physical disk is attached.

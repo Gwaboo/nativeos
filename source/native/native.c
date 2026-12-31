@@ -41,6 +41,7 @@ static void save_frequency(unsigned target);
 #include "core/cpu/telemetry.h"
 #include "core/memory/cache.h"
 #include "core/memory/dma_pages.h"
+static int device_dma_ready(void){return policy.root!=0;}
 #include "drivers/ethernet/controller.h"
 static unsigned nv_selected_reader(void);
 static int nv_workers_idle(void);

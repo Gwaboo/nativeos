@@ -10,11 +10,7 @@ static int mb_map_range(uint64_t base,uint64_t bytes){
 static void mb_bars(Device *d){
     unsigned cls=d->class_rev>>8,key=d->key;
     int boot_disk=info.disk&&key==mb32(info.disk+56)&&(cls==0x010601||cls==0x010802);
-    if(!boot_disk&&cls!=0x0c0330
-#ifndef NATIVE_USB_INPUT_ONLY
-       &&cls!=0x020000&&cls!=0x040300
-#endif
-    )return;
+    if(!boot_disk&&cls!=0x0c0330&&cls!=0x020000&&cls!=0x028000&&cls!=0x040300)return;
     UINT16 cmd=pci_read(key,4);
     pci_write16(key,4,cmd&~7u);
     if(!(pci_read(key,4)&7)){

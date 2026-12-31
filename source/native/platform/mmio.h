@@ -7,14 +7,9 @@ static volatile UINT8 *device_mapping(Device *d,unsigned bar_index,UINT64 bytes,
     if(!(cmd&2)){
         // Drivers may enable register decode on their own assigned BARs.
         // Passive inventory never changes PCI command bits.
-#ifdef __i386__
-        (void)enable;
-        return NULL;
-#else
-        if(!enable||!policy.root)return NULL;
+        if(!enable||!device_dma_ready())return NULL;
         pci_write16(d->key,4,cmd|2);
         if(!(pci_read(d->key,4)&2))return NULL;
-#endif
     }
     return (volatile UINT8 *)(UINTN)a;
 }

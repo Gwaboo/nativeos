@@ -51,7 +51,6 @@ static void one_frame_mode(void){
 }
 #include "rtl8168h.h"
 static __attribute__((cold)) UINT16 nic_prepare(void){
-    if(!cache_supported())stop("Unsupported CPU cache line");
     if(pci_read(nic_key,0)!=RTL_ID||
        (pci_read(nic_key,8)&255)!=RTL_REV||(pci_read(nic_key,0x18)&~15u)!=bar||
        ((pci_read(nic_key,0x18)&4)&&pci_read(nic_key,0x1c)))stop("PCI identity or BAR changed at exit");
@@ -97,7 +96,7 @@ static int link_changed(void){return virt.common?0:link_status(RTL_INTR_STATUS()
 // With bus mastering still off, require snooped PCIe traffic before using
 // the Intel WB fast path. Only change Device Control, never its W1C status.
 static int nic_snooped(void){
-    if(!policy.root||!dma_region(ring,sizeof(*ring),0)||pci_read(nic_key,0)!=RTL_ID||
+    if(!device_dma_ready()||!dma_region(ring,sizeof(*ring),1)||pci_read(nic_key,0)!=RTL_ID||
        chip!=RTL_XID||(pci_read(nic_key,4)&0x100004)!=0x100000)return 0;
     PciCaps c=pci_caps(nic_key);
     if(!c.complete||!c.express||c.express>0xf4)return 0;

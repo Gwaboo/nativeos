@@ -48,13 +48,7 @@ static void ui_first_frame(void){
     panel.ram[HISTORY-1]=ram_in_use();panel.ram_free=available;
     desktop_draw();
 }
-static void ui_network(NetPhase phase,unsigned mbps){
-    unsigned ip=phase==NET_ONLINE?wired.addr:0;
-    if(panel.phase==phase&&panel.ip==ip&&panel.mbps==mbps)return;
-    if(phase!=NET_ONLINE)panel.ssh=panel.identify=0;
-    panel.phase=phase;panel.ip=ip;panel.mbps=mbps;
-    desktop_draw();
-}
+#include "ui/adapters/network.h"
 static void sample_status(NativeTimer *timer,uint64_t late){
     // Publish refresh work to the desktop. Timer callbacks only set flags.
     uint64_t now=timer->due+late;

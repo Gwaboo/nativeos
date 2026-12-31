@@ -19,6 +19,9 @@ gate timer_irq,0
 gate rtc_irq,8
 gate usb_irq,16
 gate disk_irq,17
+gate audio_irq,18
+gate ether_irq,19
+gate wifi_irq,20
 .global pc_spurious
 pc_spurious:
     iret

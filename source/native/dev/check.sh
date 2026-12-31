@@ -12,6 +12,14 @@ cc=${CC:-gcc}
 echo 'int main(void) { while(1){} }' > "$d/limit.c"
 if "$d/native-c" "$d/limit.c" 2>"$d/error"; then exit 1; fi
 grep 'Step limit reached' "$d/error"
+# Compile the shared PCI driver API at both pointer widths. No driver runs here.
+for bits in 32 64; do
+    for unit in edu pci pch sata; do
+        "$cc" -m"$bits" -std=c11 -Wall -Wextra -Werror -O2 -ffreestanding -Idev/tiny/include \
+            -c "dev/examples/$unit.c" -o "$d/$unit-$bits.o"
+    done
+done
+echo "PASS PCI driver examples compile for i686 and x86-64"
 # Cross-check only the built-in source fixture. Never execute caller-supplied objects.
 "$cc" -std=c11 -Wall -Wextra -Werror -O2 dev/examples/counter.c -o "$d/counter"
 rc=0

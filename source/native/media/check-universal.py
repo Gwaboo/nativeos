@@ -15,17 +15,19 @@ ISO = Path(sys.argv[1]).resolve()
 CASES = [f"{fw}-{bits}-{medium}" for fw, bits in (
     ("bios", 32), ("bios", 64), ("efi32", 32), ("efi32", 64), ("efi64", 64)
 ) for medium in ("cd", "usb")] + ["bios-32-p3", "efi64-64-ps2", "efi32-32-ps2"] + [
-    f"bios-{n}-{kind}" for n in (32, 64) for kind in ("ps2", "keyboard", "mouse", "hotplug")
+    f"bios-{n}-{kind}" for n in (32, 64) for kind in ("ps2", "keyboard", "mouse", "hotplug", "devices", "ntfs")
 ]
 
 
 INSTALL = ["bios-32-sata", "bios-32-nvme", "efi32-32-sata", "efi32-64-nvme", "bios-64-sata"]
 
 
-def boot(name, disk=None, stage="live"):
+def boot(name, disk=None, stage="live", stick=None):
     firmware, bits, medium = name.split("-")
     old = medium == "p3"
     cpu = "pentium3" if old else "qemu" + bits
+    if stick:
+        cpu += ",+mtrr"
     out = ISO.parent / "test" / name
     out.mkdir(parents=True, exist_ok=True)
     log = out / (stage + ".txt" if disk else "boot.txt")
@@ -35,14 +37,23 @@ def boot(name, disk=None, stage="live"):
     machine = "q35,i8042=off" if medium in ("cd", "usb") else "q35"
     cmd = ["qemu-system-x86_64", "-machine", machine, "-accel", "tcg", "-cpu", cpu,
            "-smp", "1" if old else "2", "-m", "512M", "-no-reboot", "-display", "none",
-           "-nic", "none", "-debugcon", f"file:{log}", "-qmp", "stdio",
+           "-debugcon", f"file:{log}", "-qmp", "stdio",
            "-vga", "none", "-device", "VGA,edid=on," + vga]
+    if stick:
+        cmd += ["-netdev", "user,id=lan,restrict=on", "-device", "virtio-net-pci,netdev=lan,disable-legacy=on"]
+    else:
+        cmd += ["-nic", "none"]
     if not disk and medium not in ("ps2", "p3"):
         cmd += ["-device", "qemu-xhci,id=hid"]
         if medium not in ("mouse", "hotplug"):
             cmd += ["-device", "usb-kbd,bus=hid.0"]
         if medium not in ("keyboard", "hotplug"):
             cmd += ["-device", "usb-mouse,bus=hid.0"]
+    if stick:
+        cmd += ["-drive", f"if=none,id=stick,format=raw,file={stick}",
+                "-device", "usb-storage,bus=hid.0,drive=stick",
+                "-audiodev", "none,id=sound", "-device", "usb-audio,bus=hid.0,audiodev=sound",
+                "-device", "intel-hda", "-device", "hda-duplex,audiodev=sound"]
     if firmware != "bios":
         prefix = "OVMF32" if firmware == "efi32" else "OVMF"
         base = os.getenv(prefix, "/usr/share/OVMF/" + prefix)
@@ -99,8 +110,8 @@ def boot(name, disk=None, stage="live"):
                 time.sleep(.2)
 
         def expect(prompt):
-            for _ in range(450):
-                output = serial.read_text(errors="replace")
+            for _ in range(100 if stick else 450):
+                output = (log if stick else serial).read_text(errors="replace")
                 if prompt in output:
                     return
                 if vm.poll() is not None or "Stopped." in output or "No eligible" in output:
@@ -151,9 +162,12 @@ def boot(name, disk=None, stage="live"):
                 for device in ("kbd", "mouse"):
                     call("device_add", driver="usb-" + device, bus="hid.0", id=device)
                 time.sleep(2)
+            if stick:
+                for event in ("USB storage mounted", "USB audio ready", "Ethernet online"):
+                    expect(event)
             output = log.read_text(errors="replace")
             for role in ("keyboard", "mouse"):
-                expected = medium in ("cd", "usb", "hotplug", role)
+                expected = medium in ("cd", "usb", "hotplug", "devices", "ntfs", role)
                 if expected != (f"USB {role} ready" in output):
                     raise RuntimeError(f"unexpected USB {role} binding")
             desktop = frame(0)
@@ -200,6 +214,17 @@ def boot(name, disk=None, stage="live"):
 
 
 def check(name):
+    if name.endswith(("-devices", "-ntfs")):
+        with tempfile.TemporaryDirectory() as tmp:
+            stick = Path(tmp)/"stick.raw"
+            if name.endswith("-ntfs"):
+                with stick.open("xb") as f:
+                    f.truncate(64 * 1024 * 1024)
+                subprocess.run(["mkntfs", "-Q", "-F", "-s", "512", str(stick)], check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            else:
+                subprocess.run(["mkfs.fat", "-C", "-F16", str(stick), "32768"], check=True)
+            return boot(name, stick=stick)
     if name not in INSTALL:
         return boot(name)
     with tempfile.TemporaryDirectory() as tmp:

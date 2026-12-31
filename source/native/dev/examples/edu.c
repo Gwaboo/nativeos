@@ -11,8 +11,12 @@ int main(void) {
         driver_status("EDU unavailable");
         return 0;
     }
-    unsigned long bar_addr = ((unsigned long)info->bar_hi << 32) | info->bar_lo;
-    volatile unsigned char *bar = (volatile unsigned char *)bar_addr;
+    unsigned long long addr = ((unsigned long long)info->bar_hi << 32) | info->bar_lo;
+    if ((unsigned long)addr != addr) {
+        driver_status("EDU BAR out of range");
+        return 0;
+    }
+    volatile unsigned char *bar = (volatile unsigned char *)(unsigned long)addr;
     if (*(volatile unsigned *)bar != 0x010000ed) {
         driver_status("EDU missing");
         return 0;

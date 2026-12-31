@@ -1,35 +1,6 @@
-static unsigned acks,icmp_out;
-// Fold the half-lease once when DHCP commits. Both RX and idle use the
-// same wrap-safe deadline, even for an unusually long lease.
-static UINT64 lease_due;
-static inline UINT64 renewal_tick(UINT64 start,UINT32 seconds){
-    UINT64 duration=ticks_seconds(seconds/2);
-    return start+(duration>INT64_MAX?INT64_MAX:duration);
-}
-static int session_ended;
 static int boot_loading=1;
-#include "drivers/ethernet/events.h"
-// Retain every successful word. An empty entropy pool yields immediately.
-typedef struct {UINT64 *words;unsigned used;} SeedRequest;
-static int seed_step(void *ctx){
-    SeedRequest *r=ctx;
-    while(r->used<4){
-        UINT8 ok;
-        UINT64 word;
-        __asm__ volatile("rdseed %0; setc %1":"=r"(word),"=qm"(ok)::"cc");
-        if(!ok)return IO_PENDING;
-        r->words[r->used++]=word;
-    }
-    return IO_DONE;
-}
-static int new_seed(UINT64 seed[4]){
-    if(cpu_leaf(0,0).a<7||!(cpu_leaf(7,0).b&(1u<<18)))return 0;
-    SeedRequest r={seed,0};
-    if(seed_step(&r)==IO_DONE)return 1;
-    if(park_probe(seed_step,&r,NULL,ticks()+ticks_ms(10),ticks_us(20))==IO_DONE)return 1;
-    for(unsigned i=0;i<4;i++)((volatile UINT64 *)seed)[i]=0;
-    return 0;
-}
+#include "network/wired.h"
+#include "core/cpu/seed.h"
 void lab_display(UINT32 event){
     if(event<2)panel.ssh=event+1;
     if(event==2||event==3)panel.identify=event==2;
@@ -53,28 +24,15 @@ void lab_transport(TransportStep fn,void *arg){
     transport_step=fn;transport_arg=arg;transport_due=0;
 }
 int lab_read(const UINT8 **dst){
-    if(session_ended)return -1;
-    UINT64 now=ticks();
-    if(quiet_until&&ether_quiet(now))return 0;
-    if(!tick_before(now,lease_due)||!ether_online(now)){
-        session_ended=1;
-        return -1;
-    }
-    // smoltcp needs a free reply slot paired with each incoming token.
-    if(dst&&!tx_credit())return 0;
     UINT8 *packet;
-    UINTN n=receive(&packet);
-    if(!n)return 0;
+    int n=wired_receive(&packet,dst!=NULL);
+    if(n<=0)return n;
     if(dst){
         int len=tcp_input(packet,n);
         if(!len&&web_state==WEB_ACTIVE)len=web_input(packet,n);
         if(len){*dst=packet+14;return len;}
     }
-    UINTN ans=respond(packet,n);
-    int echo=ans&&be16(packet+12)==0x0800;
-    if(ans&&send_reply(ans)&&echo)icmp_out++;
-    release_rx();
-    return 0;
+    return wired_reply(packet,n);
 }
 void lab_release(void){release_rx();}
 UINT8 *lab_tx(void){
@@ -106,11 +64,6 @@ static void ssh_toggle(void){
     if(web_online)session_ended=SESSION_RECONFIGURE;
     else transport_tried=0;
 }
-static void online_start(void){
-    lease_due=renewal_tick(ticks(),wired.lease);
-    session_ended=transport_tried=0;
-    ui_network(NET_ONLINE,link_mbps());
-}
 static void online_transport(void){
     UINT64 seed[4]={0};
     transport_tried=1;
@@ -132,6 +85,13 @@ static void online_end(void){
     quiet_until=phy_due=0;
     panel.ssh=panel.identify=0;
     paint_charts=1;
-    if(session_ended==SESSION_RECONFIGURE)session_ended=transport_tried=0;
+    transport_tried=0;
+    if(session_ended==SESSION_RECONFIGURE)session_ended=0;
     else lease_due=0;
+}
+
+static void online_service(void){
+    // Before boot finishes, or without TCP, still answer ARP and ping.
+    if(!boot_loading&&!power_active&&!transport_tried)online_transport();
+    else lab_read(NULL);
 }

@@ -2,7 +2,7 @@
 // retain their firmware memory types until their rules can be verified.
 #ifndef LAB_CACHE_H
 #define LAB_CACHE_H
-#include "memory_type.h"
+#include "mtrr.h"
 #include "lines.h"
 static MemoryTypes policy;
 static unsigned frame_type=MT_UNKNOWN;
@@ -14,15 +14,9 @@ static void cache_snapshot(MemoryTypes *m,CpuId cpu){
     unsigned bits=cpu_leaf(0x80000008,0).a&255;
     uint64_t cr0,cr3,cr4;
     __asm__ volatile("mov %%cr0,%0;mov %%cr3,%1;mov %%cr4,%2":"=r"(cr0),"=r"(cr3),"=r"(cr4));
-    if(bits<32||bits>52||(cr0&(3ULL<<29))||(cr4&(1u<<12)))return;
-    uint64_t def=cpu_counter(0x2ff);
-    unsigned count=cpu_counter(0xfe)&255;
-    if(!(def&0x800)||!type_valid(def&255)||count>CACHE_REGIONS)return;
-    m->mask=((1ULL<<bits)-1)&~4095ULL;
+    if((cr0&(3ULL<<29))||(cr4&(1u<<12)))return;
+    if(!mtrr_snapshot(m,bits))return;
     m->pat=cpu_counter(0x277);
-    m->def=def&255;
-    for(unsigned i=0;i<count;i++)
-        if(!region_add(m,cpu_counter(0x200+2*i),cpu_counter(0x201+2*i)))return;
     if((cr3&m->mask)>=(1ULL<<47))return;
     m->root=cr3&m->mask;
 }

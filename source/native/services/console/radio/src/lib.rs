@@ -1,3 +1,4 @@
+#![no_std]
 //! WPA2-Personal, SHA1 key descriptor version 2 and CCMP-128.
 //! The C driver owns the association, replay counters and session keys.
 use ccm::{aead::{AeadInPlace,KeyInit},consts::{U8,U13},Ccm};
@@ -8,6 +9,9 @@ type Ccmp = Ccm<aes::Aes128,U8,U13>;
 type H = Hmac<Sha1>;
 
 extern "C" {
+    fn device_turn();
+    #[cfg(not(test))]
+    fn lab_fault() -> !;
     fn lab_wifi_join(ssid:*const u8,n:usize,pmk:*const u8)->i32;
 }
 
@@ -97,4 +101,27 @@ pub unsafe extern "C" fn wifi_ccmp(tk:&[u8;16],nonce:&[u8;13],aad:*const u8,alen
         Ok(t)=>{tag.copy_from_slice(&t);1}
         Err(_)=>0
     }
+}
+
+// The driver retains the private, immutable image until this call returns.
+// Yield between groups of four SHA-256 blocks, even on CPUs without SHA-NI.
+#[no_mangle]
+pub unsafe extern "C" fn firmware_sha256(data: *const u8, size: usize, expected: *const u8) -> i32 {
+    use sha2::{Digest, Sha256};
+    let mut image = unsafe { core::slice::from_raw_parts(data, size) };
+    let digest = unsafe { core::slice::from_raw_parts(expected, 32) };
+    let mut hash = Sha256::new();
+    while image.len() > 256 {
+        hash.update(&image[..256]);
+        image = &image[256..];
+        unsafe { device_turn() };
+    }
+    hash.update(image);
+    (hash.finalize().as_slice() == digest) as i32
+}
+
+#[cfg(not(test))]
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    unsafe { lab_fault() }
 }

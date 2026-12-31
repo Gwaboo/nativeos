@@ -28,6 +28,6 @@ Back up your files and recovery keys before changing partitions.
 
 Press the **Windows key** for Start, **F8** for Computer, **F7** for Notepad or **Ctrl+Shift+Esc** for Task Manager. Both builds support PS/2 and xHCI USB keyboards and mice.
 
-The **i686** desktop runs on one core and supports a persistent boot volume. External drives, networking, audio, TinyCC and x64 driver packages remain unavailable on i686. See the [hardware requirements](source/native/boot/multiboot/README.md#hardware-and-input) before installing.
+The **i686** desktop runs on one core. Both builds share USB storage, audio and network drivers. SSH, SFTP, TinyCC and loadable x64 drivers require x86-64. See the [hardware requirements](source/native/boot/multiboot/README.md#hardware-and-input) before installing.
 
-On **x86-64**, you can [write and run C in Notepad](source/native/dev/README.md#a-window-in-c), use supported USB drives and [assign jobs to worker cores](source/native/core/ENGINE.md).
+On **x86-64**, you can [write and run C in Notepad](source/native/dev/README.md#a-window-in-c) and [assign jobs to worker cores](source/native/core/ENGINE.md).

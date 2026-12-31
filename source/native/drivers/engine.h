@@ -13,8 +13,7 @@ static void drivers_prepare(EFI_LOADED_IMAGE *installed){
 // After PCI discovery and display cache setup, before the first frame.
 static void drivers_detect(void){
     gpu_start();
-    wifi_probe();
-    audio_probe();
+    drivers_probe();
 }
 
 // Startup uses the same resumable stack as later local file actions.
@@ -41,18 +40,15 @@ static __attribute__((cold)) void driver_mount(void){
 // The I/O task stack and DMA translations are live. Queue each xHCI
 // controller independently, even when no Ethernet device is present.
 static void drivers_online(void){
-    ether_bind();
     ps_online();
-    usb_online();
+    drivers_attach();
     if(!task_start_pages(&desktop_job,&desktop_job,driver_mount,32))driver_mount();
 }
 
 // New requests are fenced and client drivers have released their owners.
 // Audio must release USB streams before the controllers stop.
 static const char *drivers_stop(void){
-    radio_stop();
-    audio_quiesce();
-    usb_quiesce();
+    drivers_quiesce();
     lab_enabled=esp_enabled=0;
     ws_disable();
     note("Closing storage");
