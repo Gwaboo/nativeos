@@ -63,14 +63,8 @@ static UINT64 clock_wait(UINT64 start,UINT64 delay){
     UINT64 elapsed=0;
     __asm__ volatile("cli":::"memory");
     if(device_pending)goto out;
-    UINT64 now=ticks();
-    if(now-start>=delay)goto out;
     UINT64 when=start+delay;
-    if(timers.head&&tick_before(timers.head->due,when)){
-        when=timers.head->due;
-        if(!tick_before(now,when))goto out;
-    }
-    if(!clock_armed(when))when=clock_until(now,when);
+    if(!clock_prepare_wait(&when))goto out;
     UINT64 entered=ordered_time();
     if(tick_before(entered,when)){
         UINT64 before=clock_irqs;

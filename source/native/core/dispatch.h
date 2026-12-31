@@ -9,13 +9,22 @@ static inline int app_can_run(UINT64 now){
         !desk.borrowed&&!timers.dispatching&&!timers.woke&&
         (!timers.head||(INT64)(timers.head->due-now)>(INT64)turn_budget);
 }
-// Driver bindings for the boot CPU.
-static int engine_dispatch(void){
+static int defer_turn(UINT64 now);
+// Check the guard and the queue against one snapshot at each boundary.
+// Keep one copy of the dispatch loop for the transport and ordinary turns.
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((noinline,noclone))
+#else
+__attribute__((noinline))
+#endif
+static int engine_turn(int resume){
     // A wake-only timer has no callback to rearm it. Give its owner
     // this turn before starting a frame. Idle may be skipped on RX,
     // so only a fresh wake can defer service, never the wake latch.
     unsigned was_awake=timers.woke;
-    int dispatched=timers.head?timer_dispatch(ticks()):0;
+    UINT64 now=timers.head?ticks():0;
+    if(resume&&defer_turn(now))return -1;
+    int dispatched=timers.head?timer_dispatch(now):0;
     if(dispatched==TIMER_WOKE)return 1;
     device_advance(NULL,NULL,0);
     if(!was_awake&&timers.woke)return 1;
@@ -34,7 +43,7 @@ static int engine_dispatch(void){
             elapsed_dispatch();last_local=0;
         }
         if(timers.head){
-            UINT64 now=ticks();
+            now=ticks();
             if(!tick_before(now,timers.head->due)){
                 if(timers.head==&command_wake)return 1;
                 if(!dispatched)dispatched=timer_dispatch(now);
@@ -61,11 +70,17 @@ static int engine_dispatch(void){
     // A callback may have become due ahead of the waiting command during
     // a device turn. Keep the limit of one callback batch per dispatch.
     if(!timers.head)return 0;
-    UINT64 now=ticks();
-    if(tick_before(now,timers.head->due))return 0;
-    if(timers.head==&command_wake)return 1;
-    return !dispatched&&timer_dispatch(now)==TIMER_WOKE;
+    now=ticks();
+    if(!tick_before(now,timers.head->due)){
+        if(timers.head==&command_wake)return 1;
+        if(dispatched)return 0;
+        if(timer_dispatch(now)==TIMER_WOKE)return 1;
+        if(!resume||!timers.head)return 0;
+        now=ticks(); // Callbacks can change both the head and the time left.
+    }
+    return resume&&!power_active&&defer_turn(now)?-1:0;
 }
+static int engine_dispatch(void){return engine_turn(0);}
 static UINT64 engine_delay(UINT64 now,UINT64 until,UINT64 lease_due){
     if(timers.woke){timers.woke=0;return 0;}
     // The final timer batch may have advanced a flip or woken link training
@@ -106,9 +121,9 @@ static void engine_wait(UINT64 until,int network){
 // Admit ordinary work only if a whole turn fits. A device interrupt may
 // wake us early. Never extend the first deadline across such a wake.
 static UINT64 deferred_until,tcp_due;
-static int defer_turn(void){
+static int defer_turn(UINT64 now){
     if(!timers.head||!turn_budget||timers.woke||rx_held||session_ended)return 0;
-    UINT64 now=ticks(),due=timers.head->due,left=due-now;
+    UINT64 due=timers.head->due,left=due-now;
     if(!left||left>turn_budget)return 0;
     if(deferred_until&&tick_before(deferred_until,due))return 0;
     if(remaining(now,left,lease_due)<left||remaining(now,left,tcp_due)<left||
@@ -121,14 +136,13 @@ static int defer_turn(void){
 // -1 retries the executor, 1 resumes a timer owner and 2 services only
 // the transport until the power task releases ownership.
 int lab_service(int resume){
-    if(resume&&defer_turn())return -1;
     // Only the owner that can defer a packet may yield a frame early.
     draw_budget=resume?turn_budget:0;
-    int wake=engine_dispatch();
+    int wake=engine_turn(resume);
     draw_budget=0;
+    if(wake<0)return -1;
     // Keep the transport running but fence new SSH work while devices close.
     if(power_active)return 2;
-    if(resume&&!wake&&defer_turn())return -1;
     deferred_until=tcp_due=0;
     if(!wake||!resume)return 0;
     timers.woke=0;

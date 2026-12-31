@@ -26,6 +26,12 @@ int main(void){
     NativeTimer bg={0},short_wait={.fire=callback},later={0};
     hz=792129400;now=100;
     assert(timer_at_ticks(5000,&bg)&&target==5000&&writes==1);
+    uint64_t when=6000;
+    reads=0;
+    assert(clock_prepare_wait(&when)&&when==5000&&!reads&&writes==1);
+    when=100;
+    assert(!clock_prepare_wait(&when)&&reads==1&&writes==1);
+    puts("PASS cached wait skips the probe and expired wait returns without reprogramming");
     reads=0;
     assert(timer_after_ticks(6000,&later)&&reads==1&&writes==1);
     timer_rearm();timer_rearm();
@@ -48,6 +54,8 @@ int main(void){
     assert(timer_cancel(&bg)&&writes==4&&!target);
     timer_rearm();assert(writes==4);
     now=UINT64_MAX-4;
+    when=2;
+    assert(clock_prepare_wait(&when)&&when==UINT64_MAX&&target==UINT64_MAX);
     assert(timer_at_ticks(0,&bg)&&target==UINT64_MAX);
     now=0;clock_irqs++;timer_dispatch(now);
     assert(timers.woke&&!timers.head&&!target);
@@ -57,8 +65,9 @@ int main(void){
     timer_rearm();assert(writes==1);
     now=hz*43;clock_irqs++;timer_rearm();
     assert(target==17*lapic_hz&&writes==2);
-    now++;clock_irqs++;timer_rearm();
-    assert(writes==3);
+    now++;clock_irqs++;reads=0;
+    when=timers.head->due;
+    assert(clock_prepare_wait(&when)&&reads==1&&writes==3);
     assert(timer_cancel(&bg)&&!target);
     puts("PASS APIC saturation and early timer IRQ invalidate cached expiry");
 }

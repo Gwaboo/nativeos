@@ -136,10 +136,13 @@ static uint64_t progress(void *arg){
         received=1;
     }
     sys_check_timeouts();
-    uint64_t now=lab_time(),ms=sys_timeouts_sleeptime();
+    uint64_t ms=sys_timeouts_sleeptime();
     if(ms>1000)ms=1000;
-    if(next_check<=now)return 0;
-    if(ms>next_check-now)ms=next_check-now;
+    if(next_check!=UINT64_MAX){
+        uint64_t now=lab_time();
+        if(next_check<=now)return 0;
+        if(ms>next_check-now)ms=next_check-now;
+    }
     return ms*1000;
 }
 #include "web.h"
@@ -216,7 +219,8 @@ static int runnable(void){
 static void service_loop(void){
     int closing=0;
     while(!link_down){
-        received=0;next_check=lab_time()+1000;
+        // progress caps the wait at one second. Only clients set absolute deadlines.
+        received=0;next_check=UINT64_MAX;
         lab_transport(progress,&nic);
         if(server&&!closing){
             run_peer(server->peer);

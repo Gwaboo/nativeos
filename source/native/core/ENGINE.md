@@ -245,6 +245,12 @@ executor reserves 8,000 ns in TSC ticks. This is a measured scheduling
 budget, independent of the timer period. The programmed deadline stays
 unchanged. No timer can fire early.
 
+At each turn boundary, the queue check and the decision to defer use
+the same TSC sample. Device work and callbacks can change the deadline,
+so their results require a fresh sample. A matching alarm skips the
+preliminary clock read while interrupts are masked. Idle entry still
+checks the deadline with an ordered read before enabling interrupts.
+
 When less than a turn remains, the executor can postpone the packet, try
 one interruptible wait and return to the top. An early interrupt leaves the
 same absolute limit in force. A new timer cannot extend the deferral. The

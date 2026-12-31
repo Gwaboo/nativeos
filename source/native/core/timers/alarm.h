@@ -22,6 +22,16 @@ static uint64_t clock_until(uint64_t now,uint64_t when){
     else apic_write(0x380,apic_count(when-now,hz,lapic_hz));
     return when;
 }
+// IRQs are masked. A matching alarm only needs the ordered check at idle
+// entry. A new alarm needs a current tick for expiry and APIC conversion.
+static inline int clock_prepare_wait(uint64_t *when){
+    if(timers.head&&tick_before(timers.head->due,*when))*when=timers.head->due;
+    if(clock_armed(*when))return 1;
+    uint64_t now=ticks();
+    if(!tick_before(now,*when))return 0;
+    *when=clock_until(now,*when);
+    return 1;
+}
 static void timer_rearm(void){
     if(!clock_ready)return;
     if(!timers.head){clock_disarm();return;}

@@ -819,12 +819,12 @@ static void vm_check(void){
     UINT64 deadline=ticks()+ticks_ms(4);
     if(!timer_at_ticks(deadline,&command_wake)||timers.head!=&command_wake)stop("VM guard setup");
     tcp_due=deadline-ticks_ms(1);
-    if(defer_turn())stop("VM guard over TCP");
+    if(defer_turn(ticks()))stop("VM guard over TCP");
     tcp_due=0;
     device_pending=1;
-    if(!defer_turn()||device_pending||timers.head!=&command_wake||
+    if(!defer_turn(ticks())||device_pending||timers.head!=&command_wake||
        command_wake.due!=deadline||deferred_until!=deadline)stop("VM guard early IRQ");
-    if(!timer_at_ticks(deadline+ticks_ms(1),&command_wake)||defer_turn()||
+    if(!timer_at_ticks(deadline+ticks_ms(1),&command_wake)||defer_turn(ticks())||
        !timer_cancel(&command_wake))stop("VM guard extension");
     deferred_until=0;
     turn_budget=budget;
