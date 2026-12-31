@@ -54,14 +54,20 @@ if read -r -t 25 number </run/display; then
     export DISPLAY=:$number SDL_VIDEODRIVER=x11 SDL_RENDER_DRIVER=software
     set -- -accel tcg,thread=multi -cpu max
     if [ -c /dev/kvm ] && (exec 3<>/dev/kvm) 2>/dev/null; then set -- -accel kvm -cpu host; fi
-    echo "NativeOS Debug guest $*"
+    # Xorg uses fb0. Advertise its size to the guest before OVMF picks a mode.
+    vga=VGA
+    if IFS=, read -r width height </sys/class/graphics/fb0/virtual_size &&
+       [ "$width" -gt 0 ] && [ "$height" -gt 0 ]; then
+        vga="VGA,edid=on,xres=$width,yres=$height,vgamem_mb=64"
+    fi
+    echo "NativeOS Debug guest $* $vga"
     serial=file:/run/guest.log
     if grep -q '^ttyS0' /proc/consoles; then serial=stdio; fi
     truncate -s 128M /run/scratch.img
     audio=none
     if grep -q "^ *[0-9]" /proc/asound/cards 2>/dev/null; then audio=alsa; fi
     qemu-system-x86_64 "$@" -machine q35 -m 512 -smp 4 -nodefaults \
-        -display sdl,gl=off -full-screen -vga std -serial "$serial" -monitor none \
+        -display sdl,gl=off -full-screen -device "$vga" -serial "$serial" -monitor none \
         -bios /usr/share/OVMF/OVMF.fd -device qemu-xhci,id=x \
         -device usb-kbd,bus=x.0 -device usb-mouse,bus=x.0 \
         -drive file=/guest.img,if=none,format=raw,readonly=on,id=live \

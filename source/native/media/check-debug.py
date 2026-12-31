@@ -22,6 +22,12 @@ def check(root, iso, screens):
         g.screen("install")
         g.key("esc","d")
         g.expect("NativeOS Debug guest",90)
+        # The Debug host must pass the active framebuffer size to QEMU.
+        with (g.screens/"menu.png").open("rb") as png:
+            png.seek(16)
+            width=int.from_bytes(png.read(4),"big")
+            height=int.from_bytes(png.read(4),"big")
+        g.expect(f"xres={width},yres={height},",5)
         g.expect("lease of ",60)
         g.expect("handing off",200)
         assert g.serial.read_text(errors="replace").count("Live starts in")==1

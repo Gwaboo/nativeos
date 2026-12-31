@@ -16,7 +16,9 @@ Run Live starts automatically after eight seconds. Arrow keys stop the countdown
 
 Use at least 2 GiB of RAM. The Linux host uses the firmware framebuffer,
 BusyBox, Xorg and QEMU. It selects KVM when available and software emulation
-otherwise. Software emulation is slower, especially inside another VM.
+otherwise. The host passes the framebuffer dimensions to the guest as its
+preferred display mode. If guest firmware cannot use that mode, it chooses
+a supported resolution. Software emulation is slower, especially inside another VM.
 The taskbar says **Debug / RAM**. Press the Windows key for Start.
 Shutting down the guest also powers off the temporary host.
 
