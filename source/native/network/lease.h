@@ -5,7 +5,7 @@ static void forget_lease(void){
 }
 static void dhcp_step(UINT64 now,const UINT8 *rx,UINTN size){
     if(wired.phase==NET_LINK||(wired.phase==NET_RETRY&&(int64_t)(now-wired.deadline)>=0))
-        lease_begin(&wired,(UINT32)now,!wired.direct);
+        lease_begin(&wired,lease_id(now),!wired.direct);
     else if(size)lease_reply(rx,size,mac,&wired);
     if(wired.phase==NET_ONLINE||wired.phase==NET_RETRY)return;
     int due=lease_retry(&wired,now,hz,LEASE_WIRED);

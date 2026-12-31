@@ -21,11 +21,12 @@ static void memory(void){
     control=(control|0x1005)&~2UL;
     __asm__ volatile("msr sctlr_el1,%0; isb"::"r"(control):"memory");
 }
+#include "drivers/gpio/bcm2711.h"
+#include "drivers/entropy/rng200.h"
 static void uart_start(void){
     uintptr_t p=hw.uart;
     if(!p)return;
-    uintptr_t gpio=0xfe200000;
-    write32(gpio+4,(read32(gpio+4)&~(63u<<12))|(36u<<12));
+    if(hw.gpio){gpio_function(14,4);gpio_function(15,4);}
     write32(p+0x30,0);
     write32(p+0x24,26);write32(p+0x28,3);
     write32(p+0x2c,0x70);
@@ -90,7 +91,7 @@ unsigned pi_temperature(void){
     int64_t milli=hw.offset+(int64_t)hw.slope*(status&1023);
     return milli>0&&milli<150000?(milli+500)/1000:0;
 }
-PiDevice pi_device[16];
+PiDevice pi_device[24];
 unsigned pi_count,pi_controller;
 static void device(const char *name,uintptr_t base,unsigned cls,unsigned irq,const char *driver){
     if(base&&pi_count<sizeof pi_device/sizeof *pi_device)
@@ -98,6 +99,17 @@ static void device(const char *name,uintptr_t base,unsigned cls,unsigned irq,con
 }
 #include "drivers/pci/bcm2711.h"
 static void inventory(const void *dt){
+    if(hw.gpio){
+        device("GPIO",hw.gpio,0x080000,0,"BCM2711 GPIO");
+        if(hw.act_pin){
+            pi_activity(0);gpio_function(hw.act_pin,1);
+            pi_log("Activity LED ready\n");
+        }
+    }
+    if(hw.rng){
+        rng_start();
+        device("Hardware random generator",hw.rng,0x088000,0,"RNG200");
+    }
     device("Arm interrupt controller",hw.gic,0x080000,0,"GICv2");
     device("Serial console",hw.uart,0x070000,hw.uart_irq,"PL011");
     device("SoC temperature",hw.avs,0x118000,0,"AVS");
@@ -113,6 +125,7 @@ static void inventory(const void *dt){
     }
 }
 static void gic_enable(unsigned id);
+#include "header.h"
 #include "drivers/usb/dwc2.h"
 #include "drivers/ethernet/genet.h"
 #include "interrupts.h"

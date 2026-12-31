@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <assert.h>
 #include "tree.h"
+#include "../../drivers/rtc/ds1338.h"
 int main(int argc,char **argv){
     assert(argc==2);
     static unsigned char blob[256*1024] __attribute__((aligned(8)));
@@ -9,6 +10,13 @@ int main(int argc,char **argv){
     size_t n=fread(blob,1,sizeof blob,f);fclose(f);
     assert(n>=40&&n==fdt_totalsize(blob));
     assert(pi_discover(blob,&d)&&d.cores==4);
+    assert(d.gpio==0xfe200000&&d.act_pin==42&&!d.act_low&&d.rng==0xfe104000);
+    assert(!d.spi&&!d.i2c);
+    assert(rtc_seconds((uint8_t[]){0x59,0x59,0x23})==86399);
+    assert(rtc_seconds((uint8_t[]){0,0,0x52})==0);
+    assert(rtc_seconds((uint8_t[]){0,0,0x72})==43200);
+    assert(rtc_seconds((uint8_t[]){0x80,0,0})<0&&rtc_seconds((uint8_t[]){0,0x2a,0})<0);
+    puts("PASS GPIO, RNG200, disabled header buses, RTC BCD and 12/24 hour conversion");
     assert(d.avs==0xfd5d2000&&d.slope==-487&&d.offset==410040);
     assert(d.genet==0xfd580000&&d.genet_irq==189&&d.phy==1);
     assert(d.uart==0xfe201000&&d.uart_irq==153);
@@ -42,6 +50,23 @@ int main(int argc,char **argv){
     d=(PiDevices){0};
     assert(pi_discover(blob,&d)&&!d.sd&&!d.sd_irq);
     puts("PASS disabled and unsupported SD controllers skipped");
+    int bus=fdt_path_offset(blob,"i2c1");
+    assert(bus>=0&&!fdt_setprop_string(blob,bus,"status","okay"));
+    int rtc=fdt_add_subnode(blob,bus,"rtc@68");
+    assert(rtc>=0&&!fdt_setprop_string(blob,rtc,"compatible","dallas,ds1338"));
+    assert(!fdt_setprop_u32(blob,rtc,"reg",0x68));
+    bus=fdt_path_offset(blob,"spi0");
+    assert(bus>=0&&!fdt_setprop_string(blob,bus,"status","okay"));
+    int flash=fdt_subnode_offset(blob,bus,"spidev@0");
+    assert(flash>=0&&!fdt_setprop_string(blob,flash,"compatible","jedec,spi-nor"));
+    d=(PiDevices){0};
+    assert(pi_discover(blob,&d)&&d.i2c==0xfe804000&&d.i2c_irq==149);
+    assert(d.spi==0xfe204000&&d.spi_irq==150);
+    assert(!fdt_setprop_string(blob,flash,"status","disabled"));
+    assert(!fdt_delprop(blob,fdt_path_offset(blob,"i2c1"),"pinctrl-0"));
+    d=(PiDevices){0};
+    assert(pi_discover(blob,&d)&&!d.spi&&!d.i2c);
+    puts("PASS optional I2C and SPI devices require enabled nodes and matching pin groups");
     assert(!pi_discover(NULL,&d));
     puts("PASS Pi 4 device tree, bus ranges, PHY and IRQs");
 }

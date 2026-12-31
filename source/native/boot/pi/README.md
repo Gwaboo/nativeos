@@ -27,7 +27,7 @@ The first runs the ARM64 desktop in QEMU with a keyboard and serial console. It 
 
 ## Board bring-up
 
-The primary core handles GIC interrupts, one-shot timer wakeups and desktop events. The other cores are parked. The desktop uses the firmware framebuffer and reports the image and stack reservation within the first 64 MiB. The clock shows uptime. The SD driver parks the requesting I/O task while the card is busy. The main loop continues handling Ethernet, USB and one-shot timers. Only enabled, compatible SD controllers can supply a workspace.
+The primary core handles GIC interrupts, one-shot timer wakeups and desktop events. The other cores are parked. The desktop uses the firmware framebuffer and reports the image and stack reservation within the first 64 MiB. The clock shows uptime unless an external real-time clock supplies the time. The SD driver parks the requesting I/O task while the card is busy. The main loop continues handling Ethernet, USB and one-shot timers. Only enabled, compatible SD controllers can supply a workspace.
 
 For initial input, use a PL011 serial terminal at 115200 8N1 with software flow control off. The Pi 4 configuration uses the disable-bt overlay. Ctrl+A through Ctrl+H send F1 through F8. Ctrl+G opens Notepad. Type text, then Ctrl+S and Enter to save.
 
@@ -36,6 +36,19 @@ Device Manager lists PCIe functions behind an active root port. A single idle xH
 The Pi 4 USB-A ports depend on the physical VL805 controller. The bridge can reclaim an already assigned BAR only after the controller has halted. PCIe link training and firmware still need board tests. Keep serial available for the first boot. The shared xHCI audio driver supports compatible 48 kHz USB devices. Open Settings, choose Sound and press Space to preview the selected output. Settings last for the session. Playback has been exercised in QEMU. Input and physical USB audio still need hardware tests.
 
 Wireless networking, SSH, onboard audio, Bluetooth, GPU acceleration, ARM64 app packages and PC partition editing remain unavailable.
+
+## Board and header drivers
+
+NativeOS reads the BCM2711 GPIO controller and the ACT LED polarity from the device tree. The LED indicates persistent workspace transfers. GENET mixes an available RNG200 word into each new DHCP transaction ID. A fault or empty FIFO leaves the time-based ID in place.
+
+External devices require an enabled controller, a matching pin group and an enabled child in the device tree. NativeOS leaves the standard header buses alone by default.
+
+| Controller | Supported device | Operation |
+| --- | --- | --- |
+| I²C1, GPIO 2–3 | DS1307 or DS1338 at `0x68` | Read the clock once at startup. The ARM timer advances it. Invalid time or a halted oscillator leaves uptime on screen. |
+| SPI0, GPIO 8–11 | `jedec,spi-nor` on active-low CE0, mode 0 | Read the JEDEC ID for Device Manager. No filesystem or flash writes. |
+
+Both transfers use interrupts and a shared 100 ms deadline. A missing peripheral does not block desktop startup. The extended QEMU tests attach an emulated DS1338 and M25P80 and repeat the boot with both devices absent. Physical pins and LED behavior still need a board test.
 
 ## Build and test
 

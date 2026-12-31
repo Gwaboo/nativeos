@@ -5,11 +5,25 @@ from pi4 import guest, otg
 from PIL import Image, ImageChops
 
 out=Path(os.getenv("BUILD_DIR","build")).resolve()/"pi"
-def run(tmp, card, expect, hid=None, extended=False, disk=None):
+def run(tmp, card, expect, hid=None, extended=False, disk=None, ports=None):
     log=Path(tmp)/"serial.log"
     log.write_text("")
+    if ports is not None:
+        dt=Path(tmp)/"qemu.dtb"
+        def prop(node,name,value,kind="s"):
+            subprocess.run(["fdtput","-t",kind,dt,"/soc/"+node,name,value],check=True)
+        rtc="i2c@7e804000/rtc@68"
+        prop("i2c@7e804000","status","okay")
+        subprocess.run(["fdtput","-c",dt,"/soc/"+rtc],check=True)
+        prop(rtc,"compatible","dallas,ds1338")
+        prop(rtc,"reg","68","x")
+        prop("spi@7e204000","status","okay")
+        prop("spi@7e204000/spidev@0","compatible","jedec,spi-nor")
     opt=[] if not card else ["-drive",f"if=sd,format=raw,file={card}"]
     opt+=["-nic","user,id=lan,restrict=on" if extended else "none"]
+    if ports:
+        opt+=["-device","ds1338,bus=i2c-bus.1,address=0x68","-rtc","base=2026-04-05T13:37:00",
+              "-device","m25p80,bus=spi"]
     if extended:
         audio=Path(tmp)/"usb.wav"
         stick=Path(tmp)/"usb.fat"
@@ -98,7 +112,13 @@ def run(tmp, card, expect, hid=None, extended=False, disk=None):
                 for key in keys:
                     q("human-monitor-command",**{"command-line":"sendkey "+key+" 40"})
                     time.sleep(.15)
-            desktop=snap("desktop")
+            if ports is not None:
+                wait_for("Activity LED ready")
+                wait_for("I2C clock ready" if ports else "I2C clock unavailable")
+                wait_for("SPI NOR 202014" if ports else "SPI device unavailable")
+                time.sleep(1.1)
+                print("PASS I2C RTC and SPI flash ID" if ports else "PASS missing header devices")
+            desktop=snap("clock" if ports else "desktop")
             if extended:
                 q("human-monitor-command",**{"command-line":"mouse_move 60 20"})
                 mouse=snap("xhci-pointer")
@@ -192,3 +212,7 @@ with tempfile.TemporaryDirectory() as tmp:
             cmd[cmd.index("-append")+1]="native.workspace=usb-0123456789abcdef"
             run(missing,None,"USB workspace unavailable, using RAM","kbd",True)
             print("PASS missing USB workspace falls back to RAM with another stick present")
+        for present in (True,False):
+            with tempfile.TemporaryDirectory() as header:
+                cmd=guest(source,header,False)
+                run(header,None,"RAM workspace ready",ports=present)

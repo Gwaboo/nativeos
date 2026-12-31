@@ -6,6 +6,7 @@ static const UINT64 hz=1000;
 static unsigned sends;
 static UINT8 *tx_buffer(void){return tx;}
 static int send(UINTN n){assert(n==342);sends++;return 1;}
+static UINT32 lease_id(UINT64 now){return (UINT32)now;}
 #include "network/lease.h"
 int main(void){
     test_nic();

@@ -25,6 +25,7 @@ static volatile UINT64 usb_irqs;
 #include "drivers/gpu/pointer.h"
 static volatile uint32_t *iman;
 static volatile unsigned wake;
+void pi_io_wake(void){wake=1;}
 static volatile uint8_t *mapped(Device *d,unsigned index,unsigned bytes){
     return !index&&bytes<=d->length[0]?(volatile uint8_t *)pi_host.mmio:NULL;
 }
@@ -61,8 +62,24 @@ void pi_xirq(void){
 static void save_sound(void){} // Session preferences, like i686.
 #include "drivers/audio/router.h"
 
+static int header_step(void *ctx,Engine *turn){
+    uint64_t end=*(uint64_t *)ctx;
+    if(pi_header_done(!tick_before(turn->now,end))){
+        // A clock may arrive after the first desktop frame.
+        refresh=1;desk.dirty=1;
+        return IO_DONE;
+    }
+    engine_due(turn,end);
+    return IO_PENDING;
+}
 static void pi_io_start(void){
     if(!pages_add(IO_BASE,IO_PAGES))stop("No I/O memory");
     io_park=task_park;
+    if(pi_header_start()){
+        static IoWork job;
+        static uint64_t end;
+        end=ticks()+ticks_ms(100);
+        if(!io_submit(&job,header_step,&end,&job))pi_header_done(1);
+    }
     if(pi_host.cfg)usb_online(&pi_host.endpoint,1,pi_host.index);
 }

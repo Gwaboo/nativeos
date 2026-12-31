@@ -15,8 +15,13 @@ typedef struct {
 } PiDevice;
 typedef struct {unsigned vendor,product,role,speed,interval;} PiHid;
 extern PiHid pi_hid;
-extern PiDevice pi_device[16];
+extern PiDevice pi_device[24];
 unsigned pi_temperature(void);
+void pi_activity(int);
+unsigned pi_clock(unsigned);
+int pi_header_start(void);
+int pi_header_done(int);
+void pi_io_wake(void);
 extern unsigned pi_count,pi_controller;
 void pi_desktop(const PiBoard *);
 void pi_key(unsigned,unsigned);

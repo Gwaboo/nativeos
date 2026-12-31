@@ -18,6 +18,7 @@ void device_turn(void);
 static int is_workspace(unsigned);
 static int claim_workspace(unsigned);
 static void lost_workspace(unsigned);
+static unsigned refresh;
 #include "io.h"
 static unsigned hw_pci_count(void){return pi_count;}
 static PciInfo hw_pci(unsigned i){
@@ -27,7 +28,6 @@ static PciInfo hw_pci(unsigned i){
     return (PciInfo){.address=i,.id=p->id,.cls=p->cls,.driver=driver,.irq=p->irq,
         .status=driver?DEVICE_DETECTED:DEVICE_UNBOUND};
 }
-static unsigned refresh;
 #include "ui/adapters/foreground.h"
 #include "ui/adapters/usb.h"
 #include "ui/adapters/usb_inventory.h"
@@ -61,7 +61,8 @@ static const char *ui_power(int off){
 }
 static void board_metrics(void){
     panel.temperature=pi_temperature();
-    foreground_time(desk.up/3600%24,desk.up/60%60);
+    unsigned seconds=pi_clock(desk.up);
+    foreground_time(seconds/3600,seconds/60%60);
 }
 static BootKeyboard keyboard;
 void pi_hid_changed(void){usb_revision++;}

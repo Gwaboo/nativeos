@@ -32,6 +32,8 @@ void pi_irq(void){
     else if(id==pi_host.irq)pi_xirq();
     else if(id==hw.genet_irq)genet_irq();
     else if(id==hw.usb_irq)usb_irq();
+    else if(id==hw.i2c_irq&&rtc_phase)bsc_irq();
+    else if(id==hw.spi_irq&&nor_active)spi_irq();
     else if(id==hw.sd_irq){
         uint32_t flags=read32(hw.sd+0x30);
         write32(hw.sd+0x30,flags);

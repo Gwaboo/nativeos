@@ -3,7 +3,8 @@
 #include <libfdt.h>
 #include <string.h>
 typedef struct {
-    uintptr_t mbox,uart,gic,cpu,sd,pm,usb,genet,avs;
+    uintptr_t mbox,uart,gic,cpu,sd,pm,usb,genet,avs,gpio,rng,i2c,spi;
+    unsigned i2c_irq,spi_irq,act_pin,act_low;
     int32_t slope,offset;
     uint32_t uart_irq,sd_irq,usb_irq,genet_irq,phy;
     uint8_t mac[6];
@@ -50,6 +51,58 @@ static int enabled_node(const void *dt,int node){
     const char *s=fdt_getprop(dt,node,"status",&n);
     return !s||(n==5&&!memcmp(s,"okay",5))||(n==3&&!memcmp(s,"ok",3));
 }
+// Only claim ALT0 groups on the standard connector. Skip remapped buses.
+static int header_pins(const void *dt,int bus,unsigned first,unsigned count){
+    int n;
+    const fdt32_t *p=fdt_getprop(dt,bus,"pinctrl-0",&n);
+    if(!p||n<4)return 0;
+    int node=fdt_node_offset_by_phandle(dt,fdt32_to_cpu(*p));
+    if(node<0)return 0;
+    p=fdt_getprop(dt,node,"brcm,function",&n);
+    if(!p||n!=4||fdt32_to_cpu(*p)!=4)return 0;
+    p=fdt_getprop(dt,node,"brcm,pins",&n);
+    if(!p||n!=4*(int)count)return 0;
+    for(unsigned i=0;i<count;i++)if(fdt32_to_cpu(p[i])!=first+i)return 0;
+    return 1;
+}
+// Only bind explicitly described devices on the 40-pin header.
+static void header_devices(const void *dt,PiDevices *d){
+    int gpio=fdt_path_offset(dt,"gpio");
+    if(!enabled_node(dt,gpio)||fdt_node_check_compatible(dt,gpio,"brcm,bcm2711-gpio"))return;
+    d->gpio=reg_address(dt,gpio,0);
+    if(!d->gpio)return;
+    int n,led=fdt_path_offset(dt,"/leds/led-act");
+    const fdt32_t *p=enabled_node(dt,led)?fdt_getprop(dt,led,"gpios",&n):NULL;
+    uint32_t controller=fdt_get_phandle(dt,gpio);
+    if(p&&n==12&&controller&&fdt32_to_cpu(p[0])==controller&&
+       fdt32_to_cpu(p[1])==42&&fdt32_to_cpu(p[2])<=1){
+        d->act_pin=42;d->act_low=fdt32_to_cpu(p[2]);
+    }
+    int bus=fdt_path_offset(dt,"i2c1"),node;
+    if(enabled_node(dt,bus)&&header_pins(dt,bus,2,2)&&!fdt_node_check_compatible(dt,bus,"brcm,bcm2835-i2c")){
+        fdt_for_each_subnode(node,dt,bus){
+            p=fdt_getprop(dt,node,"reg",&n);
+            if(!p||n!=4||fdt32_to_cpu(*p)!=0x68||!enabled_node(dt,node))continue;
+            if(fdt_node_check_compatible(dt,node,"dallas,ds1307")&&
+               fdt_node_check_compatible(dt,node,"dallas,ds1338")&&
+               fdt_node_check_compatible(dt,node,"maxim,ds1338"))continue;
+            d->i2c=reg_address(dt,bus,0);d->i2c_irq=spi(dt,bus);
+        }
+    }
+    bus=fdt_path_offset(dt,"spi0");
+    if(!enabled_node(dt,bus)||!header_pins(dt,bus,9,3)||fdt_node_check_compatible(dt,bus,"brcm,bcm2835-spi"))return;
+    p=fdt_getprop(dt,bus,"cs-gpios",&n);
+    if(p&&(n<12||!controller||fdt32_to_cpu(p[0])!=controller||
+           fdt32_to_cpu(p[1])!=8||fdt32_to_cpu(p[2])!=1))return;
+    fdt_for_each_subnode(node,dt,bus){
+        p=fdt_getprop(dt,node,"reg",&n);
+        if(!p||n!=4||*p||!enabled_node(dt,node))continue;
+        if(fdt_node_check_compatible(dt,node,"jedec,spi-nor")||
+           fdt_getprop(dt,node,"spi-cs-high",NULL)||fdt_getprop(dt,node,"spi-cpol",NULL)||
+           fdt_getprop(dt,node,"spi-cpha",NULL))return;
+        d->spi=reg_address(dt,bus,0);d->spi_irq=spi(dt,bus);
+    }
+}
 static int pi_discover(const void *dt,PiDevices *d){
     if(!dt||fdt_check_header(dt))return 0;
     if(fdt_node_check_compatible(dt,0,"raspberrypi,4-model-b")||
@@ -80,8 +133,12 @@ static int pi_discover(const void *dt,PiDevices *d){
         if(!cmd[n])break;
         cmd+=n+1;length-=n+1;
     }
+    header_devices(dt,d);
+    int rng=fdt_node_offset_by_compatible(dt,-1,"brcm,bcm2711-rng200");
+    if(enabled_node(dt,rng))d->rng=reg_address(dt,rng,0);
     int g=fdt_node_offset_by_compatible(dt,-1,"arm,gic-400");
-    int u=fdt_node_offset_by_compatible(dt,-1,"arm,pl011");
+    int u=fdt_path_offset(dt,"uart0");
+    if(!enabled_node(dt,u)||fdt_node_check_compatible(dt,u,"arm,pl011"))u=-1;
     int sd=fdt_path_offset(dt,"mmc0");
     d->uart=reg_address(dt,u,0);d->uart_irq=spi(dt,u);
     d->mbox=reg_address(dt,fdt_node_offset_by_compatible(dt,-1,"brcm,bcm2835-mbox"),0);

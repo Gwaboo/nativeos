@@ -4,6 +4,8 @@ cd "$(dirname "$0")/../.."
 fw=${PI_FIRMWARE:-$HOME/.cache/nativeos/pi4-fw-5ae53961}
 out=${BUILD_DIR:-build}/pi
 mkdir -p "$out"
+cc -Wall -Werror boot/pi/register_test.c -o "$out/register_test"
+"$out/register_test"
 cc -Wall -Werror boot/pi/tree_test.c -lfdt -o "$out/tree_test"
 "$out/tree_test" "$fw"/bcm2711-rpi-4-b.dtb
 timeout -k 5 240 python3 -B -u boot/pi/check.py "$@"

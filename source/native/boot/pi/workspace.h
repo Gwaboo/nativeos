@@ -17,7 +17,11 @@ static int raw_blocks(int wr,uint32_t s,unsigned n,uint8_t *b){
 }
 int lab_blocks(int wr,uint32_t s,unsigned n,uint8_t *b){
     if(!persistent)return live_blocks(wr,s,n,b);
-    return b&&n&&s<data_blocks&&n<=data_blocks-s&&raw_blocks(wr,DATA_LBA+s,n,b);
+    if(!b||!n||s>=data_blocks||n>data_blocks-s)return 0;
+    pi_activity(1);
+    int ok=raw_blocks(wr,DATA_LBA+s,n,b);
+    pi_activity(0);
+    return ok;
 }
 int esp_blocks(int wr,uint32_t s,unsigned n,uint8_t *b){(void)wr;(void)s;(void)n;(void)b;return 0;}
 static uint32_t little32(const uint8_t *p){

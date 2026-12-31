@@ -1,3 +1,4 @@
+static inline UINT32 lease_id(UINT64 now){return (UINT32)now;}
 #include "lease.h"
 // The PHY can settle while the engine services the desktop. Neither
 // the disconnected case nor a late DHCP reply owns a private idle loop.

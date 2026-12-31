@@ -78,6 +78,7 @@ static int send(size_t n){
     gen_set(TX+RING+12,++net.producer);
     return 1;
 }
+static inline UINT32 lease_id(UINT64 now){return rng_transaction((UINT32)now);}
 #include "network/lease.h"
 static void phy_read(unsigned reg){
     net.reg=reg;
