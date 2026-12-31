@@ -1,7 +1,7 @@
 # Install NativeOS
 
 BIOS, IA32 UEFI and x64 UEFI use one [Limine boot layout](../boot/multiboot/README.md)
-and the same partition planner. Debug requires a 64-bit CPU on any of these firmware paths.
+and the same partition planner.
 
 Use the arrow keys and Enter. NativeOS Live starts after five seconds.
 
@@ -13,16 +13,22 @@ Use the arrow keys and Enter. NativeOS Live starts after five seconds.
 
 ## Debug
 
-Use at least 2 GiB of RAM. The Linux host uses the firmware framebuffer,
+Use at least 2 GiB of RAM. Debug selects the host and guest by CPU.
+32-bit-only PCs run i686 on one virtual core. A 64-bit CPU runs x86-64
+even with 32-bit firmware. The Linux host uses the firmware framebuffer,
 BusyBox, Xorg and QEMU. It selects KVM when available and software emulation
 otherwise. The host passes the framebuffer dimensions to the guest as its
 preferred display mode. If guest firmware cannot use that mode, it chooses
 a supported resolution. Software emulation is slower, especially inside another VM.
 The taskbar says **Debug / RAM**. Press the Windows key for Start.
-Shutting down the guest also powers off the temporary host.
+Shutting down the guest also powers off the temporary host. If the local
+display server cannot start, the VM continues with boot messages on the
+console. This mode has no interactive desktop on the monitor.
 
 The host loads a selection of Linux drivers including Intel and Realtek
-Ethernet, USB HID and HDA. Wired links request DHCP automatically. For a
+Ethernet, USB HID and HDA. Device discovery runs on every boot. Missing
+network, audio or input devices do not block Debug. Wired links request
+DHCP in the background. For a
 supported Intel Wi-Fi adapter, press Ctrl+Alt+F2 and enter a WPA2 network
 name and passphrase on the local console. Alt+F1 returns to the desktop.
 The host keeps its Wi-Fi settings in RAM. Hotkeys can be intercepted by
@@ -32,7 +38,7 @@ NativeOS sees a virtual display, xHCI keyboard and mouse, Intel HDA,
 a temporary NVMe disk and a VirtIO Ethernet adapter. User-mode NAT uses
 the Linux connection. A guest lease alone does not confirm internet access.
 No incoming ports are forwarded. Debug attaches no host disks or physical
-PCI devices. Limine starts the same x64 desktop from a read-only guest
+PCI devices. Limine starts the matching Live desktop from a read-only guest
 image, skipping the outer menu. Host packages and the VM stay off installed drives.
 
 Use NativeOS Live to check physical drivers and measure hardware latency.

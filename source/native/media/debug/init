@@ -31,20 +31,23 @@ if [ "$mode" = install ]; then
     reboot -f
     exit 1
 fi
-modprobe af_packet
-ip link set lo up
-for dev in /sys/class/net/*; do
-    [ -e "$dev/device" ] || continue
-    if [ -e "$dev/phy80211" ]; then
-        if [ -z "$wireless" ]; then
-            wireless=${dev##*/}
-            openvt -c 2 /bin/debug-wifi "$wireless"
+# Discover all devices above. Link setup and DHCP never gate the VM.
+(
+    modprobe af_packet
+    ip link set lo up
+    for dev in /sys/class/net/*; do
+        [ -e "$dev/device" ] || continue
+        if [ -e "$dev/phy80211" ]; then
+            if [ -z "$wireless" ]; then
+                wireless=${dev##*/}
+                openvt -c 2 /bin/debug-wifi "$wireless"
+            fi
+            continue
         fi
-        continue
-    fi
-    ip link set "${dev##*/}" up
-    udhcpc -b -i "${dev##*/}" &
-done
+        ip link set "${dev##*/}" up
+        udhcpc -b -i "${dev##*/}" &
+    done
+) &
 # Xorg writes the chosen display number once it can accept connections.
 mkfifo /run/display
 /usr/libexec/Xorg -displayfd 3 vt1 -nolisten tcp -noreset -nocursor -extension GLX \
@@ -52,35 +55,46 @@ mkfifo /run/display
 display=$!
 if read -r -t 25 number </run/display; then
     export DISPLAY=:$number SDL_VIDEODRIVER=x11 SDL_RENDER_DRIVER=software
-    set -- -accel tcg,thread=multi -cpu max
-    if [ -c /dev/kvm ] && (exec 3<>/dev/kvm) 2>/dev/null; then set -- -accel kvm -cpu host; fi
-    # Xorg uses fb0. Advertise its size to the guest before OVMF picks a mode.
-    vga=VGA
-    if IFS=, read -r width height </sys/class/graphics/fb0/virtual_size &&
-       [ "$width" -gt 0 ] && [ "$height" -gt 0 ]; then
-        vga="VGA,edid=on,xres=$width,yres=$height,vgamem_mb=64"
-    fi
-    echo "NativeOS Debug guest $* $vga"
-    serial=file:/run/guest.log
-    if grep -q '^ttyS0' /proc/consoles; then serial=stdio; fi
-    truncate -s 128M /run/scratch.img
-    audio=none
-    if grep -q "^ *[0-9]" /proc/asound/cards 2>/dev/null; then audio=alsa; fi
-    qemu-system-x86_64 "$@" -machine q35 -m 512 -smp 4 -nodefaults \
-        -display sdl,gl=off -full-screen -device "$vga" -debugcon "$serial" -monitor none \
-        -bios /usr/share/OVMF/OVMF.fd -device qemu-xhci,id=x \
-        -device usb-kbd,bus=x.0 -device usb-mouse,bus=x.0 \
-        -drive file=/guest.img,if=none,format=raw,readonly=on,id=live \
-        -device usb-storage,bus=x.0,drive=live,bootindex=1 \
-        -drive file=/run/scratch.img,format=raw,if=none,id=scratch \
-        -device nvme,drive=scratch,serial=NativeDebug \
-        -netdev user,id=lan -device virtio-net-pci,netdev=lan,disable-legacy=on,romfile=,speed=1000 \
-        -audiodev "$audio,id=audio" -device intel-hda -device hda-duplex,audiodev=audio
-    status=$?
-    kill "$display"
-    wait "$display"
+    set -- -display sdl,gl=off -full-screen
+else
+    echo 'No local display. Continuing Debug with console output.'
+    set -- -display none
 fi
-if [ "${status:-1}" != 0 ]; then
+case $(uname -m) in
+    x86_64) qemu=qemu-system-x86_64; cpu=max; cores=4 ;;
+    i?86)   qemu=qemu-system-i386; cpu=qemu32,+mtrr; cores=1 ;;
+    *) exit 1 ;;
+esac
+set -- -accel tcg,thread=multi -cpu "$cpu" "$@"
+# QEMU tries accelerators in order, including when KVM cannot initialise.
+if [ -c /dev/kvm ]; then set -- -accel kvm "$@"; fi
+# Xorg uses fb0. Advertise its size to the guest before Limine picks a mode.
+vga=VGA
+size=/sys/class/graphics/fb0/virtual_size
+if [ -r "$size" ] && IFS=, read -r width height <"$size" &&
+   [ "$width" -gt 0 ] && [ "$height" -gt 0 ]; then
+    vga="VGA,edid=on,xres=$width,yres=$height,vgamem_mb=64"
+fi
+echo "NativeOS Debug guest $qemu $* $vga"
+serial=file:/run/guest.log
+if [ -z "$DISPLAY" ] || grep -q '^ttyS0' /proc/consoles; then serial=stdio; fi
+truncate -s 128M /run/scratch.img
+audio=none
+if grep -q "^ *[0-9]" /proc/asound/cards 2>/dev/null; then audio=alsa; fi
+"$qemu" "$@" -machine q35 -m 512 -smp "$cores" -nodefaults \
+    -device "$vga" -debugcon "$serial" -monitor none \
+    -device qemu-xhci,id=x \
+    -device usb-kbd,bus=x.0 -device usb-mouse,bus=x.0 \
+    -drive file=/guest.iso,media=cdrom,if=none,format=raw,readonly=on,id=live \
+    -device ide-cd,bus=ide.1,drive=live,bootindex=1 \
+    -drive file=/run/scratch.img,format=raw,if=none,id=scratch \
+    -device nvme,drive=scratch,serial=NativeDebug \
+    -netdev user,id=lan -device virtio-net-pci,netdev=lan,disable-legacy=on,romfile=,speed=1000 \
+    -audiodev "$audio,id=audio" -device intel-hda -device hda-duplex,audiodev=audio
+status=$?
+kill "$display" 2>/dev/null
+wait "$display"
+if [ "$status" != 0 ]; then
     echo 'NativeOS Debug failed. Restarting in 15 seconds.'
     tail -30 /var/log/Xorg.0.log
     sleep 15

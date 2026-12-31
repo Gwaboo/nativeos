@@ -48,6 +48,14 @@ static void rates(void){
     BootCounter pm={3579545,0xffffff};
     BootSample a={pm.last-1000,UINT64_MAX-999,200},b={3579545-1001,2700000000-1000,200};
     assert(boot_rate(pm,a,b)==2700000000);
+    BootSample slow=a;
+    slow.width=10000000;
+    assert(!boot_pm_rate(pm,&slow,b)&&slow.mid==b.mid);
+    BootSample next={b.count+pm.frequency,b.mid+2700000000,200};
+    assert(boot_pm_rate(pm,&slow,next)==2700000000);
+    slow=a;
+    next=(BootSample){4*pm.frequency-1001,10800000000ULL-1000,250};
+    assert(!boot_pm_rate(pm,&slow,next)&&slow.mid==next.mid);
     pm.last=UINT32_MAX;a.count=pm.last-1000;
     assert(boot_rate(pm,a,b)==2700000000);
     pm.last=UINT64_MAX;a.count=pm.last-1000;

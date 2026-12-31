@@ -25,9 +25,10 @@ def digest(path, pos=0, limit=None):
 
 class Guest:
     def __init__(self, root, disk, medium, boot_media, *, sata=False, reuse_vars=False,
-                 screens=None, accel="tcg", wifi=None, capture="png", log=None, debug=False, sector=512, usb_target=False, firmware="efi64"):
+                 screens=None, accel="tcg", wifi=None, capture="png", log=None, minimal=False, sector=512, usb_target=False, firmware="efi64", i686=False):
         self.firmware=firmware
         self.medium = medium
+        debug = medium=="debug"
         self.serial = root / (medium + ".log")
         self.debugcon = root / (medium + ".debug")
         var = root / (medium + ".fd")
@@ -42,12 +43,13 @@ class Guest:
         self.capture = capture
         # TCG can expose emulated SVM. Avoid launching nested KVM on it.
         cpu="host" if accel=="kvm" else ("max,svm=off" if debug else "max")
+        if i686:
+            cpu = "qemu32"
         cmd = ["qemu-system-x86_64","-L",qdata,"-machine","q35","-accel",accel,
                "-cpu",cpu,"-smp","4","-rtc","base=2027-01-01T00:00:00","-m","2048" if debug else "512",
-               "-nic","user,model=e1000" if debug else "none","-display","none",
+               "-nic","user,model=e1000" if debug and not minimal else "none","-display","none",
                "-no-reboot","-debugcon","file:"+str(self.debugcon),"-serial","file:"+str(self.serial),"-qmp","stdio",
-               "-device","qemu-xhci,id=x,addr=5","-device","usb-kbd,bus=x.0,port=1",
-               "-device","usb-mouse,bus=x.0,port=2",
+               "-device","qemu-xhci,id=x,addr=5","-device","usb-kbd,id=keyboard,bus=x.0,port=1",
                "-drive",f"if=none,format=raw,id=int,file={disk}",
                "-device","nvme,drive=int,serial=NativeTest,addr=7,bootindex=2"]
         if sata:
@@ -56,6 +58,10 @@ class Guest:
             cmd[-1] = "usb-storage,bus=x.0,port=4,drive=int,bootindex=2"
         if sector != 512:
             cmd[-1] += f",logical_block_size={sector},physical_block_size={sector}"
+        if minimal:
+            cmd[cmd.index("q35")] = "q35,i8042=off"
+        else:
+            cmd += ["-device","usb-mouse,bus=x.0,port=2"]
         if firmware != "bios":
             cmd += ["-drive",f"if=pflash,unit=0,format=raw,readonly=on,file={code}",
                     "-drive",f"if=pflash,unit=1,format=raw,file={var}"]

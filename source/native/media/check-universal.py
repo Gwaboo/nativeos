@@ -130,7 +130,7 @@ def boot(name, disk=None, stage="live", stick=None):
                 if firmware != "bios":
                     expect("starting Boot")
                 time.sleep(2)
-                keys("down", *(["down"] if bits == "64" else []), "ret")
+                keys("down", "down", "ret")
                 expect("Install and maintenance")
                 frame("maintenance")
                 keys("d")

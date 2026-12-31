@@ -1,7 +1,6 @@
 # Inputs from the host builder: here, fs, system. Both hosts use the same files.
 mkdir -p "$fs/install" "$fs/mnt"
 cp "$here"/../partition/{install,resize,release}.py "$fs/install/"
-install -m755 "$here/../debug/init" "$fs/init"
 cp -r "$system" "$fs/"
 # RFC 8410 SubjectPublicKeyInfo, shared by both installer hosts.
 python3 - "$here/../../packages/release.h" "$fs/install/root.der" <<'PYKEY'

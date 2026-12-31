@@ -15,7 +15,7 @@ mkdir "$iso/partition"
 cp media/partition/README.md "$iso/partition/"
 mkdir "$iso/licenses"
 cp "$NATIVE_DEBUG_ROOT/packages.txt" "$iso/licenses/alpine-packages.txt"
-cp media/debug/{build.sh,modules.sh,deps.sh,init,wifi,xorg.conf} media/partition/{stage.sh,deps32.sh} "$iso/licenses/"
+cp media/debug/{build.sh,modules.sh,deps.sh,init,wifi,xorg.conf} media/partition/stage.sh "$iso/licenses/"
 cp drivers/wifi/quz/LICENCE.iwlwifi_firmware "$iso/licenses/"
 cp network/https/BearSSL-LICENSE.txt "$iso/licenses/BearSSL.txt"
 cp dev/tiny/vendor/COPYING "$iso/licenses/TinyCC.txt"
@@ -53,21 +53,21 @@ fi
 # The El Torito ESP needs only the two architecture-specific Limine loaders.
 mkfs.fat -C --invariant -F16 -s 2 "$iso/esp.img" 5120 >/dev/null
 mcopy -si "$iso/esp.img" "$iso/EFI" ::/
-bash media/partition/build32.sh "$iso" "$loader" "$system"
-bash media/debug/build.sh "$iso" "$system"
+bash media/debug/build.sh "$iso" "$system" "$loader"
 host_entry(){
     cat >>"$conf" <<EOF
 /$1
-    ${5:-if_loader_arch}: $2
+    $2: $3
     protocol: linux
     path: boot():/boot/$3.kernel
     module_path: boot():/boot/$3.img
+    module_path: boot():/boot/$3-$4.img
+    module_path: boot():/boot/$4.img
     cmdline: quiet console=tty0 console=ttyS0,115200 fbcon=nodefer native_fw=\${FW_TYPE} native_mode=$4
 EOF
 }
-host_entry Debug x86-64 host debug if_arch
-host_entry "Install and maintenance" ia-32 install install
-host_entry "Install and maintenance" x86-64 host install
+for arch in ia-32 x86-64; do host_entry Debug if_arch "$arch" debug; done
+for arch in ia-32 x86-64; do host_entry "Install and maintenance" if_loader_arch "$arch" install; done
 xorriso -as mkisofs -quiet -R -J -V NATIVEOS -o "$tmp/NativeOS.iso" \
   -b boot/limine/limine-bios-cd.bin -no-emul-boot -boot-load-size 4 -boot-info-table \
   --efi-boot esp.img -efi-boot-part --efi-boot-image --protective-msdos-label "$iso"

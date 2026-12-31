@@ -28,7 +28,7 @@ static void mb_clock(void){
     BootSample start=boot_reference(&clock);
     for(unsigned i=0;i<100000;i++){
         BootSample end=boot_sample(&clock);
-        if((hz=boot_rate(clock.ref,start,end)))return;
+        if((hz=boot_pm_rate(clock.ref,&start,end)))return;
     }
     mb_fail("TSC calibration failed");
 }

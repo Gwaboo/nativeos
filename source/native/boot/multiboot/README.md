@@ -2,8 +2,8 @@
 
 One Limine menu supports BIOS, IA32 UEFI and x64 UEFI. Use the arrow keys
 and Enter. **NativeOS Live** starts after five seconds. A 64-bit CPU runs
-the x86-64 desktop even with 32-bit firmware. The same CPU check enables
-Debug on all three firmware paths. Secure Boot must be off.
+the x86-64 desktop even with 32-bit firmware. Debug follows the same rule.
+On 32-bit-only CPUs both modes run the i686 desktop. Secure Boot must be off.
 
 ## Installed layout
 

@@ -60,6 +60,14 @@ static UINT64 boot_rate(BootCounter ref,BootSample a,BootSample b){
     __uint128_t rate=((__uint128_t)dt*ref.frequency+n/2)/n;
     return rate>=1000000&&rate<=TSC_MAX_HZ?(UINT64)rate:0;
 }
+// PM timer reads can stall under emulation. Replace a slow or expired
+// baseline so one interrupted read cannot poison the whole calibration.
+static inline UINT64 boot_pm_rate(BootCounter ref,BootSample *start,BootSample end){
+    UINT64 rate=boot_rate(ref,*start,end);
+    if(!rate&&(end.width<start->width||((end.count-start->count)&ref.last)>3*ref.frequency))
+        *start=end;
+    return rate;
+}
 #ifndef NATIVE_MULTIBOOT
 static void boot_clock_begin(BootClock *c){
     CpuId vendor=cpu_leaf(0,0);

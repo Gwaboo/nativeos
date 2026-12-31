@@ -12,7 +12,7 @@ One image covers BIOS, IA32 UEFI and x64 UEFI. Prepare an x86-64 Linux environme
 
 Install GNU-EFI, GCC with multilib and 32-bit development headers, make, binutils, file, Rust, Cargo, Python 3.10+, Python cryptography and CA certificates. TinyCC needs Clang with a RISC-V target, LLD and llvm-objcopy. On Ubuntu also install `curl xorriso dosfstools mtools gdisk fdisk rsync cpio zstd kmod ntfs-3g e2fsprogs`.
 
-Run this setup once from the repository root. If reusing an older build environment, recreate the x86 installer root to include NTFS, ext4 and OpenSSL tools. The two Linux roots must start empty. The i586 Rust target keeps SSE2 optional on the i686 desktop.
+Run this setup once from the repository root. If reusing an older build environment, prepare a fresh x86 root with the Debug packages. The two Linux roots must start empty. The i586 Rust target keeps SSE2 optional on the i686 desktop.
 
 ```sh
 cd source/native
@@ -23,7 +23,7 @@ curl -fLSs https://github.com/Limine-Bootloader/Limine/releases/download/v12.12.
   | tar xJ --strip-components=1 -C "$LIMINE_DIR"
 make -C "$LIMINE_DIR"
 sudo bash media/debug/deps.sh "$HOME/.cache/nativeos/alpine"
-sudo bash media/partition/deps32.sh "$HOME/.cache/nativeos/installer-x86"
+sudo bash media/debug/deps.sh "$HOME/.cache/nativeos/alpine-x86" x86
 ```
 
 For subsequent builds, run one command from `source/native` with `LIMINE_DIR` set.
@@ -42,8 +42,8 @@ See [Store signing](source/native/packages/README.md) before making a release. V
 
 ### Linux-hosted Debug
 
-On a 64-bit CPU choose **Debug** from the boot menu. The [Debug guide](source/native/media/README.md#debug) describes
-the virtual devices, Wi-Fi setup and RAM workspace. Use `NATIVE_DEBUG_ROOT` and `NATIVE_INSTALL32_ROOT` to override the default build roots. Reuse both directories for subsequent builds. To refresh either one, prepare a new empty directory. The default build produces both ELF desktops. Only the Dell lab profile builds a standalone Native EFI application.
+Choose **Debug** from the boot menu. Limine selects the Linux host and desktop for the CPU. The [Debug guide](source/native/media/README.md#debug) describes
+the virtual devices, Wi-Fi setup and RAM workspace. Use `NATIVE_DEBUG_ROOT` and `NATIVE_DEBUG32_ROOT` to override the default build roots. Reuse both directories for subsequent builds. To refresh either one, prepare a new empty directory. The default build produces both ELF desktops. Only the Dell lab profile builds a standalone Native EFI application.
 
 ### Install to a drive
 
@@ -87,7 +87,8 @@ bash check.sh
 bash packages/check.sh
 python3 media/check-universal.py build/NativeOS.iso
 python3 media/check.py build/NativeOS.iso --screens build/proof
-python3 media/check-debug.py build/NativeOS.iso --screens build/proof
+python3 media/check-debug.py build/NativeOS.iso --shutdown --screens build/proof
+python3 media/check-debug.py build/NativeOS.iso --firmware bios --i686 --minimal --screens build/proof32
 python3 media/check-install.py build/NativeOS.iso --screens build/installer
 bash media/check-boot.sh
 python3 -B -m unittest discover -s media/partition -p test_slots.py

@@ -4,7 +4,9 @@ for mod in "${mods[@]}"; do
 done | awk '$1=="insmod"{print $2}' | sort -u >"$tmp/modules"
 while read -r f; do cp --parents "${f#"$base"/}" "$fs/"; done <"$tmp/modules"
 cp --parents lib/modules/"$k"/modules.{builtin,builtin.modinfo,order} "$fs/"
-# Use Alpine's matching kmod. The host depmod may lack gzip support.
+# Compress modules together with the rest of the initramfs.
+find "$fs/lib/modules" -name '*.ko.gz' -exec gzip -d {} +
+# Generate dependency paths after decompression.
 lib/ld-musl-*.so.1 --library-path lib:usr/lib sbin/depmod -b "$fs" "$k"
 test -s "$fs/lib/modules/$k/modules.dep"
 modprobe -d "$fs" -S "$k" --show-depends evdev >/dev/null
