@@ -3,7 +3,6 @@
 set -euo pipefail
 base=$(realpath "$1")
 out=$(realpath "$2")
-fw=${PI_FIRMWARE:-$HOME/.cache/nativeos/pi4-fw-5ae53961}
 fs=$(mktemp -d)
 trap 'rm -rf -- "$fs"' EXIT
 mkdir -p "$fs"/{proc,sys,dev,run,tmp,root,mnt,var,usr/sbin,install,system,etc/X11}
@@ -11,11 +10,10 @@ chmod 1777 "$fs/tmp"
 install -m755 media/debug/init "$fs/init"
 cp media/debug/xorg.conf "$fs/etc/X11/"
 cp media/partition/{install,resize,release,pi}.py "$fs/install/"
-cp "$out/kernel8.img" "$fs/system/"
-cp "$fw/bcm2711-rpi-4-b.dtb" "$fs/system/guest.dtb"
+cp -r "$3" "$fs/system/boot"
+cp "$fs/system/boot/bcm2711-rpi-4-b.dtb" "$fs/system/guest.dtb"
 fdtput -t s "$fs/system/guest.dtb" /aliases mmc0 /soc/mmc@7e300000
 fdtput -t s "$fs/system/guest.dtb" /soc/usb@7e980000 status okay
-gzip -1c "$out/NativeOS-Pi4.img" >"$fs/system/card.gz"
 cp "$base/boot/vmlinuz-rpi" "$out/host.img"
 (
     cd "$base"

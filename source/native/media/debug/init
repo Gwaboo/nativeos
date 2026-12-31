@@ -72,7 +72,7 @@ if [ "$arch" = aarch64 ]; then
     # this disposable host. NativeOS uses only low RAM and a framebuffer.
     echo 1 >/proc/sys/vm/overcommit_memory
     echo "NativeOS Debug guest qemu-system-aarch64"
-    qemu-system-aarch64 "$@" -M raspi4b -kernel /system/kernel8.img -dtb /system/guest.dtb \
+    qemu-system-aarch64 "$@" -M raspi4b -kernel /system/boot/kernel8.img -dtb /system/guest.dtb \
         -append native.workspace=ram -nic none -no-reboot -monitor none -serial stdio \
         -device usb-kbd,bus=usb-bus.0,port=1
     echo 'NativeOS Debug stopped'

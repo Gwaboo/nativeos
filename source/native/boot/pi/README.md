@@ -61,6 +61,8 @@ Set PI_TEST_EXTENDED=1 with QEMU 11.2 and libslirp to exercise isolated DHCP and
 
 DTC_DIR and PI_FIRMWARE select prepared source and firmware directories. ARM_HEADERS selects the ARM64 include directory. The dependency script uses a per-user cache and leaves existing directories alone.
 
-The build produces build/pi/NativeOS-Pi4.img, a 256 MiB raw card image. It contains a 64 MiB firmware partition and a 128 MiB workspace. Only the second partition of a card with the NativeOS marker, matching geometry and FAT32 label is eligible for workspace writes. An absent or unrecognised card uses temporary RAM. The scripts work on image files only.
+The universal ISO assembles the Pi boot files once. Debug boots the same kernel that Install copies to the destination. Install creates the boot and workspace filesystems directly on the selected drive.
+
+The standalone `media.sh` test builder produces build/pi/NativeOS-Pi4.img, a 256 MiB raw card image. It contains a 64 MiB firmware partition and a 128 MiB workspace. Only the second partition of a card with the NativeOS marker, matching geometry and FAT32 label is eligible for workspace writes. An absent or unrecognised card uses temporary RAM. The scripts work on image files only.
 
 The quick test loads the ARM image directly. The menu test loads U-Boot from the ISO and selects a mode. Both bypass the physical Pi EEPROM and VideoCore boot process. The test adjusts a temporary device tree for QEMU's SD wiring and OTG controller. It exercises input and saves a document on a disposable copy of the image. Physical SD routing and HDMI output still require board tests.

@@ -56,8 +56,9 @@ fi
 arm="$NATIVE_DEBUG_ROOT/tmp/pi-apks"
 ub="${PI_TOOLS:-$HOME/.cache/nativeos/pi-tools}/ubsrc"
 [[ -x "$ub/tools/mkimage" && -s "$arm/boot/vmlinuz-rpi" ]] || { echo 'Run bash boot/pi/prepare.sh first.' >&2; exit 1; }
-BUILD_DIR="$out" bash boot/pi/media.sh
-bash boot/pi/host.sh "$arm" "$out/pi"
+source boot/pi/bootfs.sh
+pi_boot_tree "$tmp/pi-boot" "$out/pi"
+bash boot/pi/host.sh "$arm" "$out/pi" "$tmp/pi-boot"
 "$ub/tools/mkimage" -A arm64 -T script -C none -n NativeOS -d boot/pi/menu.cmd "$tmp/native.scr" >/dev/null
 cp "$ub/u-boot.bin" "$tmp/menu.bin"
 sed 's/^kernel=kernel8.img$/kernel=menu.bin/' boot/pi/config.txt >"$tmp/config.txt"
@@ -66,8 +67,8 @@ cp "$ub/COPYING" "$ub/.config" boot/pi/{host.sh,prepare.sh,menu.cmd} "$iso/licen
 awk '/^P:/{name=substr($0,3)} /^V:/{print name "-" substr($0,3)}' "$arm/lib/apk/db/installed" >"$iso/licenses/pi4/alpine-packages.txt"
 mkfs.fat -C --invariant -F32 -s 1 "$iso/esp.img" 73728 >/dev/null
 mcopy -si "$iso/esp.img" "$iso/EFI" ::/
-source boot/pi/bootfs.sh
-pi_bootfs "$iso/esp.img" "$out/pi" ram
+echo native.workspace=ram >"$tmp/pi-boot/cmdline.txt"
+mcopy -si "$iso/esp.img" "$tmp"/pi-boot/* ::/
 mcopy -oi "$iso/esp.img" "$tmp"/{menu.bin,native.scr,config.txt} "$out/pi"/host.{img,cpio} ::/
 bash media/debug/build.sh "$iso" "$system" "$loader"
 host_entry(){

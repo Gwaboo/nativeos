@@ -24,12 +24,12 @@ if (( $# )); then
         if [[ -e "$tmp/boot/$path" ]]; then mv "$tmp/boot/$path" "$tmp/"; fi
     done
     sed -i 's/^kernel=menu.bin$/kernel=kernel8.img/' "$tmp/boot/config.txt"
-    echo native.workspace=sd >"$tmp/boot/cmdline.txt"
-    mcopy -si "$tmp/boot.fat" "$tmp"/boot/* ::/
 else
     source boot/pi/bootfs.sh
-    pi_bootfs "$tmp/boot.fat" "$out" sd
+    pi_boot_tree "$tmp/boot" "$out"
 fi
+echo native.workspace=sd >"$tmp/boot/cmdline.txt"
+mcopy -si "$tmp/boot.fat" "$tmp"/boot/* ::/
 mkfs.fat -C -F32 -n NATIVEPI "$tmp/data.fat" 131072 >/dev/null
 mmd -i "$tmp/data.fat" ::workspace
 img="$tmp/NativeOS-Pi4.img"

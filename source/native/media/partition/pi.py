@@ -1,10 +1,8 @@
-"""Reuse the Pi boot image and format the selected workspace in place."""
+"""Install the shared Pi boot files directly onto the selected drive."""
 import fcntl
-import gzip
 import os
 from pathlib import Path
 import struct
-import tempfile
 import uuid
 
 from resize import MIB, fat_cluster, hardware, require, tool
@@ -13,56 +11,57 @@ from resize import MIB, fat_cluster, hardware, require, tool
 DATA = 65 * MIB
 
 
-def publish(f, template, transport, sectors):
+def publish(f, boot, transport, sectors):
     size = f.seek(0, os.SEEK_END)
     require(128*MIB <= sectors*512 <= size-DATA and size <= 1 << 41,
             "Workspace outside the Pi drive.")
-    # Stage the FAT boot partition in RAM. Each USB installation gets its
-    # own workspace ID, independent of USB port and enumeration order.
-    with tempfile.TemporaryDirectory() as tmp, gzip.open(template,"rb") as image:
-        mbr=bytearray(image.read(512))
-        require(mbr[384:398]==b"NativeOS Pi v1" and transport in ("usb","sd"),"Wrong Pi layout.")
-        require(struct.unpack_from("<I", mbr, 470)[0] * 512 == DATA, "Wrong Pi data offset.")
-        struct.pack_into("<I", mbr, 474, sectors)
-        image.seek(MIB)
-        boot=Path(tmp)/"boot.fat"
-        with boot.open("wb") as fat:
-            for _ in range(64):
-                fat.write(image.read(MIB))
-        require(boot.stat().st_size==64*MIB,"Missing boot partition.")
-        if transport=="usb":
-            ident=uuid.uuid4().hex[:16]
-            mbr[400:416]=ident.encode()
-            tool("mcopy","-oi",boot,"-","::cmdline.txt",stdin="native.workspace=usb-"+ident+"\n")
+    require(transport in ("usb", "sd") and (boot/"config.txt").is_file() and
+            (boot/"kernel8.img").is_file(), "Missing Pi boot files or invalid drive.")
 
-        def write(block):
-            require(block and f.write(block)==len(block),"Short write. Installation incomplete.")
+    # Two primary FAT32 LBA partitions. Publish the MBR last.
+    mbr = bytearray(512)
+    mbr[384:398] = b"NativeOS Pi v1"
+    ident = uuid.uuid4()
+    mbr[440:444] = ident.bytes[:4]
+    workspace = "sd"
+    if transport == "usb":
+        mbr[400:416] = ident.hex[:16].encode()
+        workspace = "usb-" + ident.hex[:16]
+    first = MIB//512
+    data = DATA//512
+    chs = b"\xfe\xff\xff"
+    struct.pack_into("<B3sB3sII", mbr, 446, 128, chs, 12, chs, first, data-first)
+    struct.pack_into("<B3sB3sII", mbr, 462, 0, chs, 12, chs, data, sectors)
+    mbr[510:] = b"\x55\xaa"
 
-        f.seek(0)
-        write(bytes(512))
-        f.seek(-33*512,os.SEEK_END)
-        write(bytes(33*512))
-        f.seek(512)
-        write(bytes(MIB-512))
-        with boot.open("rb") as fat:
-            for _ in range(64):
-                write(fat.read(MIB))
-        f.flush()
-        os.fsync(f.fileno())
-        # Address the open disk, even if the original device name is reused.
-        data = f"/proc/{os.getpid()}/fd/{f.fileno()}@@{DATA}"
-        tool("mformat", "-i", data, "-F", "-v", "NATIVEPI", "-H", DATA//512,
-             "-T", sectors, "-c", fat_cluster(sectors, 512), "::")
-        tool("mmd", "-i", data, "::workspace")
-        os.fsync(f.fileno())
-        f.seek(DATA)
-        b = f.read(512)
-        require(len(b) == 512 and b[71:82] == b"NATIVEPI   " and
-                struct.unpack_from("<I", b, 32)[0] == sectors, "Wrong Pi filesystem size.")
-        f.seek(0)
-        write(mbr)
-        f.flush()
-        os.fsync(f.fileno())
+    fd = f.fileno()
+
+    def write(offset, block):
+        require(os.pwrite(fd, block, offset) == len(block), "Short write. Installation incomplete.")
+
+    # Clear previous partition metadata, including the backup GPT.
+    write(0, bytes(MIB))
+    write(size-33*512, bytes(33*512))
+    os.fsync(fd)
+
+    def format_at(start, count, label):
+        # Keep using the locked disk even if its device name is reused.
+        path = f"/proc/{os.getpid()}/fd/{fd}@@{start*512}"
+        tool("mformat", "-i", path, "-F", "-v", label, "-H", start,
+             "-T", count, "-c", fat_cluster(count, 512), "::")
+        b = os.pread(fd, 512, start*512)
+        require(len(b) == 512 and b[71:82].rstrip() == label.encode() and
+                struct.unpack_from("<I", b, 32)[0] == count, "Wrong Pi filesystem geometry.")
+        return path
+
+    system = format_at(first, data-first, "NATIVEBOOT")
+    tool("mcopy", "-si", system, *sorted(boot.iterdir()), "::/")
+    tool("mcopy", "-i", system, "-", "::cmdline.txt", stdin=f"native.workspace={workspace}\n")
+    volume = format_at(data, sectors, "NATIVEPI")
+    tool("mmd", "-i", volume, "::workspace")
+    os.fsync(fd)
+    write(0, mbr)
+    os.fsync(fd)
 
 
 def install(info, parts, sectors):
@@ -76,4 +75,4 @@ def install(info, parts, sectors):
                 seq.read_text().strip()==info["diskseq"] and
                 f.seek(0,os.SEEK_END)==info["size"] and info["size"]>=256*MIB,
                 "Drive changed. Rescan.")
-        publish(f,"/system/card.gz",info["transport"],sectors)
+        publish(f, Path("/system/boot"), info["transport"], sectors)
